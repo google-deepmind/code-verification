@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.VDec
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
@@ -525,114 +524,5 @@ theorem sm_post_stack_bounds {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨by omega, by omega⟩⟩
   exact ⟨by omega, by omega, by omega, by omega⟩
 
-/-! ## 4. Shared VDec `framePrivateOwn` ↔ `SmCalleeSavedArea` Bridge -/
-
-private theorem slotOwn_savedD8 (pl : LinkPlacement) (rb0 : MachineRegs) (env : List VDec.IR.Val)
-    (n : Nat) (addr atomBase : BitVec 64) :
-    VDec.Lift.slotOwn pl rb0 env n addr 8 (some (.savedD .d8)) atomBase =
-      (∃ₛ v : BitVec 64, ⌜v = rb0.simd.v8.truncate 64⌝ ∗ ptsToU64 addr .full v) := rfl
-
-private theorem slotOwn_savedCallee (pl : LinkPlacement) (rb0 : MachineRegs) (env : List VDec.IR.Val)
-    (n : Nat) (addr atomBase : BitVec 64) (r : VDec.Lift.CalleeReg) :
-    VDec.Lift.slotOwn pl rb0 env n addr 8 (some (.savedCallee r)) atomBase =
-      (∃ₛ v : BitVec 64, ⌜v = r.read rb0⌝ ∗ ptsToU64 addr .full v) := rfl
-
-private theorem ptsToU64_to_slotEq (addr v0 : BitVec 64) :
-    ptsToU64 addr .full v0 ⊢ (∃ₛ v : BitVec 64, ⌜v = v0⌝ ∗ ptsToU64 addr .full v) :=
-  Entails.trans (pure_sepConj_intro_left rfl Entails.rfl)
-    (sepExists_intro (fun v => ⌜v = v0⌝ ∗ ptsToU64 addr .full v) v0)
-
-private theorem slotEq_to_ptsToU64 (addr v0 : BitVec 64) :
-    (∃ₛ v : BitVec 64, ⌜v = v0⌝ ∗ ptsToU64 addr .full v) ⊢ ptsToU64 addr .full v0 :=
-  sepExists_elim fun _ => pure_sepConj_elim_left fun h => h ▸ Entails.rfl
-
-private theorem pts_pair_u64 (addr a b : BitVec 64) :
-    ptsTo addr .full (leBytes64 a ++ leBytes64 b) =
-      (ptsToU64 addr .full a ∗ ptsToU64 (addr + 8#64) .full b) := by
-  rw [ptsTo_append (by dsimp [leBytes64]; omega), show (leBytes64 a).length = 8 from rfl]; rfl
-
-theorem smCalleeSavedArea_to_framePrivate (pl : LinkPlacement) (rb0 : MachineRegs)
-    (env : List VDec.IR.Val) (n : Nat) (spF atomBase : BitVec 64)
-    (hspF : spF = rb0.sp - 432#64)
-    (slots : List (Option VDec.Lift.SymVal))
-    (hslots : slots = [some (.savedD .d8), some (.savedCallee .x29), some (.savedCallee .x30),
-      some (.savedCallee .x28), some (.savedCallee .x27), some (.savedCallee .x26),
-      some (.savedCallee .x25), some (.savedCallee .x24), some (.savedCallee .x23),
-      some (.savedCallee .x22), some (.savedCallee .x21), some (.savedCallee .x20),
-      some (.savedCallee .x19)])
-    (lay : VDec.Lift.FrameLayout)
-    (hlay : lay.frameSize = 432 ∧ lay.regions =
-      [.alloca 0 0 320, .slot 0 320 8, .alloca 1 328 8,
-       .slot 1 336 8, .slot 2 344 8, .slot 3 352 8, .slot 4 360 8,
-       .slot 5 368 8, .slot 6 376 8, .slot 7 384 8, .slot 8 392 8,
-       .slot 9 400 8, .slot 10 408 8, .slot 11 416 8, .slot 12 424 8]) :
-    SmCalleeSavedArea spF rb0 ⊢ VDec.Lift.framePrivateOwn pl lay rb0 env n slots atomBase := by
-  unfold VDec.Lift.framePrivateOwn
-  rw [hlay.1, hlay.2, hslots, ← hspF]
-  simp only [VDec.Lift.framePrivateOwnAux, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.join, Option.bind_some, id_eq, slotOwn_savedD8, slotOwn_savedCallee,
-    VDec.Lift.CalleeReg.read]
-  unfold SmCalleeSavedArea
-  simp only [pts_pair_u64, BitVec.add_assoc, BitVec.reduceAdd]
-  sep_rw [ptsToU64_to_slotEq (spF + 320#64), ptsToU64_to_slotEq (spF + 336#64),
-    ptsToU64_to_slotEq (spF + 344#64), ptsToU64_to_slotEq (spF + 352#64),
-    ptsToU64_to_slotEq (spF + 360#64), ptsToU64_to_slotEq (spF + 368#64),
-    ptsToU64_to_slotEq (spF + 376#64), ptsToU64_to_slotEq (spF + 384#64),
-    ptsToU64_to_slotEq (spF + 392#64), ptsToU64_to_slotEq (spF + 400#64),
-    ptsToU64_to_slotEq (spF + 408#64), ptsToU64_to_slotEq (spF + 416#64),
-    ptsToU64_to_slotEq (spF + 424#64)]
-  sep_frame
-
-theorem framePrivate_to_smCalleeSavedArea (pl : LinkPlacement) (rb0 : MachineRegs)
-    (env : List VDec.IR.Val) (n : Nat) (spF atomBase : BitVec 64)
-    (hspF : spF = rb0.sp - 432#64)
-    (slots : List (Option VDec.Lift.SymVal))
-    (hslots : slots = [some (.savedD .d8), some (.savedCallee .x29), some (.savedCallee .x30),
-      some (.savedCallee .x28), some (.savedCallee .x27), some (.savedCallee .x26),
-      some (.savedCallee .x25), some (.savedCallee .x24), some (.savedCallee .x23),
-      some (.savedCallee .x22), some (.savedCallee .x21), some (.savedCallee .x20),
-      some (.savedCallee .x19)])
-    (lay : VDec.Lift.FrameLayout)
-    (hlay : lay.frameSize = 432 ∧ lay.regions =
-      [.alloca 0 0 320, .slot 0 320 8, .alloca 1 328 8,
-       .slot 1 336 8, .slot 2 344 8, .slot 3 352 8, .slot 4 360 8,
-       .slot 5 368 8, .slot 6 376 8, .slot 7 384 8, .slot 8 392 8,
-       .slot 9 400 8, .slot 10 408 8, .slot 11 416 8, .slot 12 424 8]) :
-    VDec.Lift.framePrivateOwn pl lay rb0 env n slots atomBase ⊢ SmCalleeSavedArea spF rb0 := by
-  unfold VDec.Lift.framePrivateOwn
-  rw [hlay.1, hlay.2, hslots, ← hspF]
-  simp only [VDec.Lift.framePrivateOwnAux, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.join, Option.bind_some, id_eq, slotOwn_savedD8, slotOwn_savedCallee,
-    VDec.Lift.CalleeReg.read]
-  unfold SmCalleeSavedArea
-  simp only [pts_pair_u64, BitVec.add_assoc, BitVec.reduceAdd]
-  sep_rw [slotEq_to_ptsToU64 (spF + 320#64), slotEq_to_ptsToU64 (spF + 336#64),
-    slotEq_to_ptsToU64 (spF + 344#64), slotEq_to_ptsToU64 (spF + 352#64),
-    slotEq_to_ptsToU64 (spF + 360#64), slotEq_to_ptsToU64 (spF + 368#64),
-    slotEq_to_ptsToU64 (spF + 376#64), slotEq_to_ptsToU64 (spF + 384#64),
-    slotEq_to_ptsToU64 (spF + 392#64), slotEq_to_ptsToU64 (spF + 400#64),
-    slotEq_to_ptsToU64 (spF + 408#64), slotEq_to_ptsToU64 (spF + 416#64),
-    slotEq_to_ptsToU64 (spF + 424#64)]
-  sep_frame
-
-theorem simdCalleePreservedMask_fe_of_eq {rb0 rb : MachineRegs}
-    (h : LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b.Simd9To15Eq rb0 rb) :
-    VDec.Lift.SimdCalleePreservedMask 0xfe#8 rb0 rb := by
-  rcases h with ⟨h9, h10, h11, h12, h13, h14, h15⟩
-  intro c hc
-  cases c with
-  | d8 => simp [VDec.Lift.SimdCalleeReg.bitIdx] at hc
-  | d9 => exact h9
-  | d10 => exact h10
-  | d11 => exact h11
-  | d12 => exact h12
-  | d13 => exact h13
-  | d14 => exact h14
-  | d15 => exact h15
-
-theorem simd9To15Eq_of_mask_fe {rb0 rb : MachineRegs}
-    (h : VDec.Lift.SimdCalleePreservedMask 0xfe#8 rb0 rb) :
-    LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b.Simd9To15Eq rb0 rb :=
-  ⟨h .d9 rfl, h .d10 rfl, h .d11 rfl, h .d12 rfl, h .d13 rfl, h .d14 rfl, h .d15 rfl⟩
 
 end LibsignalBinary.Proofs.Protocol.CodecsWireMsg7a

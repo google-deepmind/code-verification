@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import BugInjection.Framework.ComputationalDisproof
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.LinkBase
@@ -159,7 +159,7 @@ theorem handshakeDecryptPrekeySpec_abortEnv_of_noPanic
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
     (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv1 abortEnv2 : SepProp)
     (addr sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr : BitVec 64)
-    (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (entries : FsPath → Option FsEntry)
+    (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (tree : FsTree)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
@@ -167,20 +167,20 @@ theorem handshakeDecryptPrekeySpec_abortEnv_of_noPanic
     (hcall : AbiCallOk onExit addr ctx
       (handshakeDecryptPrekeySpec m hops abortEnv1
         sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr
-        dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+        dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail))
-    (hnp : hops.decPrekeyDom entries pm rName rDev lName lDev
+    (hnp : hops.decPrekeyDom tree pm rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape →
-      (hops.decPrekeyEval entries pm rName rDev lName lDev
+      (hops.decPrekeyEval tree.entries pm rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape).isPanic = false) :
     AbiCallOk onExit addr ctx
       (handshakeDecryptPrekeySpec m hops abortEnv2
         sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr
-        dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+        dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail) :=
   Synthetic.RunnerKit.handshakeDecryptPrekeySpec_abortEnv_of_noPanic m hops abortEnv1 abortEnv2
     addr sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr
-    dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+    dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
     chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail hcall hnp
 
 /-- Whole-process single-`recv` computational disproof driver shared by `Synthetic/Bug{04,06,07}`. -/
@@ -190,7 +190,7 @@ theorem synOpk_recv_disproof
     (phdrBytes tdataBytes : List (BitVec 8))
     (LoadedCtx WritableCtx : SepProp) [SepPersistent LoadedCtx]
     (st : PqParty) (preMsg : PreKeyMessageFields) (rc : BitVec 256)
-    (decDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+    (decDom : FsTree → PreKeySignalMessage →
       List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
       DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
       List (BitVec 8) → Prop)
@@ -234,7 +234,7 @@ theorem synOpk_recv_disproof
       let fs0 := initFsState (cliProcessInputs inp)
       let cmd := Cmd.recv (partyAddress st.party.other)
       let hops := mkSynOpkHops decDom decEval
-      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
         (keyToBytes32 rc) (wirePrekey :: preMsg.bytes) ∧
       cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) (wirePrekey :: preMsg.bytes) ≠
         pqxdhExpectedOutcome realPEParams inp
@@ -262,7 +262,7 @@ theorem synOpk_recv_disproof
         (mainCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) →
         (mainCtx ⊢ m.Ctx) →
         ∀ (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr : BitVec 64)
-          (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (entries : FsPath → Option FsEntry)
+          (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (tree : FsTree)
           (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
           (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
           (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
@@ -270,7 +270,7 @@ theorem synOpk_recv_disproof
           AbiCallOk onExit (pl.symAddr handshakeDecryptPrekeySym) mainCtx
             (handshakeDecryptPrekeySpec m hops (CliAbortRunEnv abortTidEnv)
               sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr
-              dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+              dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
               chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail)) :
     BugInjection.Computational.BinaryRefinementRefuted elfBytes := by
   obtain ⟨elf, hparse, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := hparse_ok

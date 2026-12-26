@@ -24,7 +24,7 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapD
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShcrKHRefine
 public import Computational.Specifications.LibsignalCli.ElfNative  -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Native macro-free `ExtCodeC`, `KernelSim` compile bridges, & `w`-free `Auth` links (L3)
@@ -964,14 +964,14 @@ theorem runEqD_wire_canon1 {ιG ιW ιT : Type} {G : OracleSpec.{0, 0} ιG}
     (hEv : (reSampR f RdC).eval (fun _ => oa) x = (reSampR f Rd0).eval (fun _ => oa) x) :
     RunEqD
       (fun _ chal s =>
-        CoinUnif (fun m => (reSampI I f).fwdU m) chal ∧
+        CoinUnif (QueryImpl.mk fun m => (reSampI I f).fwdU m) chal ∧
           ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge (reSampI I f))
             (fun g x' y => Q g x' → Ans g x' y) Inv ∧ Inv s)
       (R.eval w RAMMacros.none wire (fun _ => oa) x qFuel)
       (Rd0.eval (fun _ => oa) x) := by
   have hWire : RunEqD
       (fun _ chal s =>
-        CoinUnif (fun m => (reSampI I f).fwdU m) chal ∧
+        CoinUnif (QueryImpl.mk fun m => (reSampI I f).fwdU m) chal ∧
           ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge (reSampI I f))
             (fun g x' y => Q g x' → Ans g x' y) Inv ∧ Inv s)
       (R.eval w RAMMacros.none wire (fun _ => oa) x qFuel)

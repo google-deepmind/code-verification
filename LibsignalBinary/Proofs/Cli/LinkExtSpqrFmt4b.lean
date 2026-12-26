@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ErrorFmt -- proof-setup: allow-public-import

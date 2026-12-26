@@ -1268,7 +1268,7 @@ theorem range_filterMap_shift {α β : Type} {L₀ Δ n : Nat} (hge : L₀ ≤ n
   simp only [List.filterMap_append, List.map_append, List.filterMap_map]
   have h1 : (List.range L₀).filterMap fN = ((List.range L₀).filterMap f0).map g := by
     rw [map_filterMap_eq]
-    apply List.filterMap_congr
+    apply List.filterMap_congr rfl
     intro i hi; rw [List.mem_range] at hi
     have hsi := shiftIdx_of_lt (Δ := Δ) hi
     conv_lhs => rw [← hsi]
@@ -1279,7 +1279,7 @@ theorem range_filterMap_shift {α β : Type} {L₀ Δ n : Nat} (hge : L₀ ≤ n
   have h3 : (List.range' L₀ (n - L₀)).filterMap (fN ∘ (· + Δ)) =
       ((List.range' L₀ (n - L₀)).filterMap f0).map g := by
     rw [map_filterMap_eq]
-    apply List.filterMap_congr
+    apply List.filterMap_congr rfl
     intro i hi; rw [List.mem_range'_1] at hi
     dsimp only [Function.comp]
     have hsi := shiftIdx_of_ge (Δ := Δ) hi.1
@@ -1611,7 +1611,7 @@ theorem shiftTraceRel_newRandoms {L₀ Δ : Nat} {tr0 tr0' trN trN' : ExecTrace}
     newRandoms trN trN' = (newRandoms tr0 tr0').map (fun r => (shiftTerm L₀ Δ r.1, r.2)) := by
   unfold newRandoms
   rw [shiftTraceRel_newIndices hr hr', List.filterMap_map, map_filterMap_eq]
-  apply List.filterMap_congr
+  apply List.filterMap_congr rfl
   intro i _
   dsimp only [Function.comp]
   rw [hr'.rnd_eq i]
@@ -1626,7 +1626,7 @@ theorem shiftTraceRel_received {L₀ Δ : Nat} {tr0 trN : ExecTrace}
     received trN (hs.map (shiftIdx L₀ Δ)) = (received tr0 hs).map (shiftTerm L₀ Δ) := by
   unfold received
   rw [List.filterMap_map, map_filterMap_eq]
-  apply List.filterMap_congr
+  apply List.filterMap_congr rfl
   intro i _; exact hr.net_eq i
 
 theorem shiftTraceRel_bobOpkPk {L₀ Δ : Nat} {tr0 trN : ExecTrace}
@@ -1669,7 +1669,7 @@ theorem shiftTraceRel_exposures {L₀ Δ : Nat} {tr0 tr0' trN trN' : ExecTrace}
     rw [shiftIdx_of_ge (by omega), shiftIdx_of_ge (by omega)]; omega
   unfold exposures
   rw [shiftTraceRel_newIndices hr hr', List.map_append]
-  congr 1 <;> (rw [List.filterMap_map, map_filterMap_eq]; apply List.filterMap_congr; intro j hj; dsimp only [Function.comp])
+  congr 1 <;> (rw [List.filterMap_map, map_filterMap_eq]; apply List.filterMap_congr rfl; intro j hj; dsimp only [Function.comp])
   · unfold pqExposureAt; rw [hj1 j hj, hr'.pqEv_eq j, hr'.net_eq (j + 1)]
     cases tr0'.getEventAt PQXDHEvent j with
     | none => rfl | some ev => cases ev <;> try rfl
@@ -1689,7 +1689,7 @@ theorem shiftTraceRel_storedStates (ks : KeygenSetup) (r0 : ProtocolSetup)
   have hsetup := shiftTraceRel_setup ks r0 hA hB hNe hnA hnB
   unfold storedStatesN storedStates
   rw [shiftTraceRel_newIndices hsetup hr, List.filterMap_map, map_filterMap_eq]
-  apply List.filterMap_congr
+  apply List.filterMap_congr rfl
   intro i _; exact hr.trSt_eq i
 
 /-- Unified `stepView` commutation across all steps under `ShiftTraceRel`. -/

@@ -77,8 +77,8 @@ open Symbolic.BugInjection.Proofs.Natural22ConsumeMessageKeyOffByOneChainUpdate.
   (n22LeakKey1_eq_fast n22LeakSpqr_eq_fast n22PrefixEvents n22StopCoins_eq_fast n22StopEv
    n22SuffixEvents n22Trace_eq not_explains_n22_real)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge
-  (checkCleanPrefix38EventsKg checkEventsCompat checkKeygenCompatLegacy checkNoCollision38Kg
-   cleanPrefix38EventsKg_of_check keygenCompatLegacy_of_check)
+  (KeygenCompatLegacy checkCleanPrefix38EventsKg checkEventsCompat checkKeygenCompatLegacy
+   checkNoCollision38Kg cleanPrefix38EventsKg_of_check keygenCompatLegacy_of_check)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj (not_explainsKeygen_of_legacy)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendLift
   (checkNoExit0SendRecv not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv)
@@ -228,13 +228,15 @@ theorem spec_half_keygen (elf : ElfImage) :
   · intro interp r hfit gN ssN visN hexp
     obtain ⟨_, hks, hdirA, hdirB, hc, hreal⟩ := hfit
     rcases r with ⟨ks', kb⟩; dsimp only at hks hdirA hdirB hexp; subst hks
-    have hcompat := hdirA ▸ hdirB ▸ keygenCompatLegacy_of_check n22_compat
+    have hcompat := (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdirA) hdirB).mpr
+      (keygenCompatLegacy_of_check n22_compat)
     refine not_explainsKeygen_of_legacy hc hreal hcompat n22_events_compat ?_ gN ssN visN hexp
     intro _ _ _ _ _ _ hpinned _ hexp0; exact not_explains_n22_real hpinned hexp0
   · intro interp r hfit
     obtain ⟨hwf, hks, hdirA, hdirB, hc, hreal⟩ := hfit
     rcases r with ⟨ks', kb⟩; dsimp only at hwf hks hdirA hdirB; subst hks
-    have hcompat := hdirA ▸ hdirB ▸ keygenCompatLegacy_of_check n22_compat
+    have hcompat := (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdirA) hdirB).mpr
+      (keygenCompatLegacy_of_check n22_compat)
     have hpre := cleanPrefix38EventsKg_of_check n22_pre_check
     have hnA : keygenSetup.nA = 0 := hcompat.2.2.2.2.1
     have hnB : keygenSetup.nB = 0 := by rw [hcompat.2.2.2.2.2.1, sameSetupAsHB_n22.hopk]; rfl

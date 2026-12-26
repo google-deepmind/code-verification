@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
@@ -30,11 +30,10 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 
 /-!
-# `message_decrypt_prekey` Stage B Pool, Sub-Atoms, & Clone Helpers (`Cli.HandshakeDecryptPrekey2a`)
+# `message_decrypt_prekey` Stage B Small Pool & Clone Layout Helpers (`Cli.HandshakeDecryptPrekey2a`)
 
-Provides `HandshakeSmallPool`, sub-atom windows (`0x16b4`, `0x1858`, `0x189c`), spatial layout
-peeks, and cloned `Option<PendingPreKey>` / `Option<PendingKyberPreKey>` packers in
-[LibsignalBinary](../../../README.md).
+Provides `HandshakeSmallPool`, spatial layout peeks, and cloned `Option<PendingPreKey>` /
+`Option<PendingKyberPreKey>` packers in [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -47,34 +46,31 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (GName Dfrac SepProp SepPersistent Entails MachineRegs AbiCallOk Reaches emp ptsTo ptsToU8
+open AtomSep (GName Dfrac SepProp SepPersistent Entails AbiCallOk emp ptsTo ptsToU8
   ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add emp_sepConj sepConj_emp sepConj_assoc
   sepConj_mono sepConj_mono_left sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepImp_intro)
-open AtomSep.ObjLink (LinkPlacement CodeAtom)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface mkMallocngIfaceGib2)
 open VerifiedLibraries.RustStd (rustAllocSym rdlAllocSpec)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
-open LibsignalBinary.Generated.Cli (
-  rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtomId)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own RustBoxSliceOwn
   PublicKeyAt OptBoxSliceOwn ProtoChainData ProtoChainOwn VecProtoChainOwn ProtoPendingPreKeyData
   OptPendingPreKeyOwn ProtoPendingKyberData OptPendingKyberOwn ProtoSessionData SessionStructureOwn
   SignalMessageOwn)
-open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx ProtocolExtWire)
+open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (ProtocolExtWire)
 open LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a (mallocngWithFrame abiCallOk_frame_conseq)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (PreKeySignalMessageOwn)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (sessionStoreVtAtom identityStoreVtAtom
   preKeyStoreVtAtom signedPreKeyStoreVtAtom kyberPreKeyStoreVtAtom)
-open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl shiftAtomPl_atomAddr_self checkSubCodeAtom)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (split_ptsTo_word64 split_ptsTo_word128)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (ptsToU128_pair_eq)
-open LibsignalBinary.Proofs.Cli.HandshakeBase (messageDecryptPrekeyClosureAtom handshakeChainCloneAtom)
-open LibsignalBinary.Proofs.Cli.HandshakeClone0 (pure_eq_emp reaches_forget_ptsTo ClonedVecParts
+open LibsignalBinary.Proofs.Cli.HandshakeBase (handshakeChainCloneAtom)
+open LibsignalBinary.Proofs.Cli.HandshakeClone0 (pure_eq_emp ClonedVecParts
   clonedVecParts_empty clonedVecParts_nonempty pack_clonedVecParts pack_rustVecU8Src)
 open LibsignalBinary.Proofs.Cli.SmallClonePool1 (SMALL_POOL_ENTRY_PHYS SMALL_POOL_ENTRY_SLOTS)
 open LibsignalBinary.Proofs.Cli.SmallClonePool3 (amortizedProtoChainCloneSpec)
@@ -84,8 +80,8 @@ open LibsignalBinary.Proofs.Cli.SmallDeserPool3 (DESER_POOL_WARMUP_PHYS DESER_PO
   enter_deserPoolHeap exit_deserPoolHeap mkDeserPoolIface mkDeserPoolIface_ctx_eq
   mkDeserPoolIface_reallocStackNeed
   rdlAllocSmall64Spec rust_alloc_small64_deserPool_ok protocolExtWire_reheap)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (MdpArgs reaches_pers_extract sepImp_mp_swap
-  split_ptsTo_word32 ptsToU32_pair_u64 zext32_or_shift32_lo zext32_or_shift32_hi HasCtx StripMdpSub exit_mdpSub)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (MdpArgs sepImp_mp_swap
+  split_ptsTo_word32 ptsToU32_pair_u64 zext32_or_shift32_lo zext32_or_shift32_hi)
 
 /-! ## 1. Session-Wide Small-Allocation Pool Interface (`HandshakeSmallPool`) & Sub-Atom Windows -/
 
@@ -179,58 +175,6 @@ theorem handshakeSmallPool_withFrame {onExit : ProcessOutcome → Prop} {pl : Li
             (fun _ => Entails.of_eq (by dsimp only [rdlAllocSmall64Spec, mallocngWithFrame]; sep_perm))
             (fun _ _ => Entails.of_eq (by dsimp only [rdlAllocSmall64Spec, mallocngWithFrame]; sep_perm))⟩ }⟩
 
-@[expose] def mdpWin16b4Atom : CodeAtom :=
-  { id := { unit := "__mdp_win", idx := 0x16b4 }, align := 4
-    bytes := [0x5280006a#32, 0x91096268#32, 0x910a626b#32, 0x390ef3ea#32, 0xa947266a#32, 0x3dc00100#32, 0xb9401108#32, 0xaa1903f4#32, 0xf901efff#32, 0xf901dbe9#32, 0x910ef3e9#32, 0x3d800160#32, 0xaa1303eb#32, 0xb902aa68#32, 0x910ec3e8#32, 0xf901e3e9#32, 0xf9404269#32, 0xf901ebe8#32, 0xf84f8d68#32, 0xf901e7ea#32, 0xf90057ea#32, 0x3941c14a#32, 0xb100051f#32, 0xf90047e9#32, 0x52800109#32, 0xd1006168#32, 0xb900bbea#32, 0xf901f3e9#32, 0xa905efeb#32, 0xf90037e8#32, 0xf901f7ff#32, 0xf90063fc#32, 0x540037a0#32, 0xf9408678#32, 0xb9424276#32, 0xb900d3f6#32, 0xb4000ad8#32, 0xf9408275#32, 0x94000000#32, 0xaa1803e0#32, 0x52800021#32, 0x94000000#32, 0xb400fec0#32, 0xaa1503e1#32, 0xaa1803e2#32, 0xaa0003f9#32, 0x94000000#32, 0x1400004c#32, 0xad528660#32, 0x912a83e9#32, 0x3dc09e62#32, 0x90000008#32, 0x910883fb#32, 0xaa1903f4#32, 0xad000520#32, 0x3d800922#32, 0xf9400108#32, 0xb4000608#32].flatMap leBytes32
-    relocs := [
-      { offset := 0x98, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0xa4, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0xb8, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0xcc, kind := .adrpHi21, target := .sym "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER" false, addend := 0 },
-      { offset := 0xe0, kind := .ldst64Lo12, target := .sym "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER" false, addend := 0 }] }
-
-set_option maxRecDepth 200000 in
-theorem mdpWin16b4Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin16b4Atom 0x16b4 = true := by decide
-
-@[expose] def mdpWin1858Atom : CodeAtom :=
-  { id := { unit := "__mdp_win", idx := 0x1858 }, align := 4
-    bytes := [0x3cc0c120#32, 0x3cc1c121#32, 0xb94acfe8#32, 0xb94aabf6#32, 0xf94553f7#32, 0xad000740#32, 0xb903a3e8#32, 0x14000739#32].flatMap leBytes32
-    relocs := [] }
-
-set_option maxRecDepth 200000 in
-theorem mdpWin1858Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin1858Atom 0x1858 = true := by decide
-
-@[expose] def mdpWin189cAtom : CodeAtom :=
-  { id := { unit := "__mdp_win", idx := 0x189c }, align := 4
-    bytes := [0x52800039#32, 0xf9409277#32, 0x910883fb#32, 0x912503f6#32, 0xb4000197#32, 0xf9408e75#32, 0x94000000#32, 0xaa1703e0#32, 0x52800021#32, 0x94000000#32, 0xb400f320#32, 0xaa1503e1#32, 0xaa1703e2#32, 0xf9004be0#32, 0x94000000#32, 0x14000003#32, 0x52800028#32, 0xf9004be8#32, 0xf90067f7#32, 0xf9409e77#32, 0xb4000197#32, 0xf9409a75#32, 0x94000000#32, 0xaa1703e0#32, 0x52800021#32, 0x94000000#32, 0xb400f120#32, 0xaa1503e1#32, 0xaa1703e2#32, 0xf9001fe0#32, 0x94000000#32, 0x14000003#32, 0x52800028#32, 0xf9001fe8#32, 0xf940c668#32, 0xb9424669#32, 0xb100051f#32, 0xb90047e9#32, 0x54000200#32, 0x910fc3e0#32, 0x91062261#32, 0x94000000#32, 0x3cc98340#32, 0x3cca8341#32, 0x3ccb8342#32, 0xf941fbe8#32, 0xad0106c0#32, 0x3ccc8340#32, 0x3cc78341#32, 0xf9001be8#32, 0xad0202c2#32, 0x3cc88340#32, 0xad0002c1#32, 0x14000002#32, 0xf9001be8#32, 0xf940aa7c#32, 0xa904e7f7#32, 0xf9003bf8#32, 0xb40004bc#32, 0x52800d08#32, 0xf940a678#32, 0x9b087f95#32, 0x94000000#32, 0xaa1503e0#32, 0x52800101#32, 0x94000000#32, 0xb400ed40#32, 0x52800d08#32, 0xaa0003f9#32, 0xaa1f03f5#32, 0x9b087f96#32, 0xaa1c03f7#32, 0xaa1803e1#32, 0xeb1502df#32, 0x540002c0#32, 0x910fc3e0#32, 0xd10006f7#32, 0x9101a038#32, 0x8b15033a#32, 0x94000000#32, 0x910e03e8#32, 0x9101a2b5#32, 0xaa1803e1#32, 0xad450500#32, 0x3dc03102#32, 0x3d801742#32, 0xad018740#32, 0xad440d01#32, 0x3dc01d00#32, 0xf9422be8#32, 0xad000740#32, 0xf9003348#32, 0x3d800b43#32, 0xb5fffd97#32, 0x14000002#32, 0x52800119#32, 0xf940fa68#32, 0xb100051f#32, 0x54000260#32, 0xb9420a69#32, 0xb9420e68#32, 0xf941027a#32, 0x290423e9#32, 0xb9421a68#32, 0xb9001fe8#32, 0xb40001da#32, 0xf940fe75#32, 0x94000000#32, 0xaa1a03e0#32, 0x52800021#32, 0x94000000#32, 0xb400e740#32, 0xaa1503e1#32, 0xaa1a03e2#32, 0xf9000be0#32, 0x94000000#32, 0x14000005#32, 0x9280001a#32, 0x14000005#32, 0x52800028#32, 0xf9000be8#32, 0xf9410a68#32, 0xf90007e8#32, 0xf9411268#32, 0xb100051f#32, 0x54000200#32, 0xf9411a76#32, 0xb9423a68#32, 0xb9001be8#32, 0xb40001d6#32, 0xf9411675#32, 0x94000000#32, 0xaa1603e0#32, 0x52800021#32, 0x94000000#32, 0xb400e500#32, 0xaa1503e1#32, 0xaa1603e2#32, 0xf90003e0#32, 0x94000000#32, 0x14000005#32, 0x92800016#32, 0x14000003#32, 0x52800028#32, 0xf90003e8#32, 0xf940b678#32, 0xfd412668#32, 0xf90017fc#32, 0xb40001b8#32, 0xf940b275#32, 0x94000000#32, 0xaa1803e0#32, 0x52800021#32, 0x94000000#32, 0xb400e180#32, 0xaa1503e1#32, 0xaa1803e2#32, 0xaa0003f7#32, 0xaa1a03fc#32, 0x94000000#32, 0x14000003#32, 0xaa1a03fc#32, 0x52800037#32, 0xf940c27a#32, 0xb40001ba#32, 0xf940be7b#32, 0x94000000#32, 0xaa1a03e0#32, 0x52800021#32, 0x94000000#32, 0xb400dfe0#32, 0xaa1b03e1#32, 0xaa1a03e2#32, 0xaa0003f5#32, 0x94000000#32, 0x910883fb#32, 0x14000002#32, 0x52800035#32, 0x912503e9#32, 0x912a83e8#32, 0xf9057bf9#32, 0xad410520#32, 0xf90583f8#32, 0xf90587f7#32, 0xf9058bf8#32, 0x3c8b8100#32, 0x3c8c8101#32, 0xad420520#32, 0xf9058ffa#32, 0xf90593f5#32, 0x3c8d8100#32, 0x3c8e8101#32, 0xad400520#32, 0xf9402be9#32, 0xf90597fa#32, 0xf905cffc#32, 0x3c898100#32, 0x3c8a8101#32, 0xf9403be8#32, 0xf90557e9#32, 0xf9404be9#32, 0xf90553e8#32, 0xf9055be8#32, 0xf94067e8#32, 0xf90563e9#32, 0xf9401fe9#32, 0xf9055fe8#32, 0xf90567e8#32, 0xf94027e8#32, 0xf9056fe9#32, 0xf9056be8#32, 0xf90573e8#32, 0xa942a3e9#32, 0xf905d7fc#32, 0xf905e7f6#32, 0xf9059be8#32, 0xf9400be8#32, 0xf90577e9#32, 0xf9057fe9#32, 0xf905d3e8#32, 0x294423e9#32, 0xf905eff6#32, 0xfd05fbe8#32, 0xb90bb7e8#32, 0xf94007e8#32, 0xb90bb3e9#32, 0xb940d3e9#32, 0xf905dfe8#32, 0xb9401fe8#32, 0x7100013f#32, 0xb90bebe9#32, 0xb90bc3e8#32, 0xf94003e8#32, 0xf905ebe8#32, 0xb9401be8#32, 0xb90be3e8#32, 0x52800048#32, 0x1a890108#32, 0xb94047e9#32, 0xb90befe9#32, 0xb940bbe9#32, 0x6b09011f#32, 0x54000a81#32].flatMap leBytes32
-    relocs := [
-      { offset := 0x18, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x24, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x38, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0x58, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x64, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x78, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0xa4, kind := .call26, target := .atom rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtomId 0, addend := 0 },
-      { offset := 0xf8, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x104, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x13c, kind := .call26, target := .atom rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtomId 0, addend := 0 },
-      { offset := 0x1ac, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x1b8, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x1cc, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0x20c, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x218, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x22c, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0x258, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x264, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x27c, kind := .call26, target := .sym "memcpy" false, addend := 0 },
-      { offset := 0x298, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
-      { offset := 0x2a4, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
-      { offset := 0x2b8, kind := .call26, target := .sym "memcpy" false, addend := 0 }] }
-#derive_code_word_tree mdpWin189cAtom
-
-set_option maxRecDepth 200000 in
-theorem mdpWin189cAtom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin189cAtom 0x189c = true := by decide
-
 /-! ## 2. Spatial Layout Peeks, Cloned Option Packers, & Frame Bundles -/
 
 @[expose] def MdpArgsBlock (pl : LinkPlacement) (p : BitVec 64) (a : MdpArgs) : SepProp :=
@@ -259,12 +203,6 @@ theorem mdpWin189cAtom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdp
   ptsToU64 (spF + 0x3e0#64) .full 8#64 ∗ ptsToU64 (spF + 0x3e8#64) .full 0#64 ∗
   ptsToUninit (spF + 0x3f0#64) 0x6b0 ∗ SessionStructureOwn m.Block (spF + 0xaa0#64) .full sd ∗
   ptsToUninit (spF + 0xbf8#64) 0x88
-
-theorem reaches_finish_ex {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {Q : MachineRegs → Prop} {R : MachineRegs → SepProp}
-    (r : MachineRegs) (hq : Q r) (h : P ⊢ R r) :
-    Reaches onExit pc P (fun pc' => ⌜pc' = pc⌝ ∗ ∃ₛ r', ⌜Q r'⌝ ∗ R r') :=
-  Reaches.mono_pre (Entails.trans (pure_sepConj_intro_left hq h) (sepExists_intro (fun r' => ⌜Q r'⌝ ∗ R r') r)) (Reaches.refl onExit pc _)
 
 @[local simp] theorem readSlice8_leBytes32_pair (x y : BitVec 32) :
     AtomSep.Pure.readSlice (leBytes32 x ++ leBytes32 y) 0 8 = leBytes32 x ++ leBytes32 y := by
@@ -296,51 +234,11 @@ theorem ptsToU32_regIds_eq (p : BitVec 64) (sd : ProtoSessionData) :
     (ptsToU32 p .full sd.remoteRegistrationId ∗ ptsToU32 (p + 4#64) .full sd.localRegistrationId) =
       ptsToU64 p .full (regIdWord sd) := by
   dsimp only [regIdWord]
-  rw [← ptsToU32_pair_u64 p _, zext32_or_shift32_lo, zext32_or_shift32_hi]
-
-instance (priority := 90) stripMdpSub_disc64 {ctx : SepProp} {p : BitVec 64} {v : BitVec 64} :
-    StripMdpSub ctx (ptsToU64 p .discarded v) emp := ⟨by sep_cancel⟩
-instance (priority := 90) stripMdpSub_discPts {ctx : SepProp} {p : BitVec 64} {bs : List (BitVec 8)} :
-    StripMdpSub ctx (ptsTo p .discarded bs) emp := ⟨by sep_cancel⟩
-
-theorem reaches_with_maxLogSub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (subAtom : CodeAtom) (startOff : Nat)
-    {ctx P R : SepProp} [SepPersistent ctx] {pc : BitVec 64} {post : BitVec 64 → SepProp}
-    (hlog : ctx ⊢ MaxLogOffCtx pl) (hperm : P ⊢ ctx ∗ R := by sep_frame; exact Entails.rfl)
-    (hk : Reaches onExit pc (ctx ∗
-      ptsToU64 ((shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff).symAddr
-        "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER") .discarded 0#64 ∗ R) post) :
-    Reaches onExit pc P post :=
-  Reaches.mono_pre hperm (reaches_pers_extract hlog hk)
+  rw [ptsToU32_pair_u64 p _, zext32_or_shift32_lo, zext32_or_shift32_hi]
 
 theorem uninit_merge (addr : BitVec 64) (m n mn : Nat) (hmn : m + n = mn := by omega) (h : mn ≤ 2 ^ 64 := by omega) :
     (ptsToUninit addr m ∗ ptsToUninit (addr + BitVec.ofNat 64 m) n) = ptsToUninit addr mn := by
   subst hmn; exact (ptsToUninit_add h).symm
-
-theorem reaches_forget_at {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
-    {bs : List (BitVec 8)} (p : BitVec 64) (n : Nat) {post : BitVec 64 → SepProp}
-    (hk : Reaches onExit pc (ptsToUninit p n ∗ R) post)
-    (hperm : P ⊢ ptsTo p .full bs ∗ R := by
-      try dsimp only [ptsToU8, ptsToU32, ptsToU64, ptsToU128]
-      sep_frame; exact Entails.rfl)
-    (hlen : bs.length = n := by first | rfl | simp) : Reaches onExit pc P post :=
-  reaches_forget_ptsTo p n hperm hlen hk
-
-theorem reaches_merge_at {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
-    (p : BitVec 64) (m n : Nat) {post : BitVec 64 → SepProp}
-    (hk : Reaches onExit pc (ptsToUninit p (m + n) ∗ R) post) (h : m + n ≤ 2 ^ 64 := by omega)
-    (hperm : P ⊢ (ptsToUninit p m ∗ ptsToUninit (p + BitVec.ofNat 64 m) n) ∗ R := by
-      try simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      sep_frame; exact Entails.rfl) : Reaches onExit pc P post :=
-  HandshakeClone0.reaches_merge_uninit p m n h hperm hk
-
-theorem reaches_exit_sub {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (ctx : SepProp)
-    {P Q : SepProp} {post : BitVec 64 → SepProp} {pcSub : BitVec 64} (targetOff : BitVec 64)
-    [hd : HasCtx ctx P] [hs : StripMdpSub ctx P Q]
-    (hk : Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + targetOff) (ctx ∗ Q) post)
-    (hpc : pcSub = pl.atomAddr messageDecryptPrekeyClosureAtom.id + targetOff := by
-      rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; first | rfl | (congr 1; decide)) :
-    Reaches onExit pcSub P post := exit_mdpSub (pl := pl) ctx targetOff hpc hk
 
 @[expose] def Words96At (p : BitVec 64) (bs : List (BitVec 8)) : SepProp :=
   ptsToU128 p .full (word128OfBytesLE bs 0) ∗ ptsToU128 (p + 0x10#64) .full (word128OfBytesLE (bs.drop 0x10) 0) ∗

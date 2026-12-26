@@ -49,7 +49,7 @@ open CryptoVerification.SignalSession (realCrypto realPqxdhPrims)
 open Symbolic.Swarm.SHARED.HookAuth (hmacFnOfSha)
 open Symbolic.Swarm.SHARED.SpqrBytes
   (spqrRecvB spqrRecvKeyB spqrRecvStateB spqrSendB spqrSendKeyB spqrSendMsgB spqrSendStateB)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard (sha256CompressFast)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard (hmacPureFast hmacPureFast_eq sha256CompressFast)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak
   (arrayGetDFast arrayGetDFast_eq arrayMapFast arrayMapFast_eq arrayOfFnFast arrayOfFnFast_eq
    forceListBV8 forceListBV8_eq leBytesFast leBytesFast_length sha3_512Fast sha3_512Fast_eq
@@ -275,7 +275,7 @@ theorem mlkemFastHybrid_eq : mlkemFastHybrid = mlkem768Incremental := by
 
 @[expose] noncomputable def spqrSendHybrid (st coins : HwBytes) :
     Option (HwBytes × HwBytes × HwBytes) :=
-  match spqrSendB sha256CompressFast mlkemFastHybrid (hmacFnOfSha sha256CompressFast) st coins with
+  match spqrSendB sha256CompressFast mlkemFastHybrid (fun k d => some (hmacPureFast k d)) st coins with
   | some (st', k, m) => some (st', forceListBV8 k id, m)
   | none => none
 
@@ -296,7 +296,7 @@ theorem mlkemFastHybrid_eq : mlkemFastHybrid = mlkem768Incremental := by
 
 @[expose] noncomputable def spqrRecvHybrid (st msg : HwBytes) :
     Option (HwBytes × Option HwBytes) :=
-  match spqrRecvB sha256CompressFast mlkemFastHybrid (hmacFnOfSha sha256CompressFast) st msg with
+  match spqrRecvB sha256CompressFast mlkemFastHybrid (fun k d => some (hmacPureFast k d)) st msg with
   | some (st', some k) => some (st', some (forceListBV8 k id))
   | some (st', none) => some (st', none)
   | none => none
@@ -333,7 +333,9 @@ theorem spqrSendHybrid_eq_real (st coins : HwBytes) :
     spqrSendHybrid st coins =
       spqrSendB realCrypto.F realPqxdhPrims.K (hmacFnOfSha realCrypto.F) st coins :=
   (forceSendOut_eq _).trans <| by
-    rw [mlkemFastHybrid_eq, sha256CompressFast_eq_spqr]
+    have hhmac : (fun k d => some (hmacPureFast k d)) = hmacFnOfSha realCrypto.F := by
+      funext k m; exact congrArg some (hmacPureFast_eq k m)
+    rw [mlkemFastHybrid_eq, sha256CompressFast_eq_spqr, hhmac]
     rfl
 
 theorem spqrSendStateHybrid_eq_real (st coins : HwBytes) :
@@ -358,7 +360,9 @@ theorem spqrRecvHybrid_eq_real (st msg : HwBytes) :
     spqrRecvHybrid st msg =
       spqrRecvB realCrypto.F realPqxdhPrims.K (hmacFnOfSha realCrypto.F) st msg :=
   (forceRecvOut_eq _).trans <| by
-    rw [mlkemFastHybrid_eq, sha256CompressFast_eq_spqr]
+    have hhmac : (fun k d => some (hmacPureFast k d)) = hmacFnOfSha realCrypto.F := by
+      funext k m; exact congrArg some (hmacPureFast_eq k m)
+    rw [mlkemFastHybrid_eq, sha256CompressFast_eq_spqr, hhmac]
     rfl
 
 theorem spqrRecvStateHybrid_eq_real (st msg : HwBytes) :

@@ -495,7 +495,8 @@ end DslProgram
     QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) Bytes)
       (StateT
         ((LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt)) × KemFailTrackState P.C.F)
-        (AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)))
+        (AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))) where
+  toFun
   | .inl n => StateT.lift
     (query (spec := unifSpec + specDF (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (.inl n))
@@ -597,13 +598,7 @@ private theorem mem_support_semSendHook_deliverForge {PQ PQC Pt : Type} [Decidab
           rq ∈ support (liftM mx :
             AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt) PQC) := by
         intro mx hmx; change rq ∈ support (liftComp mx _)
-        induction mx using OracleComp.inductionOn with
-        | pure a => simp only [support_pure, Set.mem_singleton_iff] at hmx; subst hmx; simp
-        | query_bind t k ih =>
-          rw [mem_support_bind_iff] at hmx; obtain ⟨u, _, hk⟩ := hmx
-          simp only [liftComp_bind, liftComp_query, OracleQuery.cont_query, id_map,
-            OracleQuery.input_query, mem_support_bind_iff]
-          exact ⟨u, OracleComp.mem_support_query _ u, ih u hk⟩
+        exact (OracleComp.mem_support_liftComp_iff mx rq).mpr hmx
       simp only [semDrawSendCoins, deliverForgeSemHook, mem_support_bind_iff, support_pure,
         Set.mem_singleton_iff]
       exact ⟨rq, hlift ($ᵗ PQC) hmem_unif, rfl⟩

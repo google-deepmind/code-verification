@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import math
 import multiprocessing
@@ -26,11 +27,12 @@ import pathlib
 import pty
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import time
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 RE_STR = re.compile(rb'^\{"in":(\d+),"str":\{"pre":(\d+),"str":"([^"\\]*)"\}\}\r?$')
 RE_NUM = re.compile(rb'^\{"in":(\d+),"num":\{"pre":(\d+),"(?:i|num)":(\d+)\}\}\r?$')
@@ -45,8 +47,21 @@ NEEDLES = (
     b'\n{"inductive":',
 )
 
+RE_INCLUDE_LAKE_FILE = re.compile(r'include_lake_file\s+"([^"]+)"')
+WORKSPACE_WALK_SKIP_DIRS = frozenset({".git", "target", "node_modules", "build"})
 STD_PERMITTED_AXIOMS = frozenset({"propext", "Quot.sound", "Classical.choice"})
 DEFAULT_CONFIG_PATHS = ("comparator/computational.json", "comparator/symbolic.json")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+SANDBOX_MASKED_ROOTS = frozenset({"/", "/home", "/root", "/run", "/run/user", "/var", "/tmp", "/dev", "/proc"})
+SANDBOX_TMPFS_MASKED_PREFIXES = ("/home", "/root", "/var", "/run")
+SANDBOX_RO_ENV_DIRS = (
+    "LIBSIGNAL_SRC",
+    "ARM64_UPSTREAM_CACHE",
+    "RUSTUP_HOME",
+    "CARGO_HOME",
+    "LLVM_LIBUNWIND_DIR",
+    "BV_SMT",
+)
 
 
 def _load_json_file(path: pathlib.Path) -> dict[str, Any]:
@@ -274,22 +289,40 @@ def monitor_rss(root_pid: int, out_file: pathlib.Path, interval_s: float = 1.0) 
         pass
 
 
-def run_lake_comparator(sid: str, cfg: str, chal: str, sol: str) -> int:
+def run_lake_comparator(
+    sid: str,
+    cfg: str,
+    chal: str,
+    sol: str,
+    *,
+    cwd: pathlib.Path | None = None,
+) -> int:
     t0 = time.monotonic()
+    cfg_arg = os.path.abspath(cfg) if cwd is not None else cfg
+    chal_arg = os.path.abspath(chal) if cwd is not None else chal
+    sol_arg = os.path.abspath(sol) if cwd is not None else sol
+    popen_kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": None,
+        "stderr": None,
+        "close_fds": True,
+    }
+    if cwd is not None:
+        cwd.mkdir(parents=True, exist_ok=True)
+        popen_kwargs["cwd"] = str(cwd)
     mfd, sfd = pty.openpty()
     try:
+        popen_kwargs["stdout"] = sfd
+        popen_kwargs["stderr"] = sfd
         proc = subprocess.Popen(
             [
                 "lake",
                 "comparator",
-                f"--config={cfg}",
-                f"--challenge-from-export={chal}",
-                f"--solution-from-export={sol}",
+                f"--config={cfg_arg}",
+                f"--challenge-from-export={chal_arg}",
+                f"--solution-from-export={sol_arg}",
             ],
-            stdin=subprocess.DEVNULL,
-            stdout=sfd,
-            stderr=sfd,
-            close_fds=True,
+            **popen_kwargs,
         )
     except BaseException:
         os.close(mfd)
@@ -546,6 +579,7 @@ def summarize_run(
     chunk_bytes: int | None = None,
     mp_start_method: str | None = None,
     max_workers: int | None = None,
+    solution_build_sandbox: str | None = None,
 ) -> tuple[str, bool]:
     """Collect per-shard telemetry, scan exported NDJSONs, write `timing_summary.json`.
 
@@ -795,21 +829,20 @@ def summarize_run(
                         }
                     )
 
+    timing_payload: dict[str, Any] = {
+        "sandbox_mode": sandbox_mode,
+        "external_kernel_mode": plan["external_kernel_mode"],
+        "prescreen_wall_s": prescreen_wall_s,
+        "official_wall_s": official_wall_s,
+        "total_wall_s": total_wall_s,
+        "shards": shard_metrics,
+        "module_overlaps": plan.get("overlaps", []),
+        "exported_decl_overlaps": decl_overlap,
+    }
+    if solution_build_sandbox is not None:
+        timing_payload["solution_build_sandbox"] = solution_build_sandbox
     (log_dir / "timing_summary.json").write_text(
-        json.dumps(
-            {
-                "sandbox_mode": sandbox_mode,
-                "external_kernel_mode": plan["external_kernel_mode"],
-                "prescreen_wall_s": prescreen_wall_s,
-                "official_wall_s": official_wall_s,
-                "total_wall_s": total_wall_s,
-                "shards": shard_metrics,
-                "module_overlaps": plan.get("overlaps", []),
-                "exported_decl_overlaps": decl_overlap,
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps(timing_payload, indent=2) + "\n",
         encoding="utf-8",
     )
     if decl_overlap:
@@ -885,6 +918,651 @@ def verify_coverage(
 
 
 # ---------------------------------------------------------------------------
+# Challenge & comparator artifact SHA-256 integrity checks
+# ---------------------------------------------------------------------------
+
+
+def sha256_file(path: pathlib.Path, *, reject_symlinks: bool = False) -> str:
+    """Compute lowercase hex SHA-256 of a regular file, failing closed on errors."""
+    if reject_symlinks and path.is_symlink():
+        raise SystemExit(f"::error::refusing symlink for integrity-checked file: {path}")
+    if not path.is_file():
+        raise SystemExit(f"::error::integrity-checked file missing or not a regular file: {path}")
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _parse_hash_spec(spec: str) -> tuple[str, pathlib.Path]:
+    expected, sep, path_str = spec.partition("=")
+    if not sep or not path_str or not SHA256_HEX_RE.fullmatch(expected):
+        raise SystemExit(
+            f"::error::invalid checksum specification {spec!r} (expected '<64-hex-sha256>=<path>')"
+        )
+    return expected, pathlib.Path(path_str)
+
+
+def verify_file_hashes(
+    entries: Sequence[tuple[str, pathlib.Path]],
+    *,
+    reject_symlinks: bool = False,
+    label: str = "file",
+) -> None:
+    """Verify SHA-256 checksums for all `(expected_sha256, path)` pairs, failing closed."""
+    if not entries:
+        raise SystemExit(f"::error::no {label} checksum entries provided to verify")
+    for expected, path in entries:
+        if not SHA256_HEX_RE.fullmatch(expected):
+            raise SystemExit(f"::error::invalid expected SHA-256 digest {expected!r} for {path}")
+        actual = sha256_file(path, reject_symlinks=reject_symlinks)
+        if actual != expected:
+            raise SystemExit(
+                f"::error::{label} SHA-256 mismatch for {path}: expected {expected}, got {actual}"
+            )
+
+
+def _parse_challenge_link_spec(spec: str) -> tuple[str, str, str]:
+    parts = spec.split(":")
+    if len(parts) != 3 or not parts[0] or not parts[1] or not SHA256_HEX_RE.fullmatch(parts[2]):
+        raise SystemExit(
+            f"::error::invalid challenge-link specification {spec!r} (expected '<sid>:<cid>:<64-hex-sha256>')"
+        )
+    return parts[0], parts[1], parts[2]
+
+
+def verify_challenge_links(
+    export_dir: pathlib.Path,
+    shard_links: Sequence[tuple[str, str, str]],
+) -> None:
+    """Verify every `<sid>.challenge.ndjson` resolves to its pre-exported `challenge.<cid>.ndjson`
+    regular file and matches the expected in-memory SHA-256 digest."""
+    if not shard_links:
+        raise SystemExit("::error::no shard challenge links provided to verify")
+    verified_cids: dict[str, str] = {}
+    for sid, cid, expected in shard_links:
+        if not SHA256_HEX_RE.fullmatch(expected):
+            raise SystemExit(
+                f"::error::invalid expected SHA-256 digest {expected!r} for shard {sid} challenge {cid}"
+            )
+        target = export_dir / f"challenge.{cid}.ndjson"
+        if cid in verified_cids:
+            if verified_cids[cid] != expected:
+                raise SystemExit(
+                    f"::error::inconsistent expected SHA-256 for challenge {cid}: "
+                    f"{verified_cids[cid]} vs {expected}"
+                )
+        else:
+            actual = sha256_file(target, reject_symlinks=True)
+            if actual != expected:
+                raise SystemExit(
+                    f"::error::challenge stream SHA-256 mismatch for {target}: "
+                    f"expected {expected}, got {actual}"
+                )
+            verified_cids[cid] = expected
+
+        link_path = export_dir / f"{sid}.challenge.ndjson"
+        if not link_path.exists():
+            raise SystemExit(f"::error::missing shard challenge link {link_path}")
+        if os.path.realpath(link_path) != os.path.realpath(target):
+            raise SystemExit(
+                f"::error::shard challenge link {link_path} resolved to {os.path.realpath(link_path)!r}, "
+                f"expected {os.path.realpath(target)!r}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Sandboxed solution `lake build` inside `bwrap`
+# ---------------------------------------------------------------------------
+
+
+def _is_within(child: pathlib.Path, parent: pathlib.Path) -> bool:
+    return child == parent or parent in child.parents
+
+
+def _is_masked_root(path: pathlib.Path) -> bool:
+    return str(path) in SANDBOX_MASKED_ROOTS
+
+
+def discover_workspace_lake_files(
+    repo_root: pathlib.Path,
+) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Discover all workspace & dependency Lake config files and `.lake/config` directories
+    inside `repo_root` so the solution build sandbox can mount them read-only and `run.sh`
+    can SHA-256-pin every `lakefile.{lean,toml}`, manifest, toolchain, and `include_lake_file`."""
+    repo_real = pathlib.Path(os.path.realpath(repo_root))
+    pkg_dirs: set[pathlib.Path] = {repo_real}
+
+    def add_pkg_dir(candidate: pathlib.Path) -> None:
+        if not candidate.is_dir():
+            return
+        cand_real = pathlib.Path(os.path.realpath(candidate))
+        if _is_within(cand_real, repo_real):
+            pkg_dirs.add(cand_real)
+
+    # 1. Manifest-declared path and git packages.
+    manifest_path = repo_real / "lake-manifest.json"
+    packages_dir = repo_real / ".lake" / "packages"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+        if isinstance(manifest, dict):
+            raw_pdir = manifest.get("packagesDir")
+            if isinstance(raw_pdir, str) and raw_pdir:
+                packages_dir = repo_real / raw_pdir
+            for pkg in manifest.get("packages") or ():
+                if not isinstance(pkg, dict):
+                    continue
+                ptype = pkg.get("type")
+                if ptype == "path" and isinstance(pkg.get("dir"), str):
+                    add_pkg_dir(repo_real / pkg["dir"])
+                elif ptype == "git" and isinstance(pkg.get("name"), str):
+                    base = packages_dir / pkg["name"]
+                    add_pkg_dir(base)
+                    sub_dir = pkg.get("subDir")
+                    if isinstance(sub_dir, str) and sub_dir:
+                        add_pkg_dir(base / sub_dir)
+
+    # 2. Any directories under `.lake/packages/`.
+    if packages_dir.is_dir():
+        try:
+            for entry in packages_dir.iterdir():
+                if entry.is_dir():
+                    add_pkg_dir(entry)
+        except OSError:
+            pass
+
+    # 3. Fast bounded walk of `repo_real` (max depth 4, skipping `.lake`, `.git`, `target`, `build`)
+    #    to catch any nested or un-manifested path dependencies.
+    max_depth = 4
+    root_depth = len(repo_real.parts)
+    for dirpath, dirnames, filenames in os.walk(repo_real):
+        cur = pathlib.Path(dirpath)
+        depth = len(cur.parts) - root_depth
+        if "lakefile.lean" in filenames or "lakefile.toml" in filenames:
+            add_pkg_dir(cur)
+        if depth >= max_depth:
+            dirnames[:] = []
+            continue
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in WORKSPACE_WALK_SKIP_DIRS and d != ".lake"
+        ]
+
+    ro_files: set[pathlib.Path] = set()
+    ro_dirs: set[pathlib.Path] = set()
+    lean_files_to_scan: list[pathlib.Path] = []
+    scanned_lean: set[pathlib.Path] = set()
+
+    for pdir in sorted(pkg_dirs):
+        for fname in ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain"):
+            fp = pdir / fname
+            if fp.is_file():
+                fp_real = pathlib.Path(os.path.realpath(fp))
+                if _is_within(fp_real, repo_real):
+                    ro_files.add(fp_real)
+                    if fname == "lakefile.lean":
+                        lean_files_to_scan.append(fp_real)
+        cfg_dir = pdir / ".lake" / "config"
+        if cfg_dir.is_dir():
+            cfg_real = pathlib.Path(os.path.realpath(cfg_dir))
+            if _is_within(cfg_real, repo_real):
+                ro_dirs.add(cfg_real)
+
+    # Transitively collect `include_lake_file "..."` targets referenced by any `lakefile.lean`.
+    while lean_files_to_scan:
+        cur_lf = lean_files_to_scan.pop()
+        if cur_lf in scanned_lean:
+            continue
+        scanned_lean.add(cur_lf)
+        try:
+            text = cur_lf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in RE_INCLUDE_LAKE_FILE.finditer(text):
+            inc = cur_lf.parent / m.group(1)
+            if inc.is_file():
+                inc_real = pathlib.Path(os.path.realpath(inc))
+                if _is_within(inc_real, repo_real) and inc_real not in ro_files:
+                    ro_files.add(inc_real)
+                    lean_files_to_scan.append(inc_real)
+
+    return sorted(ro_files), sorted(ro_dirs)
+
+
+def _bwrap_supports_tmp_overlay(bwrap_bin: str, src_dir: pathlib.Path) -> bool:
+    """Return True iff `bwrap_bin` supports copy-on-write `--overlay-src` + `--tmp-overlay`
+    against `src_dir` in this environment."""
+    try:
+        probe = subprocess.run(
+            [
+                bwrap_bin,
+                "--ro-bind", "/", "/",
+                "--tmpfs", "/tmp",
+                "--dev", "/dev",
+                "--proc", "/proc",
+                "--overlay-src", str(src_dir),
+                "--tmp-overlay", "/tmp/overlay-probe",
+                "--unshare-all",
+                "--", "/usr/bin/true",
+            ],
+            env={},
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return False
+    return probe.returncode == 0
+
+
+def _prepare_isolated_lake_cache(host_cache: pathlib.Path, isolated_cache: pathlib.Path) -> None:
+    """Populate a disposable copy of `host_cache` (using `cp -a --reflink=auto` when available)
+    so Lake can unpack `.ltar` archives and write new artifacts without mutating `host_cache`."""
+    if isolated_cache.exists():
+        shutil.rmtree(isolated_cache)
+    if not host_cache.is_dir():
+        isolated_cache.mkdir(parents=True, exist_ok=True)
+        return
+    isolated_cache.parent.mkdir(parents=True, exist_ok=True)
+    cp_bin = shutil.which("cp")
+    copied = False
+    if cp_bin:
+        res = subprocess.run(
+            [cp_bin, "-a", "--reflink=auto", str(host_cache), str(isolated_cache)],
+            capture_output=True,
+            check=False,
+        )
+        copied = res.returncode == 0
+    if not copied:
+        if isolated_cache.exists():
+            shutil.rmtree(isolated_cache)
+        shutil.copytree(host_cache, isolated_cache, symlinks=True)
+    # Ensure copied files are user-writable so Lake can manage `.ltar` artifacts and cleanup succeeds.
+    for dirpath, _dirnames, filenames in os.walk(isolated_cache):
+        try:
+            st_d = os.stat(dirpath)
+            if not (st_d.st_mode & 0o200):
+                os.chmod(dirpath, st_d.st_mode | 0o200)
+        except OSError:
+            pass
+        for fn in filenames:
+            fp = os.path.join(dirpath, fn)
+            if os.path.islink(fp):
+                continue
+            try:
+                st_f = os.stat(fp)
+                if not (st_f.st_mode & 0o200):
+                    os.chmod(fp, st_f.st_mode | 0o200)
+            except OSError:
+                pass
+
+
+def build_solution_sandbox_cmd(
+    *,
+    bwrap_bin: str,
+    repo_root: pathlib.Path,
+    lean_prefix: pathlib.Path,
+    log_dir: pathlib.Path,
+    export_dir: pathlib.Path,
+    work_dir: pathlib.Path,
+    build_env: Mapping[str, str],
+    targets: Sequence[str],
+    cfg_paths: Sequence[str] = (),
+    tool_paths: Sequence[str] = (),
+    ro_extra_paths: Sequence[str] = (),
+    lake_bin: str | None = None,
+    solution_cache_dir: pathlib.Path | None = None,
+    lake_cache_mode: str = "copy",
+) -> list[str]:
+    """Build a `bwrap` command line to run solution `lake build` with read-only overlays on
+    `comparator/`, `challenge/`, comparator tools, all workspace & dependency Lake config files
+    and `.lake/config` directories, pre-built `ComparatorChallenge` artifacts, and isolated host
+    `LAKE_CACHE_DIR` (`--tmp-overlay` CoW or read-only host cache + disposable isolated copy),
+    plus `--tmpfs` masking over `log_dir` / `export_dir` / `work_dir`."""
+    if not targets:
+        raise SystemExit("::error::no solution build targets specified")
+    if lake_cache_mode not in ("tmp-overlay", "copy"):
+        raise SystemExit(f"::error::unsupported lake_cache_mode {lake_cache_mode!r}")
+
+    repo_real = pathlib.Path(os.path.realpath(repo_root))
+    lean_real = pathlib.Path(os.path.realpath(lean_prefix))
+    log_real = pathlib.Path(os.path.realpath(log_dir))
+    export_real = pathlib.Path(os.path.realpath(export_dir))
+    work_real = pathlib.Path(os.path.realpath(work_dir))
+
+    cmd: list[str] = [
+        bwrap_bin,
+        "--ro-bind", "/", "/",
+        "--tmpfs", "/home",
+        "--tmpfs", "/root",
+        "--tmpfs", "/run/user",
+        "--tmpfs", "/tmp",
+        "--dir", "/tmp/home",
+        "--dev", "/dev",
+        "--proc", "/proc",
+        "--clearenv",
+        "--tmpfs", "/run",
+        "--tmpfs", "/var",
+    ]
+
+    # Writable solution workspace.
+    cmd.extend(["--bind", str(repo_real), str(repo_real)])
+
+    # Host `LAKE_CACHE_DIR` is NEVER mounted read-write in the solution sandbox (prevents
+    # cross-run cache poisoning of `ComparatorChallenge`/spec artifacts).
+    # - `tmp-overlay`: kernel copy-on-write overlay (`--overlay-src` + `--tmp-overlay`) so reads
+    #   hit `host_lake_cache_real` zero-copy while all writes go into ephemeral tmpfs.
+    # - `copy`: host cache is overlaid read-only (if in-repo) or omitted, and sandbox
+    #   `LAKE_CACHE_DIR` points to a disposable isolated copy wiped immediately after exit.
+    host_lake_cache_real: pathlib.Path | None = None
+    effective_solution_cache: pathlib.Path | None = None
+    use_tmp_overlay = False
+    raw_cache = build_env.get("LAKE_CACHE_DIR", "").strip()
+    if raw_cache:
+        cache_path = pathlib.Path(raw_cache)
+        if cache_path.is_dir():
+            cand = pathlib.Path(os.path.realpath(cache_path))
+            if (
+                not _is_masked_root(cand)
+                and not _is_within(repo_real, cand)
+                and not _is_within(cand, log_real)
+                and not _is_within(cand, export_real)
+                and not _is_within(cand, work_real)
+            ):
+                host_lake_cache_real = cand
+        if lake_cache_mode == "tmp-overlay" and host_lake_cache_real is not None:
+            use_tmp_overlay = True
+            effective_solution_cache = host_lake_cache_real
+        else:
+            effective_solution_cache = (
+                pathlib.Path(os.path.realpath(solution_cache_dir))
+                if solution_cache_dir is not None
+                else (repo_real / ".lake" / "comparator-solution-cache")
+            )
+
+    # Read-only toolchain & external read-only inputs that may live under tmpfs-masked roots.
+    seen_ro: set[str] = set()
+
+    def add_ro_external(path: pathlib.Path) -> None:
+        if not path.is_absolute():
+            return
+        s = str(path)
+        if not s or s in seen_ro or _is_masked_root(path) or not path.exists():
+            return
+        path_real = pathlib.Path(os.path.realpath(path))
+        if (
+            _is_masked_root(path_real)
+            or _is_within(path, repo_real)
+            or _is_within(repo_real, path)
+            or _is_within(path_real, repo_real)
+            or _is_within(repo_real, path_real)
+            or _is_within(path, log_real)
+            or _is_within(path_real, log_real)
+            or _is_within(path, export_real)
+            or _is_within(path_real, export_real)
+            or _is_within(path, work_real)
+            or _is_within(path_real, work_real)
+            or (
+                host_lake_cache_real is not None
+                and (
+                    _is_within(path, host_lake_cache_real)
+                    or _is_within(host_lake_cache_real, path)
+                    or _is_within(path_real, host_lake_cache_real)
+                    or _is_within(host_lake_cache_real, path_real)
+                )
+            )
+            or (
+                effective_solution_cache is not None
+                and (
+                    _is_within(path, effective_solution_cache)
+                    or _is_within(effective_solution_cache, path)
+                    or _is_within(path_real, effective_solution_cache)
+                    or _is_within(effective_solution_cache, path_real)
+                )
+            )
+        ):
+            return
+        seen_ro.add(s)
+        cmd.extend(["--ro-bind", s, s])
+
+    add_ro_external(lean_real)
+    lean_raw = pathlib.Path(lean_prefix)
+    if str(lean_raw) != str(lean_real):
+        add_ro_external(lean_raw)
+
+    resolved_lake_bin = lake_bin or str(lean_real / "bin" / "lake")
+    lake_bin_real = pathlib.Path(os.path.realpath(resolved_lake_bin))
+    add_ro_external(lake_bin_real)
+    if str(pathlib.Path(resolved_lake_bin)) != str(lake_bin_real):
+        add_ro_external(pathlib.Path(resolved_lake_bin))
+
+    for var in SANDBOX_RO_ENV_DIRS:
+        val = build_env.get(var, "").strip()
+        if not val:
+            continue
+        vp = pathlib.Path(val)
+        if vp.exists():
+            add_ro_external(vp)
+            add_ro_external(pathlib.Path(os.path.realpath(vp)))
+
+    zig_val = build_env.get("ZIG", "").strip()
+    if zig_val:
+        zp = pathlib.Path(zig_val)
+        if zp.exists():
+            for cand_dir in (zp.parent, pathlib.Path(os.path.realpath(zp)).parent):
+                if str(cand_dir) not in ("/usr/bin", "/bin", "/usr/local/bin"):
+                    add_ro_external(cand_dir)
+
+    for entry in build_env.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        ep = pathlib.Path(entry)
+        if not ep.is_dir():
+            continue
+        if any(_is_within(ep, pathlib.Path(pfx)) for pfx in SANDBOX_TMPFS_MASKED_PREFIXES):
+            add_ro_external(ep)
+            ep_real = pathlib.Path(os.path.realpath(ep))
+            if ep_real != ep:
+                add_ro_external(ep_real)
+
+    # Read-only toolchain symlinks staged under `.lake/comparator-home/.local/opt/` (e.g.
+    # `llvm-22.1.8`, `aarch64-musl-sysroot-22.1.8`, `zig-*`).
+    comp_opt_dir = repo_real / ".lake" / "comparator-home" / ".local" / "opt"
+    if comp_opt_dir.is_dir():
+        try:
+            for entry in sorted(comp_opt_dir.iterdir()):
+                if entry.exists():
+                    add_ro_external(pathlib.Path(os.path.realpath(entry)))
+        except OSError:
+            pass
+
+    # Security overlays (applied LAST so they always take precedence over writable `--bind`s).
+    seen_overlay: set[str] = set()
+
+    def add_ro_overlay(path: pathlib.Path) -> None:
+        s = str(path)
+        if not s or s in seen_overlay or _is_masked_root(path) or not path.exists():
+            return
+        seen_overlay.add(s)
+        cmd.extend(["--ro-bind", s, s])
+
+    # 1. Comparator scripts/configs/challenges and optional top-level `challenge/` directory.
+    add_ro_overlay(repo_real / "comparator")
+    add_ro_overlay(repo_real / "challenge")
+
+    # 2. All workspace & dependency Lake configs, manifests, toolchains, `include_lake_file`
+    #    targets, and `.lake/config/` directories (prevents lakefile / config trojanization).
+    lake_ro_files, lake_ro_dirs = discover_workspace_lake_files(repo_real)
+    for fp in lake_ro_files:
+        add_ro_overlay(fp)
+    for dp in lake_ro_dirs:
+        add_ro_overlay(dp)
+
+    # 2b. Isolate host `LAKE_CACHE_DIR`: either CoW `--tmp-overlay` (zero-copy reads, ephemeral
+    #     writes) or read-only overlay if inside `repo_root` (in `copy` mode, external host cache
+    #     is not mounted at all and the sandbox uses the disposable isolated copy).
+    if host_lake_cache_real is not None:
+        if use_tmp_overlay:
+            cmd.extend(["--overlay-src", str(host_lake_cache_real), "--tmp-overlay", str(host_lake_cache_real)])
+        elif _is_within(host_lake_cache_real, repo_real):
+            add_ro_overlay(host_lake_cache_real)
+
+    # 3. Comparator tool installations and staged read-only toolchains inside the workspace.
+    add_ro_overlay(repo_real / ".lake" / "comparator-tools")
+    add_ro_overlay(repo_real / ".lake" / "comparator-home" / ".local" / "opt")
+    for tp in tool_paths:
+        if not tp:
+            continue
+        tp_real = pathlib.Path(os.path.realpath(tp))
+        if not tp_real.exists():
+            continue
+        if _is_within(tp_real, repo_real):
+            add_ro_overlay(tp_real)
+
+    # 4. Any explicit config files living inside `repo_root` outside `comparator/` and `challenge/`.
+    for cp in cfg_paths:
+        if not cp:
+            continue
+        cp_real = pathlib.Path(os.path.realpath(cp))
+        if not cp_real.exists():
+            continue
+        if (
+            _is_within(cp_real, repo_real)
+            and not _is_within(cp_real, repo_real / "comparator")
+            and not _is_within(cp_real, repo_real / "challenge")
+        ):
+            add_ro_overlay(cp_real)
+
+    # 5. Pre-built `ComparatorChallenge` `.olean` artifacts (unless a solution target builds them).
+    builds_challenge = any(
+        t == "ComparatorChallenge" or t.startswith("ComparatorChallenge.") for t in targets
+    )
+    if not builds_challenge:
+        lean_lib_dir = repo_real / ".lake" / "build" / "lib" / "lean"
+        if lean_lib_dir.is_dir():
+            add_ro_overlay(lean_lib_dir / "ComparatorChallenge")
+            for child in sorted(lean_lib_dir.glob("ComparatorChallenge.*")):
+                add_ro_overlay(child)
+
+    for extra in ro_extra_paths:
+        if extra:
+            add_ro_overlay(pathlib.Path(os.path.realpath(extra)))
+
+    # 6. Mask `log_dir` (holding pre-exported `challenge.*.ndjson` and `work_dir`) behind an empty
+    #    in-memory tmpfs. If `log_dir` somehow encloses `repo_root` or `lean_prefix`, fall back to
+    #    masking `export_dir` and `work_dir` individually.
+    if (
+        not _is_masked_root(log_real)
+        and not _is_within(repo_real, log_real)
+        and not _is_within(lean_real, log_real)
+    ):
+        cmd.extend(["--tmpfs", str(log_real)])
+    else:
+        for d in (export_real, work_real):
+            if (
+                not _is_masked_root(d)
+                and not _is_within(repo_real, d)
+                and not _is_within(lean_real, d)
+            ):
+                cmd.extend(["--tmpfs", str(d)])
+
+    # Sandbox environment variables (`TMPDIR` is always redirected to sandbox-local `/tmp`).
+    for k, v in sorted(build_env.items()):
+        if k == "TMPDIR":
+            continue
+        if k == "LAKE_CACHE_DIR" and effective_solution_cache is not None:
+            cmd.extend(["--setenv", "LAKE_CACHE_DIR", str(effective_solution_cache)])
+        else:
+            cmd.extend(["--setenv", k, v])
+    cmd.extend(["--setenv", "TMPDIR", "/tmp"])
+
+    cmd.extend(
+        [
+            "--unshare-all",
+            "--die-with-parent",
+            "--new-session",
+            "--chdir",
+            str(repo_real),
+            "--",
+            resolved_lake_bin,
+            "build",
+            "--no-ansi",
+            *targets,
+        ]
+    )
+    return cmd
+
+
+def run_solution_build(
+    *,
+    bwrap_bin: str,
+    repo_root: pathlib.Path,
+    lean_prefix: pathlib.Path,
+    log_dir: pathlib.Path,
+    export_dir: pathlib.Path,
+    work_dir: pathlib.Path,
+    build_env: Mapping[str, str],
+    targets: Sequence[str],
+    cfg_paths: Sequence[str] = (),
+    tool_paths: Sequence[str] = (),
+    ro_extra_paths: Sequence[str] = (),
+    lake_bin: str | None = None,
+    lake_cache_mode: str | None = None,
+) -> int:
+    """Execute the sandboxed solution `lake build` with a cleared outer environment (`env -i`),
+    using CoW `--tmp-overlay` for `LAKE_CACHE_DIR` when supported by `bwrap` and otherwise a
+    disposable isolated copy (`cp -a --reflink=auto`) wiped immediately after exit."""
+    repo_real = pathlib.Path(os.path.realpath(repo_root))
+    isolated_cache: pathlib.Path | None = None
+    effective_mode = "copy"
+    raw_cache = build_env.get("LAKE_CACHE_DIR", "").strip()
+    if raw_cache:
+        host_cache = (
+            pathlib.Path(os.path.realpath(raw_cache))
+            if pathlib.Path(raw_cache).exists()
+            else pathlib.Path(raw_cache)
+        )
+        if lake_cache_mode is not None:
+            effective_mode = lake_cache_mode
+        elif host_cache.is_dir() and _bwrap_supports_tmp_overlay(bwrap_bin, host_cache):
+            effective_mode = "tmp-overlay"
+        else:
+            effective_mode = "copy"
+        if effective_mode == "copy":
+            isolated_cache = repo_real / ".lake" / "comparator-solution-cache"
+            _prepare_isolated_lake_cache(host_cache, isolated_cache)
+    try:
+        cmd = build_solution_sandbox_cmd(
+            bwrap_bin=bwrap_bin,
+            repo_root=repo_root,
+            lean_prefix=lean_prefix,
+            log_dir=log_dir,
+            export_dir=export_dir,
+            work_dir=work_dir,
+            build_env=build_env,
+            targets=targets,
+            cfg_paths=cfg_paths,
+            tool_paths=tool_paths,
+            ro_extra_paths=ro_extra_paths,
+            lake_bin=lake_bin,
+            solution_cache_dir=isolated_cache,
+            lake_cache_mode=effective_mode,
+        )
+        proc = subprocess.run(cmd, env={}, check=False)
+        return proc.returncode
+    finally:
+        if isolated_cache is not None and isolated_cache.exists():
+            shutil.rmtree(isolated_cache, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
 # CLI entrypoint
 # ---------------------------------------------------------------------------
 
@@ -932,6 +1610,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_mon.add_argument("out_file")
 
     p_run = sub.add_parser("run-comparator", help="Run lake comparator in a PTY with timestamps")
+    p_run.add_argument("--cwd", default=None, help="Isolated working directory (without lakefile.lean)")
     p_run.add_argument("sid")
     p_run.add_argument("cfg")
     p_run.add_argument("chal")
@@ -956,6 +1635,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Exact NDJSON scan chunk size in bytes (overrides --chunk-mb; for testing)",
     )
+    p_sum.add_argument(
+        "--solution-build-sandbox",
+        default=None,
+        help="Record solution-build sandbox mode in timing_summary.json",
+    )
     p_sum.add_argument("resolved_plan")
     p_sum.add_argument("log_dir")
     p_sum.add_argument("export_dir")
@@ -970,6 +1654,45 @@ def _build_parser() -> argparse.ArgumentParser:
     p_vc.add_argument("work_dir")
     p_vc.add_argument("is_default_headlines")
     p_vc.add_argument("cfg_paths", nargs="*")
+
+    p_sha = sub.add_parser("sha256-file", help="Print lowercase hex SHA-256 digest of a file")
+    p_sha.add_argument("--no-symlinks", action="store_true")
+    p_sha.add_argument("path")
+
+    p_vh = sub.add_parser("verify-hashes", help="Verify '<sha256>=<path>' pairs fail-closed")
+    p_vh.add_argument("--no-symlinks", action="store_true")
+    p_vh.add_argument("--label", default="file")
+    p_vh.add_argument("specs", nargs="+")
+
+    p_vcl = sub.add_parser(
+        "verify-challenge-links",
+        help="Verify shard challenge symlinks and underlying challenge NDJSON SHA-256 digests",
+    )
+    p_vcl.add_argument("export_dir")
+    p_vcl.add_argument("specs", nargs="+")
+
+    p_rsb = sub.add_parser(
+        "run-solution-build",
+        help="Run solution `lake build` inside a hardened bwrap sandbox",
+    )
+    p_rsb.add_argument("--bwrap", required=True)
+    p_rsb.add_argument("--repo-root", required=True)
+    p_rsb.add_argument("--lean-prefix", required=True)
+    p_rsb.add_argument("--log-dir", required=True)
+    p_rsb.add_argument("--export-dir", required=True)
+    p_rsb.add_argument("--work-dir", required=True)
+    p_rsb.add_argument("--lake-bin", default=None)
+    p_rsb.add_argument("--env", action="append", default=[], dest="env_items")
+    p_rsb.add_argument("--cfg", action="append", default=[], dest="cfg_paths")
+    p_rsb.add_argument("--tool", action="append", default=[], dest="tool_paths")
+    p_rsb.add_argument("--ro-extra", action="append", default=[], dest="ro_extra_paths")
+    p_rsb.add_argument("targets", nargs="+")
+
+    p_lwlf = sub.add_parser(
+        "list-workspace-lake-files",
+        help="List all workspace & dependency lakefiles, manifests, toolchains, and included lake files",
+    )
+    p_lwlf.add_argument("repo_root")
 
     return parser
 
@@ -1030,7 +1753,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if cmd == "run-comparator":
-        return run_lake_comparator(args.sid, args.cfg, args.chal, args.sol)
+        return run_lake_comparator(
+            args.sid,
+            args.cfg,
+            args.chal,
+            args.sol,
+            cwd=pathlib.Path(args.cwd) if args.cwd else None,
+        )
 
     if cmd == "summarize":
         summary, ok = summarize_run(
@@ -1045,6 +1774,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             chunk_mb=args.chunk_mb,
             chunk_bytes=args.chunk_bytes,
             mp_start_method=args.mp_start_method,
+            solution_build_sandbox=args.solution_build_sandbox,
         )
         print(summary)
         return 0 if ok else 1
@@ -1061,6 +1791,48 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"({total} theorem(s), external_kernel={ext_mode})."
         )
         print("Your solution is okay!")
+        return 0
+
+    if cmd == "sha256-file":
+        print(sha256_file(pathlib.Path(args.path), reject_symlinks=args.no_symlinks))
+        return 0
+
+    if cmd == "verify-hashes":
+        entries = [_parse_hash_spec(spec) for spec in args.specs]
+        verify_file_hashes(entries, reject_symlinks=args.no_symlinks, label=args.label)
+        return 0
+
+    if cmd == "verify-challenge-links":
+        links = [_parse_challenge_link_spec(spec) for spec in args.specs]
+        verify_challenge_links(pathlib.Path(args.export_dir), links)
+        return 0
+
+    if cmd == "run-solution-build":
+        env_map: dict[str, str] = {}
+        for item in args.env_items:
+            k, sep, v = item.partition("=")
+            if not sep or not k:
+                raise SystemExit(f"::error::invalid --env entry {item!r} (expected KEY=VALUE)")
+            env_map[k] = v
+        return run_solution_build(
+            bwrap_bin=args.bwrap,
+            repo_root=pathlib.Path(args.repo_root),
+            lean_prefix=pathlib.Path(args.lean_prefix),
+            log_dir=pathlib.Path(args.log_dir),
+            export_dir=pathlib.Path(args.export_dir),
+            work_dir=pathlib.Path(args.work_dir),
+            build_env=env_map,
+            targets=args.targets,
+            cfg_paths=args.cfg_paths,
+            tool_paths=args.tool_paths,
+            ro_extra_paths=args.ro_extra_paths,
+            lake_bin=args.lake_bin,
+        )
+
+    if cmd == "list-workspace-lake-files":
+        ro_files, _ = discover_workspace_lake_files(pathlib.Path(args.repo_root))
+        for fp in ro_files:
+            print(fp)
         return 0
 
     raise AssertionError(f"unhandled command: {cmd}")

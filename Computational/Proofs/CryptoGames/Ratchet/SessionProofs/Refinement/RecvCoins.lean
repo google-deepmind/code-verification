@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
 public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.Defs
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Receive-coin independence for the refinement

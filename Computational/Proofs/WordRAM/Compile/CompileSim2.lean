@@ -158,7 +158,8 @@ open Classical in
 /-- Restricted-wire `OptionT` implementation factoring `gd` through `implA I A`. -/
 @[expose] noncomputable def gdA {ι' : Type} {spec' : OracleSpec ι'}
     (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec'))) (A : AnsPred I) :
-    QueryImpl (unifSpec + wireSpecA I A) (OptionT (OracleComp spec'))
+    QueryImpl (unifSpec + wireSpecA I A) (OptionT (OracleComp spec')) where
+  toFun
   | .inl u => gd (.inl u)
   | .inr ⟨g, x⟩ => OptionT.mk (optAttach (A g x) <$> (gd (.inr ⟨g, x⟩)).run)
 
@@ -168,9 +169,9 @@ theorem gdA_comp_implA {ι' : Type} {spec' : OracleSpec ι'}
     (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec'))) (A : AnsPred I)
     (hA : AnswersInOpt gd A) :
     gdA gd A ∘ₛ implA I A = gd := by
-  funext q
+  apply QueryImpl.ext; intro q
   rcases q with u | ⟨g, x⟩
-  · simp [QueryImpl.apply_compose, implA, gdA]
+  · simp [implA, gdA]
   · have hq : simulateQ (gdA gd A) (queryA I A g x) = gdA gd A (.inr ⟨g, x⟩) :=
       simulateQ_spec_query (impl := gdA gd A) (Sum.inr ⟨g, x⟩)
     simp only [QueryImpl.apply_compose, implA]

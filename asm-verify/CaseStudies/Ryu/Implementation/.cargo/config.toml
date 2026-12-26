@@ -1,0 +1,10 @@
+[target.aarch64-unknown-linux-gnu]
+rustflags = [
+    "-C", "codegen-units=1",
+    "-C", "relocation-model=static",
+    "-C", "target-cpu=generic",
+    "-C", "no-vectorize-slp",
+    "-C", "no-vectorize-loops",
+    "-C", "llvm-args=-disable-loop-idiom-all",
+    "-C", "llvm-args=-enable-shrink-wrap=false",
+]

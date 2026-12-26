@@ -10,13 +10,17 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Runtime.Spec
+import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
+import GeneratedLean.VDec.RuntimeV5AioCloseDecomp
+import GeneratedLean.VDec.RuntimeV5CloseDecomp
 
 /-!
 # Musl `close` & `open` Proofs (`LibsignalBinary.Proofs.Runtime.FileIo`)
 
-Proves `AtomSep.ObjLink` `AbiCallOk` contracts for `__aio_close`, `close`, and `open`
-(`rdonly`, `-ENOENT`, and `O_WRONLY | O_CREAT | O_TRUNC`) ([LibsignalBinary](../../../README.md)).
+Proves `AtomSep.ObjLink` `AbiCallOk` contracts for `__aio_close` and `close` via ProofLib V5
+(`RuntimeV5AioCloseDecomp`, `RuntimeV5CloseDecomp`), and `open` (`rdonly`, `-ENOENT`, and
+`O_WRONLY | O_CREAT | O_TRUNC`) ([LibsignalBinary](../../../README.md)).
 -/
 
 set_option autoImplicit false
@@ -28,11 +32,14 @@ namespace LibsignalBinary.Proofs.Runtime.FileIo
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded
-  MachineRegs StackBelow regsOwn ptsTo codeAt fdOwn fdCredit fsEntries stdinStream svc0InstrWord
-  OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes updateFsEntries
+  MachineRegs StackBelow regsOwn ptsTo codeAt fdOwn fdCredit fsTreeOwn emp
+  stdinStream stdoutStream stderrStream svc0InstrWord
+  OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes
+  fsResolveTargetIno? fsResolveParentTarget? parentDir fsTreePathHasMode
   sepConj_elim_left sepConj_elim_right codeAtomLoaded_word_noReloc
   atomAddr_add_off_add4 zeroExtend_truncate32_of_lt Reaches)
 open AtomSep.ObjLink (LinkPlacement CodeAtom relocSiteAt)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs atomVeneersLoaded_of_noRelocs)
 open VerifiedLibraries.MuslRust (syscall_cpAtom syscall_cp_cAtom syscall_retAtom errno_locationAtom
   ErrnoOwn syscallErrThreshold syscallRetOkSpec syscallRetSpec
   syscall_ret_sym_fast_ok syscall_ret_sym_full_ok)
@@ -41,6 +48,14 @@ open LibsignalBinary.Proofs.Runtime.Defs (aioCloseNoopSpec muslCloseSpec
   stdioOpenTok openatCap stdioOpenTok_intro openatCap_intro
   muslOpenRdonlySpec muslOpenEnoentSpec muslOpenWronlyCreatTruncSpec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
+open ProofLib.V4
+open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
+open GeneratedLean.VDec.RuntimeV5AioCloseDecomp (rtAioClose_ccTable rtAioClose_l2
+  rtAioClose_lowerSoundWith)
+open GeneratedLean.VDec.RuntimeV5CloseDecomp (rtClose_ccTable rtClose_hints rtClose_l2
+  rtClose_lowerSoundWith)
 
 /-! ## 1. Stack-Slice, Syscall-Instruction, & 32-Bit Flag Helpers -/
 
@@ -61,11 +76,17 @@ local infixr:25 " ∧ᵢ " => And.intro
 private theorem truncate32_zeroExtend64 (w : BitVec 32) : (w.zeroExtend 64).truncate 32 = w := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, BitVec.zeroExtend, hi]
 
+private theorem truncate16_zeroExtend64_truncate32 (x : BitVec 64) :
+    ((x.truncate 32).zeroExtend 64).truncate 16 = x.truncate 16 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp
+
 @[local simp]
 private theorem sxtw_nonneg_reduced (v : BitVec 64) :
     v &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
       0#64 &&& ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) = (v.truncate 32).zeroExtend 64 := by
-  have hm : ∀ k : Fin 64, (BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)).getLsbD k.val = decide (k.val < 32) := by decide
+  have hm : ∀ k : Fin 64, (BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)).getLsbD k.val = decide (k.val < 32) := by
+    decide +kernel
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.false_and,
     Bool.or_false, BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hm ⟨i, hi⟩, hi, decide_true, Bool.true_and]
@@ -144,7 +165,7 @@ private theorem bv32_and_eq_zero_of_disj {flags mask aux : BitVec 32}
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hf := congrArg (fun v => v.getLsbD i) hflags; have hd := congrArg (fun v => v.getLsbD i) hdisj
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_zero, hi, decide_true, Bool.true_and] at hf hd ⊢
-  revert hf hd; cases flags.getLsbD i <;> cases mask.getLsbD i <;> cases aux.getLsbD i <;> decide
+  revert hf hd; cases flags.getLsbD i <;> cases mask.getLsbD i <;> cases aux.getLsbD i <;> decide +kernel
 
 private theorem truncate32_signExtend64 (w : BitVec 32) : (w.signExtend 64).truncate 32 = w := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -157,7 +178,7 @@ private theorem truncate32_or (a b : BitVec 64) : (a ||| b).truncate 32 = a.trun
 private theorem truncate32_and (a b : BitVec 64) : (a &&& b).truncate 32 = a.truncate 32 &&& b.truncate 32 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, hi]
 
-private theorem getLsbD_zeroExtend64_of_lt (w : BitVec 32) (i : Nat) (hi : i < 32 := by decide) :
+private theorem getLsbD_zeroExtend64_of_lt (w : BitVec 32) (i : Nat) (hi : i < 32 := by decide +kernel) :
     (w.zeroExtend 64).getLsbD i = w.getLsbD i := by
   simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, show i < 64 by omega, decide_true, Bool.true_and]
 
@@ -172,7 +193,7 @@ private theorem signExtend64_eq_zeroExtend64_of_slt_false {w : BitVec 32} (h : w
     hi, decide_true, Bool.true_and, hmsb]
   by_cases hlt : i < 32
   · simp [hlt]
-  · have hge : w.toNat < 2 ^ i := Nat.lt_of_lt_of_le w.isLt (Nat.pow_le_pow_right (by decide) (by omega))
+  · have hge : w.toNat < 2 ^ i := Nat.lt_of_lt_of_le w.isLt (Nat.pow_le_pow_right (by decide +kernel) (by omega))
     simp [hlt, BitVec.getLsbD, Nat.testBit_lt_two_pow hge]
 
 private theorem fd_slt_zero_false {fd : BitVec 64} (h : fd.toNat < FsState.maxOpenFds) :
@@ -181,7 +202,7 @@ private theorem fd_slt_zero_false {fd : BitVec 64} (h : fd.toNat < FsState.maxOp
   have htr : (fd.truncate 32).toNat = fd.toNat := by
     rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   unfold BitVec.slt BitVec.toInt; rw [htr, show (0#32 : BitVec 32).toNat = 0 from rfl]
-  simp only [show 2 * fd.toNat < 2 ^ 32 by omega, ↓reduceIte, show (2 * 0 < 2 ^ 32) from by decide,
+  simp only [show 2 * fd.toNat < 2 ^ 32 by omega, ↓reduceIte, show (2 * 0 < 2 ^ 32) from by decide +kernel,
     decide_eq_false_iff_not]; omega
 
 private theorem fd_nat_props {fd : Nat} (h3 : 3 ≤ fd) (hmax : fd < FsState.maxOpenFds) :
@@ -197,13 +218,21 @@ private theorem fd_nat_props {fd : Nat} (h3 : 3 ≤ fd) (hmax : fd < FsState.max
   have hbit31 : (BitVec.ofNat 64 fd).getLsbD 31 = false := by
     rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_lt_two_pow (by omega : fd < 2 ^ 31)]
   have herr : BitVec.ofNat 64 fd < syscallErrThreshold := by
-    rw [BitVec.lt_def, htoNat]; have : 1024 < syscallErrThreshold.toNat := by decide
+    rw [BitVec.lt_def, htoNat]; have : 1024 < syscallErrThreshold.toNat := by decide +kernel
     omega
   exact ⟨htoNat, hbit31, hse, hze, herr⟩
 
 private theorem flags_cloexec_or (flags : BitVec 32) :
     ((flags ||| 0x20000#32) &&& O_CLOEXEC_W32) = (flags &&& O_CLOEXEC_W32) := by
-  rw [bv32_or_and, show (0x20000#32 : BitVec 32) &&& O_CLOEXEC_W32 = 0#32 by decide, BitVec.or_zero]
+  rw [bv32_or_and, show (0x20000#32 : BitVec 32) &&& O_CLOEXEC_W32 = 0#32 by decide +kernel, BitVec.or_zero]
+
+private theorem flags_nonblock_or (flags : BitVec 32) :
+    ((flags ||| 0x20000#32) &&& O_NONBLOCK_W32) = (flags &&& O_NONBLOCK_W32) := by
+  rw [bv32_or_and, show (0x20000#32 : BitVec 32) &&& O_NONBLOCK_W32 = 0#32 by decide +kernel, BitVec.or_zero]
+
+private theorem flags_nofollow_or (flags : BitVec 32) :
+    ((flags ||| 0x20000#32) &&& O_NOFOLLOW_W32) = (flags &&& O_NOFOLLOW_W32) := by
+  rw [bv32_or_and, show (0x20000#32 : BitVec 32) &&& O_NOFOLLOW_W32 = 0#32 by decide +kernel, BitVec.or_zero]
 
 private theorem flags_rdonly_props {flags : BitVec 32} (h : flags &&& ~~~OPEN_AUX_MASK = 0#32) :
     flags.getLsbD 6 = false ∧ ((flags &&& 0x7fc000#32) &&& 0xffc07fff#32) = 0#32 ∧
@@ -211,19 +240,23 @@ private theorem flags_rdonly_props {flags : BitVec 32} (h : flags &&& ~~~OPEN_AU
     (flags ||| 0x20000#32) &&& O_CREAT_W32 = 0#32 ∧
     ((flags ||| 0x20000#32) &&& O_CLOEXEC_W32) = (flags &&& O_CLOEXEC_W32) := by
   have hbit6 : flags.getLsbD 6 = false := by
-    have hm : (~~~OPEN_AUX_MASK).getLsbD 6 = true := by decide
+    have hm : (~~~OPEN_AUX_MASK).getLsbD 6 = true := by decide +kernel
     have h6 := congrArg (fun v => v.getLsbD 6) h
     simp only [BitVec.getLsbD_and, hm, Bool.and_true, BitVec.getLsbD_zero] at h6; exact h6
-  have hor_aux : (flags ||| 0x20000#32) &&& ~~~OPEN_AUX_MASK = 0#32 := by rw [bv32_or_and, h]; decide
-  have hcreat : (flags ||| 0x20000#32) &&& O_CREAT_W32 = 0#32 := bv32_and_eq_zero_of_disj hor_aux (by decide)
+  have hor_aux : (flags ||| 0x20000#32) &&& ~~~OPEN_AUX_MASK = 0#32 := by
+    rw [bv32_or_and, h]; decide +kernel
+  have hcreat : (flags ||| 0x20000#32) &&& O_CREAT_W32 = 0#32 :=
+    bv32_and_eq_zero_of_disj hor_aux (by decide +kernel)
   have hchk : checkOpenFlags (flags ||| 0x20000#32) = none := by
     have hmask : AsmCore.openatKnownMask Arm64.arm64Abi = OPENAT_KNOWN_MASK := rfl
     unfold checkOpenFlags AsmCore.checkOpenFlags
-    rw [hmask, bv32_and_eq_zero_of_disj hor_aux (by decide), bv32_and_eq_zero_of_disj hor_aux (by decide), hcreat]
-    have hf1 : ((0#32 : BitVec 32) != 0#32) = false := by decide
-    have hf2 : ((0#32 : BitVec 32) == 3#32) = false := by decide
-    simp only [hf1, hf2, Bool.false_or, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨hbit6, by rw [BitVec.and_assoc]; exact bv32_and_eq_zero_of_disj h (by decide),
+    rw [hmask, bv32_and_eq_zero_of_disj hor_aux (by decide +kernel),
+      bv32_and_eq_zero_of_disj hor_aux (by decide +kernel),
+      bv32_and_eq_zero_of_disj hor_aux (by decide +kernel), hcreat]
+    have hf1 : ((0#32 : BitVec 32) != 0#32) = false := by decide +kernel
+    have hf2 : ((0#32 : BitVec 32) == 3#32) = false := by decide +kernel
+    simp only [hf1, hf2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨hbit6, by rw [BitVec.and_assoc]; exact bv32_and_eq_zero_of_disj h (by decide +kernel),
     hor_aux, hchk, hcreat, flags_cloexec_or flags⟩
 
 private theorem flags_wronly_creat_trunc_props {flags : BitVec 32}
@@ -231,33 +264,72 @@ private theorem flags_wronly_creat_trunc_props {flags : BitVec 32}
     flags.getLsbD 6 = true ∧ (flags ||| 0x20000#32) &&& ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE ∧
     ((flags ||| 0x20000#32) &&& O_CLOEXEC_W32) = (flags &&& O_CLOEXEC_W32) := by
   have hbit6 : flags.getLsbD 6 = true := by
-    have hm : (~~~OPEN_AUX_MASK).getLsbD 6 = true := by decide
-    have hb : OPEN_WRONLY_CREAT_TRUNC_BASE.getLsbD 6 = true := by decide
+    have hm : (~~~OPEN_AUX_MASK).getLsbD 6 = true := by decide +kernel
+    have hb : OPEN_WRONLY_CREAT_TRUNC_BASE.getLsbD 6 = true := by decide +kernel
     have h6 := congrArg (fun v => v.getLsbD 6) h
     simp only [BitVec.getLsbD_and, hm, Bool.and_true, hb] at h6; exact h6
-  exact ⟨hbit6, by rw [bv32_or_and, h]; decide, flags_cloexec_or flags⟩
+  exact ⟨hbit6, by rw [bv32_or_and, h]; decide +kernel, flags_cloexec_or flags⟩
 
 private theorem cloexec_bit19_eq (flags : BitVec 32) : ((flags &&& O_CLOEXEC_W32) != 0#32) = flags.getLsbD 19 := by
   have heq : (flags &&& O_CLOEXEC_W32) = if flags.getLsbD 19 then O_CLOEXEC_W32 else 0#32 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     by_cases hi19 : i = 19
-    · subst hi19; have hc19 : O_CLOEXEC_W32.getLsbD 19 = true := by decide
+    · subst hi19; have hc19 : O_CLOEXEC_W32.getLsbD 19 = true := by decide +kernel
       have hc0 : (0#32 : BitVec 32).getLsbD 19 = false := rfl
       cases h : flags.getLsbD 19 <;>
         simp only [BitVec.getLsbD_and, h, hc19, hc0, ↓reduceIte, Bool.false_eq_true, Bool.and_true]
-    · have hall : ∀ k : Fin 32, k.val ≠ 19 → O_CLOEXEC_W32.getLsbD k.val = false := by decide
+    · have hall : ∀ k : Fin 32, k.val ≠ 19 → O_CLOEXEC_W32.getLsbD k.val = false := by decide +kernel
       have hci := hall ⟨i, hi⟩ hi19
       cases h : flags.getLsbD 19 <;> simp [BitVec.getLsbD_and, hci]
-  rw [heq]; cases flags.getLsbD 19 <;> decide
+  rw [heq]; cases flags.getLsbD 19 <;> decide +kernel
 
-/-! ## 2. `__aio_close` & Private `sccp` (`syscall_cp_cAtom`) Contracts -/
+private theorem bv64_shl32_ashr32 (x : BitVec 64) :
+    BitVec.sshiftRight (x <<< 32) 32 = (x.truncate 32).signExtend 64 := by
+  have hshl (k : Nat) (hk : k < 64) :
+      (x <<< 32).getLsbD k = (decide (32 ≤ k) && x.getLsbD (k - 32)) := by
+    rw [BitVec.getLsbD_shiftLeft]
+    by_cases hle : 32 ≤ k <;> simp [hk, hle, show ¬(k < 32) ↔ 32 ≤ k by omega]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend,
+    BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hi]
+  by_cases hlt : i < 32
+  · have hlt64 : 32 + i < 64 := by omega
+    have hnotge : ¬ (64 ≤ i) := by omega
+    rw [hshl (32 + i) hlt64]
+    simp [hlt, hlt64, hnotge, show 32 ≤ 32 + i by omega, show 32 + i - 32 = i by omega]
+  · have hnotlt64 : ¬ (32 + i < 64) := by omega
+    have hnotge : ¬ (64 ≤ i) := by omega
+    rw [BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_getLsbD_last]
+    rw [show (64 - 1 : Nat) = 63 from rfl, hshl 63 (by decide +kernel)]
+    simp [hlt, hnotlt64, hnotge]
+
+/-! ## 2. `__aio_close` (V5) & Private `sccp` (`syscall_cp_cAtom`) Contracts -/
 
 theorem aio_close_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "__aio_close") ctx aioCloseNoopSpec := by
   rw [hpl.sym_aio_close]
-  have hcode : ctx ⊢ CodeAtomLoaded aio_closeAtom pl := Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [aioCloseNoopSpec]; sym_ret
+  have hCode : ctx ⊢ CodeAtomLoaded aio_closeAtom pl :=
+    Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
+  have hVen : ctx ⊢ AtomVeneersLoaded aio_closeAtom pl :=
+    Entails.trans (by sep_cancel : ctx ⊢ emp) (atomVeneersLoaded_of_noRelocs (by decide +kernel))
+  refine abiCallOk_of_midFn_ext 0 0 1 1 rtAioClose_l2
+    (ccTable := rtAioClose_ccTable) (callees := []) 0
+    (fun _ => emp) (fun xs rs => ⌜rs = xs⌝)
+    (fun _ => Entails.refl _)
+    (fun rb rb' => by
+      simp only [aioCloseNoopSpec, aapcs64GprVals]
+      refine AtomSep.pure_elim fun h => ?_
+      injection h with hx0
+      exact AtomSep.pure_intro hx0)
+    (fun envCtx _ _ _ _ =>
+      rtAioClose_lowerSoundWith onExit pl ctx envCtx hCode hVen)
+    (fun xs hLen => by
+      match xs with
+      | [x0] =>
+        prog_inline; intro ab _; prog_steps
+        simp only [matchGprList]
+        exact Entails.trans (by sep_cancel : ctx ∗ emp ⊢ emp) (AtomSep.pure_intro trivial))
 
 private abbrev sccpShiftRegs (rb : MachineRegs) : MachineRegs :=
   { rb with x8 := rb.x0, x0 := rb.x1, x1 := rb.x2, x2 := rb.x3, x3 := rb.x4, x4 := rb.x5, x5 := rb.x6 }
@@ -287,16 +359,78 @@ private def sccpCloseSpec (fd : BitVec 64) (entry : FdEntry) : AbiSpec where
     fdOwn fd .full entry
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝ ∗ fdCredit 1
 
-private def sccpOpenatSpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8))
-    (preCond : MachineRegs → Prop) (postBody : MachineRegs → MachineRegs → SepProp) : AbiSpec where
+private def sccpOpenatRdonlySpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
+    (tree : FsTree) (pathBytes content : List (BitVec 8)) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
     ⌜rb.x0 = SYS_OPENAT ∧ rb.x1.truncate 32 = AT_FDCWD_W32 ∧ rb.x2 = pathPtr ∧
+      rb.x3.truncate 32 &&& ~~~OPEN_AUX_MASK = 0#32 ∧
       0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none ∧ preCond rb⌝ ∗
-    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
-  post := postBody
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x3.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
+        some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IRUSR = true⌝ ∗
+    openatCap ∗ fsTreeOwn dqFs tree ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+  post := fun rb rb' =>
+    let ino := (tree.lookupName (normalizePath (cStringOfBytes pathBytes))).getD 0
+    ∃ₛ fd : Nat, ⌜3 ≤ fd ∧ fd < FsState.maxOpenFds ∧ rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
+      fdOwn (BitVec.ofNat 64 fd) .full
+        { ino := ino, accMode := .rdonly, append := false,
+          cloexec := (rb.x3.truncate 32 &&& O_CLOEXEC_W32) != 0#32,
+          nonblock := (rb.x3.truncate 32 &&& O_NONBLOCK_W32) != 0#32, offset := 0 } ∗
+      stdioOpenTok ∗ fsTreeOwn dqFs tree ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+
+private def sccpOpenatEnoentSpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
+    (tree : FsTree) (pathBytes : List (BitVec 8)) : AbiSpec where
+  stackNeed := 0
+  pre := fun rb =>
+    ⌜rb.x0 = SYS_OPENAT ∧ rb.x1.truncate 32 = AT_FDCWD_W32 ∧ rb.x2 = pathPtr ∧
+      checkOpenFlags (rb.x3.truncate 32) = none ∧ rb.x3.truncate 32 &&& O_CREAT_W32 = 0#32 ∧
+      0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x3.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
+        some none⌝ ∗
+    openatCap ∗ fsTreeOwn dqFs tree ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+  post := fun _ rb' =>
+    ⌜rb'.x0 = -ENOENT⌝ ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+
+private def sccpOpenatWronlyCreatTruncSpec (pathPtr : BitVec 64) (dqPath : Dfrac)
+    (tree : FsTree) (pathBytes outBs errBs : List (BitVec 8)) : AbiSpec where
+  stackNeed := 0
+  pre := fun rb =>
+    ⌜rb.x0 = SYS_OPENAT ∧ rb.x1.truncate 32 = AT_FDCWD_W32 ∧ rb.x2 = pathPtr ∧
+      rb.x3.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE ∧
+      0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
+      (∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile) ∧
+      fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x3.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
+        some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
+              some (normalizePath (cStringOfBytes pathBytes)),
+              tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      (if (tree.lookupName (normalizePath (cStringOfBytes pathBytes))).isSome then
+          fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IWUSR
+        else fsTreePathHasMode tree (parentDir (normalizePath (cStringOfBytes pathBytes))) S_IWUSR) = true⌝ ∗
+    stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full tree ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+  post := fun rb rb' =>
+    let normPath := normalizePath (cStringOfBytes pathBytes)
+    let newMode : BitVec 16 := (rb.x4.truncate 16 &&& S_IALLUGO) &&& ~~~0o022#16
+    let ino := match tree.lookupName normPath with | some i => i | none => tree.nextIno
+    let tree' := match tree.lookupName normPath with
+      | some i => tree.updateInode i (fun inode => { inode with content := .file [] })
+      | none => (tree.allocInode { mode := newMode, content := .file [] }).1.setName normPath (some tree.nextIno)
+    ∃ₛ fd : Nat, ⌜3 ≤ fd ∧ fd < FsState.maxOpenFds ∧ rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
+      fdOwn (BitVec.ofNat 64 fd) .full
+        { ino := ino, accMode := .wronly, append := false,
+          cloexec := (rb.x3.truncate 32 &&& O_CLOEXEC_W32) != 0#32,
+          nonblock := (rb.x3.truncate 32 &&& O_NONBLOCK_W32) != 0#32, offset := 0 } ∗
+      stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+      fsTreeOwn .full tree' ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
 private theorem reaches_unpack_openatCap {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C D : SepProp} {post : BitVec 64 → SepProp}
@@ -304,6 +438,15 @@ private theorem reaches_unpack_openatCap {onExit : ProcessOutcome → Prop} {pc 
     Reaches onExit pc (A ∗ B ∗ (openatCap ∗ C) ∗ D) post := by
   refine Reaches.mono_pre (P' := (∃ₛ rem : List (BitVec 8), stdinStream rem) ∗ (A ∗ B ∗ fdCredit 1 ∗ C ∗ D))
     (by unfold openatCap stdioOpenTok; sep_perm) ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  exact Reaches.exists_left fun rem => Reaches.mono_pre (by sep_perm) (hk rem)
+
+private theorem reaches_unpack_stdioOpenTok {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C D : SepProp} {post : BitVec 64 → SepProp}
+    (hk : ∀ rem : List (BitVec 8), Reaches onExit pc (A ∗ B ∗ (stdinStream rem ∗ C) ∗ D) post) :
+    Reaches onExit pc (A ∗ B ∗ (stdioOpenTok ∗ C) ∗ D) post := by
+  refine Reaches.mono_pre (P' := (∃ₛ rem : List (BitVec 8), stdinStream rem) ∗ (A ∗ B ∗ C ∗ D))
+    (by unfold stdioOpenTok; sep_perm) ?_
   rw [AtomSep.sepExists_sepConj_left]
   exact Reaches.exists_left fun rem => Reaches.mono_pre (by sep_perm) (hk rem)
 
@@ -322,113 +465,196 @@ private theorem sccp_close_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
 
 private theorem sccp_openat_rdonly_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8))
+    (tree : FsTree) (pathBytes content : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "__syscall_cp") ctx
-      (sccpOpenatSpec pathPtr dqFs dqPath entries pathBytes
-        (fun rb => rb.x3.truncate 32 &&& ~~~OPEN_AUX_MASK = 0#32 ∧
-          entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content))
-        (fun rb rb' => ∃ₛ fd : Nat, ⌜3 ≤ fd ∧ fd < FsState.maxOpenFds ∧ rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
-          fdOwn (BitVec.ofNat 64 fd) .full
-            { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
-              cloexec := (rb.x3.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
-          stdioOpenTok ∗
-          fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]))) := by
+      (sccpOpenatRdonlySpec pathPtr dqFs dqPath tree pathBytes content) := by
   refine sccp_svc_bridge rfl hpl hctx fun rb hsvc halign => ?_
   have hatom : ctx ⊢ CodeAtomLoaded syscall_cp_cAtom pl := Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
-  dsimp only [sccpOpenatSpec]
-  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hnul, hplen, hpath, hanc, hflags, hfile⟩ => ?_
+  dsimp only [sccpOpenatRdonlySpec]
+  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hflags, hnul, hplen, hpath, hfile, hres, hperm⟩ => ?_
   subst hx2
   refine reaches_unpack_openatCap fun rem => ?_
   refine Reaches.mono_pre (by dsimp only [sccpShiftRegs]; sep_perm)
     (Reaches.step_sys_openat_rdonly_in_ctx (rb := sccpShiftRegs rb) (dqFs := dqFs) (dqPath := dqPath)
-      (rem := rem) (R := StackBelow rb.sp 0) hsvc halign hnr hdfd hflags hnul hplen hpath hfile hanc fun fd h3 hmax => ?_)
-  rw [atomAddr_add_off_add4]; sym_steps
+      (rem := rem) (R := StackBelow rb.sp 0)
+      hsvc halign hnr hdfd hflags hnul hplen hpath hfile hres hperm fun fd h3 hmax => ?_)
+  dsimp only; rw [atomAddr_add_off_add4]; sym_steps
   refine Reaches.mono_pre (by sep_rw [stdioOpenTok_intro rem]; sep_perm) ?_
   sym_ret; sym_pack_post [fd]
 
 private theorem sccp_openat_enoent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8))
+    (tree : FsTree) (pathBytes : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "__syscall_cp") ctx
-      (sccpOpenatSpec pathPtr dqFs dqPath entries pathBytes
-        (fun rb => checkOpenFlags (rb.x3.truncate 32) = none ∧ rb.x3.truncate 32 &&& O_CREAT_W32 = 0#32 ∧
-          entries (normalizePath (cStringOfBytes pathBytes)) = none)
-        (fun _ rb' => ⌜rb'.x0 = -ENOENT⌝ ∗ openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]))) := by
+      (sccpOpenatEnoentSpec pathPtr dqFs dqPath tree pathBytes) := by
   refine sccp_svc_bridge rfl hpl hctx fun rb hsvc halign => ?_
   have hatom : ctx ⊢ CodeAtomLoaded syscall_cp_cAtom pl := Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
-  dsimp only [sccpOpenatSpec]
-  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hnul, hplen, hpath, hanc, hchk, hnocreat, hmiss⟩ => ?_
+  dsimp only [sccpOpenatEnoentSpec]
+  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hchk, hnocreat, hnul, hplen, hpath, hmiss, hres⟩ => ?_
   subst hx2
   refine reaches_unpack_openatCap fun rem => ?_
   refine Reaches.mono_pre (by dsimp only [sccpShiftRegs]; sep_perm)
     (Reaches.step_sys_openat_enoent_in_ctx (rb := sccpShiftRegs rb) (dqFs := dqFs) (dqPath := dqPath)
-      (rem := rem) (R := StackBelow rb.sp 0) hsvc halign hnr hdfd hchk hnocreat hnul hplen hpath hmiss hanc ?_)
+      (rem := rem) (R := StackBelow rb.sp 0)
+      hsvc halign hnr hdfd hchk hnocreat hnul hplen hpath hmiss hres ?_)
   rw [atomAddr_add_off_add4]; sym_steps
   refine Reaches.mono_pre (by sep_rw [openatCap_intro rem]; sep_perm) ?_
   sym_ret
 
 private theorem sccp_openat_wronly_creat_trunc_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (pathPtr : BitVec 64) (dqPath : Dfrac) (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8))
+    (pathPtr : BitVec 64) (dqPath : Dfrac) (tree : FsTree) (pathBytes outBs errBs : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "__syscall_cp") ctx
-      (sccpOpenatSpec pathPtr .full dqPath entries pathBytes
-        (fun rb => rb.x3.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE ∧
-          rb.x4.truncate 32 &&& O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK ∧
-          entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir)
-        (fun rb rb' => ∃ₛ fd : Nat, ⌜3 ≤ fd ∧ fd < FsState.maxOpenFds ∧ rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
-          fdOwn (BitVec.ofNat 64 fd) .full
-            { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-              cloexec := (rb.x3.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
-          stdioOpenTok ∗
-          fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
-          ptsTo pathPtr dqPath (pathBytes ++ [0#8]))) := by
+      (sccpOpenatWronlyCreatTruncSpec pathPtr dqPath tree pathBytes outBs errBs) := by
   refine sccp_svc_bridge rfl hpl hctx fun rb hsvc halign => ?_
   have hatom : ctx ⊢ CodeAtomLoaded syscall_cp_cAtom pl := Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
-  dsimp only [sccpOpenatSpec]
-  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hnul, hplen, hpath, hanc, hflags, hmode, hnotdir⟩ => ?_
+  dsimp only [sccpOpenatWronlyCreatTruncSpec]
+  refine reaches_pure_3rd_in fun ⟨hnr, hdfd, hx2, hflags, hnul, hplen, hpath, hreg, hres, hperm⟩ => ?_
   subst hx2
-  refine reaches_unpack_openatCap fun rem => ?_
+  refine reaches_unpack_stdioOpenTok fun rem => ?_
   refine Reaches.mono_pre (by dsimp only [sccpShiftRegs]; sep_perm)
     (Reaches.step_sys_openat_wronly_creat_trunc_in_ctx (rb := sccpShiftRegs rb) (dqPath := dqPath)
-      (rem := rem) (R := StackBelow rb.sp 0) hsvc halign hnr hdfd hflags hnul hplen hpath hnotdir hanc hmode fun fd h3 hmax => ?_)
-  rw [atomAddr_add_off_add4]; sym_steps
+      (rem := rem) (outBs := outBs) (errBs := errBs) (R := StackBelow rb.sp 0)
+      hsvc halign hnr hdfd hflags hnul hplen hpath hreg hres hperm fun fd h3 hmax => ?_)
+  dsimp only; rw [atomAddr_add_off_add4]; sym_steps
   refine Reaches.mono_pre (by sep_rw [stdioOpenTok_intro rem]; sep_perm) ?_
   sym_ret; sym_pack_post [fd]
 
-/-! ## 3. Musl `close` & `open` (`musl_close:4`, `musl_open:3`) -/
+/-! ## 3. Musl `close` (V5) & `open` (`musl_close:4`, `musl_open:3`) -/
+
+private theorem close_veneers_loaded {pl : LinkPlacement} {ctx : SepProp}
+    (hpl : RuntimePlacement pl) : ctx ⊢ AtomVeneersLoaded closeAtom pl := by
+  refine Entails.trans (by sep_cancel : ctx ⊢ emp) (atomVeneersLoaded_of_relocs fun r hr hk => ?_)
+  have hmem : r.offset = 0x8 ∨ r.offset = 0x28 ∨ r.offset = 0x38 := by
+    revert hr hk
+    have h : ∀ r ∈ closeAtom.relocs, (r.kind = .call26 ∨ r.kind = .jump26) →
+        r.offset = 0x8 ∨ r.offset = 0x28 ∨ r.offset = 0x38 := by decide +kernel
+    exact h r
+  rcases hmem with h8 | h28 | h38
+  · rw [h8]; exact hpl.ven_close_aio
+  · rw [h28]; exact hpl.ven_close_sccp
+  · rw [h38]; exact hpl.ven_close_ret
 
 theorem musl_close_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (fd : BitVec 64) (entry : FdEntry)
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "close") ctx (muslCloseSpec fd entry) := by
   rw [hpl.sym_close]
-  have hcode : ctx ⊢ CodeAtomLoaded closeAtom pl := Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hndef_aio := hpl.ndef_aio_close; have hven_aio := hpl.ven_close_aio
-  have hven_sccp := hpl.ven_close_sccp; have hven_ret := hpl.ven_close_ret
+  have hCode : ctx ⊢ CodeAtomLoaded closeAtom pl :=
+    Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel)
+  have hVen : ctx ⊢ AtomVeneersLoaded closeAtom pl := close_veneers_loaded hpl
   have haio := aio_close_in_runtime_ctx (onExit := onExit) hpl hctx
   have hsccp := sccp_close_ok (onExit := onExit) fd entry hpl hctx
   have hret : AbiCallOk onExit (pl.symAddr "__syscall_ret") ctx syscallRetOkSpec :=
     AbiCallOk.mono_ctx (Entails.trans hctx (by unfold RuntimeLoadedCtx; sep_cancel))
       (syscall_ret_sym_fast_ok hpl.sym_syscall_ret)
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [muslCloseSpec]
-  refine reaches_pure_4th fun ⟨hnonneg, hfd, h3, hmax, hkind⟩ => ?_
-  have hse_fd : (rb.x0.truncate 32).signExtend 64 = fd := by rw [signExtend64_eq_zeroExtend64_of_slt_false hnonneg, hfd]
-  have hfd_slt := fd_slt_zero_false hmax
-  have hfd_ze := zeroExtend_truncate32_of_lt (x := fd) (by dsimp [FsState.maxOpenFds] at hmax; omega)
-  sym_stack_alloc 16; sym_steps; sym_call haio
-  apply Reaches.assert_pure (φ := rb_ret.x0 = rb.x0) (by sep_frame); intro hx0_aio
-  sym_steps; rw [hx0_aio]; simp only [sbfm64_sxtw_raw]; rw [hse_fd]
-  have hpure_sccp := (rfl : (57#64 : BitVec 64) = SYS_CLOSE) ∧ᵢ hfd_slt ∧ᵢ hfd_ze ∧ᵢ h3 ∧ᵢ hmax ∧ᵢ hkind
-  sym_call hsccp
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame); intro hx0_sccp
-  rw [hx0_sccp]; sym_steps
-  have h0_ok : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  sym_call hret
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame); intro hx0_ret
-  sym_block to 0x40; norm_regs; sym_stack_free; sym_ret
+  let cAio : Arm64ExtCallee onExit ctx rtClose_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 0 1 1 1 (pl.symAddr "__aio_close")
+      (fun _ => emp) (fun xs rs => ⌜rs = xs⌝)
+      (fun _ => Entails.refl _)
+      (fun rb rb' => by
+        dsimp only [aioCloseNoopSpec, aapcs64GprVals]
+        refine AtomSep.pure_elim fun h => ?_
+        exact AtomSep.pure_intro (congrArg (fun v => [v]) h))
+      haio (hCc := by decide +kernel)
+  let cSccp : Arm64ExtCallee onExit ctx rtClose_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 1 2 7 1 (pl.symAddr "__syscall_cp")
+      (fun xs => match xs with
+        | [a0, a1, _, _, _, _, _] =>
+          ⌜a0 = SYS_CLOSE ∧ (a1.truncate 32).slt 0#32 = false ∧ (a1.truncate 32).zeroExtend 64 = fd ∧
+            3 ≤ fd.toNat ∧ fd.toNat < FsState.maxOpenFds ∧
+            (entry.kind = .localFile ∨ entry.kind = .localDir)⌝ ∗ fdOwn fd .full entry
+        | _ => ⌜False⌝)
+      (fun _ rs => ⌜rs = [0#64]⌝ ∗ fdCredit 1)
+      (fun rb => by dsimp only [sccpCloseSpec, aapcs64GprVals]; exact Entails.refl _)
+      (fun rb rb' => by
+        simp only [sccpCloseSpec, aapcs64GprVals]
+        refine AtomSep.sepConj_mono_left (fdCredit 1) ?_
+        refine AtomSep.pure_elim fun h => AtomSep.pure_intro (congrArg (fun v => [v]) h))
+      hsccp (hCc := by decide +kernel)
+  let cRet : Arm64ExtCallee onExit ctx rtClose_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 2 1 1 1 (pl.symAddr "__syscall_ret")
+      (fun xs => match xs with
+        | [a0] => ⌜a0 < syscallErrThreshold⌝
+        | _ => ⌜False⌝)
+      (fun xs rs => ⌜rs = xs⌝)
+      (fun rb => by simp only [syscallRetOkSpec, aapcs64GprVals]; exact Entails.refl _)
+      (fun rb rb' => by
+        simp only [syscallRetOkSpec, aapcs64GprVals]
+        refine AtomSep.pure_elim fun h => AtomSep.pure_intro (congrArg (fun v => [v]) h))
+      hret (hCc := by decide +kernel)
+  refine abiCallOk_of_midFn_ext 3 0 1 1 rtClose_l2 [cAio, cSccp, cRet] 48
+    (fun xs => match xs with
+      | [x0] =>
+        ⌜(x0.truncate 32).slt 0#32 = false ∧ (x0.truncate 32).zeroExtend 64 = fd ∧
+          3 ≤ fd.toNat ∧ fd.toNat < FsState.maxOpenFds ∧
+          (entry.kind = .localFile ∨ entry.kind = .localDir)⌝ ∗ fdOwn fd .full entry
+      | _ => ⌜False⌝)
+    (fun _ rs => ⌜rs = [0#64]⌝ ∗ fdCredit 1)
+    (fun rb => by simp only [muslCloseSpec, aapcs64GprVals]; exact Entails.refl _)
+    (fun rb rb' => by
+      simp only [muslCloseSpec, aapcs64GprVals]
+      refine AtomSep.sepConj_mono_left (fdCredit 1) ?_
+      refine AtomSep.pure_elim fun h => ?_
+      injection h with hx0
+      exact AtomSep.pure_intro hx0)
+    (fun envCtx _ _ _ hEnvCalls =>
+      arm64NoTpidrWith_mono_stackNeed (by decide +kernel)
+        (rtClose_lowerSoundWith onExit pl ctx envCtx 32
+          (fun d => Arm64ExtCallee.stackOf 3 48 [cAio, cSccp, cRet] d.sym)
+          hCode hVen
+          (by intro d hd; simp [rtClose_hints, Arm64ExtCallee.stackOf, cAio, cSccp, cRet,
+                Arm64ExtCallee.ofAbiCallOk, aioCloseNoopSpec, sccpCloseSpec, syscallRetOkSpec] at hd ⊢
+              rcases hd with rfl | rfl | rfl <;> simp)
+          (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+            intro d hd
+            simp only [rtClose_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+            rcases hd with rfl | rfl | rfl
+            · refine ⟨rfl, hpl.ndef_aio_close, ?_⟩
+              simp [Arm64ExtCallee.symAddrOf, cAio, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget]
+            · refine ⟨rfl, rfl, ?_⟩
+              simp [Arm64ExtCallee.symAddrOf, cAio, cSccp, Arm64ExtCallee.ofAbiCallOk, LinkPlacement.resolveTarget]
+            · refine ⟨rfl, rfl, ?_⟩
+              simp [Arm64ExtCallee.symAddrOf, cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk,
+                LinkPlacement.resolveTarget]))))
+    (fun xs hLen => by
+      match xs with
+      | [x0] =>
+        dsimp only
+        rw [AtomSep.sepConj_left_comm]
+        refine AtomSep.pure_sepConj_elim_left fun ⟨hnonneg, hfd, h3, hmax, hkind⟩ => ?_
+        have hse_fd : (x0.truncate 32).signExtend 64 = fd := by
+          rw [signExtend64_eq_zeroExtend64_of_slt_false hnonneg, hfd]
+        have hfd_slt := fd_slt_zero_false hmax
+        have hfd_ze := zeroExtend_truncate32_of_lt (x := fd) (by dsimp [FsState.maxOpenFds] at hmax; omega)
+        prog_inline; intro ab _; prog_steps
+        have hCall0 : (Arm64ExtCallee.envCtxOf 3 (pl.atomAddr closeAtom.id) [cAio, cSccp, cRet]).calls 0 1 cAio.spec := by
+          simp [Arm64ExtCallee.envCtxOf, cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk]
+        have hCall1 : (Arm64ExtCallee.envCtxOf 3 (pl.atomAddr closeAtom.id) [cAio, cSccp, cRet]).calls 1 2 cSccp.spec := by
+          simp [Arm64ExtCallee.envCtxOf, cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk]
+        have hCall2 : (Arm64ExtCallee.envCtxOf 3 (pl.atomAddr closeAtom.id) [cAio, cSccp, cRet]).calls 2 1 cRet.spec := by
+          simp [Arm64ExtCallee.envCtxOf, cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk]
+        prog_ext_call! hCall0 => r0
+        refine AtomSep.pure_sepConj_elim_left fun hr0 => ?_
+        injection hr0 with hr0_eq; subst hr0_eq
+        prog_steps
+        rw [bv64_shl32_ashr32, hse_fd]
+        prog_ext_call! hCall1 => r1
+        rw [AtomSep.sepConj_assoc]
+        refine AtomSep.pure_sepConj_elim_left fun hr1 => ?_
+        injection hr1 with hr1_eq; subst hr1_eq
+        prog_steps
+        prog_ext_call! hCall2 => r2
+        refine AtomSep.pure_sepConj_elim_left fun hr2 => ?_
+        injection hr2 with hr2_eq; subst hr2_eq
+        prog_steps
+        simp only [matchGprList]
+        exact AtomSep.pure_sepConj_intro_left rfl (by sep_cancel))
+    (hNodup := by simp [cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk])
+    (hSelfNotIn := by simp [cAio, cSccp, cRet, Arm64ExtCallee.ofAbiCallOk])
 
 set_option hygiene false in
 local macro "musl_open_header" specName:ident hsccpVal:term:max retSpec:term:max retProof:term:max : tactic => `(tactic| (
@@ -448,7 +674,12 @@ local macro "musl_open_ok_tail" : tactic => `(tactic| (
   have ⟨hfd_nat, hfd_bit31, hfd_se, hfd_ze, hfd_err⟩ := fd_nat_props h3 hmax
   have hclo_simpl : (((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
       O_CLOEXEC_W32) = (rb.x1.truncate 32 &&& O_CLOEXEC_W32) := by rw [hor32]; exact hclo_or
-  rw [hclo_simpl, hx0_fd]; sym_steps 1; sym_branch hbr_neg; sym_branch hbr_clo0
+  have hnonb_simpl : (((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
+      O_NONBLOCK_W32) = (rb.x1.truncate 32 &&& O_NONBLOCK_W32) := by
+    rw [hor32]; exact flags_nonblock_or (rb.x1.truncate 32)
+  rw [hclo_simpl, hnonb_simpl, hx0_fd]
+  try rw [truncate16_zeroExtend64_truncate32]
+  sym_steps 1; sym_branch hbr_neg; sym_branch hbr_clo0
   · sym_steps 1; simp only [sxtw_nonneg_reduced]; rw [hfd_ze]
     have hpure_ret : BitVec.ofNat 64 fd < syscallErrThreshold := hfd_err
     sym_call hret
@@ -479,7 +710,7 @@ local macro "musl_open_rdonly_prefix" : tactic => `(tactic| (
   · exfalso; simp only [truncate32_and, truncate32_zeroExtend64] at hbr_notmp
     change (((rb.x1.truncate 32 &&& 0x7fc000#32) &&& 0xffc07fff#32) != 0x404000#32) = false at hbr_notmp
     rw [htmp] at hbr_notmp
-    exact Bool.noConfusion (Eq.trans (by decide : ((0#32 : BitVec 32) != 0x404000#32) = true).symm hbr_notmp)
+    exact Bool.noConfusion (Eq.trans (by decide +kernel : ((0#32 : BitVec 32) != 0x404000#32) = true).symm hbr_notmp)
   sym_steps 6
   simp only [sbfm64_sxtw_ze32, truncate32_or, truncate32_zeroExtend64,
     show BitVec.truncate 32 0#64 = 0#32 from rfl, BitVec.zero_or]
@@ -488,36 +719,49 @@ local macro "musl_open_rdonly_prefix" : tactic => `(tactic| (
 
 theorem musl_open_rdonly_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8))
+    (tree : FsTree) (pathBytes content : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "open") ctx
-      (muslOpenRdonlySpec pathPtr dqFs dqPath entries pathBytes content) := by
+      (muslOpenRdonlySpec pathPtr dqFs dqPath tree pathBytes content) := by
   musl_open_header muslOpenRdonlySpec
-    (sccp_openat_rdonly_ok (onExit := onExit) pathPtr dqFs dqPath entries pathBytes content hpl hctx)
+    (sccp_openat_rdonly_ok (onExit := onExit) pathPtr dqFs dqPath tree pathBytes content hpl hctx)
     syscallRetOkSpec (syscall_ret_sym_fast_ok hpl.sym_syscall_ret)
-  refine reaches_pure_4th fun ⟨hx0, hflags, hnul, hplen, hpath, hfile, hanc⟩ => ?_
+  refine reaches_pure_4th fun ⟨hx0, hflags, hnul, hplen, hpath, hfile, hres, hperm⟩ => ?_
   subst hx0; have ⟨hbit6, htmp, hor_aux, _, _, hclo_or⟩ := flags_rdonly_props hflags
   musl_open_rdonly_prefix
   have hflags_sccp : ((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
       ~~~OPEN_AUX_MASK = 0#32 := by rw [hor32]; exact hor_aux
+  have hres_sccp : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes pathBytes)
+      (followLast := !((((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
+        Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
+      some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) := by
+    have hnf : Arm64.arm64Abi.oNofollow.truncate 32 = O_NOFOLLOW_W32 := rfl
+    rw [hor32, hnf, flags_nofollow_or]; exact hres
   musl_open_ok_tail
 
 theorem musl_open_enoent_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8))
+    (tree : FsTree) (pathBytes : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "open") ctx
-      (muslOpenEnoentSpec pathPtr dqFs dqPath entries pathBytes) := by
+      (muslOpenEnoentSpec pathPtr dqFs dqPath tree pathBytes) := by
   musl_open_header muslOpenEnoentSpec
-    (sccp_openat_enoent_ok (onExit := onExit) pathPtr dqFs dqPath entries pathBytes hpl hctx)
+    (sccp_openat_enoent_ok (onExit := onExit) pathPtr dqFs dqPath tree pathBytes hpl hctx)
     syscallRetSpec (syscall_ret_sym_full_ok hpl.sym_syscall_ret hpl.sym_errno_location hpl.ven_syscall_ret_errno)
-  refine reaches_pure_4th fun ⟨hx0, hflags, hnul, hplen, hpath, hmiss, hanc⟩ => ?_
+  refine reaches_pure_4th fun ⟨hx0, hflags, hnul, hplen, hpath, hmiss, hres⟩ => ?_
   subst hx0; have ⟨hbit6, htmp, _, hchk, hcreat, _⟩ := flags_rdonly_props hflags
   musl_open_rdonly_prefix
   have hchk_sccp : checkOpenFlags (((rb.x1.truncate 32 |||
       BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32) = none := by rw [hor32]; exact hchk
   have hcreat_sccp : (((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32) &&&
       O_CREAT_W32 = 0#32 := by rw [hor32]; exact hcreat
+  have hres_sccp : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes pathBytes)
+      (followLast := !((((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
+        Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) = some none := by
+    have hnf : Arm64.arm64Abi.oNofollow.truncate 32 = O_NOFOLLOW_W32 := rfl
+    rw [hor32, hnf, flags_nofollow_or]; exact hres
   sym_call hsccp
   apply Reaches.assert_pure (φ := rb_ret.x0 = -ENOENT) (by sep_frame); intro hx0_err
   rw [hx0_err]; sym_steps 3; norm_regs; sym_call hret
@@ -526,14 +770,14 @@ theorem musl_open_enoent_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl :
 
 theorem musl_open_wronly_creat_trunc_in_runtime_ctx {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (pathPtr : BitVec 64) (dqPath : Dfrac) (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8))
+    (pathPtr : BitVec 64) (dqPath : Dfrac) (tree : FsTree) (pathBytes outBs errBs : List (BitVec 8))
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "open") ctx
-      (muslOpenWronlyCreatTruncSpec pathPtr dqPath entries pathBytes) := by
+      (muslOpenWronlyCreatTruncSpec pathPtr dqPath tree pathBytes outBs errBs) := by
   musl_open_header muslOpenWronlyCreatTruncSpec
-    (sccp_openat_wronly_creat_trunc_ok (onExit := onExit) pathPtr dqPath entries pathBytes hpl hctx)
+    (sccp_openat_wronly_creat_trunc_ok (onExit := onExit) pathPtr dqPath tree pathBytes outBs errBs hpl hctx)
     syscallRetOkSpec (syscall_ret_sym_fast_ok hpl.sym_syscall_ret)
-  refine reaches_pure_4th fun ⟨hx0, hflags, hmode, hnul, hplen, hpath, hnotdir, hanc⟩ => ?_
+  refine reaches_pure_4th fun ⟨hx0, hflags, hnul, hplen, hpath, hreg, hres, hperm⟩ => ?_
   subst hx0; have ⟨hbit6, hor_aux, hclo_or⟩ := flags_wronly_creat_trunc_props hflags
   sym_stack_alloc 80; sym_steps 6; sym_branch hbr_creat
   · sym_steps 13
@@ -543,15 +787,22 @@ theorem musl_open_wronly_creat_trunc_in_runtime_ctx {onExit : ProcessOutcome →
       (rb.x1.truncate 32 ||| 0x20000#32) := truncate32_signExtend64 _
     have hflags_sccp : ((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
         ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE := by rw [hor32]; exact hor_aux
-    have hmode_sccp : word32OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x2) 0 4) 0 &&&
-        O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK := by
+    have hres_sccp : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((((rb.x1.truncate 32 ||| BitVec.truncate 32 562949953552384#64).signExtend 64).truncate 32 &&&
+          Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
+        some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
+              some (normalizePath (cStringOfBytes pathBytes)),
+              tree.lookupName (normalizePath (cStringOfBytes pathBytes))) := by
+      have hnf : Arm64.arm64Abi.oNofollow.truncate 32 = O_NOFOLLOW_W32 := rfl
+      rw [hor32, hnf, flags_nofollow_or]; exact hres
+    have hw2 : AtomSep.Pure.readSlice (leBytes64 rb.x2) 0 4 = leBytes32 (rb.x2.truncate 32) := by
       have hw2_byte (k : Nat) (hk : k + 8 ≤ 32) : rb.x2.extractLsb' k 8 = (rb.x2.truncate 32).extractLsb' k 8 := by
         apply BitVec.eq_of_getLsbD_eq; intro j hj; simp [BitVec.truncate, hj, show k + j < 32 by omega]
-      have hw2 : AtomSep.Pure.readSlice (leBytes64 rb.x2) 0 4 = leBytes32 (rb.x2.truncate 32) := by
-        unfold AtomSep.Pure.readSlice leBytes64 leBytes32
-        simp only [List.drop, List.take, hw2_byte 0 (by decide), hw2_byte 8 (by decide),
-          hw2_byte 16 (by decide), hw2_byte 24 (by decide)]
-      rw [hw2, AtomSep.word32OfBytesLE_leBytes32]; exact hmode
+      unfold AtomSep.Pure.readSlice leBytes64 leBytes32
+      simp only [List.drop, List.take, hw2_byte 0 (by decide +kernel), hw2_byte 8 (by decide +kernel),
+        hw2_byte 16 (by decide +kernel), hw2_byte 24 (by decide +kernel)]
+    rw [hw2, AtomSep.word32OfBytesLE_leBytes32]
     musl_open_ok_tail
   · exfalso
     simp only [truncate32_or, truncate32_zeroExtend64, show BitVec.truncate 32 0#64 = 0#32 from rfl, BitVec.zero_or] at hbr_creat

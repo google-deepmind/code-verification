@@ -1098,7 +1098,7 @@ theorem prfMkRecv1KeyKind_le (P : Primitives) (S : Setup) (b : QueryBudget)
     pure finalSt.forgedSlot
   let randChal : QueryImpl prfMsgKeysSpec
       (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) :=
-    fun (.derive salt) => do
+    QueryImpl.mk fun (.derive salt) => do
       let tbl ← get
       match tbl.find? (fun (k, _) => k == salt) with
       | some (_, mk) => pure mk
@@ -1111,7 +1111,7 @@ theorem prfMkRecv1KeyKind_le (P : Primitives) (S : Setup) (b : QueryBudget)
       let mkSeed ← sampleBytes32
       let impl : QueryImpl prfMsgKeysSpec
           (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) :=
-        fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+        QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
       let fullImpl := (primBaseImpl P).liftTarget
         (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) + impl
       let (b', _) ← (simulateQ fullImpl (runAt cSlot)).run []
@@ -1135,14 +1135,14 @@ theorem prfMkRecv1KeyKind_le (P : Primitives) (S : Setup) (b : QueryBudget)
           𝒟[sampleBytes32 >>= fun mkSeed =>
               let impl : QueryImpl prfMsgKeysSpec
                   (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) :=
-                fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+                QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
               let fullImpl := (primBaseImpl P).liftTarget
                 (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) + impl
               (simulateQ fullImpl R.run).run [] >>= fun x => pure (x.1 == true)] =
           𝒟[sampleBytes32 >>= fun mkSeed => sampleIndexRange K >>= fun cSlot =>
               let impl : QueryImpl prfMsgKeysSpec
                   (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) :=
-                fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+                QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
               let fullImpl := (primBaseImpl P).liftTarget
                 (StateT (List (List.Vector UInt8 32 × _root_.SignalPqxdh.MessageKeys)) ProbComp) + impl
               (simulateQ fullImpl (runAt cSlot)).run [] >>= fun x => pure (x.1 == true)] := by

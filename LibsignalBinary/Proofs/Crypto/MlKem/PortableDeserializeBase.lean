@@ -9,14 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.IR.Ergonomics
-import ProofLib.VDec.Lift.AbiBridge
-import GeneratedLean.VDec.MlkemPortableDeser4Decomp
-import GeneratedLean.VDec.MlkemPortableDeser5Decomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CryptoV5MlKemPortDeser1Decomp
+import GeneratedLean.VDec.CryptoV5MlKemPortDeser2Decomp
 
 /-!
 # `PortableVector::deserialize_{4, 5, 11}` Verification (`LibsignalBinary.Proofs.Crypto.MlKem.PortableDeserializeBase`)
@@ -37,18 +35,21 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk Dfrac SepProp Entails ptsTo ptsTo_append ptsToUninit ptsToUninit_add)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (bytesToBits byteDecodeRaw)
-open VDec.Lift (calleeEnvOfList calleeAbiEnv_ofList liftFnAtom_abi_sret_sound irFnOk_abiSret2 irReaches_noAllocas)
+open ProofLib.V4
+open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open LibsignalBinary.Generated.Crypto (
   rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom
   rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom
 )
-open GeneratedLean.VDec.MlkemPortableDeser4Decomp (
-  mlkemPortableDeser4MachCFG mlkemPortableDeser4Hints mlkemPortableDeser4IR
-  mlkemPortableDeser4_decompiled mlkemPortableDeser4_all64
+open GeneratedLean.VDec.CryptoV5MlKemPortDeser1Decomp (
+  cryptoMlKemPortDeser1_cc cryptoMlKemPortDeser1_ccTable cryptoMlKemPortDeser1_hints
+  cryptoMlKemPortDeser1_l1
 )
-open GeneratedLean.VDec.MlkemPortableDeser5Decomp (
-  mlkemPortableDeser5MachCFG mlkemPortableDeser5Hints mlkemPortableDeser5IR
-  mlkemPortableDeser5_decompiled mlkemPortableDeser5_all64
+open GeneratedLean.VDec.CryptoV5MlKemPortDeser2Decomp (
+  cryptoMlKemPortDeser2_cc cryptoMlKemPortDeser2_ccTable cryptoMlKemPortDeser2_hints
+  cryptoMlKemPortDeser2_l1
 )
 
 /-- Symbol name of `PortableVector::deserialize_4`. -/
@@ -186,7 +187,7 @@ theorem decodeCoeff16_chunk_toNat_eq_byteDecodeRaw (d : Nat) (bs : List (BitVec 
   rw [testBit_foldl_range_or_shift g d 0] at htb
   simp only [Nat.zero_testBit, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at htb; omega
 
-/-! ## 1. `PortableVector::deserialize_4` (`0-sorry`, VDec) -/
+/-! ## 1. `PortableVector::deserialize_4` (`0-sorry`, ProofLib V5) -/
 
 /-- Explicit 8-byte → 32-byte nibble unpacker executed by `PortableVector::deserialize_4`. -/
 @[expose] def deserialize4Out (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) : List (BitVec 8) :=
@@ -231,11 +232,104 @@ private theorem ptsToUninit_32_split16 (p : BitVec 64) :
 private theorem bv16_eq_of_bits {a b : BitVec 16} (h : ∀ r < 16, a.getLsbD r = b.getLsbD r) : a = b :=
   BitVec.eq_of_getLsbD_eq h
 
-private theorem bv8_getLsbD_ge (b : BitVec 8) (k : Nat) (h : 8 ≤ k) : b.getLsbD k = false :=
-  Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) h))
+private def markDeadBlock3Hints (hints : Arm64AtomHints) : Arm64AtomHints :=
+  { hints with
+    blocks := hints.blocks.mapIdx fun i b => if i == 3 then { b with insnsLen := 0, dead := true } else b
+    callees := []
+    syms := [] }
 
-private theorem testBit_eq_decide (n k : Nat) : Nat.testBit n k = decide (Nat.testBit n k = true) := by
-  cases Nat.testBit n k <;> rfl
+private def markDeadBlock3Fn (fn : V4Fn) : V4Fn :=
+  { fn with
+    blocks := fn.blocks.mapIdx fun i b => if i == 3 then { params := [], ops := [], term := .unreachable } else b }
+
+private theorem liveVeneers_of_noLiveCalls (atom : AtomSep.ObjLink.CodeAtom)
+    (hints : Arm64AtomHints) (pl : LinkPlacement)
+    (hchk : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      !hints.blocks.any (fun b =>
+        !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))) = true) :
+    (AtomSep.emp : SepProp) ⊢ AtomLiveVeneersLoaded atom hints pl := by
+  refine atomLiveVeneersLoaded_of_relocs fun r hr hkind hlive => ?_
+  exfalso
+  have hall := List.all_eq_true.mp hchk r hr
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hkind with h | h <;> simp [h]
+  simp only [hk, Bool.not_true, Bool.false_or, Bool.not_eq_true', List.any_eq_false] at hall
+  rcases hlive with ⟨b, hb, hnd, hlo, hhi⟩
+  have hbad := hall b hb
+  simp [hnd, hlo, hhi] at hbad
+
+private theorem ptsTo_cons_split (q : BitVec 64) (dq : Dfrac) (b b' : BitVec 8)
+    (bs : List (BitVec 8)) (h : bs.length ≤ 16) :
+    ptsTo q dq (b :: b' :: bs) = (ptsTo q dq [b] ∗ ptsTo (q + 1#64) dq (b' :: bs)) := by
+  have := ptsTo_append (addr := q) (dq := dq) (bs1 := [b]) (bs2 := b' :: bs) (by simp; omega)
+  simpa using this
+
+private theorem ptsTo_32_merge16 (p : BitVec 64) (dq : Dfrac)
+    (c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 : BitVec 16) :
+    (ptsTo p dq (leBytes16 c0) ∗ ptsTo (p + 2#64) dq (leBytes16 c1) ∗
+     ptsTo (p + 4#64) dq (leBytes16 c2) ∗ ptsTo (p + 6#64) dq (leBytes16 c3) ∗
+     ptsTo (p + 8#64) dq (leBytes16 c4) ∗ ptsTo (p + 10#64) dq (leBytes16 c5) ∗
+     ptsTo (p + 12#64) dq (leBytes16 c6) ∗ ptsTo (p + 14#64) dq (leBytes16 c7) ∗
+     ptsTo (p + 16#64) dq (leBytes16 c8) ∗ ptsTo (p + 18#64) dq (leBytes16 c9) ∗
+     ptsTo (p + 20#64) dq (leBytes16 c10) ∗ ptsTo (p + 22#64) dq (leBytes16 c11) ∗
+     ptsTo (p + 24#64) dq (leBytes16 c12) ∗ ptsTo (p + 26#64) dq (leBytes16 c13) ∗
+     ptsTo (p + 28#64) dq (leBytes16 c14) ∗ ptsTo (p + 30#64) dq (leBytes16 c15)) ⊢
+    ptsTo p dq (leBytes16 c0 ++ leBytes16 c1 ++ leBytes16 c2 ++ leBytes16 c3 ++
+                leBytes16 c4 ++ leBytes16 c5 ++ leBytes16 c6 ++ leBytes16 c7 ++
+                leBytes16 c8 ++ leBytes16 c9 ++ leBytes16 c10 ++ leBytes16 c11 ++
+                leBytes16 c12 ++ leBytes16 c13 ++ leBytes16 c14 ++ leBytes16 c15) := by
+  have hlen : ∀ c : BitVec 16, (leBytes16 c).length = 2 := fun c => by simp [leBytes16]
+  repeat rw [ptsTo_append (by simp [hlen])]
+  simp only [List.length_append, hlen]
+  sep_perm
+
+private theorem deser_and_eq (b : BitVec 8) (m : Nat) (h : m = 15 ∨ m = 31) :
+    BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b) &&& BitVec.ofNat 32 m)) =
+      (b &&& BitVec.ofNat 8 m).zeroExtend 16 := by
+  rcases h with rfl | rfl <;>
+  · apply bv16_eq_of_bits; intro r hr
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
+      first | omega | simp
+
+private theorem deser_shr_eq (b : BitVec 8) (s : Nat) (h : s = 3 ∨ s = 4) :
+    BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b) >>> s)) =
+      (b >>> s).zeroExtend 16 := by
+  rcases h with rfl | rfl <;>
+  · apply bv16_eq_of_bits; intro r hr
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
+      first | omega | simp
+
+private theorem deser_shr_and31_eq (b : BitVec 8) (s : Nat) (h : s = 1 ∨ s = 2) :
+    BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b) >>> s &&& 31#32)) =
+      ((b >>> s) &&& 0x1f#8).zeroExtend 16 := by
+  rcases h with rfl | rfl <;>
+  · apply bv16_eq_of_bits; intro r hr
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
+      first | omega | simp
+
+private theorem deser5_ins_eq (a b : BitVec 8) (pos w s : Nat) (m : BitVec 8)
+    (h : (pos = 3 ∧ w = 2 ∧ s = 5 ∧ m = 0x03#8) ∨
+         (pos = 1 ∧ w = 4 ∧ s = 7 ∧ m = 0x0f#8) ∨
+         (pos = 4 ∧ w = 1 ∧ s = 4 ∧ m = 0x01#8) ∨
+         (pos = 2 ∧ w = 3 ∧ s = 6 ∧ m = 0x07#8)) :
+    BitVec.truncate 16 (BitVec.zeroExtend 64
+      (bvInsertBits pos w (BitVec.truncate 32 (BitVec.zeroExtend 64 a) >>> s)
+        (BitVec.truncate 32 (BitVec.zeroExtend 64 b)))) =
+      ((a >>> s).zeroExtend 16) ||| (((b &&& m).zeroExtend 16) <<< pos) := by
+  rcases h with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
+  · apply bv16_eq_of_bits; intro r hr
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
+      first | omega | simp [bvInsertBits]
+
+private def deser4Hints : Arm64AtomHints := markDeadBlock3Hints cryptoMlKemPortDeser1_hints
+private def deser4Fn : V4Fn := markDeadBlock3Fn cryptoMlKemPortDeser1_l1
+
+private theorem deser4_atom_ok_dead3 :
+    checkArm64Atom
+      rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom
+      cryptoMlKemPortDeser1_ccTable deser4Hints deser4Fn = true := by
+  decide +kernel
 
 theorem deserialize4_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dq : Dfrac) (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
@@ -243,31 +337,49 @@ theorem deserialize4_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       (pl.atomAddr rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom.id)
       (CodeAtomLoaded rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom pl)
       (deserialize4Spec dq b0 b1 b2 b3 b4 b5 b6 b7) := by
-  refine liftFnAtom_abi_sret_sound
-    rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom
-    mlkemPortableDeser4MachCFG mlkemPortableDeser4Hints mlkemPortableDeser4IR
-    (calleeEnvOfList pl [] []) (deserialize4Spec dq b0 b1 b2 b3 b4 b5 b6 b7) 2 0
-    Entails.rfl mlkemPortableDeser4_decompiled mlkemPortableDeser4_all64 rfl rfl rfl rfl
-    {} (calleeAbiEnv_ofList fun _ _ h => by simp at h) ?_
-  apply irFnOk_abiSret2; intro ab sret a0 a1; apply irReaches_noAllocas rfl
-  dsimp only [deserialize4Spec, deserialize4Out]
-  ir_pure_left hx1
-  ir_sep_rw [ptsToUninit_32_split16 sret]
-  ir_enter; ir_branch_bv hbr1
-  · exfalso; simp only [decide_eq_true_eq, BitVec.toNat_ofNat] at hbr1; omega
-  · ir_enter; ir_branch_bv hbr2
-    · exfalso; simp only [decide_eq_true_eq, BitVec.toNat_ofNat] at hbr2; omega
-    · ir_enter; ir_steps_slice; ir_enter; ir_steps_slice
-      ir_ptsTo_merge sret 32
-      ir_abi_simp; sep_cancel
-      refine Entails.of_eq (congrArg (ptsTo sret .full) ?_)
-      simp only [List.append_assoc, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-        List.drop_zero, List.headD_cons]
-      repeat (apply congrArg₂ (· ++ ·); swap)
-      all_goals
-        apply congrArg leBytes16; apply bv16_eq_of_bits; intro r hr
-        rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
-          first | omega | simp
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty
+      (fun _ => pl.atomAddr rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4Atom.id)
+      cryptoMlKemPortDeser1_ccTable
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := deser4Fn.cc
+      pre := fun args => match args with
+        | [Val.int .w64 sret, Val.int .w64 x0, Val.int .w64 x1] =>
+            ⌜8 ≤ x1.toNat⌝ ∗ ptsTo x0 dq [b0, b1, b2, b3, b4, b5, b6, b7] ∗ ptsToUninit sret 32
+        | _ => ⌜False⌝
+      post := fun args _ => match args with
+        | [Val.int .w64 sret, Val.int .w64 x0, Val.int .w64 _] =>
+            ptsTo x0 dq [b0, b1, b2, b3, b4, b5, b6, b7] ∗
+            ptsTo sret .full (deserialize4Out b0 b1 b2 b3 b4 b5 b6 b7)
+        | _ => ⌜False⌝ }
+  refine AbiCallOk.conseq (Nat.le_refl 16) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := fun _ => 16) (sym := 0)
+    (ccId := deser4Fn.cc) (cc := cryptoMlKemPortDeser1_cc) (fn := deser4Fn) (spec := v4Spec)
+    (fun _ _ _ _ _ h => False.elim h) rfl rfl
+    (fun envCtx _ _ _ _ => (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+      onExit _ pl (CodeAtomLoaded _ pl) cryptoMlKemPortDeser1_ccTable cryptoMlKemPortDeser1_cc
+      deser4Hints deser4Fn envCtx 0 (fun _ => 0)
+      (by decide) (fun _ h => h) (by decide) Entails.rfl
+      (AtomSep.Entails.trans (by sep_cancel) (liveVeneers_of_noLiveCalls _ _ pl (by decide)))
+      deser4_atom_ok_dead3 (fun _ _ => Nat.le_refl _)
+      (fun _ _ _ _ hmem => False.elim (List.not_mem_nil hmem))).forget) ?_
+  intro args
+  dsimp only [v4Spec]; split
+  · rename_i sret x0 x1
+    change BitVec 64 at sret x0 x1
+    refine AtomSep.pure_sepConj_elim_left fun hx1 => ?_
+    simp only [ptsTo_cons_split, List.length_cons, List.length_nil, Nat.reduceLeDiff, BitVec.add_assoc]
+    rw [ptsToUninit_32_split16 sret]
+    prog_inline; intro ab _
+    prog_enter; prog_steps
+    prog_branch_grind
+    · prog_enter; prog_steps
+      prog_branch_grind
+      · prog_enter; prog_steps 128
+        simp only [Val.encodeLE, deser_and_eq _ 15 (by decide), deser_shr_eq _ 4 (by decide), deserialize4Out]
+        refine AtomSep.Entails.trans (by sep_perm)
+          (AtomSep.sepConj_mono Entails.rfl (ptsTo_32_merge16 sret .full ..))
+  · exact AtomSep.pure_elim False.elim
 
 theorem deserialize4_sym_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [AtomSep.SepPersistent ctx]
@@ -295,7 +407,7 @@ theorem deserialize4Out_eq_chunk (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
     rcases r with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
       first | omega | simp [bs, List.getD_eq_getElem?_getD]
 
-/-! ## 2. `PortableVector::deserialize_5` (`0-sorry`, VDec) -/
+/-! ## 2. `PortableVector::deserialize_5` (`0-sorry`, ProofLib V5) -/
 
 /-- Explicit 5-byte → 16-byte (`8 × i16`) unpacker for half of `PortableVector::deserialize_5`. -/
 @[expose] def deserialize5Half (b0 b1 b2 b3 b4 : BitVec 8) : List (BitVec 8) :=
@@ -342,47 +454,70 @@ theorem deserialize5Out_eq_chunk (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 : BitVec 8) :
 
 #derive_abi_frames deserialize5Spec
 
+private def deser5Hints : Arm64AtomHints := markDeadBlock3Hints cryptoMlKemPortDeser2_hints
+private def deser5Fn : V4Fn := markDeadBlock3Fn cryptoMlKemPortDeser2_l1
+
+set_option maxRecDepth 2000 in
+private theorem deser5_atom_ok_dead3 :
+    checkArm64Atom
+      rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom
+      cryptoMlKemPortDeser2_ccTable deser5Hints deser5Fn = true := by
+  decide +kernel
+
 theorem deserialize5_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dq : Dfrac) (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 : BitVec 8) :
     AbiCallOk onExit
       (pl.atomAddr rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom.id)
       (CodeAtomLoaded rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom pl)
       (deserialize5Spec dq b0 b1 b2 b3 b4 b5 b6 b7 b8 b9) := by
-  refine liftFnAtom_abi_sret_sound
-    rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom
-    mlkemPortableDeser5MachCFG mlkemPortableDeser5Hints mlkemPortableDeser5IR
-    (calleeEnvOfList pl [] []) (deserialize5Spec dq b0 b1 b2 b3 b4 b5 b6 b7 b8 b9) 2 0
-    Entails.rfl mlkemPortableDeser5_decompiled mlkemPortableDeser5_all64 rfl rfl rfl rfl
-    {} (calleeAbiEnv_ofList fun _ _ h => by simp at h) ?_
-  apply irFnOk_abiSret2; intro ab sret a0 a1; apply irReaches_noAllocas rfl
-  dsimp only [deserialize5Spec, deserialize5Out, deserialize5Half]
-  ir_pure_left hx1
-  ir_sep_rw [ptsToUninit_32_split16 sret]
-  ir_enter; ir_branch_bv hbr1
-  · exfalso; simp only [decide_eq_true_eq, BitVec.toNat_ofNat] at hbr1; omega
-  · ir_enter; ir_branch_bv hbr2
-    · exfalso; simp only [decide_eq_true_eq, BitVec.toNat_ofNat] at hbr2; omega
-    · ir_enter; ir_steps_slice; ir_enter; ir_steps_slice
-      ir_ptsTo_merge sret 32
-      ir_abi_simp; sep_cancel
-      refine Entails.of_eq (congrArg (ptsTo sret .full) ?_)
-      simp only [List.append_assoc, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-        List.drop_zero, List.headD_cons]
-      repeat (apply congrArg₂ (· ++ ·); swap)
-      all_goals
-        apply congrArg leBytes16; apply bv16_eq_of_bits; intro r hr
-        try simp +decide only [Arm64.evalBitfield, ↓reduceIte]
-        match r, hr with
-        | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
-        | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ =>
-          simp +decide only [BitVec.getLsbD_setWidth, BitVec.getLsbD_and, BitVec.getLsbD_or,
-            BitVec.getLsbD_not, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft,
-            BitVec.getLsbD_ofNat, testBit_eq_decide, bv8_getLsbD_ge,
-            Nat.reduceAdd, Nat.reduceSub, Nat.reduceMod, Nat.reduceLeDiff,
-            decide_true, decide_false, Bool.true_and, Bool.false_and,
-            Bool.and_true, Bool.and_false, Bool.false_or, Bool.or_false,
-            Bool.not_true, Bool.not_false]
-        | _ + 16, _ => omega
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty
+      (fun _ => pl.atomAddr rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5Atom.id)
+      cryptoMlKemPortDeser2_ccTable
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := deser5Fn.cc
+      pre := fun args => match args with
+        | [Val.int .w64 sret, Val.int .w64 x0, Val.int .w64 x1] =>
+            ⌜10 ≤ x1.toNat⌝ ∗ ptsTo x0 dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9] ∗ ptsToUninit sret 32
+        | _ => ⌜False⌝
+      post := fun args _ => match args with
+        | [Val.int .w64 sret, Val.int .w64 x0, Val.int .w64 _] =>
+            ptsTo x0 dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9] ∗
+            ptsTo sret .full (deserialize5Out b0 b1 b2 b3 b4 b5 b6 b7 b8 b9)
+        | _ => ⌜False⌝ }
+  refine AbiCallOk.conseq (Nat.le_refl 16) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  refine abiCallOk_of_singleMidFn_noTpidr (ext := ext) (stackOf := fun _ => 16) (sym := 0)
+    (ccId := deser5Fn.cc) (cc := cryptoMlKemPortDeser2_cc) (fn := deser5Fn) (spec := v4Spec)
+    (fun _ _ _ _ _ h => False.elim h) rfl rfl
+    (fun envCtx _ _ _ _ => (arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+      onExit _ pl (CodeAtomLoaded _ pl) cryptoMlKemPortDeser2_ccTable cryptoMlKemPortDeser2_cc
+      deser5Hints deser5Fn envCtx 0 (fun _ => 0)
+      (by decide) (fun _ h => h) (by decide) Entails.rfl
+      (AtomSep.Entails.trans (by sep_cancel) (liveVeneers_of_noLiveCalls _ _ pl (by decide)))
+      deser5_atom_ok_dead3 (fun _ _ => Nat.le_refl _)
+      (fun _ _ _ _ hmem => False.elim (List.not_mem_nil hmem))).forget) ?_
+  intro args
+  dsimp only [v4Spec]; split
+  · rename_i sret x0 x1
+    change BitVec 64 at sret x0 x1
+    refine AtomSep.pure_sepConj_elim_left fun hx1 => ?_
+    simp only [ptsTo_cons_split, List.length_cons, List.length_nil, Nat.reduceLeDiff, BitVec.add_assoc]
+    rw [ptsToUninit_32_split16 sret]
+    prog_inline; intro ab _
+    prog_enter; prog_steps
+    prog_branch_grind
+    · prog_enter; prog_steps
+      prog_branch_grind
+      · prog_enter; prog_steps 128
+        simp only [Val.encodeLE, deser_and_eq _ 31 (by decide), deser_shr_eq _ 3 (by decide),
+          deser_shr_and31_eq _ 1 (by decide), deser_shr_and31_eq _ 2 (by decide),
+          deser5_ins_eq _ _ 3 2 5 0x03#8 (by decide), deser5_ins_eq _ _ 1 4 7 0x0f#8 (by decide),
+          deser5_ins_eq _ _ 4 1 4 0x01#8 (by decide), deser5_ins_eq _ _ 2 3 6 0x07#8 (by decide),
+          deserialize5Out, deserialize5Half]
+        repeat rw [← List.append_assoc]
+        refine AtomSep.Entails.trans (by sep_perm)
+          (AtomSep.sepConj_mono Entails.rfl (ptsTo_32_merge16 sret .full ..))
+  · exact AtomSep.pure_elim False.elim
 
 theorem deserialize5_sym_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [AtomSep.SepPersistent ctx]

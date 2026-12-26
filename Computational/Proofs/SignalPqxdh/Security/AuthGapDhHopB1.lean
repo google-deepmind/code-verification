@@ -202,7 +202,8 @@ abbrev runAuthShCrGenSPK (embedTarget : Bool) (S : Setup) (P : Primitives)
     (fun st bs => { st with spkBundles := bs }) AuthResponse.noneResp AuthResponse.bundleResp u j
 
 @[expose] def pqxdhAuthShCrSimImpl (embedTarget : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthShCrState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthShCrState S) ProbComp) where
+  toFun
   | .genSPK u j => runAuthShCrGenSPK embedTarget S P u j
   | .sendOPK u i bundle m0 m1 =>
     if bundle.opkB?.isNone then pure .noneResp

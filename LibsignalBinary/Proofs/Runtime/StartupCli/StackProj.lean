@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Runtime.StartupCli.Defs
 import LibsignalBinary.Proofs.Runtime.StartupCli.StackGeom
 

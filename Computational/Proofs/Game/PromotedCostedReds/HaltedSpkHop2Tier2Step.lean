@@ -19,7 +19,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Keys
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2BookkeepingBase
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Bookkeeping
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tier-2 Tracker-Halted Hop-2 Step Handler and Reductions

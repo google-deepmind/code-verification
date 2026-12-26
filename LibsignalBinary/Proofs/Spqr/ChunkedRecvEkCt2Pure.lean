@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Kdf
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
 public import LibsignalBinary.Proofs.Cli.HrmSpecs
@@ -41,7 +41,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.Handshake
 
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiCallOk SepProp SepPersistent fsEntries sepConj_emp sepExists_intro)
+open AtomSep (AbiCallOk SepProp SepPersistent fsTreeOwn sepConj_emp sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -103,8 +103,8 @@ theorem cliHandshakeContracts_of_try_dom_ok {onExit : ProcessOutcome → Prop} {
       AbiCallOk onExit (pl.atomAddr tryDecryptWithStateAtom.id) ctx
         (tryDecryptWithStateSpec m F K pops abortPre sretP stateP senderP receiverP
           smP nextP dS dR dSm dTp sd0 sm0 smA mT sT sNm sDv rNm rDv tp pA sA))
-    (habort : ∀ curEntries, abortEnv ∗ fsEntries .full curEntries ⊢ abortPre := by
-      intro curEntries; exact sepExists_intro (fun c => abortEnv ∗ fsEntries .full c) curEntries)
+    (habort : ∀ curTree, abortEnv ∗ fsTreeOwn .full curTree ⊢ abortPre := by
+      intro curTree; exact sepExists_intro (fun c => abortEnv ∗ fsTreeOwn .full c) curTree)
     (hinit_dom : ∀ ent rn rd ln ld c1 c2 c3 bdl tp,
       hops.initDom ent rn rd ln ld c1 c2 c3 bdl tp →
       handshakeInitDom F K pops sops ent rn rd ln ld c1 c2 c3 bdl tp)
@@ -146,8 +146,8 @@ theorem cliHandshakeContracts_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (htryCtx : ctx ⊢ CliTryDecryptCodeCtx pl) (hm : ctx ⊢ m.Ctx)
     (hproto : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (hs : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
-    (habort : ∀ curEntries, abortEnv ∗ fsEntries .full curEntries ⊢ abortPre := by
-      intro curEntries; exact sepExists_intro (fun c => abortEnv ∗ fsEntries .full c) curEntries)
+    (habort : ∀ curTree, abortEnv ∗ fsTreeOwn .full curTree ⊢ abortPre := by
+      intro curTree; exact sepExists_intro (fun c => abortEnv ∗ fsTreeOwn .full c) curTree)
     (hinit_dom : hops.initDom = handshakeInitDom F K pops sops := by rfl)
     (hdec_dom : hops.decPrekeyDom = handshakeDecPrekeyDom F K pops sops := by rfl)
     (hinit_eval : hops.initEval = handshakeInitEval F K pops sops := by rfl)

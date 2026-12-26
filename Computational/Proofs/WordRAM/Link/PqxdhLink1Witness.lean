@@ -232,7 +232,7 @@ theorem prfMsgKeys_honest_and_shortAnsAt {P : Primitives} (hP : CryptoWellFormed
     (b : Bool) (mkSeed : Bytes) :
     let impl : QueryImpl prfMsgKeysSpec
         (StateT (List (List.Vector UInt8 32 × MessageKeys)) ProbComp) :=
-      fun (.derive saltVec) => do
+      QueryImpl.mk fun (.derive saltVec) => do
         if b then return P.deriveMsgKeys mkSeed (some saltVec.toList)
         else
           let cache ← get
@@ -270,7 +270,7 @@ def HmacCacheExact (cache : List (Bytes × Bytes)) : Prop :=
 
 theorem prfHmac_honest_and_shortAnsAt (P : Primitives) (b : Bool) (k : Bytes) :
     let impl : QueryImpl prfHmacSpec (StateT (List (Bytes × Bytes)) ProbComp) :=
-      fun (.eval msg) => do
+      QueryImpl.mk fun (.eval msg) => do
         if b then return hmacSha256Ref P k msg
         else
           let cache ← get
@@ -305,7 +305,7 @@ theorem prfHmac_honest_and_shortAnsAt (P : Primitives) (b : Bool) (k : Bytes) :
 
 theorem unifAssocBridge_toQueryImpl {ι₁ ι₂ : Type} (W₁ : OracleSpec ι₁) (W₂ : OracleSpec ι₂) :
     (unifAssocBridge W₁ W₂).toQueryImpl = routeUnifAssoc W₁ W₂ := by
-  funext t; rcases t with _ | (_ | _) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with _ | (_ | _) <;> rfl
 
 theorem simulateQ_unifBridge_toQueryImpl {ι : Type} (W : OracleSpec ι) {α : Type}
     (Z : OracleComp (unifSpec + W) α) :
@@ -391,7 +391,8 @@ theorem simulateQ_routeUnifAssoc_split {ι₁ ι₂ : Type}
     (impl_up : QueryImpl (unifSpec + W₁) M) (impl_c : QueryImpl W₂ M)
     {α : Type} (Z : OracleComp (unifSpec + (W₁ + W₂)) α) :
     simulateQ (impl_up + impl_c) (simulateQ (routeUnifAssoc W₁ W₂) Z) =
-      simulateQ ((fun u => impl_up (.inl u)) + ((fun q₁ => impl_up (.inr q₁)) + impl_c)) Z := by
+      simulateQ ((QueryImpl.mk (spec := unifSpec) fun u => impl_up (.inl u)) +
+        ((QueryImpl.mk (spec := W₁) fun q₁ => impl_up (.inr q₁)) + impl_c)) Z := by
   induction Z using OracleComp.inductionOn with
   | pure a => simp
   | query_bind t mx ih =>
@@ -520,7 +521,7 @@ theorem simulateQ_stateful_eq_of_honest {ι σ : Type} {W : OracleSpec ι}
       ((chalImplS q).run st.1) (fun out => honestW' q out.1 ∧ InvS out.2)
       (fun out h => (⟨out.1, h.1⟩, ⟨out.2, h.2⟩)) (hHonS st.1 st.2 q)).choose_spec
       (fun p => (p.1.1, p.2.1)) id (fun out _ => by cases out; rfl)).trans (id_map _)
-  let evalHS : QueryImpl (unifSpec + specHonest W honestW') (StateT SubS ProbComp) := fun t =>
+  let evalHS : QueryImpl (unifSpec + specHonest W honestW') (StateT SubS ProbComp) := QueryImpl.mk fun t =>
     match t with
     | .inl u => fun st => (fun v => (v, st)) <$> liftM (unifSpec.query u)
     | .inr q => step q
@@ -535,13 +536,13 @@ theorem simulateQ_stateful_eq_of_honest {ι σ : Type} {W : OracleSpec ι}
         · rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictHonest]
           rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind,
               simulateQ_bind, simulateQ_spec_query, StateT.run_bind]
-          simp only [QueryImpl.add_apply_inl, hu u st.1]; dsimp only [evalHS, StateT.run]
+          simp only [QueryImpl.add_apply_inl, hu u st.1, evalHS]; dsimp only [StateT.run]
           rw [bind_map_left, bind_map_left, map_bind]
           exact bind_congr fun v => ih v st
         · rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictHonest]
           rw [bind_map_left, simulateQ_bind, simulateQ_spec_query, StateT.run_bind, map_bind,
               simulateQ_bind, simulateQ_spec_query, StateT.run_bind]
-          simp only [QueryImpl.add_apply_inr]; dsimp only [evalHS]
+          simp only [QueryImpl.add_apply_inr, evalHS]
           rw [← hStep q st, bind_map_left]; exact bind_congr fun p => ih p.1.1 p.2
   rw [← hFactor X ⟨s₀, hs₀⟩, ← hFactor Y ⟨s₀, hs₀⟩, hEq]
 
@@ -995,11 +996,11 @@ private theorem sig_link_gen
   refine OracleComp.bind_congr_of_forall_mem_support _ fun sk _ => ?_
   set pk := P.sigPkGen sk
   obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit hP sk
-  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
     let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
-  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hHonChal : ∀ s : List Bytes, True → ∀ (q : (primSpec + sigAndDdhSpec).Domain) out,
-      out ∈ support ((((fun q₁ => ((primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp)) (.inr q₁)) + (sigImpl + ddhImpl)) q).run s) →
+      out ∈ support ((((QueryImpl.mk (spec := primSpec) fun q₁ => ((primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp)) (.inr q₁)) + (sigImpl + ddhImpl)) q).run s) →
       (SigDdhAnsHonest q out.1 ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q out.1) ∧ True := by
     intro s _ q out hout; refine ⟨?_, trivial⟩
     rcases q with q₁ | (sq | ⟨X, Y, Z⟩)
@@ -1078,8 +1079,8 @@ private theorem gdh_link_gen
     OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ?_
   set U := P.x25519Base u; set V := P.x25519Base v
   obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit hP u v
-  set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
-  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
+  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hHonImpl : ∀ q a, a ∈ support ((primImpl P + (sigImpl + ddhImpl)) q) →
       SigDdhAnsHonest q a ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q a := by
     intro q a ha
@@ -1374,9 +1375,9 @@ private theorem auth_twoSum_prf_link_core {ιC : Type} {C : OracleSpec ιC}
        exact isQueryBoundP_mono_pred _ (fun t ht => by rcases t with _ | (_ | _) <;> simp [assocDom, liftPred, clsPredTwoSum] at ht ⊢; rfl) (hQB () 1 (by simp [modeNumClasses])),
     by rw [isQueryBoundP_routeUnifAssoc (p := isPrimQuery)]
        exact isQueryBoundP_mono_pred _ (fun t ht => by rcases t with _ | (_ | _) <;> simp [assocDom, liftPred, clsPredTwoSum, isPrimQuery] at ht ⊢; rfl) (hQB () 0 (by simp [modeNumClasses])),
-    fun Inv s₀ hs₀ implC hC hPrim d => ?_⟩
+    fun {St} Inv s₀ hs₀ implC hC hPrim d => ?_⟩
   have hHonChal : ∀ s, Inv s → ∀ (q : (primSpec + C).Domain) out,
-      out ∈ support ((((fun q₁ => ((primBaseImpl P).liftTarget (StateT _ ProbComp)) (.inr q₁)) + implC) q).run s) →
+      out ∈ support ((((QueryImpl.mk (spec := primSpec) fun q₁ => ((primBaseImpl P).liftTarget (StateT St ProbComp)) (.inr q₁)) + implC) q).run s) →
       (ansH q out.1 ∧ ShortAnsAt (primSpec + C) (ansBudgetSum primAnsBudget ansC) q out.1) ∧ Inv out.2 := by
     intro s hs q out hout
     rcases q with q₁ | q₂

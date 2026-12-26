@@ -14,8 +14,10 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimRo -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5ForgeryA -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5SlotBase -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.StepSim
+import Computational.Proofs.SignalPqxdh.AtomicLift
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfSharedEval
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableSpec
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK
 
 /-!
 # Shared Simulation & Invariant Layer for Audit M5 Kind-Split Reductions
@@ -43,123 +45,91 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseSim
 
-open OracleSpec OracleComp
-open _root_.SignalPqxdh (Setup QueryBudget Bytes AuthQuery AuthResponse AuthAdversary BoundedAdv
-  SessionId PreKeyBundleInput PreKeyMsg HandshakeHdr DRKey MessageKeys PrincipalEntry
-  SpkBundleEntry OpkEntry SentOPKEvent SentNoOPKEvent RecvdOPKEvent RecvdNoOPKEvent
-  AuthState authSpec isAuthOnlineQuery isAuthRoQuery isAuthRoRootQuery
-  PrimBaseSpec sampleScalar32 sampleCoins32 sampleBytes32 sampleDRKey96
-  sampleMessageKeys80 sampleRandom64 firstMsgAD buildSecrets encodeEC encodeKEM
-  checkAndMarkKyberBaseKeySeen authMaxMsgLen authMaxWireLen authMaxAdLen)
-open _root_.SignalPqxdh.Costed (authCodec pqAuthPrimIface pqPrfMkIface pqPrfHmacIface)
-open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface pqChalIface ChallengerOracle
-  PTag PSamp B U32)
-open _root_.SignalPqxdh.Security (AuthHybridState IdealAuthSession
-  primQ embedUnif findHonestPrincipalPrim koskSenderOkPrim koskBundleOkPrim resolveSigPkPrim
-  hasDuplicateBytes hasBadSigAuth hasKemPkCollisionAuth etmBody)
-open _root_.Proofs.SignalPqxdh.Security (
-  AuthM5State PreparedAuthM5Send PreparedAuthM5Recv AuthM5RecvTag AuthM5RecvScheduleRes
-  BKey MkKey evalIdealRootCache evalMkSaltCache
-  runWithPrimStepM5 runWithChalStepM5
-  runWithPrimStepM5_pure runWithPrimStepM5_query_bind_inl runWithPrimStepM5_query_bind_inr
-  runWithChalStepM5_pure runWithChalStepM5_query_bind_inl runWithChalStepM5_query_bind_inr
-  finalizeAuthM5Prim stepAuthM5OtherPrim prepareAuthM5RecvOPKPrim prepareAuthM5RecvNoOPKPrim
-  finishAuthM5SendNoP sampleSendDrKeyPrim sampleSendRkPrim evalSendDh4Prim
-  prepareAuthM5SendPrim finishRecvScheduleG3_7TailPrim evalAuthM5RecvScheduleG3_7Prim
-  finishUnifSendPrim finishNonIdealSendPrim evalCorruptedTailMuPrim)
-open _root_.SignalPqxdh.Security.AuthSubHops1to3 (
-  checkBundleProvenanceExactPrim checkBundleSpkHonIdealPrim matchIdealAuthHandshakePrim
-  matchSentOPKPrim matchSentNoOPKPrim consumeFirstMPrim
-  allHonestEcPksAuthPrim evalHkdfRoPure evalRootKdfRoPure
-  hasBadKemShCrRecordsPure allChallengedCleanPure)
-open _root_.SignalPqxdh.Security.FgGapDh (embedPrim findMPrim anyMPrim)
-open _root_.ReductionDsl (Ty Var Expr Comp Env Iface handlerImpl pqAtomicSig pqAtomicOps PB drKeyT)
-open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves)
-open _root_.Computational.Proofs.ReductionDsl.StepSim (
-  isGamePred bumpPred decPred bumpPred_apply bumpPred_add_decPred_le
-  instDecidablePredIsGamePred isQueryBoundP_min
-  isQueryBoundP_coin_byPred isQueryBoundP_game_byPred mem_support_simulateQ)
-open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
-  TagLift AtomicIface embedTy embedVal projVal embedBase embedEnv embedVar
-  embedVal_projVal projVal_embedVal
-  mapExpr mapComp mapSamp exprRename compRename
-  mapExpr_eval mapComp_eval mapSamp_eval exprRename_eval compRename_eval)
+open OracleComp (bind_congr_of_forall_mem_support isQueryBoundP_pure isQueryBoundP_query_bind_iff
+  liftComp)
+open _root_.Computational.Proofs.ReductionDsl.StepSim (bumpPred bumpPred_apply decPred
+  isGamePred isQueryBoundP_coin_byPred isQueryBoundP_game_byPred isQueryBoundP_min
+  mem_support_simulateQ)
+open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (AtomicIface TagLift
+  compRename_eval comp_queries_zero_of_zero embedBase embedEnv embedTy embedVal embedVal_projVal
+  exprRename_eval mapComp mapComp_eval mapExpr mapExpr_eval mapSamp_eval projVal
+  projVal_embedVal)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (
-  AuthKindFuels roAvlTy roRootAvlTy roBothAvlTy roListAtomicTy roRootListAtomicTy
-  authBaseAtomicTy authRespAtomicTy liftExpr1 liftExpr2
-  emptyRoBothAvlE emptyRoBothAvlE_valid
-  aNoneAtomicE aDrKeyAtomicE aRootKdfAtomicE
-  roShadowStepC roRootShadowStepC syncRoBothC)
+  aDrKeyAtomicE aNoneAtomicE aRootKdfAtomicE authRespAtomicTy emptyRoBothAvlE emptyRoBothAvlE_valid
+  liftExpr1 liftExpr2 roAvlTy roBothAvlTy roListAtomicTy roRootAvlTy roRootListAtomicTy
+  syncRoBothC)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase (
-  authSimPred authSimBounds instDecidablePredAuthSimPred AuthCounterInv
-  atomRoCache atomRootRoCache RoBothShadowRel CacheStepAtMostOne)
+  CacheStepAtMostOne RoBothShadowRel atomRoCache atomRootRoCache authSimBounds authSimPred)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimRo (
-  roShadowStepC_sim roRootShadowStepC_sim syncRoBothC_sim)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (
-  PT Ext v bindV letV caseOptV caseSumV findMV anyMV consumeFirstMV
-  eLet eCaseOpt eCaseSum eFind eAny eMap litB bytesLen bytesBeq bytesBeqWM u32OfNat u32Beq
-  boolOr boolBeq natEq nat2Eq nat3Eq bytes2Eq optU32Eq sidEq kyberEq kyberCheckE
-  isSomeE optFst optSnd encEC encKEM firstMsgADE buildSecretsE takeKB catB
-  samplePrim queryPrim liftPrimComp
-  preKeyBundleTy preKeyBundleToVal preKeyMsgTy preKeyMsgToVal handshakeHdrTy handshakeHdrToVal
-  sessionIdTy sessionIdToVal drKeyTy drKeyToVal msgKeysTy msgKeysToVal authRespTy authRespToVal
-  principalEntryTy principalEntryToVal spkBundleEntryTy spkBundleEntryToVal
-  opkEntryTy opkEntryToVal idealAuthSessionTy idealAuthSessionToVal
-  authStateTy authStateToVal authHybridStateTy authHybridStateToVal
-  sendQTy recvQTy recvFinishTagTy
-  peMk peUpd peSecIKA0 peIkAPk peSecIKAsign peIkSignPk peCorrupted
-  sbMk sbSpkSk sbSpkPk sbPqspkSk sbPqspkPk
-  oeMk oeUpd oeOpkSk oeOpkPk oeConsumed
-  pkbIkB pkbSpkId pkbSpkB pkbSpkSig pkbOpkB? pkbPqspkId pkbPqspkB pkbPqspkSig
-  hdrIkAPk hdrEkAPk hdrSpkId hdrOpkId? hdrPqspkId hdrKemCt hdMk
-  pkmHdr pkmEphAPk pkmPqRatchetMsg pkmAeadCt pmMk
-  buMk seMk soMk snoMk roMk rnoMk soMarkMatched snoMarkMatched ikrMk rkrMk iasMk
-  iasSid iasEphAPk iasDrKey iasRk1 iasMkSeed iasCk1_1
-  asSecb asHasWonAuth asPrincipals asSpkBundles asOpkEntries asSessions
-  asUsedSendSessions asUsedRecvOPK asUsedRecvNoOPK asUsedKyberTriples
-  asSentOPKEvents asSentNoOPKEvents asRecvdOPKEvents asRecvdNoOPKEvents
-  asRoCache asRootRoCache asAdvKeys stMk stUpd
-  ahsBase ahsInitKemRecs ahsRecvKemRecs ahsIdealSessions ahsMk ahsUpd
-  aNone aInitPrin aPk aCorr aBundle aSendFresh aSendUnfresh aRecvHonest aRecvUnfresh
-  findHonestC isAdvRegC isGameSpkC isGameOpkC koskBundleOkC koskSenderOkC resolveSigPkC
-  checkBundleProvenanceExactC checkBundleSpkHonIdealC matchIdealAuthHandshakeC
-  matchSentOPKC matchSentNoOPKC hkdfRoC rootRoC
-  allHonestEcPksAuthDslK hasDuplicateBytesDsl hasBadSigAuthDsl
-  hasKemPkCollisionAuthDsl hasBadKemShCrRecordsDsl notAllChallengedCleanDsl
-  eval_letC Ext.step_wk Ext.refl_wk Env.get_succ Env.get_zero queryPrim_eval evalPrimQ evalPrimOp
-  valToMsgKeys_msgKeysToVal eval_liftPrimComp
-  boolOr_eval boolBeq_eval natEq_eval nat2Eq_eval nat3Eq_eval bytesBeq_eval bytesBeqWM_eval
-  bytesLen_eval u32OfNat_eval u32Beq_eval optU32Eq_eval sidEq_eval kyberCheckE_eval
-  isSomeE_eval encEC_eval encKEM_eval firstMsgADE_eval buildSecretsE_eval
-  samplePrim_bool_eval samplePrim_bytes32_eval samplePrim_random64_eval
-  samplePrim_drKey96_eval samplePrim_msgKeys80_eval
-  findML_eq_findMPrim anyML_eq_anyMPrim consumeFirstML_eq_consumeFirstMPrim mapML_eq_mapMPrim
-  findMPrim_map anyMPrim_map consumeFirstMPrim_map mapMPrim_map
-  findMPrim_map_congr consumeFirstMPrim_map_congr
-  list_any_beq_eq_contains take_min_of_le take_min_map_of_le
-  findHonestC_eval koskSenderOkC_eval koskBundleOkC_eval resolveSigPkC_eval
-  hkdfRoC_eval rootRoC_eval checkBundleProvenanceExactC_eval checkBundleSpkHonIdealC_eval
-  matchSentOPKC_eval matchSentNoOPKC_eval matchIdealAuthHandshakeC_eval
-  mapMPrim_length_le_take
-  hasDuplicateBytesDsl_eval hasBadSigAuthDsl_eval hasKemPkCollisionAuthDsl_eval
-  hasBadKemShCrRecordsDsl_eval notAllChallengedCleanDsl_eval
-  evalHkdfRoPure_length_le evalRootKdfRoPure_length_le checkAndMarkKyberUsed_length_le)
+  roRootShadowStepC_sim roShadowStepC_sim syncRoBothC_sim)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (
-  roCacheLegTy rootRoCacheLegTy idealRootCacheTy m5MkSaltCacheTy authM5StateTy RSM5 bKeyTy mkKeyTy
-  idealRootCacheToVal m5MkSaltCacheToVal authM5StateToVal bKeyToVal mkKeyToVal
-  m5Hyb m5Irc m5Mkc m5Base m5Upd m5SetBase m5EraseEventsE bKeyEq mkKeyEq isTargetB2RootKeyE
-  authM5AtomicTy authM5ShadowStTy m5RoCacheE m5RootRoCacheE m5HasWonE m5SetRoCacheE
-  m5SetRootRoCacheE roM5ShadowArmC roRootM5ShadowArmC syncM5ShadowRespC liftM5Comp1
-  liftM5PrimChal1 m5InitPrin1KeyB m5CorruptB m5GenSpkB m5GenOpkB m5RegisterB
-  preparedM5SendTy preparedM5SendToVal pmsSid pmsUEntry pmsPeer? pmsFlags pmsIsFresh pmsIsIdeal
-  pmsSpkHon pmsOpkHon pmsPqspkHon pmsBundle pmsM01 pmsKeys7 pmsEkASk pmsEkAPk pmsSs pmsKemCt
-  pmsEphASk pmsEphAPk pmsSpqrCoins pmsDrKey pmsRkCk pmsRk1 pmsCk1_0 pmsMsgPlain pmsCaches
-  pmsRoCache pmsRootRoCache m5PersistPreparedSendE finishAuthM5SendNoPE prepareAuthM5SendKC
-  finishNonIdealSendKC finishUnifSendKC m5RecvSchedResTy preparedM5RecvTy m5RecvTagToVal
-  preparedM5RecvToVal m5RecvSchedResToVal pmrMsg pmrMatched? pmrHstDec prepareAuthM5RecvKC
-  finishAuthM5RecvKC evalIdealRootCacheKC evalMkSaltCacheKC evalCorruptedTailKC
-  finishRecvG3_7TailKC evalRecvScheduleG3_7KC finalizeAuthM5BodyKC finalizeAuthM5HybKC
-  finalizeAuthM5ClosedKC)
+  RSM5 authM5AtomicTy authM5ShadowStTy authM5StateToVal authM5StateTy bKeyEq bKeyToVal bKeyTy
+  evalCorruptedTailKC evalIdealRootCacheKC evalMkSaltCacheKC evalRecvScheduleG3_7KC
+  finalizeAuthM5BodyKC finalizeAuthM5ClosedKC finalizeAuthM5HybKC finishAuthM5RecvKC
+  finishAuthM5SendNoPE finishNonIdealSendKC finishRecvG3_7TailKC finishUnifSendKC
+  idealRootCacheToVal idealRootCacheTy isTargetB2RootKeyE liftM5Comp1 liftM5PrimChal1
+  m5Base m5CorruptB m5EraseEventsE m5GenOpkB m5GenSpkB m5HasWonE m5Hyb m5InitPrin1KeyB
+  m5MkSaltCacheToVal m5MkSaltCacheTy m5PersistPreparedSendE m5RecvSchedResToVal m5RecvSchedResTy
+  m5RecvTagToVal m5RegisterB m5RoCacheE m5RootRoCacheE m5SetRoCacheE m5SetRootRoCacheE
+  mkKeyEq mkKeyToVal mkKeyTy pmrHstDec pmrMatched? pmrMsg pmsBundle pmsCk1_0
+  pmsDrKey pmsEkAPk pmsEphAPk pmsFlags pmsIsIdeal pmsKemCt pmsKeys7 pmsMsgPlain pmsRk1 pmsRkCk
+  pmsSpqrCoins pmsUEntry prepareAuthM5RecvKC prepareAuthM5SendKC preparedM5RecvToVal
+  preparedM5RecvTy preparedM5SendToVal preparedM5SendTy roCacheLegTy roM5ShadowArmC
+  roRootM5ShadowArmC rootRoCacheLegTy syncM5ShadowRespC)
+open _root_.Proofs.SignalPqxdh.Security (AuthM5RecvScheduleRes AuthM5RecvTag AuthM5State BKey
+  MkKey PreparedAuthM5Recv PreparedAuthM5Send evalAuthM5RecvScheduleG3_7Prim
+  evalCorruptedTailMuPrim evalIdealRootCache evalMkSaltCache evalSendDh4Prim finalizeAuthM5Prim
+  finishAuthM5SendNoP finishNonIdealSendPrim finishRecvScheduleG3_7TailPrim finishUnifSendPrim
+  prepareAuthM5RecvNoOPKPrim prepareAuthM5RecvOPKPrim prepareAuthM5SendPrim runWithChalStepM5
+  runWithChalStepM5_pure runWithChalStepM5_query_bind_inl runWithChalStepM5_query_bind_inr
+  runWithPrimStepM5 runWithPrimStepM5_pure runWithPrimStepM5_query_bind_inl
+  runWithPrimStepM5_query_bind_inr sampleSendDrKeyPrim sampleSendRkPrim stepAuthM5OtherPrim)
+open _root_.ReductionDsl (Comp Env Expr Iface Ops PB Ty Var bundleOfV consumeFirstML drKeyOfV
+  drKeyT handlerImpl hdrOfV pqAtomicOps pqAtomicSig)
+open _root_.SignalPqxdh (AuthAdversary AuthQuery AuthResponse BoundedAdv Bytes DRKey
+  MessageKeys OpkEntry PreKeyBundleInput PreKeyMsg PrimBaseSpec PrincipalEntry QueryBudget
+  RecvdNoOPKEvent RecvdOPKEvent SessionId Setup authMaxMsgLen authMaxWireLen authSpec buildSecrets
+  checkAndMarkKyberBaseKeySeen firstMsgAD sampleBytes32 sampleCoins32 sampleScalar32)
+open _root_.SignalPqxdh.Costed (authCodec authRdec pqAuthPrimIface preKeyMsgOfV)
+open _root_.SignalPqxdh.LegacyCosted (B ChallengerOracle PSamp authRenc bundleV drKeyV hdrV
+  pqBytesOps pqChalIface pqPrimIface pqSig pqxdhOps preKeyMsgV)
+open _root_.SignalPqxdh.Security (IdealAuthSession embedUnif etmBody findMPrim hasBadSigAuth
+  hasDuplicateBytes hasKemPkCollisionAuth mapMPrim primQ sampleKemKeyGenPrim)
+open _root_.SignalPqxdh.Security.AuthSubHops1to3 (allHonestEcPksAuthPrim consumeFirstMPrim
+  evalHkdfRoPure evalRootKdfRoPure hasBadKemShCrRecordsPure matchIdealAuthHandshakePrim)
+open _root_.SignalPqxdh.Security.FgGapDh (embedPrim)
+open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Env.get_succ Env.get_zero Ext Ext.refl_wk
+  Ext.step_wk PT aBundle aCorr aInitPrin aNone aPk aRecvHonest aRecvUnfresh aSendFresh
+  aSendUnfresh ahsBase ahsIdealSessions ahsInitKemRecs ahsMk ahsRecvKemRecs ahsUpd
+  allHonestEcPksAuthDslK asAdvKeys asHasWonAuth asOpkEntries asPrincipals asRecvdNoOPKEvents
+  asRecvdOPKEvents asRoCache asRootRoCache asSecb asSentNoOPKEvents asSentOPKEvents asSessions
+  asSpkBundles asUsedKyberTriples asUsedRecvNoOPK asUsedRecvOPK asUsedSendSessions aseEkASk
+  authHybridStateToVal authHybridStateTy authRespToVal authRespTy authSessionEntryToVal
+  authStateToVal authStateTy authSubHops1to3_mapMPrim_eq bindV boolBeq_eval boolOr boolOr_eval
+  buMk buildSecretsE_eval bytesBeq_eval bytesLen bytesLen_eval caseOptV caseSumV catB
+  checkAndMarkKyberUsed_length_le checkBundleProvenanceExactC_eval checkBundleSpkHonIdealC_eval
+  consumeFirstML_eq_consumeFirstMPrim consumeFirstMPrim_map_congr consumeFirstMV drKeyToVal drKeyTy
+  eAny eCaseOpt eCaseSum eFind eLet eMap encEC_eval encKEM_eval evalPrimOp evalPrimQ eval_letC
+  eval_liftPrimComp findHonestC_eval findML_eq_findMPrim findMPrim_map findMV firstMsgADE_eval
+  handshakeHdrTy hasBadKemShCrRecordsDsl hasBadKemShCrRecordsDsl_eval hasBadSigAuthDsl
+  hasBadSigAuthDsl_eval hasDuplicateBytesDsl hasDuplicateBytesDsl_eval hasKemPkCollisionAuthDsl
+  hasKemPkCollisionAuthDsl_eval hdrEkAPk hdrIkAPk hdrKemCt hdrOpkId? hdrPqspkId hdrSpkId
+  hkdfRoC_eval iasCk1_1 iasDrKey iasEphAPk iasMkSeed iasRk1 iasSid idealAuthSessionToVal
+  idealAuthSessionTy isSomeE isSomeE_eval koskBundleOkC_eval koskSenderOkC_eval kyberCheckE_eval
+  letV liftPrimComp list_any_beq_eq_contains mapML_eq_mapMPrim mapMPrim_length_le_take mapMPrim_map
+  matchIdealAuthHandshakeC matchIdealAuthHandshakeC_eval matchSentNoOPKC_eval matchSentOPKC_eval
+  msgKeysToVal msgKeysTy nat2Eq_eval nat3Eq_eval natEq_eval notAllChallengedCleanDsl_eval
+  oeConsumed oeMk oeOpkPk oeOpkSk oeUpd opkEntryToVal optFst optSnd optU32Eq_eval peCorrupted
+  peIkAPk peIkSignPk peMk peSecIKA0 peSecIKAsign peUpd pkbIkB pkbOpkB? pkbPqspkB pkbPqspkId
+  pkbPqspkSig pkbSpkB pkbSpkId pkbSpkSig pkmAeadCt pkmEphAPk pkmHdr pkmPqRatchetMsg
+  preKeyBundleToVal preKeyBundleTy preKeyMsgToVal principalEntryToVal principalEntryTy
+  queryPrim_eval recvFinishTagTy recvKemRecordToVal recvQTy recvdNoOPKEventToVal recvdOPKEventToVal
+  resolveSigPkC_eval rkrMk rootRoC_eval samplePrim_bool_eval samplePrim_bytes32_eval
+  samplePrim_drKey96_eval samplePrim_msgKeys80_eval samplePrim_random64_eval sbPqspkPk sbPqspkSk
+  sbSpkPk sbSpkSk sendQTy sentNoOPKEventToVal sentOPKEventToVal sessionIdToVal sessionIdTy sidEq
+  sidEq_eval snoMk soMk spkBundleEntryToVal takeKB take_min_map_of_le take_min_of_le u32Beq_eval
+  u32OfNat_eval v valToMsgKeys_msgKeysToVal)
 
 /-! ## Section 1: Generic Value Injectivity, Coupling, and Runner Simulation -/
 
@@ -167,9 +137,8 @@ theorem embedVal_inj {t : PT} : Function.Injective (embedVal t) :=
   fun _ _ h => by simpa [projVal_embedVal] using congrArg (projVal t) h
 
 theorem drKeyToVal_inj : Function.Injective drKeyToVal := by
-  intro a b h
-  cases a; cases b
-  simp only [drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV, Prod.mk.injEq] at h
+  intro ⟨_, _, _⟩ ⟨_, _, _⟩ h
+  simp only [drKeyToVal, drKeyV, Prod.mk.injEq] at h
   rcases h with ⟨rfl, rfl, rfl⟩
   rfl
 
@@ -177,34 +146,22 @@ theorem rdec_embed_authResp (S : Setup) (t : AuthQuery S) (r : AuthResponse) :
     (authCodec S).rdec t (embedVal authRespTy (authRespToVal r)) = r := by
   cases r with
   | bundleResp b =>
-    cases b with | mk _ _ _ _ opkB? _ _ _ =>
-      cases opkB? <;>
-        simp [authCodec, _root_.SignalPqxdh.Costed.authRdec, _root_.ReductionDsl.bundleOfV,
-          embedVal, authRespToVal]
+    rcases b with ⟨_, _, _, _, opkB?, _, _, _⟩
+    cases opkB? with
+    | none | some _ => simp [authCodec, authRdec, bundleOfV, embedVal, authRespToVal]
   | sendFreshResp m =>
-    cases m with | mk h _ _ _ =>
-      cases h with | mk _ _ _ opkId? _ _ =>
-        cases opkId? <;>
-          simp [authCodec, _root_.SignalPqxdh.Costed.authRdec,
-            _root_.SignalPqxdh.Costed.preKeyMsgOfV, _root_.ReductionDsl.hdrOfV,
-            embedVal, authRespToVal]
-  | sendUnfreshResp dk rk ck m =>
-    cases dk; cases m with | mk h _ _ _ =>
-      cases h with | mk _ _ _ opkId? _ _ =>
-        cases opkId? <;>
-          simp [authCodec, _root_.SignalPqxdh.Costed.authRdec,
-            _root_.SignalPqxdh.Costed.preKeyMsgOfV, _root_.ReductionDsl.hdrOfV,
-            _root_.ReductionDsl.drKeyOfV, embedVal, authRespToVal]
-  | dhSecretsResp l1 l2 l3 l4 =>
-    simp [authCodec, _root_.SignalPqxdh.Costed.authRdec, embedVal, authRespToVal]
+    rcases m with ⟨⟨_, _, _, opkId?, _, _⟩, _, _, _⟩
+    cases opkId? with
+    | none | some _ => simp [authCodec, authRdec, preKeyMsgOfV, hdrOfV, embedVal, authRespToVal]
+  | sendUnfreshResp dk _ _ m =>
+    cases dk
+    rcases m with ⟨⟨_, _, _, opkId?, _, _⟩, _, _, _⟩
+    cases opkId? with
+    | none | some _ =>
+      simp [authCodec, authRdec, preKeyMsgOfV, hdrOfV, drKeyOfV, embedVal, authRespToVal]
+  | dhSecretsResp _ _ _ _ => simp [authCodec, authRdec, embedVal, authRespToVal]
   | noneResp | initPrinResp _ _ | pkResp _ | corrResp _ _
   | recvHonestResp | recvUnfreshResp _ _ _ _ | drKeyResp _ | rootKdfResp _ _ => rfl
-
-private theorem mem_support_map_iff' {ι : Type} {Sp : OracleSpec ι} {α β : Type}
-    (f : α → β) (oa : OracleComp Sp α) {y : β} :
-    y ∈ support (f <$> oa) ↔ ∃ x ∈ support oa, f x = y := by
-  simp only [map_eq_bind_pure_comp, mem_support_bind_iff, Function.comp_apply,
-    mem_support_pure_iff, eq_comm]
 
 theorem bind_congr_of_map_eq_inj {ι : Type} {spec : OracleSpec ι} {α β γ δ : Type}
     {ma : OracleComp spec α} {mb : OracleComp spec β}
@@ -217,24 +174,22 @@ theorem bind_congr_of_map_eq_inj {ι : Type} {spec : OracleSpec ι} {α β γ δ
   classical
   let kMid : γ → OracleComp spec δ := fun c =>
     if h : ∃ b ∈ support mb, g b = c then kB (Classical.choose h) else ma >>= kA
+  have hMem {α' : Type} (h : α' → γ) (m : OracleComp spec α') {y : γ} :
+      y ∈ support (h <$> m) ↔ ∃ x ∈ support m, h x = y := by
+    simp only [map_eq_bind_pure_comp, mem_support_bind_iff, Function.comp_apply,
+      mem_support_pure_iff, eq_comm]
   have hL : ma >>= kA = (f <$> ma) >>= kMid := by
     rw [bind_map_left]
     refine bind_congr_of_forall_mem_support ma fun a ha => ?_
-    have hMem : f a ∈ support (g <$> mb) := hMap ▸ (mem_support_map_iff' f ma).mpr ⟨a, ha, rfl⟩
-    obtain ⟨b, hb, hgb⟩ := (mem_support_map_iff' g mb).mp hMem
-    have hex : ∃ b ∈ support mb, g b = f a := ⟨b, hb, hgb⟩
-    change kA a = if h : ∃ b ∈ support mb, g b = f a then kB (Classical.choose h) else ma >>= kA
+    have hex : ∃ b ∈ support mb, g b = f a := (hMem g mb).mp (hMap ▸ (hMem f ma).mpr ⟨a, ha, rfl⟩)
     simp only [hex, ↓reduceDIte]
-    exact hK a ha (Classical.choose hex) (Classical.choose_spec hex).1
-      (Classical.choose_spec hex).2.symm
+    exact hK a ha _ (Classical.choose_spec hex).1 (Classical.choose_spec hex).2.symm
   have hR : mb >>= kB = (g <$> mb) >>= kMid := by
     rw [bind_map_left]
     refine bind_congr_of_forall_mem_support mb fun b hb => ?_
     have hex : ∃ b' ∈ support mb, g b' = g b := ⟨b, hb, rfl⟩
-    change kB b = if h : ∃ b' ∈ support mb, g b' = g b then kB (Classical.choose h) else ma >>= kA
     simp only [hex, ↓reduceDIte]
-    exact congrArg kB (hInj b hb (Classical.choose hex) (Classical.choose_spec hex).1
-      (Classical.choose_spec hex).2.symm)
+    exact congrArg kB (hInj b hb _ (Classical.choose_spec hex).1 (Classical.choose_spec hex).2.symm)
   rw [hL, hMap, ← hR]
 
 private theorem isQueryBoundP_of_imp {ι₀ : Type} {spec : OracleSpec ι₀} {α : Type}
@@ -245,17 +200,14 @@ private theorem isQueryBoundP_of_imp {ι₀ : Type} {spec : OracleSpec ι₀} {�
   | pure x => exact isQueryBoundP_pure p x m
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h₀ ⊢
-    refine ⟨?_, fun u => ?_⟩
-    · by_cases hp : p t
-      · exact Or.inr (h₀.1.resolve_left (not_not.mpr (himp t hp)))
-      · exact Or.inl hp
-    · refine (ih u (h₀.2 u)).mono ?_
-      by_cases hp : p t
-      · have hp₀ : p₀ t := himp t hp
-        simp only [hp, hp₀, ite_true]
-        exact Nat.le_refl _
-      · simp only [hp, ite_false]
-        split <;> omega
+    by_cases hp : p t
+    · exact ⟨Or.inr (h₀.1.resolve_left (not_not.mpr (himp t hp))), fun u => by
+        simpa [hp, himp t hp] using ih u (h₀.2 u)⟩
+    · refine ⟨Or.inl hp, fun u => (ih u (h₀.2 u)).mono ?_⟩
+      simp only [hp, ite_false]
+      split
+      · exact Nat.sub_le m 1
+      · exact Nat.le_refl m
 
 /-- Converts a `BoundedAdv (AuthAdversary S) b` into the four `AuthCoreKSimBase` query bounds. -/
 theorem boundedAdv_isQueryBoundP_auth (S : Setup) (b : QueryBudget)
@@ -266,30 +218,28 @@ theorem boundedAdv_isQueryBoundP_auth (S : Setup) (b : QueryBudget)
         (authSimBounds b j) := by
   intro j
   obtain ⟨hRo, _, _, hRoRoot, hTot, hOn⟩ := A.2
-  have hTotSub : ∀ (p : AuthQuery S → Prop) [DecidablePred p],
-      A.1.run.IsQueryBoundP (isGamePred (G := authSpec S) p) b.q_total := by
-    intro p _
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hTot
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr _ => rfl
+  have hTotSub (p : AuthQuery S → Prop) [DecidablePred p] :
+      A.1.run.IsQueryBoundP (isGamePred (G := authSpec S) p) b.q_total :=
+    isQueryBoundP_of_imp (fun q hq => by
+      cases q with
+      | inl _ => exact False.elim hq
+      | inr _ => rfl) hTot
+  have hMinGame (j : Fin 4) {p₀ : (unifSpec + authSpec S).Domain → Prop} [DecidablePred p₀] {n : ℕ}
+      (hImp : ∀ q : AuthQuery S, authSimPred S j q → p₀ (.inr q)) (hBnd : A.1.run.IsQueryBoundP p₀ n) :
+      A.1.run.IsQueryBoundP (isGamePred (G := authSpec S) (authSimPred S j)) (min n b.q_total) :=
+    isQueryBoundP_min (isQueryBoundP_of_imp (fun q hq => by
+      cases q with
+      | inl _ => exact False.elim hq
+      | inr t => exact hImp t hq) hBnd) (hTotSub (authSimPred S j))
   match j with
-  | ⟨0, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨0, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hOn
-    cases q with | inl _ => exact False.elim hq | inr _ => exact hq
-  | ⟨1, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨1, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hRo
-    cases q with | inl _ => exact False.elim hq | inr _ => exact hq
-  | ⟨2, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨2, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hRoRoot
-    cases q with | inl _ => exact False.elim hq | inr _ => exact hq
-  | ⟨3, _⟩ =>
-    exact hTotSub (authSimPred S ⟨3, by omega⟩)
+  | ⟨0, _⟩ => exact hMinGame ⟨0, by omega⟩ (fun _ h => h) hOn
+  | ⟨1, _⟩ => exact hMinGame ⟨1, by omega⟩ (fun _ h => h) hRo
+  | ⟨2, _⟩ => exact hMinGame ⟨2, by omega⟩ (fun _ h => h) hRoRoot
+  | ⟨3, _⟩ => exact hTotSub (authSimPred S ⟨3, by omega⟩)
 
-private theorem simulateQ_handlerImpl_eq_runM5 {S : Setup} {b : QueryBudget}
+/-- Generic lockstep induction equating `simulateQ (handlerImpl h)` to an abstract M5 runner
+    (`runWithPrimStepM5` or `runWithChalStepM5`), shared by `AuthM5KBaseSim` and `AuthM5KSendSim`. -/
+theorem simulateQ_handlerImpl_eq_runM5 {S : Setup} {b : QueryBudget}
     {ιT : Type} {T : OracleSpec.{0, 0} ιT} {I : Iface pqAtomicSig T}
     {σ : Ty pqAtomicSig} {St α β : Type}
     (h : Comp pqAtomicOps I [σ, (authCodec S).Q] (.prod (authCodec S).R σ))
@@ -330,21 +280,24 @@ private theorem simulateQ_handlerImpl_eq_runM5 {S : Setup} {b : QueryBudget}
         monadLift_self, handlerImpl, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, id_eq]
       exact bind_congr fun u => ih u c sA sS hc (isQueryBoundP_coin_byPred hRem u) hInv fA fS hf
     · obtain ⟨hpos, hcont⟩ := isQueryBoundP_game_byPred hRem
-      have hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j := fun j hp => by
-        have := hc j; have := hpos j hp; omega
-      have hc' : ∀ j, bumpPred (authSimPred S) c t j ≤ authSimBounds b j := fun j => by
+      have hroom (j : Fin 4) (hp : authSimPred S j t) : c j + 1 ≤ authSimBounds b j := by
+        have := hc j
+        have := hpos j hp
+        omega
+      have hc' (j : Fin 4) : bumpPred (authSimPred S) c t j ≤ authSimBounds b j := by
         simp only [bumpPred_apply]
         split_ifs with hp
         · exact hroom j hp
-        · simpa using hc j
-      have hRem' : ∀ u j, (k u).IsQueryBoundP (isGamePred (G := authSpec S) (authSimPred S j))
-          (authSimBounds b j - bumpPred (authSimPred S) c t j) := fun u j =>
-        (hcont u j).mono (by simp only [decPred, bumpPred_apply]; split_ifs <;> omega)
+        · exact hc j
       rw [hInr]
       simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
         monadLift_self, handlerImpl, StateT.run_bind, StateT.run_mk, bind_assoc, pure_bind, id_eq]
-      exact hStep c sA sS t hc hroom hInv _ _ (fun pA pS hR hInv' => by
-        rw [hR]; exact ih pS.1 (bumpPred (authSimPred S) c t) pA.2 pS.2 hc' (hRem' pS.1) hInv' fA fS hf)
+      exact hStep c sA sS t hc hroom hInv _ _ fun pA pS hR hInv' =>
+        hR ▸ ih pS.1 (bumpPred (authSimPred S) c t) pA.2 pS.2 hc' (fun j => (hcont pS.1 j).mono (by
+          simp only [decPred, bumpPred_apply]
+          split_ifs
+          · omega
+          · exact le_refl _)) hInv' fA fS hf
 
 /-- Generic coupling between `simulateQ (handlerImpl h)` (over any `Iface pqAtomicSig T`) and
     `runWithPrimStepM5` (when `T = PrimBaseSpec` and `I = pqAuthPrimIface`) under the 4-slot
@@ -411,27 +364,12 @@ theorem simulateQ_handlerImpl_eq_runWithChalStepM5 {S : Setup} {b : QueryBudget}
         ((simulateQ (handlerImpl h) oa).run sA >>= fA) = (runWithChalStepM5 step oa sS >>= fS) :=
   simulateQ_handlerImpl_eq_runM5 h step (runWithChalStepM5 step)
     (fun _ _ => runWithChalStepM5_pure _ _ _)
-    (fun uq _ _ => by rw [hFwdU uq]; exact runWithChalStepM5_query_bind_inl _ _ _ _)
+    (fun uq _ _ => by
+      rw [hFwdU uq]
+      exact runWithChalStepM5_query_bind_inl _ _ _ _)
     (fun _ _ _ => runWithChalStepM5_query_bind_inr _ _ _ _) Inv hStep oa
 
 /-! ## Section 2: Atomic Lift & M5 Projection / Setter Eval Lemmas -/
-
-private theorem comp_queries_zero_of_zero {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {w : I.Tag → ℕ} (hw : ∀ g, w g = 0) {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) :
-    c.queries w (fun _ => 0) = 0 := by
-  induction c with
-  | ret _ | sample _ => rfl
-  | query g _ => exact hw g
-  | bind _ _ ih1 ih2 => simp [Comp.queries, ih1, ih2]
-  | ite _ _ _ ih1 ih2 => simp [Comp.queries, ih1, ih2]
-  | caseOpt _ _ _ ih1 ih2 => simp [Comp.queries, ih1, ih2]
-  | caseSum _ _ _ ih1 ih2 => simp [Comp.queries, ih1, ih2]
-  | iter _ _ _ ih => simp [Comp.queries, ih]
-  | findM _ _ _ ih => simp [Comp.queries, ih]
-  | anyM _ _ _ ih => simp [Comp.queries, ih]
-  | mapM _ _ _ ih => simp [Comp.queries, ih]
-  | consumeFirstM _ _ _ _ ih => simp [Comp.queries, ih]
-  | foldM _ _ _ _ ih => simp [Comp.queries, ih]
 
 theorem liftExpr1_eval {a b : PT} {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqxdhOps [a] b) (argE : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ) :
@@ -439,10 +377,11 @@ theorem liftExpr1_eval {a b : PT} {Γ : List (Ty pqAtomicSig)}
   simp only [liftExpr1, Expr.eval]
   rw [exprRename_eval (mapExpr e) AuthCoreK.wk1
     (.cons (argE.eval ρ) .nil) (.cons (argE.eval ρ) ρ)
-    (fun v => by cases v with | zero => rfl | succ w => cases w)]
-  have hx : argE.eval ρ = embedVal a (projVal a (argE.eval ρ)) :=
-    (embedVal_projVal a (argE.eval ρ)).symm
-  conv_lhs => rw [hx]
+    (fun v => by
+      cases v with
+      | zero => rfl
+      | succ w => nomatch w)]
+  conv_lhs => rw [(embedVal_projVal a (argE.eval ρ)).symm]
   exact mapExpr_eval e (.cons (projVal a (argE.eval ρ)) .nil)
 
 theorem liftExpr2_eval {a b c : PT} {Γ : List (Ty pqAtomicSig)}
@@ -453,18 +392,18 @@ theorem liftExpr2_eval {a b c : PT} {Γ : List (Ty pqAtomicSig)}
       embedVal c (e.eval (.cons (projVal a (arg0.eval ρ))
         (.cons (projVal b (arg1.eval ρ)) .nil))) := by
   simp only [liftExpr2, Expr.eval]
-  have harg0 : (exprRename Var.succ arg0).eval (.cons (arg1.eval ρ) ρ) = arg0.eval ρ :=
-    exprRename_eval arg0 Var.succ ρ (.cons (arg1.eval ρ) ρ) (fun _ => rfl)
-  rw [harg0]
-  rw [exprRename_eval (mapExpr e) AuthCoreK.wk2
-    (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) .nil))
-    (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) ρ))
-    (fun v => by cases v with | zero => rfl | succ w => cases w with | zero => rfl | succ u => cases u)]
-  have hx0 : arg0.eval ρ = embedVal a (projVal a (arg0.eval ρ)) :=
-    (embedVal_projVal a (arg0.eval ρ)).symm
-  have hx1 : arg1.eval ρ = embedVal b (projVal b (arg1.eval ρ)) :=
-    (embedVal_projVal b (arg1.eval ρ)).symm
-  conv_lhs => rw [hx0, hx1]
+  rw [exprRename_eval arg0 Var.succ ρ (.cons (arg1.eval ρ) ρ) (fun _ => rfl),
+    exprRename_eval (mapExpr e) AuthCoreK.wk2
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) .nil))
+      (.cons (arg0.eval ρ) (.cons (arg1.eval ρ) ρ))
+      (fun v => by
+        cases v with
+        | zero => rfl
+        | succ w =>
+          cases w with
+          | zero => rfl
+          | succ u => nomatch u)]
+  conv_lhs => rw [(embedVal_projVal a (arg0.eval ρ)).symm, (embedVal_projVal b (arg1.eval ρ)).symm]
   exact mapExpr_eval e (.cons (projVal a (arg0.eval ρ)) (.cons (projVal b (arg1.eval ρ)) .nil))
 
 theorem liftM5Comp1_eval {ι : Type} {T : OracleSpec ι}
@@ -501,8 +440,8 @@ theorem embedVal_roCache (l : List (Bytes × DRKey)) :
   | cons p tl ih =>
     rcases p with ⟨sec, dk⟩
     cases dk
-    simp only [List.map_cons, embedVal, embedBase, Prod.map, id_eq, drKeyToVal,
-      _root_.SignalPqxdh.LegacyCosted.drKeyV, List.cons.injEq] at ih ⊢
+    simp only [List.map_cons, embedVal, embedBase, Prod.map, id_eq, drKeyToVal, drKeyV,
+      List.cons.injEq] at ih ⊢
     exact ⟨trivial, ih⟩
 
 theorem embedVal_rootRoCache (l : List ((Bytes × Bytes) × (Bytes × Bytes))) :
@@ -531,16 +470,15 @@ theorem m5RoCacheE_eval {Γ : List (Ty pqAtomicSig)}
     (m5RoCacheE mstE).eval ρ = atomRoCache (mstE.eval ρ).1.1 := by
   simp only [m5RoCacheE, liftExpr1_eval, asRoCache, m5Base, m5Hyb, ahsBase,
     Expr.eval, Env.get, atomRoCache]
-  have := embedVal_projVal roCacheLegTy (mstE.eval ρ).1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  simpa [projVal] using this
+  simpa [projVal] using embedVal_projVal roCacheLegTy (mstE.eval ρ).1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 theorem m5RootRoCacheE_eval {Γ : List (Ty pqAtomicSig)}
     (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (ρ : Env Γ) :
     (m5RootRoCacheE mstE).eval ρ = atomRootRoCache (mstE.eval ρ).1.1 := by
   simp only [m5RootRoCacheE, liftExpr1_eval, asRootRoCache, m5Base, m5Hyb, ahsBase,
     Expr.eval, Env.get, atomRootRoCache]
-  have := embedVal_projVal rootRoCacheLegTy (mstE.eval ρ).1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  simpa [projVal] using this
+  simpa [projVal] using
+    embedVal_projVal rootRoCacheLegTy (mstE.eval ρ).1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 theorem m5HasWonE_eval {S : Setup} {Γ : List (Ty pqAtomicSig)}
     (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (ρ : Env Γ) (mst : AuthM5State S)
@@ -558,16 +496,8 @@ theorem m5SetRoCacheE_eval {S : Setup} {Γ : List (Ty pqAtomicSig)}
     (m5SetRoCacheE mstE roE).eval ρ =
       embedVal authM5StateTy (authM5StateToVal
         { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := rc' } } }) := by
-  have hro' : roE.eval ρ = embedVal roCacheLegTy (rc'.map (Prod.map id drKeyToVal)) :=
-    hro.trans (embedVal_roCache rc').symm
-  simp only [m5SetRoCacheE, liftExpr2_eval, hmst, hro', projVal_embedVal,
-    m5SetBase, m5Upd, m5Base, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRootRoCache, asAdvKeys, authM5StateToVal, authHybridStateToVal, authStateToVal,
-    Expr.eval, Env.get]
+  rw [m5SetRoCacheE, liftExpr2_eval, hmst, hro, ← embedVal_roCache, projVal_embedVal, projVal_embedVal]
+  rfl
 
 theorem m5SetRootRoCacheE_eval {S : Setup} {Γ : List (Ty pqAtomicSig)}
     (mstE : Expr pqAtomicOps Γ authM5AtomicTy) (rootE : Expr pqAtomicOps Γ roRootListAtomicTy)
@@ -577,16 +507,9 @@ theorem m5SetRootRoCacheE_eval {S : Setup} {Γ : List (Ty pqAtomicSig)}
     (m5SetRootRoCacheE mstE rootE).eval ρ =
       embedVal authM5StateTy (authM5StateToVal
         { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } }) := by
-  have hroot' : rootE.eval ρ = embedVal rootRoCacheLegTy rrc' :=
-    hroot.trans (embedVal_rootRoCache rrc').symm
-  simp only [m5SetRootRoCacheE, liftExpr2_eval, hmst, hroot', projVal_embedVal,
-    m5SetBase, m5Upd, m5Base, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asAdvKeys, authM5StateToVal, authHybridStateToVal, authStateToVal,
-    Expr.eval, Env.get]
+  rw [m5SetRootRoCacheE, liftExpr2_eval, hmst, hroot.trans (embedVal_rootRoCache rrc').symm,
+    projVal_embedVal, projVal_embedVal]
+  rfl
 
 /-! ## Section 3: `AuthM5ListsBounded`, `AuthM5ShadowInv`, RO Arms & Shadow Sync -/
 
@@ -612,8 +535,10 @@ structure AuthM5ListsBounded {S : Setup} (nOn nRo nRoot : ℕ) (mst : AuthM5Stat
   rootRoCache_le      : mst.hyb.base.rootRoCache.length ≤ nRoot
 
 theorem AuthM5ListsBounded.empty (S : Setup) (secb : Bool) :
-    AuthM5ListsBounded 0 0 0 (AuthM5State.empty S secb) := by
-  constructor <;> exact Nat.zero_le _
+    AuthM5ListsBounded 0 0 0 (AuthM5State.empty S secb) :=
+  ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+   Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+   Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
 
 theorem AuthM5ListsBounded.mono {S : Setup} {nOn nOn' nRo nRo' nRoot nRoot' : ℕ}
     (hOn : nOn ≤ nOn') (hRo : nRo ≤ nRo') (hRt : nRoot ≤ nRoot')
@@ -657,51 +582,66 @@ theorem AuthM5ShadowInv.empty (S : Setup) (secb : Bool) (cap : ℕ) :
     AuthM5ShadowInv cap 0 0 0 (AuthM5State.empty S secb)
       (embedVal authM5StateTy (authM5StateToVal (AuthM5State.empty S secb)),
         (emptyRoBothAvlE.eval (.nil : Env []))) := by
-  refine ⟨rfl, AuthM5ListsBounded.empty S secb, ?_⟩
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨rfl, AuthM5ListsBounded.empty S secb, ?_, ?_, ?_⟩
   · rw [embedVal_authM5_roCache, embedVal_authM5_rootRoCache]
-    simpa [AuthM5State.empty, AuthHybridState.empty, AuthState.empty] using
-      emptyRoBothAvlE_valid cap (.nil : Env [])
+    exact emptyRoBothAvlE_valid cap (.nil : Env [])
   · rw [embedVal_authM5_roCache]
-    simp [AuthM5State.empty, AuthHybridState.empty, AuthState.empty]
+    exact List.nodup_nil
   · rw [embedVal_authM5_rootRoCache]
-    simp [AuthM5State.empty, AuthHybridState.empty, AuthState.empty]
+    exact List.nodup_nil
 
-private theorem aDrKeyAtomicE_eval {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (drKeyT (ℓ := 0) (Pt := Empty))) (ρ : Env Γ) (dk : DRKey)
-    (he : e.eval ρ = drKeyToVal dk) :
-    (aDrKeyAtomicE e).eval ρ = embedVal authRespTy (authRespToVal (.drKeyResp dk)) := by
-  have hdk : e.eval ρ = embedVal drKeyTy (drKeyToVal dk) := by
-    cases dk; simpa [drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV, embedVal, embedBase] using he
-  simp only [aDrKeyAtomicE, liftExpr1_eval, hdk, projVal_embedVal,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aDrKey, authRespToVal, Expr.eval, Env.get]
-  rfl
-
-private theorem aRootKdfAtomicE_eval {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) (ρ : Env Γ) (rk ck : Bytes)
-    (he : e.eval ρ = (rk, ck)) :
-    (aRootKdfAtomicE e).eval ρ = embedVal authRespTy (authRespToVal (.rootKdfResp rk ck)) := by
-  have hrc : e.eval ρ = embedVal (.prod (B 32) (B 32)) (rk, ck) := by
-    simpa [embedVal, embedBase] using he
-  simp only [aRootKdfAtomicE, liftExpr1_eval, hrc, projVal_embedVal,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aRootKdf, authRespToVal, Expr.eval, Env.get]
-  rfl
-
-private theorem cacheStepAtMostOne_roCache_map {l l' : List (Bytes × DRKey)}
-    (h : CacheStepAtMostOne l l') :
-    CacheStepAtMostOne (l.map (Prod.map id drKeyToVal)) (l'.map (Prod.map id drKeyToVal)) := by
-  rcases h with rfl | ⟨k, v, hNone, rfl⟩
-  · exact Or.inl rfl
-  · refine Or.inr ⟨k, drKeyToVal v, ?_, rfl⟩
-    simp only [List.find?_map, Function.comp_def, Prod.map, id_eq, Option.isNone_map]
-    exact hNone
-
-private theorem eval_bind_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {τ₁ τ₂ : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ τ₁) (e : Expr pqAtomicOps (τ₁ :: Γ) τ₂) (ρ : Env Γ)
-    {β : Type} (k : τ₂.denote → OracleComp T β) :
-    ((c.bind (.ret e)).eval ρ >>= k) = (c.eval ρ >>= fun q => k (e.eval (.cons q ρ))) := by
-  simp only [Comp.eval, bind_assoc, pure_bind]
+private theorem roShadowArm_sim_bind_core {ι : Type} {T : OracleSpec ι}
+    {A : AtomicIface T} {S : Setup} {Γ : List (Ty pqAtomicSig)}
+    {argTy vTy lTy aTy : Ty pqAtomicSig} {vS lS β : Type}
+    (checkAuth : Bool) (cap : ℕ) {nOn nRo nRoot nRo' nRt' : ℕ}
+    (msE : Expr pqAtomicOps Γ authM5ShadowStTy) (argE : Expr pqAtomicOps Γ argTy) (ρ : Env Γ)
+    (mst : AuthM5State S) (ms : authM5ShadowStTy.denote) (argV : argTy.denote)
+    (q : AuthQuery S) (hmsE : msE.eval ρ = ms) (hargE : argE.eval ρ = argV)
+    (hInv : AuthM5ShadowInv cap nOn nRo nRoot mst ms) (hMono : nRo ≤ nRo' ∧ nRoot ≤ nRt')
+    {stepC : Comp pqAtomicOps A.toIface (.prod authM5ShadowStTy argTy :: Γ) (.prod vTy (.prod lTy aTy))}
+    {respE : Expr pqAtomicOps (.prod vTy (.prod lTy aTy) :: .prod authM5ShadowStTy argTy :: Γ) authRespAtomicTy}
+    {updMstE : Expr pqAtomicOps (.prod vTy (.prod lTy aTy) :: .prod authM5ShadowStTy argTy :: Γ) authM5AtomicTy}
+    {updAvlE : Expr pqAtomicOps (.prod vTy (.prod lTy aTy) :: .prod authM5ShadowStTy argTy :: Γ) roBothAvlTy}
+    {rhs : OracleComp T (vS × lS)} {respOf : vS → AuthResponse} {updMst : lS → AuthM5State S}
+    {enc : vS × lS → vTy.denote × lTy.denote} {Q : vTy.denote × lTy.denote × aTy.denote → Prop}
+    (hStepSup : ∀ qa ∈ support (stepC.eval (.cons (ms, argV) ρ)), Q qa)
+    (hMapEq : Prod.map id Prod.fst <$> stepC.eval (.cons (ms, argV) ρ) = enc <$> rhs)
+    (hInj : Function.Injective enc)
+    (kA : authRespAtomicTy.denote × authM5ShadowStTy.denote → OracleComp T β)
+    (kS : AuthResponse × AuthM5State S → OracleComp T β)
+    (hK : ∀ pA pS, (authCodec S).rdec q pA.1 = pS.1 →
+      AuthM5ShadowInv cap nOn nRo' nRt' pS.2 pA.2 → kA pA = kS pS)
+    (hStepK : ∀ qa, Q qa → ∀ b : vS × lS, (qa.1, qa.2.1) = enc b →
+      let ρ1 := Env.cons qa (.cons (ms, argV) ρ)
+      respE.eval ρ1 = embedVal authRespTy (authRespToVal (respOf b.1)) ∧
+      AuthM5ShadowInv cap nOn nRo' nRt' (updMst b.2) (updMstE.eval ρ1, updAvlE.eval ρ1)) :
+    ((Comp.bind (.ret (.pair msE argE))
+      (if checkAuth then
+        .ite (m5HasWonE (.fst (.fst .v0))) (.ret (.pair aNoneAtomicE (.fst .v0)))
+          (.bind stepC (.ret (.pair respE (.pair updMstE updAvlE))))
+       else .bind stepC (.ret (.pair respE (.pair updMstE updAvlE))))).eval ρ >>= kA) =
+      ((if checkAuth && mst.hyb.base.hasWonAuth then pure (.noneResp, mst)
+        else rhs >>= fun p => pure (respOf p.1, updMst p.2)) >>= kS) := by
+  rw [Comp.eval, Comp.eval, Expr.eval, hmsE, hargE, pure_bind]
+  have hBody :
+      ((Comp.bind stepC (.ret (.pair respE (.pair updMstE updAvlE)))).eval (.cons (ms, argV) ρ) >>= kA) =
+        ((rhs >>= fun p => pure (respOf p.1, updMst p.2)) >>= kS) := by
+    simp only [Comp.eval, Expr.eval, bind_assoc, pure_bind]
+    refine bind_congr_of_map_eq_inj hMapEq (fun _ _ _ _ h => hInj h) fun qa hqa b _ hEq => ?_
+    obtain ⟨hResp, hInv'⟩ := hStepK qa (hStepSup qa hqa) b hEq
+    exact hK _ _ (hResp ▸ rdec_embed_authResp S q (respOf b.1)) hInv'
+  cases checkAuth with
+  | false => simpa using hBody
+  | true =>
+    simp only [Bool.true_and, ↓reduceIte]
+    rw [Comp.eval]
+    change (if (m5HasWonE (.fst (.fst .v0))).eval (.cons (ms, argV) ρ) = true then _ else _) >>= kA = _
+    rw [m5HasWonE_eval (.fst (.fst .v0)) (.cons (ms, argV) ρ) mst hInv.val_eq]
+    cases mst.hyb.base.hasWonAuth with
+    | true =>
+      simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, ↓reduceIte, pure_bind]
+      exact hK _ (.noneResp, mst) rfl (hInv.mono (le_refl _) hMono.1 hMono.2)
+    | false => simpa using hBody
 
 /-- Direct coupled step simulation for `roM5ShadowArmC` against `evalHkdfRoPure` over ANY
     atomic interface `A` with `A.fwdU = I.fwdU` (`aiAuthPrim`, `aiPrfMk`, `aiPrfHmac`). -/
@@ -725,133 +665,60 @@ theorem roM5ShadowArmC_sim_bind {ι : Type} {T : OracleSpec ι}
         else I.liftP (evalHkdfRoPure mst.hyb.base.roCache sec) >>= fun p =>
           pure (.drKeyResp p.1,
             { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := p.2 } } })) >>= kS) := by
-  have hRoList : atomRoCache ms.1.1.1 = mst.hyb.base.roCache.map (Prod.map id drKeyToVal) := by
-    rw [hInv.val_eq]; exact embedVal_authM5_roCache mst
-  have hCapStep : (atomRoCache ms.1.1.1).length + 1 ≤ cap := by
-    rw [hRoList, List.length_map]; exact Nat.le_trans (Nat.add_le_add_right hInv.lists.roCache_le 1) hCap
-  have hBranch :
-      ∀ (ρ0 : Env (.prod authM5ShadowStTy (PB 192) :: Γ)),
-        ρ0 = .cons (ms, sec) ρ →
-        ((roShadowStepC A cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)).bind
-          (.ret (.pair (aDrKeyAtomicE (.fst .v0))
-            (.pair (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-              (.pair (.snd (.snd .v0)) (.snd (.snd (.fst .v1)))))))).eval ρ0 >>= kA =
-        (I.liftP (evalHkdfRoPure mst.hyb.base.roCache sec) >>= fun p =>
-          kS (.drKeyResp p.1,
-            { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := p.2 } } })) := by
-    intro ρ0 hρ0
-    subst hρ0
-    have ⟨hStepMap, hStepSup⟩ :=
-      roShadowStepC_sim A cap (atomRoCache ms.1.1.1) ms.2.1 sec
-        (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
-        (.cons (ms, sec) ρ) (.nil : Env [])
-        hInv.ro_shadow.both_valid.ro_valid hInv.ro_shadow.ro_nodup hCapStep
-        (by rw [m5RoCacheE_eval]; rfl) rfl rfl
-    rw [eval_bind_ret]
-    generalize (roShadowStepC A cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)).eval
-      (.cons (ms, sec) ρ) = step at hStepMap hStepSup ⊢
-    have hMapEq :
-        Prod.map id Prod.fst <$> step =
-        Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal)) <$>
-          I.liftP (evalHkdfRoPure mst.hyb.base.roCache sec) := by
-      rw [hStepMap, hRoList, List.find?_map]
-      unfold evalHkdfRoPure
-      have hPred : ((fun p : Bytes × drKeyTy.denote => p.1 == sec) ∘ Prod.map id drKeyToVal) =
-          (fun (k, _) => k == sec) := rfl
-      rw [hPred]
-      cases mst.hyb.base.roCache.find? (fun (k, _) => k == sec) with
-      | some p =>
-        rcases p with ⟨k, dk⟩
-        simp only [Option.map, Prod.map, id_eq, Iface.liftP, simulateQ_pure, map_pure]
-      | none =>
-        rw [mapSamp_eval hfwd .drKey96 .nil]
-        simp only [Option.map, PSamp.run, Iface.liftP, map_eq_bind_pure_comp, simulateQ_bind,
-          simulateQ_pure, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq,
-          embedVal, embedBase, drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV, List.map_cons]
-    refine bind_congr_of_map_eq_inj hMapEq ?_ ?_
-    · intro b1 _ b2 _ hEq
-      simp only [Prod.map, Prod.mk.injEq] at hEq
-      have h1 := drKeyToVal_inj hEq.1
-      have h2 : b1.2 = b2.2 := by
-        have hInjL : Function.Injective (List.map (Prod.map (id : Bytes → Bytes) drKeyToVal)) := by
-          intro l1 l2 hl
-          induction l1 generalizing l2 with
-          | nil => cases l2 with | nil => rfl | cons _ _ => simp at hl
-          | cons x t1 ih =>
-            cases l2 with
-            | nil => simp at hl
-            | cons y t2 =>
-              simp only [List.map_cons, List.cons.injEq, Prod.map, id_eq, Prod.mk.injEq] at hl
-              exact congrArg₂ List.cons (Prod.ext hl.1.1 (drKeyToVal_inj hl.1.2)) (ih hl.2)
-        exact hInjL hEq.2
-      exact Prod.ext h1 h2
-    · intro q hq b _ hEq
-      simp only [Prod.map, id_eq, Prod.mk.injEq] at hEq
-      rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
-      let ρ1 : Env (.prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-          .prod authM5ShadowStTy (PB 192) :: Γ) := .cons q (.cons (ms, sec) ρ)
-      have hResp : (aDrKeyAtomicE (.fst .v0)).eval ρ1 =
-          embedVal authRespTy (authRespToVal (.drKeyResp b.1)) :=
-        aDrKeyAtomicE_eval (.fst .v0) ρ1 b.1 hEq.1
-      have hMst : (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1 =
-          embedVal authM5StateTy (authM5StateToVal
-            { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := b.2 } } }) :=
-        m5SetRoCacheE_eval (.fst (.fst .v1)) (.fst (.snd .v0)) ρ1
-          mst b.2 hInv.val_eq hEq.2
-      have hInv' : AuthM5ShadowInv cap nOn (nRo + 1) nRoot
-          { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := b.2 } } }
-          ((m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1,
-            (q.2.2, ms.2.2)) := by
-        refine ⟨hMst, hInv.lists.withCaches ?_ hInv.lists.rootRoCache_le, ?_⟩
-        · have hLen' : (b.2.map (Prod.map id drKeyToVal)).length ≤
-              (mst.hyb.base.roCache.map (Prod.map id drKeyToVal)).length + 1 := by
-            rw [← hEq.2, ← hRoList]; exact hLen
-          simp only [List.length_map] at hLen'
-          have := hInv.lists.roCache_le; omega
-        · rw [hMst]
-          have hRoEq : atomRoCache (embedVal authM5StateTy (authM5StateToVal
-              { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := b.2 } } })).1.1 =
-              q.2.1 := by
-            rw [embedVal_authM5_roCache, hEq.2]
-          have hRtEq : atomRootRoCache (embedVal authM5StateTy (authM5StateToVal
-              { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := b.2 } } })).1.1 =
-              atomRootRoCache ms.1.1.1 := by
-            rw [embedVal_authM5_rootRoCache, hInv.val_eq, embedVal_authM5_rootRoCache]
-          exact ⟨⟨hRoEq ▸ hValid', hRtEq ▸ hInv.ro_shadow.both_valid.root_valid⟩,
-            hRoEq ▸ hNodup', hRtEq ▸ hInv.ro_shadow.root_nodup⟩
-      have hPairEq :
-          (Expr.pair (aDrKeyAtomicE (.fst .v0))
-            (Expr.pair (m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-              (Expr.pair (.snd (.snd .v0)) (.snd (.snd (.fst .v1)))))).eval ρ1 =
-          (embedVal authRespTy (authRespToVal (.drKeyResp b.1)),
-            ((m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1,
-              (q.2.2, ms.2.2))) := by
-        simp only [Expr.eval, hResp]
-        rfl
-      rw [hPairEq]
-      exact hK _ _ (rdec_embed_authResp S (.roQuery sec) (.drKeyResp b.1)) hInv'
   unfold roM5ShadowArmC
-  rw [Comp.eval, Comp.eval, Expr.eval, hmsE, hsecE, pure_bind]
-  cases checkAuth with
-  | false =>
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-    exact hBranch (.cons (ms, sec) ρ) rfl
-  | true =>
-    simp only [Bool.true_and, ↓reduceIte]
-    rw [Comp.eval]
-    let ρ0 : Env (.prod authM5ShadowStTy (PB 192) :: Γ) := .cons (ms, sec) ρ
-    have hWon : (m5HasWonE (.fst (.fst .v0))).eval ρ0 = mst.hyb.base.hasWonAuth :=
-      m5HasWonE_eval (.fst (.fst .v0)) ρ0 mst hInv.val_eq
-    change (if (m5HasWonE (.fst (.fst .v0))).eval ρ0 = true then _ else _) >>= kA = _
-    rw [hWon]
-    by_cases hW : mst.hyb.base.hasWonAuth = true
-    · rw [ite_eq_left_of_eq_true _ _ (eq_true hW), ite_eq_left_of_eq_true _ _ (eq_true hW)]
-      simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, pure_bind]
-      exact hK (aNoneAtomicE.eval ρ0, ms) (.noneResp, mst)
-        rfl (hInv.mono (le_refl _) (Nat.le_succ _) (le_refl _))
-    · rw [ite_eq_right_of_eq_false _ _ (eq_false hW), ite_eq_right_of_eq_false _ _ (eq_false hW), bind_assoc]
-      simp only [pure_bind]
-      exact hBranch ρ0 rfl
+  have hRoList : atomRoCache ms.1.1.1 = mst.hyb.base.roCache.map (Prod.map id drKeyToVal) :=
+    hInv.val_eq ▸ embedVal_authM5_roCache mst
+  have ⟨hStepMap, hStepSup⟩ :=
+    roShadowStepC_sim A cap (atomRoCache ms.1.1.1) ms.2.1 sec
+      (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
+      (.cons (ms, sec) ρ) (.nil : Env [])
+      hInv.ro_shadow.both_valid.ro_valid hInv.ro_shadow.ro_nodup
+      (by
+        rw [hRoList, List.length_map]
+        exact Nat.le_trans (Nat.add_le_add_right hInv.lists.roCache_le 1) hCap)
+      (m5RoCacheE_eval _ _) rfl rfl
+  refine roShadowArm_sim_bind_core checkAuth cap msE secE ρ mst ms sec (.roQuery sec) hmsE hsecE
+    hInv ⟨Nat.le_succ _, le_refl _⟩ (rhs := I.liftP (evalHkdfRoPure mst.hyb.base.roCache sec))
+    (respOf := AuthResponse.drKeyResp)
+    (updMst := fun rc' => { mst with hyb := { mst.hyb with base := { mst.hyb.base with roCache := rc' } } })
+    (enc := Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal))) hStepSup ?_ ?_ kA kS hK ?_
+  · rw [hStepMap, hRoList, List.find?_map]
+    unfold evalHkdfRoPure
+    rw [show ((fun p : Bytes × drKeyTy.denote => p.1 == sec) ∘ Prod.map id drKeyToVal) =
+        (fun (k, _) => k == sec) from rfl]
+    cases mst.hyb.base.roCache.find? (fun (k, _) => k == sec) with
+    | some _ => simp only [Option.map, Prod.map, id_eq, Iface.liftP, simulateQ_pure, map_pure]
+    | none =>
+      rw [mapSamp_eval hfwd .drKey96 .nil]
+      simp only [Option.map, PSamp.run, Iface.liftP, map_eq_bind_pure_comp, simulateQ_bind,
+        simulateQ_pure, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq,
+        embedVal, embedBase, drKeyToVal, drKeyV, List.map_cons]
+  · intro ⟨_, _⟩ ⟨_, _⟩ hEq
+    exact Prod.ext (drKeyToVal_inj (Prod.mk.inj hEq).1)
+      (List.map_injective_iff.mpr (fun ⟨_, _⟩ ⟨_, _⟩ h =>
+        Prod.ext (Prod.mk.inj h).1 (drKeyToVal_inj (Prod.mk.inj h).2)) (Prod.mk.inj hEq).2)
+  · intro qa ⟨hLen, hValid', hNodup'⟩ ⟨dk, rc'⟩ hEq
+    simp only [Prod.map, Prod.mk.injEq] at hEq
+    let ρ1 : Env (.prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
+        .prod authM5ShadowStTy (PB 192) :: Γ) := .cons qa (.cons (ms, sec) ρ)
+    have hMst := m5SetRoCacheE_eval (.fst (.fst .v1)) (.fst (.snd .v0)) ρ1 mst rc' hInv.val_eq hEq.2
+    have hRoEq : atomRoCache ((m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1).1.1 =
+        qa.2.1 := by
+      rw [hMst, embedVal_authM5_roCache, hEq.2]
+    have hRtEq : atomRootRoCache ((m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1).1.1 =
+        atomRootRoCache ms.1.1.1 := by
+      rw [hMst, embedVal_authM5_rootRoCache, hInv.val_eq, embedVal_authM5_rootRoCache]
+    refine ⟨?_, hMst, hInv.lists.withCaches (by
+        rw [hRoList, hEq.2, List.length_map, List.length_map] at hLen
+        exact Nat.le_trans hLen (Nat.add_le_add_right hInv.lists.roCache_le 1))
+      hInv.lists.rootRoCache_le,
+      ⟨⟨hRoEq.symm ▸ hValid', hRtEq.symm ▸ hInv.ro_shadow.both_valid.root_valid⟩,
+        hRoEq.symm ▸ hNodup', hRtEq.symm ▸ hInv.ro_shadow.root_nodup⟩⟩
+    rw [aDrKeyAtomicE, liftExpr1_eval,
+      show (Expr.fst (O := pqAtomicOps) .v0).eval ρ1 = embedVal drKeyTy (drKeyToVal dk) by
+        simpa [Expr.eval, Expr.v0, Env.get, drKeyToVal, drKeyV, embedVal, embedBase, ρ1] using hEq.1,
+      projVal_embedVal]
+    rfl
 
 /-- Direct coupled step simulation for `roRootM5ShadowArmC` against `evalRootKdfRoPure` over ANY
     atomic interface `A` with `A.fwdU = I.fwdU` (`aiAuthPrim`, `aiPrfMk`, `aiPrfHmac`). -/
@@ -875,114 +742,112 @@ theorem roRootM5ShadowArmC_sim_bind {ι : Type} {T : OracleSpec ι}
         else I.liftP (evalRootKdfRoPure mst.hyb.base.rootRoCache rk dh) >>= fun p =>
           pure (.rootKdfResp p.1.1 p.1.2,
             { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := p.2 } } })) >>= kS) := by
-  have hRtList : atomRootRoCache ms.1.1.1 = mst.hyb.base.rootRoCache := by
-    rw [hInv.val_eq]; exact embedVal_authM5_rootRoCache mst
-  have hCapStep : (atomRootRoCache ms.1.1.1).length + 1 ≤ cap := by
-    rw [hRtList]; exact Nat.le_trans (Nat.add_le_add_right hInv.lists.rootRoCache_le 1) hCap
-  have hBranch :
-      ∀ (ρ0 : Env (.prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ)),
-        ρ0 = .cons (ms, (rk, dh)) ρ →
-        ((roRootShadowStepC A cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)).bind
-          (.ret (.pair (aRootKdfAtomicE (.fst .v0))
-            (.pair (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-              (.pair (.fst (.snd (.fst .v1))) (.snd (.snd .v0))))))).eval ρ0 >>= kA =
-        (I.liftP (evalRootKdfRoPure mst.hyb.base.rootRoCache rk dh) >>= fun p =>
-          kS (.rootKdfResp p.1.1 p.1.2,
-            { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := p.2 } } })) := by
-    intro ρ0 hρ0
-    subst hρ0
-    have ⟨hStepMap, hStepSup⟩ :=
-      roRootShadowStepC_sim A cap (atomRootRoCache ms.1.1.1) ms.2.2 (rk, dh)
-        (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
-        (.cons (ms, (rk, dh)) ρ) (.nil : Env []) (fun _ => (.nil : Env []))
-        hInv.ro_shadow.both_valid.root_valid hInv.ro_shadow.root_nodup hCapStep
-        (by rw [m5RootRoCacheE_eval]; rfl) rfl rfl
-    rw [eval_bind_ret]
-    generalize (roRootShadowStepC A cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)).eval
-      (.cons (ms, (rk, dh)) ρ) = step at hStepMap hStepSup ⊢
-    have hMapEq :
-        Prod.map id Prod.fst <$> step =
-        id <$> I.liftP (evalRootKdfRoPure mst.hyb.base.rootRoCache rk dh) := by
-      rw [hStepMap, hRtList, id_map]
-      unfold evalRootKdfRoPure
-      have hPred : (fun p : (Bytes × Bytes) × (Bytes × Bytes) => p.1.1 == rk && p.1.2 == dh) =
-          (fun (k, _) => k == (rk, dh)) := funext fun ⟨⟨_, _⟩, _⟩ => rfl
-      rw [hPred]
-      cases mst.hyb.base.rootRoCache.find? (fun (k, _) => k == (rk, dh)) with
-      | some p =>
-        rcases p with ⟨_, out⟩
-        simp only [Iface.liftP, simulateQ_pure]
-      | none =>
-        rw [mapSamp_eval hfwd .bytes32 .nil]
-        simp only [PSamp.run, Iface.liftP, map_eq_bind_pure_comp, simulateQ_bind, simulateQ_pure,
-          bind_assoc, pure_bind, Function.comp_def, embedVal, embedBase]
-    refine bind_congr_of_map_eq_inj hMapEq (fun _ _ _ _ h => h) ?_
-    intro q hq b _ hEq
-    rcases b with ⟨⟨rk1, ck1⟩, rrc'⟩
-    simp only [Prod.map, id_eq, Prod.mk.injEq] at hEq
-    rcases hStepSup q hq with ⟨hLen, hValid', hNodup'⟩
-    let ρ1 : Env (.prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-        .prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ) := .cons q (.cons (ms, (rk, dh)) ρ)
-    have hResp : (aRootKdfAtomicE (.fst .v0)).eval ρ1 =
-        embedVal authRespTy (authRespToVal (.rootKdfResp rk1 ck1)) :=
-      aRootKdfAtomicE_eval (.fst .v0) ρ1 rk1 ck1 hEq.1
-    have hMst : (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1 =
-        embedVal authM5StateTy (authM5StateToVal
-          { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } }) :=
-      m5SetRootRoCacheE_eval (.fst (.fst .v1)) (.fst (.snd .v0)) ρ1
-        mst rrc' hInv.val_eq hEq.2
-    have hInv' : AuthM5ShadowInv cap nOn nRo (nRoot + 1)
-        { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } }
-        ((m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1,
-          (ms.2.1, q.2.2)) := by
-      refine ⟨hMst, hInv.lists.withCaches hInv.lists.roCache_le ?_, ?_⟩
-      · have hLen' : rrc'.length ≤ mst.hyb.base.rootRoCache.length + 1 := by
-          rw [← hEq.2, ← hRtList]; exact hLen
-        have := hInv.lists.rootRoCache_le; omega
-      · rw [hMst]
-        have hRoEq : atomRoCache (embedVal authM5StateTy (authM5StateToVal
-            { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } })).1.1 =
-            atomRoCache ms.1.1.1 := by
-          rw [embedVal_authM5_roCache, hInv.val_eq, embedVal_authM5_roCache]
-        have hRtEq : atomRootRoCache (embedVal authM5StateTy (authM5StateToVal
-            { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } })).1.1 =
-            q.2.1 := by
-          rw [embedVal_authM5_rootRoCache, hEq.2]
-        exact ⟨⟨hRoEq ▸ hInv.ro_shadow.both_valid.ro_valid, hRtEq ▸ hValid'⟩,
-          hRoEq ▸ hInv.ro_shadow.ro_nodup, hRtEq ▸ hNodup'⟩
-    have hPairEq :
-        (Expr.pair (aRootKdfAtomicE (.fst .v0))
-          (Expr.pair (m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0)))
-            (Expr.pair (.fst (.snd (.fst .v1))) (.snd (.snd .v0))))).eval ρ1 =
-        (embedVal authRespTy (authRespToVal (.rootKdfResp rk1 ck1)),
-          ((m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1,
-            (ms.2.1, q.2.2))) := by
-      simp only [Expr.eval, hResp]
-      rfl
-    rw [hPairEq]
-    exact hK _ _ (rdec_embed_authResp S (.roRootQuery rk dh) (.rootKdfResp rk1 ck1)) hInv'
   unfold roRootM5ShadowArmC
-  rw [Comp.eval, Comp.eval, Expr.eval, hmsE, hinpE, pure_bind]
-  cases checkAuth with
-  | false =>
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-    exact hBranch (.cons (ms, (rk, dh)) ρ) rfl
-  | true =>
-    simp only [Bool.true_and, ↓reduceIte]
-    rw [Comp.eval]
-    let ρ0 : Env (.prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ) := .cons (ms, (rk, dh)) ρ
-    have hWon : (m5HasWonE (.fst (.fst .v0))).eval ρ0 = mst.hyb.base.hasWonAuth :=
-      m5HasWonE_eval (.fst (.fst .v0)) ρ0 mst hInv.val_eq
-    change (if (m5HasWonE (.fst (.fst .v0))).eval ρ0 = true then _ else _) >>= kA = _
-    rw [hWon]
-    by_cases hW : mst.hyb.base.hasWonAuth = true
-    · rw [ite_eq_left_of_eq_true _ _ (eq_true hW), ite_eq_left_of_eq_true _ _ (eq_true hW)]
-      simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, pure_bind]
-      exact hK (aNoneAtomicE.eval ρ0, ms) (.noneResp, mst)
-        rfl (hInv.mono (le_refl _) (le_refl _) (Nat.le_succ _))
-    · rw [ite_eq_right_of_eq_false _ _ (eq_false hW), ite_eq_right_of_eq_false _ _ (eq_false hW), bind_assoc]
-      simp only [pure_bind]
-      exact hBranch ρ0 rfl
+  have hRtList : atomRootRoCache ms.1.1.1 = mst.hyb.base.rootRoCache :=
+    hInv.val_eq ▸ embedVal_authM5_rootRoCache mst
+  have ⟨hStepMap, hStepSup⟩ :=
+    roRootShadowStepC_sim A cap (atomRootRoCache ms.1.1.1) ms.2.2 (rk, dh)
+      (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
+      (.cons (ms, (rk, dh)) ρ) (.nil : Env []) (fun _ => (.nil : Env []))
+      hInv.ro_shadow.both_valid.root_valid hInv.ro_shadow.root_nodup
+      (by
+        rw [hRtList]
+        exact Nat.le_trans (Nat.add_le_add_right hInv.lists.rootRoCache_le 1) hCap)
+      (m5RootRoCacheE_eval _ _) rfl rfl
+  refine roShadowArm_sim_bind_core checkAuth cap msE inpE ρ mst ms (rk, dh) (.roRootQuery rk dh)
+    hmsE hinpE hInv ⟨le_refl _, Nat.le_succ _⟩
+    (rhs := I.liftP (evalRootKdfRoPure mst.hyb.base.rootRoCache rk dh))
+    (respOf := fun p => .rootKdfResp p.1 p.2)
+    (updMst := fun rrc' => { mst with hyb := { mst.hyb with base := { mst.hyb.base with rootRoCache := rrc' } } })
+    (enc := id) hStepSup ?_ Function.injective_id kA kS hK ?_
+  · rw [hStepMap, hRtList, id_map]
+    unfold evalRootKdfRoPure
+    rw [show (fun p : (Bytes × Bytes) × (Bytes × Bytes) => p.1.1 == rk && p.1.2 == dh) =
+      (fun (k, _) => k == (rk, dh)) from funext fun ⟨⟨_, _⟩, _⟩ => rfl]
+    cases mst.hyb.base.rootRoCache.find? (fun (k, _) => k == (rk, dh)) with
+    | some _ => simp only [Iface.liftP, simulateQ_pure]
+    | none =>
+      rw [mapSamp_eval hfwd .bytes32 .nil]
+      simp only [PSamp.run, Iface.liftP, map_eq_bind_pure_comp, simulateQ_bind, simulateQ_pure,
+        bind_assoc, pure_bind, Function.comp_def, embedVal, embedBase]
+  · intro qa ⟨hLen, hValid', hNodup'⟩ ⟨⟨rk1, ck1⟩, rrc'⟩ hEq
+    simp only [id_eq, Prod.mk.injEq] at hEq
+    let ρ1 : Env (.prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
+        .prod authM5ShadowStTy (.prod (PB 32) (PB 32)) :: Γ) := .cons qa (.cons (ms, (rk, dh)) ρ)
+    have hMst := m5SetRootRoCacheE_eval (.fst (.fst .v1)) (.fst (.snd .v0)) ρ1 mst rrc' hInv.val_eq hEq.2
+    have hRoEq : atomRoCache ((m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1).1.1 =
+        atomRoCache ms.1.1.1 := by
+      rw [hMst, embedVal_authM5_roCache, hInv.val_eq, embedVal_authM5_roCache]
+    have hRtEq : atomRootRoCache ((m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))).eval ρ1).1.1 =
+        qa.2.1 := by
+      rw [hMst, embedVal_authM5_rootRoCache, hEq.2]
+    refine ⟨?_, hMst, hInv.lists.withCaches hInv.lists.roCache_le (by
+        rw [hRtList, hEq.2] at hLen
+        exact Nat.le_trans hLen (Nat.add_le_add_right hInv.lists.rootRoCache_le 1)),
+      ⟨⟨hRoEq.symm ▸ hInv.ro_shadow.both_valid.ro_valid, hRtEq.symm ▸ hValid'⟩,
+        hRoEq.symm ▸ hInv.ro_shadow.ro_nodup, hRtEq.symm ▸ hNodup'⟩⟩
+    rw [aRootKdfAtomicE, liftExpr1_eval,
+      show (Expr.fst (O := pqAtomicOps) .v0).eval ρ1 = embedVal (.prod (B 32) (B 32)) (rk1, ck1) by
+        simpa [Expr.eval, Expr.v0, Env.get, embedVal, embedBase, ρ1] using hEq.1,
+      projVal_embedVal]
+    rfl
+
+/-- Generic pure `O(log cap)` post-step AVL shadow sync for any atomic state wrapper carrying an
+    embedded `authM5AtomicTy` component (`syncM5ShadowRespC`, `syncCkSendShadowRespC`, and
+    `syncMkSendShadowRespC`). -/
+theorem syncWrappedM5ShadowRespC_eval_pure {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} {S : Setup} {Γ : List (Ty pqAtomicSig)}
+    {stTy : Ty pqAtomicSig} {St : Type} (cap : ℕ) {nOn' nRo' nRoot' : ℕ}
+    (getMstE : Expr pqAtomicOps (.prod (.prod authRespAtomicTy stTy) roBothAvlTy :: Γ) stTy →
+      Expr pqAtomicOps (.prod (.prod authRespAtomicTy stTy) roBothAvlTy :: Γ) authM5AtomicTy)
+    (toAtom : St → stTy.denote) (getMst : St → AuthM5State S)
+    (hGetMstE : ∀ (rsm : authRespAtomicTy.denote × stTy.denote) (avls : roBothAvlTy.denote)
+      (st' : St) (ρ : Env Γ), rsm.2 = toAtom st' →
+      (getMstE (.snd (.fst .v0))).eval
+        (@Env.cons _ _ (.prod (.prod authRespAtomicTy stTy) roBothAvlTy) (rsm, avls) ρ) =
+        embedVal authM5StateTy (authM5StateToVal (getMst st')))
+    (mst : AuthM5State S) (avls : roBothAvlTy.denote) (resp : AuthResponse) (st' : St)
+    (rsE : Expr pqAtomicOps Γ (.prod authRespAtomicTy stTy))
+    (roBothE : Expr pqAtomicOps Γ roBothAvlTy) (ρ : Env Γ)
+    (hRel : RoBothShadowRel cap (embedVal authM5StateTy (authM5StateToVal mst)).1.1 avls)
+    (hRsE : rsE.eval ρ = (embedVal authRespTy (authRespToVal resp), toAtom st'))
+    (hBothE : roBothE.eval ρ = avls)
+    (hLists' : AuthM5ListsBounded nOn' nRo' nRoot' (getMst st'))
+    (hRoStep : CacheStepAtMostOne mst.hyb.base.roCache (getMst st').hyb.base.roCache)
+    (hRtStep : CacheStepAtMostOne mst.hyb.base.rootRoCache (getMst st').hyb.base.rootRoCache)
+    (hRoCap : nRo' ≤ cap) (hRtCap : nRoot' ≤ cap) :
+    ∃ avls' : roBothAvlTy.denote,
+      (Comp.bind (.ret (.pair rsE roBothE))
+        (.bind (syncRoBothC (I := I) cap
+            (m5RoCacheE (getMstE (.snd (.fst .v0))))
+            (m5RootRoCacheE (getMstE (.snd (.fst .v0)))) (.snd .v0))
+          (.ret (.pair (.fst (.fst .v1)) (.pair (.snd (.fst .v1)) .v0))))).eval ρ =
+        pure (embedVal authRespTy (authRespToVal resp), (toAtom st', avls')) ∧
+      AuthM5ShadowInv cap nOn' nRo' nRoot' (getMst st')
+        (embedVal authM5StateTy (authM5StateToVal (getMst st')), avls') := by
+  dsimp only [Comp.eval, Expr.eval]
+  rw [hRsE, hBothE, pure_bind]
+  have hMstE := hGetMstE (embedVal authRespTy (authRespToVal resp), toAtom st') avls st' ρ rfl
+  obtain ⟨avls', hSync, hRel'⟩ :=
+    syncRoBothC_sim (I := I) cap
+      (embedVal authM5StateTy (authM5StateToVal mst)).1.1
+      (embedVal authM5StateTy (authM5StateToVal (getMst st'))).1.1 avls
+      (m5RoCacheE (getMstE (.snd (.fst .v0))))
+      (m5RootRoCacheE (getMstE (.snd (.fst .v0)))) (.snd .v0)
+      (.cons ((embedVal authRespTy (authRespToVal resp), toAtom st'), avls) ρ) hRel
+      (by
+        rw [embedVal_authM5_roCache, embedVal_authM5_roCache]
+        rcases hRoStep with hEq | ⟨k, v, hNone, hEq⟩
+        · exact Or.inl (congrArg _ hEq)
+        · exact Or.inr ⟨k, drKeyToVal v, by
+            simpa only [List.find?_map, Function.comp_def, Prod.map, id_eq, Option.isNone_map] using hNone,
+            congrArg _ hEq⟩)
+      (by simpa only [embedVal_authM5_rootRoCache] using hRtStep)
+      (by simpa only [embedVal_authM5_roCache, List.length_map] using Nat.le_trans hLists'.roCache_le hRoCap)
+      (by simpa only [embedVal_authM5_rootRoCache] using Nat.le_trans hLists'.rootRoCache_le hRtCap)
+      (by rw [m5RoCacheE_eval, hMstE]) (by rw [m5RootRoCacheE_eval, hMstE]) rfl
+  rw [hSync, pure_bind]
+  exact ⟨avls', rfl, ⟨rfl, hLists', hRel'⟩⟩
 
 /-- Deterministic post-step AVL sync lemma: given any `(resp, mst')` with `CacheStepAtMostOne` on
     both RO caches within capacity `cap`, `syncM5ShadowRespC` evaluates to `pure (respAtom, (mstAtom', avls'))`
@@ -1007,30 +872,13 @@ theorem syncM5ShadowRespC_eval_pure {ι : Type} {T : OracleSpec ι} {I : Iface p
         pure (embedVal authRespTy (authRespToVal resp),
           (embedVal authM5StateTy (authM5StateToVal mst'), avls')) ∧
       AuthM5ShadowInv cap nOn' nRo' nRoot' mst'
-        (embedVal authM5StateTy (authM5StateToVal mst'), avls') := by
-  have hRoStepAtom : CacheStepAtMostOne (atomRoCache ms.1.1.1)
-      (atomRoCache (embedVal authM5StateTy (authM5StateToVal mst')).1.1) := by
-    rw [hValPre, embedVal_authM5_roCache, embedVal_authM5_roCache]
-    exact cacheStepAtMostOne_roCache_map hRoStep
-  have hRtStepAtom : CacheStepAtMostOne (atomRootRoCache ms.1.1.1)
-      (atomRootRoCache (embedVal authM5StateTy (authM5StateToVal mst')).1.1) := by
-    rw [hValPre, embedVal_authM5_rootRoCache, embedVal_authM5_rootRoCache]
-    exact hRtStep
-  have hRoCap' : (atomRoCache (embedVal authM5StateTy (authM5StateToVal mst')).1.1).length ≤ cap := by
-    rw [embedVal_authM5_roCache, List.length_map]; exact Nat.le_trans hLists'.roCache_le hRoCap
-  have hRtCap' : (atomRootRoCache (embedVal authM5StateTy (authM5StateToVal mst')).1.1).length ≤ cap := by
-    rw [embedVal_authM5_rootRoCache]; exact Nat.le_trans hLists'.rootRoCache_le hRtCap
-  dsimp only [syncM5ShadowRespC, Comp.eval, Expr.eval]
-  rw [hRsmE, hBothE, pure_bind]
-  obtain ⟨avls', hSync, hRel'⟩ :=
-    syncRoBothC_sim (I := I) cap ms.1.1.1 (embedVal authM5StateTy (authM5StateToVal mst')).1.1 ms.2
-      (m5RoCacheE (.snd (.fst .v0))) (m5RootRoCacheE (.snd (.fst .v0))) (.snd .v0)
-      (.cons ((embedVal authRespTy (authRespToVal resp),
-        embedVal authM5StateTy (authM5StateToVal mst')), ms.2) ρ)
-      hRel hRoStepAtom hRtStepAtom hRoCap' hRtCap'
-      (by rw [m5RoCacheE_eval]; rfl) (by rw [m5RootRoCacheE_eval]; rfl) rfl
-  rw [hSync, pure_bind]
-  exact ⟨avls', rfl, ⟨rfl, hLists', hRel'⟩⟩
+        (embedVal authM5StateTy (authM5StateToVal mst'), avls') :=
+  syncWrappedM5ShadowRespC_eval_pure (I := I) cap id
+    (fun m => embedVal authM5StateTy (authM5StateToVal m)) id
+    (fun _ _ _ _ h => by
+      dsimp only [id, Expr.eval, Env.get, Expr.v0]
+      exact h) mst ms.2 resp mst' rsmE roBothE ρ
+    (hValPre ▸ hRel) hRsmE hBothE hLists' hRoStep hRtStep hRoCap hRtCap
 
 /-- One-stop online arm coupling: combines `liftM5Comp1` + `syncM5ShadowRespC` against ANY
     abstract `OracleComp T (AuthResponse × AuthM5State S)` without needing state injectivity. -/
@@ -1074,33 +922,43 @@ theorem m5_online_arm_sim_bind {ι : Type} {T : OracleSpec ι}
 
 /-! ## Section 4: `pqxdhOps` Expression & Base Handler Simulation Lemmas -/
 
+private theorem vector_toList_beq_eq {n : ℕ} (a b : List.Vector UInt8 n) :
+    (a.toList == b.toList) = (a == b) :=
+  Bool.eq_iff_iff.mpr ((beq_iff_eq.trans ⟨List.Vector.eq a b, congrArg List.Vector.toList⟩).trans
+    beq_iff_eq.symm)
+
+private theorem take_map_of_le {α β : Type} (f : α → β) {K : ℕ} {l : List α} (h : l.length ≤ K) :
+    (l.map f).take K = l.map f :=
+  List.take_of_length_le (by simpa using h)
+
+private theorem sender_uncorr_caseOpt_eval {Γ : List PT}
+    (sender? : Option (ℕ × PrincipalEntry)) (eTail : Env Γ) :
+    (eCaseOpt (.var .zero) (.bool false) fun sP => (peCorrupted (Expr.var sP).snd).not).eval
+      (@Env.cons _ _ (.opt (.prod .nat principalEntryTy))
+        (Option.map (Prod.map id principalEntryToVal) sender?) eTail) =
+      match sender? with
+      | some (_, sE) => !sE.corrupted
+      | none => false :=
+  match sender? with
+  | none => rfl
+  | some (_, _) => rfl
+
 theorem bKeyEq_eval {S : Setup} {Γ : List PT} (a b : Expr pqxdhOps Γ bKeyTy) (env : Env Γ)
     (ka kb : BKey S) (ha : a.eval env = bKeyToVal ka) (hb : b.eval env = bKeyToVal kb) :
     (bKeyEq a b).eval env = (ka == kb) := by
   simp only [bKeyEq, eLet, eCaseSum, Expr.eval, ha, hb]
   cases ka with
   | inl x =>
-    rcases x with ⟨sid1, dh1⟩
     cases kb with
     | inl y =>
-      rcases y with ⟨sid2, dh2⟩
       simp only [bKeyToVal, Expr.eval, Env.get, v, Ext.wk, bytesBeq_eval]
-      let env2 : Env (.prod sessionIdTy (B 32) :: .prod sessionIdTy (B 32) ::
-          .prod bKeyTy bKeyTy :: Γ) :=
-        .cons (sessionIdToVal sid2, dh2) (.cons (sessionIdToVal sid1, dh1)
-          (.cons (Sum.inl (sessionIdToVal sid1, dh1), Sum.inl (sessionIdToVal sid2, dh2)) env))
-      have hSid := sidEq_eval (S := S)
-        (.fst (.var (.succ .zero))) (.fst (.var .zero)) env2 sid1 sid2 rfl rfl
-      simp only [env2] at hSid ⊢
-      rw [hSid]
+      rw [sidEq_eval (S := S) (.fst (.var (.succ .zero))) (.fst (.var .zero)) _ x.1 y.1 rfl rfl]
       rfl
     | inr _ => rfl
   | inr x =>
-    rcases x with ⟨rk1, dh1⟩
     cases kb with
     | inl _ => rfl
     | inr y =>
-      rcases y with ⟨rk2, dh2⟩
       simp only [bKeyToVal, Expr.eval, Env.get, v, Ext.wk, bytesBeq_eval]
       rfl
 
@@ -1112,12 +970,7 @@ theorem mkKeyEq_eval {S : Setup} {Γ : List PT} (a b : Expr pqxdhOps Γ mkKeyTy)
   simp only [mkKeyEq, Expr.eval, bytesBeq_eval]
   rw [bKeyEq_eval (.fst a) (.fst b) env b1 b2 (by simp [Expr.eval, ha]) (by simp [Expr.eval, hb])]
   simp only [ha, hb, mkKeyToVal]
-  have hVec : (s1.toList == s2.toList) = (s1 == s2) := by
-    cases h : (s1 == s2)
-    · simp only [beq_eq_false_iff_ne] at h ⊢
-      intro hL; exact h (List.Vector.eq s1 s2 hL)
-    · simp only [beq_iff_eq] at h ⊢; rw [h]
-  rw [hVec]
+  rw [vector_toList_beq_eq]
   rfl
 
 theorem isTargetB2RootKeyE_eval {S : Setup} {Γ : List PT}
@@ -1146,12 +999,9 @@ theorem m5EraseEventsE_eval {S : Setup} {Γ : List PT}
         { mst with hyb := { mst.hyb with base := { mst.hyb.base with
             sentOPKEvents := [], sentNoOPKEvents := [],
             recvdOPKEvents := [], recvdNoOPKEvents := [] } } } := by
-  simp only [m5EraseEventsE, m5SetBase, m5Upd, m5Base, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asRoCache, asRootRoCache, asAdvKeys, eLet, v, Ext.wk, Expr.eval, Env.get,
-    hm, authM5StateToVal, authHybridStateToVal, authStateToVal, List.map_nil]
+  simp only [m5EraseEventsE, eLet, v, Ext.step_wk, Ext.refl_wk, Expr.eval, Env.get_succ,
+    Env.get_zero, hm]
+  rfl
 
 theorem m5PersistPreparedSendE_eval {S : Setup} {Γ : List PT}
     (mstE : Expr pqxdhOps Γ authM5StateTy) (pE : Expr pqxdhOps Γ preparedM5SendTy)
@@ -1161,16 +1011,9 @@ theorem m5PersistPreparedSendE_eval {S : Setup} {Γ : List PT}
       authM5StateToVal
         { mst with hyb := { mst.hyb with base := { mst.hyb.base with
             roCache := p.roCache', rootRoCache := p.rootRoCache' } } } := by
-  simp only [m5PersistPreparedSendE, m5SetBase, m5Upd, m5Base, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, pmsRoCache, pmsRootRoCache, pmsCaches,
-    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-    eLet, v, Ext.wk, Expr.eval, Env.get, hm, hp,
-    authM5StateToVal, authHybridStateToVal, authStateToVal, preparedM5SendToVal]
+  simp only [m5PersistPreparedSendE, eLet, v, Ext.refl_wk, Expr.eval, Env.get_zero, hm, hp]
+  rfl
 
-set_option maxRecDepth 4096 in
 theorem finishAuthM5SendNoPE_eval {S : Setup} {Γ : List PT}
     (pE : Expr pqxdhOps Γ preparedM5SendTy)
     (mkSeedE ck1_1E : Expr pqxdhOps Γ (B 32))
@@ -1198,99 +1041,66 @@ theorem finishAuthM5SendNoPE_eval {S : Setup} {Γ : List PT}
           mkSeed ck1_1 spqrSalt? pqMsg mk ad aeadCt msgPlain
           p.roCache' p.rootRoCache' mst) := by
   unfold finishAuthM5SendNoPE finishAuthM5SendNoP
-  simp only [m5Hyb, m5Upd, m5Irc, m5Mkc, ahsBase, ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs,
-    ahsIdealSessions, stUpd, stMk, pmsSid, pmsUEntry, pmsPeer?, pmsFlags, pmsIsFresh, pmsIsIdeal,
-    pmsSpkHon, pmsOpkHon, pmsPqspkHon, pmsBundle, pmsM01, pmsKeys7,
-    pmsEkASk, pmsEkAPk, pmsSs, pmsKemCt, pmsEphASk, pmsEphAPk, pmsDrKey, pmsRk1, pmsCk1_0,
-    pmsRkCk, pmsRoCache, pmsRootRoCache, pmsCaches,
-    peIkAPk, pkbIkB, pkbSpkId, pkbSpkB, pkbOpkB?, pkbPqspkId, pkbPqspkB,
-    hdMk, pmMk, seMk, soMk, snoMk, ikrMk, iasMk, aSendFresh, aSendUnfresh,
-    isSomeE, optFst, optSnd,
-    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-    eLet, eCaseOpt, v, Ext.step_wk, Ext.refl_wk, Expr.eval, Env.get_succ, Env.get_zero,
-    bytesBeq_eval, hp, hms, hc1, hsalt, hpq, hmk, had, hct, hmp, hmst,
-    preparedM5SendToVal, authM5StateToVal, authHybridStateToVal, authStateToVal,
-    principalEntryToVal, preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV,
-    msgKeysToVal, drKeyToVal, Prod.map]
-  cases p.peerPrincipal? with
-  | none =>
-    cases p.bundle.opkB? <;> cases p.isIdealSend <;>
-      simp [bne, authRespToVal,
-        _root_.SignalPqxdh.LegacyCosted.hdrV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authSessionEntryToVal,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.initKemRecordToVal, idealAuthSessionToVal]
-  | some pp =>
-    rcases pp with ⟨pid, pE⟩
-    cases p.bundle.opkB? with
-    | none =>
-      cases p.isIdealSend <;>
-        simp [bne, authRespToVal,
-          _root_.SignalPqxdh.LegacyCosted.hdrV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authSessionEntryToVal,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.initKemRecordToVal, idealAuthSessionToVal,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sentNoOPKEventToVal, principalEntryToVal]
-    | some op =>
-      rcases op with ⟨oid, opk⟩
-      cases p.isIdealSend <;>
-        simp [bne, authRespToVal,
-          _root_.SignalPqxdh.LegacyCosted.hdrV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authSessionEntryToVal,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.initKemRecordToVal, idealAuthSessionToVal,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sentOPKEventToVal, principalEntryToVal]
+  simp only [eLet, v, Ext.step_wk, Ext.refl_wk, Expr.eval, Env.get_succ, Env.get_zero,
+    hp, hms, hc1, hsalt, hpq, hmk, had, hct, hmp, hmst]
+  simp only [ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, pmsKeys7, pmsEkAPk,
+    pmsKemCt, pmsRk1, pmsRkCk, peIkAPk, pkbIkB, pkbSpkId, pkbSpkB, pkbOpkB?, pkbPqspkId, pkbPqspkB,
+    soMk, snoMk, aSendFresh, aSendUnfresh, isSomeE, optFst, optSnd, asSecb, asHasWonAuth,
+    asPrincipals, asSpkBundles, asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK,
+    asUsedRecvNoOPK, asUsedKyberTriples, asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents,
+    asRecvdNoOPKEvents, asAdvKeys, eCaseOpt, v, Ext.refl_wk, Expr.eval, Env.get_succ, Env.get_zero,
+    bytesBeq_eval, preparedM5SendToVal, authM5StateToVal, authHybridStateToVal, authStateToVal,
+    principalEntryToVal, preKeyBundleToVal, bundleV, msgKeysToVal, drKeyToVal, Prod.map]
+  cases p.bundle.opkB? with
+  | none | some _ =>
+    cases p.peerPrincipal? with
+    | none | some _ =>
+      cases p.isIdealSend with
+      | false | true =>
+        simp [Option.isSome, authRespToVal, authRenc, principalEntryToVal, bne, drKeyV]
 
-private theorem m5_checkAuth_gate_rsm5 {S : Setup} (checkAuth : Bool)
-    {Γ₁ Δ : List PT} (mst : Var Γ₁ authM5StateTy) [h₁ : Ext Γ₁ Δ]
+private theorem m5_checkAuth_gate {S : Setup} {α : Type} {τ : PT}
+    (toVal : α → τ.denote) (checkAuth : Bool)
+    {Δ : List PT} (env : Env Δ) (m : AuthM5State S)
+    (noneE : Expr pqxdhOps (authStateTy :: Δ) τ) (noneV : α)
+    (hNone : noneE.eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) = toVal noneV)
+    (body : Comp pqxdhOps pqPrimIface (authStateTy :: Δ) τ)
+    (rhs : OracleComp PrimBaseSpec α)
+    (hBody : body.eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
+      toVal <$> rhs) :
+    ((if checkAuth = true then fun b =>
+        .ite (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy))) (.ret noneE) b
+      else id) body).eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
+      toVal <$>
+        (if (checkAuth && m.hyb.base.hasWonAuth) = true then pure noneV else rhs) := by
+  cases checkAuth with
+  | false => simpa using hBody
+  | true =>
+    simp only [Bool.true_and, ↓reduceIte]
+    rw [Comp.eval, show (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy))).eval
+      (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) = m.hyb.base.hasWonAuth from rfl]
+    cases m.hyb.base.hasWonAuth with
+    | true => simp only [↓reduceIte, Comp.eval, hNone, map_pure]
+    | false => simpa using hBody
+
+private theorem m5_other_gate {S : Setup} (checkAuth : Bool) {Γ₁ Δ : List PT}
+    (mst : Var Γ₁ authM5StateTy) [h₁ : Ext Γ₁ Δ]
     (env : Env Δ) (m : AuthM5State S)
     (hm : Env.get env (h₁.wk mst) = authM5StateToVal m)
     (body : Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RSM5)
     (rhs : OracleComp PrimBaseSpec (AuthResponse × AuthM5State S))
     (hBody : body.eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
       Prod.map authRespToVal authM5StateToVal <$> rhs) :
-    ((if checkAuth = true then fun b =>
-        .ite (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy)))
-          (.ret (.pair aNone (v mst))) b
-      else id) body).eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
+    (letV (m5Base (v mst)) fun st =>
+      (if checkAuth then fun b => .ite (asHasWonAuth (v st)) (.ret (.pair aNone (v mst))) b
+       else id) body).eval env =
       Prod.map authRespToVal authM5StateToVal <$>
         (if (checkAuth && m.hyb.base.hasWonAuth) = true then pure (.noneResp, m) else rhs) := by
-  cases checkAuth with
-  | false => simpa using hBody
-  | true =>
-    simp only [Bool.true_and, ↓reduceIte]
-    rw [Comp.eval]
-    have hWon : (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy))).eval
-        (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) = m.hyb.base.hasWonAuth := by
-      simp [asHasWonAuth, v, Expr.eval, authStateToVal]
-    rw [hWon]
-    by_cases hW : m.hyb.base.hasWonAuth = true
-    · simp [hW, aNone, v, Comp.eval, Expr.eval, hm,
-        authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc, Prod.map]
-    · simp only [hW]
-      exact hBody
-
-private theorem m5_checkAuth_gate_opt {S : Setup} {α : Type} {τ : PT}
-    (toVal : α → τ.denote) (checkAuth : Bool)
-    {Δ : List PT} (env : Env Δ) (m : AuthM5State S)
-    (body : Comp pqxdhOps pqPrimIface (authStateTy :: Δ) (.opt τ))
-    (rhs : OracleComp PrimBaseSpec (Option α))
-    (hBody : body.eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
-      Option.map toVal <$> rhs) :
-    ((if checkAuth = true then fun b =>
-        .ite (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy))) (.ret .none) b
-      else id) body).eval (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
-      Option.map toVal <$>
-        (if (checkAuth && m.hyb.base.hasWonAuth) = true then pure none else rhs) := by
-  cases checkAuth with
-  | false => simpa using hBody
-  | true =>
-    simp only [Bool.true_and, ↓reduceIte]
-    rw [Comp.eval]
-    have hWon : (asHasWonAuth (v (.zero : Var (authStateTy :: Δ) authStateTy))).eval
-        (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) = m.hyb.base.hasWonAuth := by
-      simp [asHasWonAuth, v, Expr.eval, authStateToVal]
-    rw [hWon]
-    by_cases hW : m.hyb.base.hasWonAuth = true
-    · simp [hW, Comp.eval, Expr.eval]
-    · simp only [hW]
-      exact hBody
+  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
+    authM5StateToVal, authHybridStateToVal]
+  exact m5_checkAuth_gate (Prod.map authRespToVal authM5StateToVal) checkAuth env m
+    (.pair aNone (v mst)) (.noneResp, m)
+    (by simp [aNone, v, Expr.eval, hm, authRespToVal, authRenc, Prod.map]) body rhs hBody
 
 theorem m5InitPrin1KeyB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (u : Var Γ₂ .nat) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1300,29 +1110,17 @@ theorem m5InitPrin1KeyB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ�
     (m5InitPrin1KeyB checkAuth K mst u (Δ := Δ)).eval env =
       Prod.map authRespToVal authM5StateToVal <$>
         stepAuthM5OtherPrim checkAuth S (.initPrin uv) m := by
-  have hTake : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hPrin)
   unfold m5InitPrin1KeyB stepAuthM5OtherPrim
-  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
-    authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_rsm5 checkAuth mst env m hm _ _ ?_
-  simp only [eAny, bindV, asPrincipals, peMk, aNone, aInitPrin, m5SetBase, m5Upd, m5Hyb,
-    m5Irc, m5Mkc, ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys,
+  refine m5_other_gate checkAuth mst env m hm _ _ ?_
+  simp only [eAny, bindV, v, m5Hyb, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, asPrincipals,
     Comp.eval, Expr.eval, natEq_eval, samplePrim_bytes32_eval, queryPrim_eval, evalPrimQ, evalPrimOp,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hm, hu, authM5StateToVal, authHybridStateToVal, authStateToVal, hTake,
-    List.any_map, Function.comp_def, Prod.map, id_eq]
+    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hm, hu, authStateToVal,
+    take_map_of_le _ hPrin, List.any_map, Function.comp_def, Prod.map, id_eq, sampleScalar32]
   split
-  · simp [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-      authM5StateToVal, authHybridStateToVal, authStateToVal]
-  · simp [sampleScalar32, map_bind, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-      authHybridStateToVal, authStateToVal, principalEntryToVal]
+  · simp [aNone, Expr.eval, authRespToVal, authRenc]
+  · simp only [map_bind, map_pure]
+    exact bind_congr (m := OracleComp PrimBaseSpec) fun _ => bind_congr fun _ =>
+      congrArg pure (Prod.ext (by simp [aInitPrin, Expr.eval, authRespToVal, authRenc]) rfl)
 
 theorem m5CorruptB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (u : Var Γ₂ .nat) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1332,36 +1130,25 @@ theorem m5CorruptB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ
     (m5CorruptB checkAuth K mst u (Δ := Δ)).eval env =
       Prod.map authRespToVal authM5StateToVal <$>
         stepAuthM5OtherPrim checkAuth S (.corruptIK uv) m := by
-  have hTake : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hPrin)
   unfold m5CorruptB stepAuthM5OtherPrim
-  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
-    authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_rsm5 checkAuth mst env m hm _ _ ?_
-  simp only [caseOptV, eFind, eMap, asPrincipals, peUpd, peMk,
-    peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, aNone, aCorr, m5SetBase, m5Upd, m5Hyb,
-    m5Irc, m5Mkc, ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys,
-    Comp.eval, Expr.eval, natEq_eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hm, hu, authM5StateToVal, authHybridStateToVal, authStateToVal, hTake,
-    List.find?_map, Function.comp_def, Prod.map, id_eq]
+  refine m5_other_gate checkAuth mst env m hm _ _ ?_
+  simp only [caseOptV, eFind, v, m5Hyb, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
+    asPrincipals, Comp.eval, Expr.eval, natEq_eval, Ext.step_wk, Ext.refl_wk, Env.get_succ,
+    Env.get_zero, hm, hu, authStateToVal, take_map_of_le _ hPrin, List.find?_map, Function.comp_def,
+    Prod.map, id_eq]
   cases m.hyb.base.principals.find? (fun (idx, _) => idx == uv.val) with
-  | none =>
-    simp [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-      authM5StateToVal, authHybridStateToVal, authStateToVal]
+  | none => simp [aNone, Expr.eval, authRespToVal, authRenc]
   | some p =>
-    rcases p with ⟨idx, e⟩
-    simp only [Option.map, Prod.map, id_eq, principalEntryToVal, map_pure, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-      authHybridStateToVal, authStateToVal, List.map_map, Function.comp_def]
-    congr 2; congr 1; congr 1; congr 1; congr 1; congr 1
+    simp only [Option.map, Prod.map, id_eq, map_pure]
+    refine congrArg pure (Prod.ext
+      (by simp [aCorr, peSecIKA0, peSecIKAsign, Expr.eval, principalEntryToVal, authRespToVal, authRenc])
+      (Prod.ext (Prod.ext (Prod.ext rfl (Prod.ext rfl (Prod.ext ?_ rfl))) rfl) rfl))
+    simp only [eMap, peUpd, peMk, peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk,
+      Expr.eval, natEq_eval, Env.get_succ, Env.get_zero, hu, authM5StateToVal, authHybridStateToVal,
+      authStateToVal, take_map_of_le _ hPrin, List.map_map, Function.comp_def, Prod.map, id_eq]
     refine List.map_congr_left fun ⟨i, pe⟩ _ => ?_
-    dsimp only
-    by_cases h : (i == uv.val) = true <;> simp [h]
+    cases (i == uv.val) with
+    | false | true => rfl
 
 theorem m5GenSpkB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ (.prod .nat .nat)) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1372,42 +1159,26 @@ theorem m5GenSpkB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ 
     (m5GenSpkB checkAuth K mst x (Δ := Δ)).eval env =
       Prod.map authRespToVal authM5StateToVal <$>
         stepAuthM5OtherPrim checkAuth S (.genSPK uv jv) m := by
-  have hTakeP : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hPrin)
-  have hTakeS : (m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).take K =
-      m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal) :=
-    List.take_of_length_le (by simpa using hSpk)
   unfold m5GenSpkB stepAuthM5OtherPrim
-  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
-    authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_rsm5 checkAuth mst env m hm _ _ ?_
-  simp only [eAny, eFind, caseOptV, bindV, asPrincipals, asSpkBundles, sbMk, buMk,
-    peIkAPk, peSecIKAsign, aNone, aBundle, m5SetBase, m5Upd, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys,
-    Comp.eval, Expr.eval, natEq_eval, nat2Eq_eval, encEC_eval, encKEM_eval, u32OfNat_eval,
-    samplePrim_bytes32_eval, samplePrim_random64_eval, queryPrim_eval,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hm, hx, authM5StateToVal, authHybridStateToVal, authStateToVal, hTakeP, hTakeS,
-    List.any_map, List.find?_map, Function.comp_def, Prod.map, id_eq]
+  refine m5_other_gate checkAuth mst env m hm _ _ ?_
+  simp only [eAny, eFind, caseOptV, bindV, v, m5Hyb, ahsInitKemRecs, ahsRecvKemRecs,
+    ahsIdealSessions, asPrincipals, asSpkBundles, Comp.eval, Expr.eval, natEq_eval, nat2Eq_eval,
+    encEC_eval, encKEM_eval, samplePrim_bytes32_eval, samplePrim_random64_eval, queryPrim_eval,
+    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hm, hx, authStateToVal,
+    take_map_of_le _ hPrin, take_map_of_le _ hSpk, List.any_map, List.find?_map, Function.comp_def,
+    Prod.map, id_eq]
   split
-  · simp [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-      authM5StateToVal, authHybridStateToVal, authStateToVal]
+  · simp [aNone, Expr.eval, authRespToVal, authRenc]
   · cases m.hyb.base.principals.find? (fun (idx, _) => idx == uv.val) with
-    | none =>
-      simp [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-        authM5StateToVal, authHybridStateToVal, authStateToVal]
-    | some p =>
-      rcases p with ⟨idx, uE⟩
-      simp only [Option.map, Prod.map, id_eq, principalEntryToVal, evalPrimQ, evalPrimOp,
-        _root_.SignalPqxdh.Security.sampleKemKeyGenPrim, sampleScalar32,
-        bind_assoc, map_bind, map_pure, authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-        _root_.SignalPqxdh.LegacyCosted.bundleV, authM5StateToVal,
-        authHybridStateToVal, authStateToVal, spkBundleEntryToVal, List.map_cons]
+    | none => simp [aNone, Expr.eval, authRespToVal, authRenc]
+    | some _ =>
+      simp only [Option.map, Prod.map, id_eq, peSecIKAsign, peIkAPk, principalEntryToVal,
+        evalPrimQ, evalPrimOp, sampleKemKeyGenPrim, sampleScalar32, bind_assoc, map_bind, map_pure]
+      exact bind_congr (m := OracleComp PrimBaseSpec) fun _ => bind_congr fun _ =>
+        bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
+        bind_congr fun _ => bind_congr fun _ =>
+          congrArg pure (Prod.ext (by simp [aBundle, buMk, u32OfNat_eval, Expr.eval, hx,
+            authRespToVal, authRenc, bundleV]) rfl)
 
 theorem m5GenOpkB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ (.prod .nat (.prod .nat .nat)))
@@ -1419,33 +1190,22 @@ theorem m5GenOpkB_eval (checkAuth : Bool) (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ 
     (m5GenOpkB checkAuth K mst x (Δ := Δ)).eval env =
       Prod.map authRespToVal authM5StateToVal <$>
         stepAuthM5OtherPrim checkAuth S (.genOPK uv jv ov) m := by
-  have hTake : (m.hyb.base.opkEntries.map (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal)).take K =
-      m.hyb.base.opkEntries.map (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal) :=
-    List.take_of_length_le (by simpa using hOpk)
   unfold m5GenOpkB stepAuthM5OtherPrim
-  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
-    authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_rsm5 checkAuth mst env m hm _ _ ?_
-  simp only [eAny, bindV, asOpkEntries, oeMk, aNone, aPk, m5SetBase, m5Upd, m5Hyb,
-    m5Irc, m5Mkc, ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys,
-    Comp.eval, Expr.eval, nat3Eq_eval, samplePrim_bytes32_eval, queryPrim_eval, evalPrimQ, evalPrimOp,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hm, hx, authM5StateToVal, authHybridStateToVal, authStateToVal, hTake,
-    List.any_map, Function.comp_def, Prod.map]
-  have hPred : (fun x : (ℕ × ℕ × ℕ) × OpkEntry =>
-      ((x.1.1, x.1.2.1, x.1.2.2) == (uv.val, jv.val, ov.val))) =
-      (fun (k, _) => k == (uv.val, jv.val, ov.val)) := funext fun ⟨⟨_, _, _⟩, _⟩ => rfl
-  rw [hPred]
+  refine m5_other_gate checkAuth mst env m hm _ _ ?_
+  have hOpkE : (asOpkEntries (.var .zero)).eval
+      (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base) env) =
+      m.hyb.base.opkEntries.map (Prod.map (fun x => (x.1, (x.2.1, x.2.2))) opkEntryToVal) := rfl
+  simp only [eAny, bindV, v, m5Hyb, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, Comp.eval,
+    Expr.eval, nat3Eq_eval, samplePrim_bytes32_eval, queryPrim_eval, evalPrimQ, evalPrimOp,
+    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hm, hx, hOpkE, take_map_of_le _ hOpk,
+    List.any_map, Function.comp_def, Prod.map, sampleScalar32]
+  rw [show (fun x : (ℕ × ℕ × ℕ) × OpkEntry => ((x.1.1, x.1.2.1, x.1.2.2) == (uv.val, jv.val, ov.val))) =
+      (fun (k, _) => k == (uv.val, jv.val, ov.val)) from funext fun ⟨⟨_, _, _⟩, _⟩ => rfl]
   split
-  · simp [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-      authM5StateToVal, authHybridStateToVal, authStateToVal]
-  · simp [sampleScalar32, map_bind, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-      authHybridStateToVal, authStateToVal, opkEntryToVal]
+  · simp [aNone, Expr.eval, authRespToVal, authRenc]
+  · simp only [map_bind, map_pure]
+    exact bind_congr (m := OracleComp PrimBaseSpec) fun _ => bind_congr fun _ =>
+      congrArg pure (Prod.ext (by simp [aPk, Expr.eval, authRespToVal, authRenc]) rfl)
 
 theorem m5RegisterB_eval (checkAuth : Bool) (S : Setup) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (sk : Var Γ₂ (B 32)) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1455,29 +1215,20 @@ theorem m5RegisterB_eval (checkAuth : Bool) (S : Setup) {Γ₁ Γ₂ Δ : List P
       Prod.map authRespToVal authM5StateToVal <$>
         stepAuthM5OtherPrim checkAuth S (.registerKey skv) m := by
   unfold m5RegisterB stepAuthM5OtherPrim
-  simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, hm,
-    authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_rsm5 checkAuth mst env m hm _ _ ?_
-  simp only [bindV, asAdvKeys, aNone, aPk, m5SetBase, m5Upd, m5Hyb, m5Irc, m5Mkc,
-    ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-    stUpd, stMk, asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache,
-    Comp.eval, Expr.eval, natEq_eval, bytesLen_eval, queryPrim_eval,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hm, hsk, authM5StateToVal, authHybridStateToVal, authStateToVal]
+  refine m5_other_gate checkAuth mst env m hm _ _ ?_
+  simp only [bindV, v, m5Hyb, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, Comp.eval,
+    Expr.eval, natEq_eval, bytesLen_eval, queryPrim_eval, Ext.step_wk, Ext.refl_wk,
+    Env.get_succ, Env.get_zero, hm, hsk]
   simp only [evalPrimQ, evalPrimOp]
-  cases hLen : (skv.length == 32)
-  · simp [bne, hLen, authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-      authM5StateToVal, authHybridStateToVal, authStateToVal]
-  · simp [bne, hLen, map_bind, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-      authHybridStateToVal, authStateToVal]
+  cases hLen : (skv.length == 32) with
+  | false => simp [bne, hLen, aNone, Expr.eval, authRespToVal, authRenc]
+  | true =>
+    simp only [bne, hLen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind, map_pure]
+    exact bind_congr (m := OracleComp PrimBaseSpec) fun _ => bind_congr fun _ =>
+      congrArg pure (Prod.ext (by simp [aPk, Expr.eval, authRespToVal, authRenc]) rfl)
 
 /-! ## Section 5: Send, Recv, Cache, Schedule, and Finalize Eval Lemmas -/
 
-set_option maxHeartbeats 800000 in
 theorem prepareAuthM5SendKC_eval (checkAuth : Bool) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (idealFreshAead : Expr pqxdhOps Δ .bool)
     (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ sendQTy) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1493,198 +1244,123 @@ theorem prepareAuthM5SendKC_eval (checkAuth : Bool) (S : Setup) (K_on K_ro : ℕ
     (prepareAuthM5SendKC checkAuth S K_on K_ro opk idealFreshAead mst x).eval env =
       Option.map preparedM5SendToVal <$>
         prepareAuthM5SendPrim checkAuth idAeadVal S sid uv bu m0 m1 m := by
-  have hTakeUsed : (m.hyb.base.usedSendSessions.map sessionIdToVal).take K_on =
-      m.hyb.base.usedSendSessions.map sessionIdToVal :=
-    List.take_of_length_le (by simpa using hLists.usedSendSessions_le)
-  have hTakePrin : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K_on =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.principals_le)
   unfold prepareAuthM5SendKC prepareAuthM5SendPrim
   simp only [letV, eval_letC, m5Base, m5Hyb, ahsBase, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
     Env.get_succ, hId, hm, authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_opt preparedM5SendToVal checkAuth
-    (@Env.cons _ _ .bool idAeadVal env) m _ _ ?_
-  simp only [eval_letC, Env.get_succ,
-    Expr.eval, hx]
-  have hSidEval :
-      (if opk = true then (.inl ((Expr.var (.succ (.succ (.succ (.succ .zero))))).pair
-          (Expr.var (.succ (.succ (.succ .zero))))) : Expr pqxdhOps _ sessionIdTy)
-       else .inr (.inl ((Expr.var (.succ (.succ (.succ (.succ .zero))))).pair
-          (Expr.var (.succ (.succ (.succ .zero))))))).eval
-        (@Env.cons _ _ (B authMaxMsgLen) m1
-          (@Env.cons _ _ (B authMaxMsgLen) m0
-            (@Env.cons _ _ preKeyBundleTy (preKeyBundleToVal bu)
-              (@Env.cons _ _ .nat iv
-                (@Env.cons _ _ .nat uv.val
-                  (@Env.cons _ _ authStateTy (authStateToVal m.hyb.base)
-                    (@Env.cons _ _ .bool idAeadVal env))))))) =
-      sessionIdToVal sid := by
-    cases opk <;> simpa [Expr.eval, Env.get] using hSidVal
-  rw [hSidEval]
+  refine m5_checkAuth_gate (Option.map preparedM5SendToVal) checkAuth
+    (@Env.cons _ _ .bool idAeadVal env) m .none none rfl _ _ ?_
+  simp only [eval_letC, Env.get_succ, Expr.eval, hx]
+  rw [show (if opk = true then (.inl (.pair (.var (.succ (.succ (.succ (.succ .zero)))))
+        (.var (.succ (.succ (.succ .zero))))) : Expr pqxdhOps _ sessionIdTy)
+      else .inr (.inl (.pair (.var (.succ (.succ (.succ (.succ .zero)))))
+        (.var (.succ (.succ (.succ .zero))))))).eval _ = sessionIdToVal sid by
+    cases opk with
+    | false | true => simpa [Expr.eval, Env.get] using hSidVal]
   simp only [Comp.eval, Expr.eval, natEq_eval, bytesLen_eval, Env.get_succ, Env.get_zero]
-  cases hLen : (m0.length == m1.length)
-  · simp [bne, hLen]
-  · simp only [bne, hLen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    simp only [eAny, asUsedSendSessions, Expr.eval, Env.get_succ, Env.get_zero,
-      authStateToVal, hTakeUsed]
-    have hUsed' : ∀ {Γ' : List PT} (eTail : Env Γ'),
-        (m.hyb.base.usedSendSessions.map sessionIdToVal).any
-          (fun e => (sidEq (.var .zero) (.var (.succ .zero))).eval
-            (@Env.cons _ _ sessionIdTy e
-              (@Env.cons _ _ sessionIdTy (sessionIdToVal sid) eTail))) =
-        m.hyb.base.usedSendSessions.contains sid := by
-      intro Γ' eTail
-      rw [List.any_map, ← list_any_beq_eq_contains]
+  cases hLen : (m0.length == m1.length) with
+  | false => simp [bne, hLen]
+  | true =>
+    simp only [bne, hLen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, eAny, asUsedSendSessions,
+      Expr.eval, Env.get_succ, Env.get_zero, authStateToVal,
+      take_map_of_le _ hLists.usedSendSessions_le, List.any_map]
+    rw [show (m.hyb.base.usedSendSessions.any _) = m.hyb.base.usedSendSessions.contains sid by
+      rw [← list_any_beq_eq_contains]
       refine List.any_congr rfl fun s => ?_
       change (sidEq (.var .zero) (.var (.succ .zero))).eval _ = (sid == s)
       rw [sidEq_eval (S := S) (.var .zero) (.var (.succ .zero)) _ s sid rfl rfl]
-      cases s <;> cases sid <;> simp [BEq.beq, eq_comm]
-    rw [hUsed']
-    cases m.hyb.base.usedSendSessions.contains sid
-    · simp only [Bool.false_eq_true, ↓reduceIte, caseOptV, eFind, asPrincipals, Comp.eval,
-        Expr.eval, natEq_eval, Env.get_succ, Env.get_zero, hTakePrin,
+      exact Bool.eq_iff_iff.mpr (beq_iff_eq.trans (eq_comm.trans beq_iff_eq.symm))]
+    cases m.hyb.base.usedSendSessions.contains sid with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, caseOptV, eFind, asPrincipals, Comp.eval,
+        Expr.eval, natEq_eval, Env.get_succ, Env.get_zero, take_map_of_le _ hLists.principals_le,
         List.find?_map, Function.comp_def, Prod.map, id_eq]
       cases m.hyb.base.principals.find? (fun (idx, _) => idx == uv.val) with
       | none => simp
       | some up =>
-        rcases up with ⟨idx, uE⟩
+        rcases up with ⟨_, uE⟩
+        let stV : Var (authStateTy :: .bool :: Δ) authStateTy := .zero
+        let buV : Var (preKeyBundleTy :: .nat :: .nat :: authStateTy :: .bool :: Δ) preKeyBundleTy :=
+          .zero
         simp only [Option.map, eval_letC, bindV, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero,
-          pkbIkB, preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV]
-        rw [findHonestC_eval S (.zero : Var (authStateTy :: .bool :: Δ) authStateTy) _ _
-          m.hyb.base rfl hLists.principals_le]
-        simp only [Expr.eval, Env.get_succ, Env.get_zero,
-          map_bind, bind_map_left]
+          pkbIkB, preKeyBundleToVal, bundleV]
+        rw [findHonestC_eval S stV _ _ m.hyb.base rfl hLists.principals_le]
+        simp only [Expr.eval, Env.get_succ, Env.get_zero, map_bind, bind_map_left]
         refine bind_congr fun peer? => ?_
-        have hFreshEq : ∀ {Γ' : List PT} (eTail : Env Γ'),
-            (eCaseOpt (.var .zero) (.bool false) fun pP => (peCorrupted (Expr.var pP).snd).not).eval
-              (@Env.cons _ _ (.opt (.prod .nat principalEntryTy))
-                (Option.map (Prod.map id principalEntryToVal) peer?) eTail) =
-            match peer? with | some (_, pE) => !pE.corrupted | none => false := by
-          intro Γ' eTail
-          cases peer? with
-          | none => rfl
-          | some pp => rcases pp with ⟨_, pE⟩; rfl
+        rw [sender_uncorr_caseOpt_eval]
         simp only [Expr.eval, Env.get_succ, Env.get_zero, bytesBeq_eval]
-        rw [hFreshEq]
-        clear hFreshEq
-        set isFreshPeer := match peer? with | some (_, pE) => !pE.corrupted | none => false
-        by_cases hM01 : (!isFreshPeer && !(m0 == m1)) = true
-        · simp only [hM01, ↓reduceIte]
-          exact (map_pure _ none).symm.trans
-            (congrArg (Option.map preparedM5SendToVal <$> ·)
-              (ite_eq_left_of_eq_true _ _ (eq_true hM01)).symm)
-        · have hM01f : (!isFreshPeer && !(m0 == m1)) = false := Bool.eq_false_iff.mpr hM01
-          simp only [hM01f, Bool.false_eq_true, ↓reduceIte]
-          refine Eq.trans ?_
-            (congrArg (Option.map preparedM5SendToVal <$> ·)
-              (ite_eq_right_of_eq_false _ _ (eq_false hM01)).symm)
-          simp only [Expr.eval, Env.get_succ, Env.get_zero, asSecb]
-          set msgPlain :=
-            if isFreshPeer = true then
-              if idAeadVal = true then m0 else if m.hyb.base.secb = true then m1 else m0
-            else m0
-          rw [koskBundleOkC_eval S K_on
-            (.zero : Var (authStateTy :: .bool :: Δ) authStateTy)
-            (.zero : Var (preKeyBundleTy :: .nat :: .nat :: authStateTy :: .bool :: Δ) preKeyBundleTy)
-            _ m.hyb.base bu rfl rfl
-            hLists.advKeys_le hLists.principals_le hLists.spkBundles_le hLists.opkEntries_le]
-          rw [map_bind]
-          refine bind_congr fun koskOk => ?_
-          cases koskOk with
+        rw [apply_ite (Option.map preparedM5SendToVal <$> ·)]
+        refine ite_congr rfl (fun _ => by simp) fun _ => ?_
+        simp only [Expr.eval, Env.get_succ, Env.get_zero, asSecb]
+        rw [koskBundleOkC_eval S K_on stV buV _ m.hyb.base bu rfl rfl
+          hLists.advKeys_le hLists.principals_le hLists.spkBundles_le hLists.opkEntries_le, map_bind]
+        refine bind_congr fun koskOk => ?_
+        cases koskOk with
+        | false => simp
+        | true =>
+          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+            samplePrim_bytes32_eval, sampleScalar32, sampleCoins32, map_bind]
+          refine bind_congr fun ekASk => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
+          rw [resolveSigPkC_eval S stV _ _ m.hyb.base rfl hLists.principals_le]
+          simp only [queryPrim_eval, evalPrimQ, evalPrimOp, encEC_eval, encKEM_eval,
+            pkbSpkB, pkbSpkSig, pkbPqspkB, pkbPqspkSig, Expr.eval, Env.get_succ, Env.get_zero]
+          refine bind_congr fun _ => bind_congr fun vSpk => bind_congr fun vPq => ?_
+          cases (vSpk && vPq) with
           | false => simp
           | true =>
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-              samplePrim_bytes32_eval, sampleScalar32, sampleCoins32, map_bind]
-            refine bind_congr fun ekASk => ?_
-            refine bind_congr fun kemCoins => ?_
-            refine bind_congr fun ephASk => ?_
-            refine bind_congr fun spqrCoins => ?_
-            rw [resolveSigPkC_eval S (.zero : Var (authStateTy :: .bool :: Δ) authStateTy) _ _
-              m.hyb.base rfl hLists.principals_le]
-            simp only [Expr.eval, Env.get_succ, Env.get_zero]
-            refine bind_congr fun sigPkB => ?_
-            simp only [queryPrim_eval, encEC_eval, encKEM_eval,
-              pkbSpkB, pkbSpkSig, pkbPqspkB, pkbPqspkSig, Expr.eval, Env.get_succ, Env.get_zero]
-            simp only [evalPrimQ, evalPrimOp]
-            refine bind_congr fun vSpk => ?_
-            refine bind_congr fun vPq => ?_
-            cases hSig : (vSpk && vPq)
+            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind]
+            refine bind_congr fun enc? => ?_
+            rcases enc? with none | ⟨ss, _⟩
             · simp
-            · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind]
-              refine bind_congr fun enc? => ?_
-              cases enc? with
-              | none => simp
-              | some ssCt =>
-                rcases ssCt with ⟨ss, kemCt⟩
-                simp only [map_bind]
-                refine bind_congr fun ekAPk => ?_
-                rw [checkBundleProvenanceExactC_eval S K_on
-                  (.zero : Var (authStateTy :: .bool :: Δ) authStateTy)
-                  (.zero : Var (preKeyBundleTy :: .nat :: .nat :: authStateTy :: .bool :: Δ) preKeyBundleTy)
-                  _ m.hyb.base bu rfl rfl
-                  hLists.spkBundles_le hLists.principals_le hLists.opkEntries_le]
-                refine bind_congr fun prov => ?_
-                rcases prov with ⟨spkHon, opkHon, pqspkHon⟩
-                rw [checkBundleSpkHonIdealC_eval S
-                  (.zero : Var (authStateTy :: .bool :: Δ) authStateTy)
-                  (.zero : Var (preKeyBundleTy :: .nat :: .nat :: authStateTy :: .bool :: Δ) preKeyBundleTy)
-                  _ m.hyb.base bu rfl rfl
-                  hLists.principals_le hLists.spkBundles_le]
-                refine bind_congr fun spkHonIdeal => ?_
-                have hIsSomePeer :
-                    (Option.map (Prod.map id principalEntryToVal) peer?).isSome =
-                    peer?.isSome := by cases peer? <;> rfl
-                simp only [boolOr_eval, isSomeE_eval, hIsSomePeer,
-                  peSecIKA0, pkbOpkB?, Expr.eval, Env.get_succ, Env.get_zero]
-                set isIdealSend := isFreshPeer || (peer?.isSome && spkHonIdeal && pqspkHon)
-                refine bind_congr fun dh1 => ?_
-                refine bind_congr fun dh2 => ?_
-                refine bind_congr fun dh3 => ?_
-                refine (congrArg (· >>= _) (show _ = evalSendDh4Prim ekASk bu.opkB? by
+            · simp only [map_bind]
+              refine bind_congr fun _ => ?_
+              rw [checkBundleProvenanceExactC_eval S K_on stV buV _ m.hyb.base bu rfl rfl
+                hLists.spkBundles_le hLists.principals_le hLists.opkEntries_le]
+              refine bind_congr fun ⟨_, _, pqspkHon⟩ => ?_
+              rw [checkBundleSpkHonIdealC_eval S stV buV _ m.hyb.base bu rfl rfl
+                hLists.principals_le hLists.spkBundles_le]
+              refine bind_congr fun spkHonIdeal => ?_
+              simp only [boolOr_eval, isSomeE_eval, Option.isSome_map, peSecIKA0, pkbOpkB?,
+                Expr.eval, Env.get_succ, Env.get_zero]
+              set isFreshPeer :=
+                match peer? with
+                | some (_, pE) => !pE.corrupted
+                | none => false
+              set isIdealSend := isFreshPeer || (peer?.isSome && spkHonIdeal && pqspkHon)
+              refine bind_congr fun dh1 => bind_congr fun dh2 => bind_congr fun dh3 =>
+                (congrArg (· >>= _) (show _ = evalSendDh4Prim ekASk bu.opkB? by
                   unfold evalSendDh4Prim
                   cases bu.opkB? with
                   | none => rfl
-                  | some op =>
-                    rcases op with ⟨oid, opk⟩
-                    simp [map_eq_bind_pure_comp])).trans (bind_congr fun dh4? => ?_)
-                simp only [buildSecretsE_eval, Expr.eval, Env.get_succ, Env.get_zero]
-                set secrets := buildSecrets dh1 dh2 dh3 dh4? ss
-                refine (congrArg (· >>= _) (show _ =
-                    Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal)) <$>
-                      sampleSendDrKeyPrim isIdealSend m.hyb.base.roCache secrets by
-                  unfold sampleSendDrKeyPrim
-                  cases isIdealSend with
-                  | true =>
-                    simp only [Expr.eval, Env.get_succ, Env.get_zero, ↓reduceIte,
-                      samplePrim_drKey96_eval, asRoCache,
-                      map_bind, map_pure, bind_map_left, Prod.map, id_eq]
-                  | false =>
-                    simp only [Bool.false_eq_true, ↓reduceIte]
-                    exact hkdfRoC_eval S K_ro (.zero : Var (authStateTy :: .bool :: Δ) authStateTy)
-                      (.var .zero) _ m.hyb.base rfl hLists.roCache_le)).trans ?_
-                rw [bind_map_left]
-                refine bind_congr fun drPair => ?_
-                refine bind_congr fun ephAPk => ?_
-                refine bind_congr fun dhR => ?_
-                refine (congrArg (· >>= _) (show _ =
+                  | some _ => simp [map_eq_bind_pure_comp])).trans (bind_congr fun dh4? => ?_)
+              simp only [buildSecretsE_eval, Expr.eval, Env.get_succ, Env.get_zero]
+              refine (congrArg (· >>= _) (show _ =
+                  Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal)) <$>
+                    sampleSendDrKeyPrim isIdealSend m.hyb.base.roCache (buildSecrets dh1 dh2 dh3 dh4? ss) by
+                unfold sampleSendDrKeyPrim
+                cases isIdealSend with
+                | true =>
+                  simp only [Expr.eval, Env.get_succ, Env.get_zero, ↓reduceIte,
+                    samplePrim_drKey96_eval, asRoCache, map_bind, map_pure, bind_map_left,
+                    Prod.map, id_eq]
+                | false =>
+                  simp only [Bool.false_eq_true, ↓reduceIte]
+                  exact hkdfRoC_eval S K_ro stV (.var .zero) _ m.hyb.base rfl hLists.roCache_le)).trans ?_
+              rw [bind_map_left]
+              refine bind_congr fun drPair => bind_congr fun _ => bind_congr fun dhR =>
+                (congrArg (· >>= _) (show _ =
                     sampleSendRkPrim isIdealSend m.hyb.base.rootRoCache drPair.1.rootKey dhR by
                   unfold sampleSendRkPrim
                   cases isIdealSend with
-                  | true =>
-                    simp only [Expr.eval, Env.get_succ, Env.get_zero, ↓reduceIte, asRootRoCache]
+                  | true => simp only [Expr.eval, Env.get_succ, Env.get_zero, ↓reduceIte, asRootRoCache]
                   | false =>
                     simp only [Bool.false_eq_true, ↓reduceIte]
-                    rw [rootRoC_eval S K_ro (.zero : Var (authStateTy :: .bool :: Δ) authStateTy)
-                      _ _ _ m.hyb.base rfl hLists.rootRoCache_le]
+                    rw [rootRoC_eval S K_ro stV _ _ _ m.hyb.base rfl hLists.rootRoCache_le]
                     simp only [Expr.eval, Env.get_succ, Env.get_zero, Prod.map, drKeyToVal,
-                      _root_.SignalPqxdh.LegacyCosted.drKeyV])).trans
-                  (bind_congr fun rkPair => ?_)
-                simp only [map_pure, Option.map,
-                  preparedM5SendToVal, Prod.map, id_eq,
-                  principalEntryToVal, preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV,
-                  drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV]
-                rfl
-    · simp
+                      drKeyV])).trans (bind_congr fun _ => ?_)
+              simp only [map_pure, Option.map, preparedM5SendToVal, Prod.map, id_eq,
+                principalEntryToVal, preKeyBundleToVal, bundleV, drKeyToVal, drKeyV]
+              rfl
 
 theorem finishNonIdealSendKC_eval {S : Setup} {Γ₁ Γ₂ Δ : List PT}
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1698,44 +1374,26 @@ theorem finishNonIdealSendKC_eval {S : Setup} {Γ₁ Γ₂ Δ : List PT}
   simp only [bindV, letV, caseOptV, Comp.eval, queryPrim_eval,
     pmsCk1_0, pmsRkCk, pmsDrKey, pmsSpqrCoins, pmsKeys7, pmsUEntry, pmsBundle, pmsEphAPk,
     pmsMsgPlain, peIkAPk, pkbIkB, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
-    Env.get_succ, Env.get_zero, hp, preparedM5SendToVal, drKeyToVal,
-    _root_.SignalPqxdh.LegacyCosted.drKeyV, map_bind]
+    Env.get_succ, Env.get_zero, hp, preparedM5SendToVal, drKeyToVal, drKeyV, map_bind]
   simp only [evalPrimQ, evalPrimOp]
-  refine congrArg (_ >>= ·) (funext fun mkSeed => ?_)
-  refine congrArg (_ >>= ·) (funext fun ck1_1 => ?_)
-  refine congrArg (_ >>= ·) (funext fun sp? => ?_)
+  refine bind_congr (m := OracleComp PrimBaseSpec) fun mkSeed =>
+    bind_congr fun ck1_1 => bind_congr fun sp? => ?_
   cases sp? with
   | none =>
-    simp only [Expr.eval, map_pure, aNone, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc, Prod.map]
-    rw [m5PersistPreparedSendE_eval (.var (.succ (.succ (.succ (h₂.wk mst)))))
-      (.var (.succ (.succ (.succ (h₁.wk p))))) _ mv pv
-      (by simp [Expr.eval, Env.get_succ, hm]) (by simp [Expr.eval, Env.get_succ, hp])]
+    simp only [Expr.eval, map_pure, aNone, authRespToVal, authRenc, Prod.map]
+    rw [m5PersistPreparedSendE_eval _ _ _ mv pv (by simp [Expr.eval, hm]) (by simp [Expr.eval, hp])]
   | some sp =>
-    rcases sp with ⟨pqrStA, spqrSalt?, pqMsg⟩
+    rcases sp with ⟨_, spqrSalt?, pqMsg⟩
     simp only [eval_letC, firstMsgADE_eval, Comp.eval, queryPrim_eval,
       Expr.eval, Env.get_succ, Env.get_zero, hp, preparedM5SendToVal, principalEntryToVal,
-      preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV, map_bind]
+      preKeyBundleToVal, bundleV, map_bind, map_pure]
     simp only [evalPrimQ, evalPrimOp, bind_map_left, valToMsgKeys_msgKeysToVal]
-    refine congrArg (_ >>= ·) (funext fun mk => ?_)
-    refine congrArg (_ >>= ·) (funext fun aeadCt => ?_)
-    simp only [map_pure]
-    congr 1
+    refine bind_congr (m := OracleComp PrimBaseSpec) fun mk => bind_congr fun aeadCt => congrArg pure ?_
     rw [← hNonIdeal]
-    exact finishAuthM5SendNoPE_eval
-      (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p)))))))))
-      (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))
-      (.var (.succ (.succ (.succ (.succ (.succ .zero))))))
-      (.fst (.snd (.var (.succ (.succ (.succ .zero))))))
-      (.snd (.snd (.var (.succ (.succ (.succ .zero))))))
-      (.var (.succ .zero)) (.var (.succ (.succ .zero))) (.var .zero)
-      (pmsMsgPlain (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p))))))))))
-      (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₂.wk mst)))))))))
-      _ pv mkSeed ck1_1 spqrSalt? pqMsg mk
+    exact finishAuthM5SendNoPE_eval _ _ _ _ _ _ _ _ _ _ _ pv mkSeed ck1_1 spqrSalt? pqMsg mk
       (firstMsgAD pv.uEntry.ikAPk pv.bundle.ikB pv.ephAPk pqMsg) aeadCt pv.msgPlain mv
-      (by simp [Expr.eval, Env.get_succ, hp]) rfl rfl rfl rfl rfl rfl rfl
-      (by simp [Expr.eval, Env.get_succ, hp, preparedM5SendToVal])
-      (by simp [Expr.eval, Env.get_succ, hm])
+      (by simp [Expr.eval, hp]) rfl rfl rfl rfl rfl rfl rfl
+      (by simp [Expr.eval, hp, preparedM5SendToVal]) (by simp [Expr.eval, hm])
 
 theorem finishUnifSendKC_eval {S : Setup} {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) (nonB2 : Var Γ₃ (.list (B 32)))
@@ -1749,75 +1407,84 @@ theorem finishUnifSendKC_eval {S : Setup} {Γ₁ Γ₂ Γ₃ Δ : List PT}
         finishUnifSendPrim pv mv nb := by
   unfold finishUnifSendKC finishUnifSendPrim
   simp only [letV, bindV, caseOptV, eval_letC, firstMsgADE_eval, Comp.eval, Expr.eval,
-    pmsIsIdeal, pmsFlags, pmsDrKey, pmsCk1_0, pmsRkCk, pmsKeys7, pmsSpqrCoins,
-    pmsUEntry, pmsBundle, pmsEphAPk, pmsMsgPlain, peIkAPk, pkbIkB, v,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hp, hnb,
-    preparedM5SendToVal, drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV,
-    principalEntryToVal, preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV,
-    samplePrim_bytes32_eval, samplePrim_msgKeys80_eval, queryPrim_eval, map_bind, bind_map_left]
+    pmsIsIdeal, pmsFlags, pmsDrKey, pmsCk1_0, pmsRkCk, pmsKeys7, pmsSpqrCoins, pmsUEntry,
+    pmsBundle, pmsEphAPk, pmsMsgPlain, peIkAPk, pkbIkB, v, Ext.step_wk, Ext.refl_wk,
+    Env.get_succ, Env.get_zero, hp, hnb, preparedM5SendToVal, drKeyToVal, drKeyV,
+    principalEntryToVal, preKeyBundleToVal, bundleV, samplePrim_bytes32_eval,
+    samplePrim_msgKeys80_eval, queryPrim_eval, map_bind]
   simp only [evalPrimQ, evalPrimOp, bind_map_left, valToMsgKeys_msgKeysToVal]
-  set nonB2' := if pv.isIdealSend = true then nb else pv.drKey.rootKey :: nb
-  refine congrArg (_ >>= ·) (funext fun ckP => ?_)
-  refine congrArg (_ >>= ·) (funext fun sp? => ?_)
+  refine bind_congr (m := OracleComp PrimBaseSpec) fun ckP => bind_congr fun sp? => ?_
   cases sp? with
   | none =>
-    simp only [Expr.eval, map_pure, aNone, authRespToVal,
-      _root_.SignalPqxdh.LegacyCosted.authRenc]
-    rw [m5PersistPreparedSendE_eval (.var (.succ (.succ (.succ (h₂.wk mst)))))
-      (.var (.succ (.succ (.succ (h₁.wk p))))) _ mv pv
-      (by simp [Expr.eval, Env.get_succ, hm]) (by simp [Expr.eval, Env.get_succ, hp])]
+    simp only [Expr.eval, map_pure, aNone, authRespToVal, authRenc]
+    rw [m5PersistPreparedSendE_eval _ _ _ mv pv (by simp [Expr.eval, hm]) (by simp [Expr.eval, hp])]
   | some sp =>
-    rcases sp with ⟨pqrStA, spqrSalt?, pqMsg⟩
+    rcases sp with ⟨_, spqrSalt?, pqMsg⟩
     cases hId : pv.isIdealSend with
     | true =>
-      simp only [↓reduceIte, map_bind]
-      refine congrArg (_ >>= ·) (funext fun mk => ?_)
-      refine congrArg (_ >>= ·) (funext fun ct0 => ?_)
-      refine congrArg (_ >>= ·) (funext fun t => ?_)
-      have hCt : ∀ {Γ' : List PT} (eTail : Env Γ'),
-          (catB 8184 8
-            (Expr.op (O := pqxdhOps) (Sum.inl (.take 8184))
-              (.pair (.sub (bytesLen 8184 (.var (.succ .zero))) (.nat 8)) (.var (.succ .zero))))
-            (takeKB 32 8 (.var .zero))).eval
-              (@Env.cons _ _ (B 32) t (@Env.cons _ _ (B 8184) ct0 eTail)) =
-          etmBody ct0 ++ t.take 8 := by
-        intro Γ' eTail
-        simp [catB, takeKB, bytesLen, etmBody, Expr.eval, pqxdhOps,
-          _root_.ReductionDsl.Ops.sum, _root_.SignalPqxdh.LegacyCosted.pqBytesOps]
-      simp only [hCt, map_pure]
-      congr 1
-      refine Prod.ext ?_ rfl
+      simp only [↓reduceIte, map_bind, map_pure]
+      refine bind_congr (m := OracleComp PrimBaseSpec) fun mk =>
+        bind_congr fun ct0 => bind_congr fun t => congrArg pure (Prod.ext ?_ rfl)
       rw [← hId]
-      exact finishAuthM5SendNoPE_eval
-        (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p)))))))))))
-        (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))
-        (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))
-        (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero))))))))
-        (.snd (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero))))))))
-        (.var (.succ (.succ (.succ .zero)))) (.var (.succ (.succ (.succ (.succ .zero))))) (.var .zero)
-        (pmsMsgPlain (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p))))))))))))
-        (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₂.wk mst)))))))))))
-        _ pv ckP.1 ckP.2 spqrSalt? pqMsg mk
-        (firstMsgAD pv.uEntry.ikAPk pv.bundle.ikB pv.ephAPk pqMsg) (etmBody ct0 ++ t.take 8) pv.msgPlain mv
-        hp rfl rfl rfl rfl rfl rfl rfl
-        (by change (env.get (h₁.wk p)).2.2.2.2.2.2.2.2.2.1 = pv.msgPlain; rw [hp]; rfl) hm
+      exact finishAuthM5SendNoPE_eval _ _ _ _ _ _ _ _ _ _ _ pv ckP.1 ckP.2 spqrSalt? pqMsg mk
+        (firstMsgAD pv.uEntry.ikAPk pv.bundle.ikB pv.ephAPk pqMsg) (etmBody ct0 ++ t.take 8)
+        pv.msgPlain mv hp rfl rfl rfl rfl rfl rfl (by
+          simp only [catB, takeKB, bytesLen, etmBody, Expr.eval, Ext.wk, pqxdhOps, Ops.sum, pqBytesOps]
+          rfl) (by simp [Expr.eval, hp, preparedM5SendToVal]) hm
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, map_bind]
-      refine congrArg (_ >>= ·) (funext fun mk => congrArg (_ >>= ·) (funext fun aeadCt => ?_))
-      simp only [map_pure]; congr 1; refine Prod.ext ?_ rfl; rw [← hId]
-      exact finishAuthM5SendNoPE_eval
-        (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p)))))))))
-        (.fst (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))
-        (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))
-        (.fst (.snd (.var (.succ (.succ (.succ .zero))))))
-        (.snd (.snd (.var (.succ (.succ (.succ .zero))))))
-        (.var (.succ .zero)) (.var (.succ (.succ .zero))) (.var .zero)
-        (pmsMsgPlain (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₁.wk p))))))))))
-        (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (h₂.wk mst)))))))))
-        _ pv ckP.1 ckP.2 spqrSalt? pqMsg mk
+      simp only [Bool.false_eq_true, ↓reduceIte, map_bind, map_pure]
+      refine bind_congr (m := OracleComp PrimBaseSpec) fun mk => bind_congr fun aeadCt =>
+        congrArg pure (Prod.ext ?_ rfl)
+      rw [← hId]
+      exact finishAuthM5SendNoPE_eval _ _ _ _ _ _ _ _ _ _ _ pv ckP.1 ckP.2 spqrSalt? pqMsg mk
         (firstMsgAD pv.uEntry.ikAPk pv.bundle.ikB pv.ephAPk pqMsg) aeadCt pv.msgPlain mv
-        hp rfl rfl rfl rfl rfl rfl rfl
-        (by change (env.get (h₁.wk p)).2.2.2.2.2.2.2.2.2.1 = pv.msgPlain; rw [hp]; rfl) hm
+        hp rfl rfl rfl rfl rfl rfl rfl (by simp [Expr.eval, hp, preparedM5SendToVal]) hm
+
+private theorem recv_findIdeal_eval {S : Setup} (K_on : ℕ) {Γ_i Γ_s Γ_o Γ_p Γ_h Δ : List PT}
+    (ikB : Var Γ_i (B 32)) (spkB : Var Γ_s (B 32)) (opkB? : Var Γ_o (.opt (B 32)))
+    (pqspkB : Var Γ_p (B 1568)) (hdr : Var Γ_h handshakeHdrTy)
+    [Ext Γ_i Δ] [Ext Γ_s Δ] [Ext Γ_o Δ] [Ext Γ_p Δ] [Ext Γ_h Δ]
+    {idealE : Expr pqxdhOps Δ (.list idealAuthSessionTy)} {env : Env Δ}
+    (ideals : List (IdealAuthSession S)) (ikBv spkBv pqspkBv : Bytes) (opkBv? : Option Bytes)
+    (msg : PreKeyMsg) (hIdeal : idealE.eval env = ideals.map idealAuthSessionToVal)
+    (hI : env.get (Ext.wk ikB) = ikBv) (hS : env.get (Ext.wk spkB) = spkBv)
+    (hO : env.get (Ext.wk opkB?) = opkBv?) (hP : env.get (Ext.wk pqspkB) = pqspkBv)
+    (hH : env.get (Ext.wk hdr) = hdrV msg.hdr) (hLen : ideals.length ≤ K_on) :
+    (findMV (min K_on S.N_dh) idealE fun s =>
+      matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s).eval env =
+    Option.map idealAuthSessionToVal <$> findMPrim
+      (matchIdealAuthHandshakePrim ikBv spkBv opkBv? pqspkBv msg.hdr) (ideals.take S.N_dh) := by
+  simp only [findMV, Comp.eval, hIdeal]
+  rw [findML_eq_findMPrim, take_min_map_of_le _ _ hLen, ← List.map_take, findMPrim_map]
+  exact congrArg (Option.map idealAuthSessionToVal <$> ·)
+    (congrArg (fun p => findMPrim p (ideals.take S.N_dh))
+      (funext fun s => matchIdealAuthHandshakeC_eval S _ _ _ _ _ .zero _
+        ikBv spkBv opkBv? pqspkBv msg.hdr s (by simp [hI]) (by simp [hS])
+        (by simp [hO]) (by simp [hP]) (by simp [hH]) rfl))
+
+private theorem recv_sameEph_bind {S : Setup} {α β : Type} (g : α → β) (msg : PreKeyMsg)
+    (matched? : Option (IdealAuthSession S))
+    {mL : OracleComp PrimBaseSpec Bool} {fL : Bool → β} {fR : Bool → α}
+    (hL : mL = match matched? with
+      | some s => primQ (.pow8 msg.ephAPk) >>= fun p1 => primQ (.pow8 s.ephAPk) >>= fun p2 =>
+          pure (p1 == p2)
+      | none => pure false)
+    (hF : ∀ b, fL b = g (fR b)) :
+    (mL >>= fun sameEph => pure (fL sameEph)) =
+    g <$> match (generalizing := false) matched? with
+      | some s => primQ (.pow8 msg.ephAPk) >>= fun p1 => primQ (.pow8 s.ephAPk) >>= fun p2 =>
+          pure (p1 == p2) >>= fun sameEph => pure (fR sameEph)
+      | none => pure false >>= fun sameEph => pure (fR sameEph) := by
+  subst hL
+  cases matched? with
+  | none => simp [hF]
+  | some _ => simp [map_bind, hF]
+
+private theorem list_any_triple_beq_eq_contains (l : List (ℕ × ℕ × ℕ)) (a b c : ℕ) :
+    l.any (fun x => (x.1, x.2.1, x.2.2) == (a, b, c)) = l.contains (a, b, c) := by
+  rw [show (fun x : ℕ × ℕ × ℕ => ((x.1, x.2.1, x.2.2) == (a, b, c))) = (fun x => (a, b, c) == x) from
+    funext fun ⟨_, _, _⟩ => Bool.eq_iff_iff.mpr (beq_iff_eq.trans (eq_comm.trans beq_iff_eq.symm)),
+    list_any_beq_eq_contains]
 
 theorem prepareAuthM5RecvKC_eval_opk (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Γ₂ Δ : List PT} (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy)
@@ -1830,177 +1497,103 @@ theorem prepareAuthM5RecvKC_eval_opk (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     (prepareAuthM5RecvKC checkAuth S K_on true mst x (Δ := Δ)).eval env =
       Option.map preparedM5RecvToVal <$>
         prepareAuthM5RecvOPKPrim checkAuth S k j o msg m := by
-  have hTakeU : (m.hyb.base.usedRecvOPK.map (fun (a, b, c) => (a, (b, c)))).take K_on =
-      m.hyb.base.usedRecvOPK.map (fun (a, b, c) => (a, (b, c))) :=
-    List.take_of_length_le (by simpa using hLists.usedRecvOPK_le)
-  have hTakeP : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K_on =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.principals_le)
-  have hTakeS : (m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).take K_on =
-      m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.spkBundles_le)
-  have hTakeO : (m.hyb.base.opkEntries.map (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal)).take K_on =
-      m.hyb.base.opkEntries.map (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.opkEntries_le)
   unfold prepareAuthM5RecvKC prepareAuthM5RecvOPKPrim
   simp only [letV, eval_letC, m5Hyb, ahsBase, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
     Env.get_zero, hm, authM5StateToVal, authHybridStateToVal]
-  refine m5_checkAuth_gate_opt preparedM5RecvToVal checkAuth
-    (@Env.cons _ _ authHybridStateTy (authHybridStateToVal m.hyb) env) m _ _ ?_
-  simp only [eval_letC, pkmHdr, hdrSpkId, hdrPqspkId, hdrOpkId?, hdrIkAPk, hdrEkAPk,
-    pkmEphAPk, Env.get_succ, Env.get_zero, Comp.eval, Expr.eval,
-    ↓reduceIte, u32Beq_eval, u32OfNat_eval, optU32Eq_eval, natEq_eval, bytesLen_eval,
-    hx, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-    _root_.SignalPqxdh.LegacyCosted.hdrV]
-  cases hHdr : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
+  refine m5_checkAuth_gate (Option.map preparedM5RecvToVal) checkAuth
+    (@Env.cons _ _ authHybridStateTy (authHybridStateToVal m.hyb) env) m .none none rfl _ _ ?_
+  let stV : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy := .zero
+  simp only [eval_letC, pkmHdr, hdrSpkId, hdrPqspkId, hdrOpkId?, hdrIkAPk, hdrEkAPk, pkmEphAPk,
+    Env.get_succ, Env.get_zero, Comp.eval, Expr.eval, ↓reduceIte, u32Beq_eval, u32OfNat_eval,
+    optU32Eq_eval, natEq_eval, bytesLen_eval, hx, preKeyMsgToVal, preKeyMsgV, hdrV]
+  cases (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
       msg.hdr.opkId? == some (UInt32.ofNat o.val) &&
-      msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)
-  · simp
-  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, eAny, asUsedRecvOPK,
-      Expr.eval, Env.get_succ, Env.get_zero, authStateToVal, hTakeU, List.any_map,
-      Function.comp_def, nat3Eq_eval]
-    have hPredU : (fun x : ℕ × ℕ × ℕ => ((x.1, x.2.1, x.2.2) == (k.val, j.val, o.val))) =
-        (fun x => (k.val, j.val, o.val) == x) := by
-      funext ⟨a, b, c⟩
-      apply Bool.eq_iff_iff.mpr
-      simp only [beq_iff_eq]
-      exact eq_comm
-    rw [hPredU, list_any_beq_eq_contains]
-    cases m.hyb.base.usedRecvOPK.contains (k.val, j.val, o.val)
-    · simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
-      rw [koskSenderOkC_eval S K_on (.zero : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy)
-        _ _ m.hyb.base rfl hLists.advKeys_le hLists.principals_le]
-      simp only [Expr.eval, Env.get_succ, Env.get_zero,
-        map_bind]
+      msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32) with
+  | false => simp
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, eAny, asUsedRecvOPK, Expr.eval,
+      Env.get_succ, Env.get_zero, authStateToVal, take_map_of_le _ hLists.usedRecvOPK_le,
+      List.any_map, Function.comp_def, nat3Eq_eval, list_any_triple_beq_eq_contains]
+    cases m.hyb.base.usedRecvOPK.contains (k.val, j.val, o.val) with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
+      rw [koskSenderOkC_eval S K_on stV _ _ m.hyb.base rfl hLists.advKeys_le hLists.principals_le]
+      simp only [Expr.eval, Env.get_succ, Env.get_zero, map_bind]
       refine bind_congr fun koskOk => ?_
       cases koskOk with
       | false => simp
       | true =>
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, caseOptV, eFind,
-          asPrincipals, asSpkBundles, asOpkEntries, Comp.eval, Expr.eval,
-          natEq_eval, nat2Eq_eval, Env.get_succ, Env.get_zero,
-          hTakeP, hTakeS, List.find?_map, Function.comp_def,
-          Prod.map, id_eq, hx]
-        cases m.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, caseOptV, eFind, asPrincipals,
+          asSpkBundles, asOpkEntries, Comp.eval, Expr.eval, natEq_eval, nat2Eq_eval, Env.get_succ,
+          Env.get_zero, take_map_of_le _ hLists.principals_le, take_map_of_le _ hLists.spkBundles_le,
+          List.find?_map, Function.comp_def, Prod.map, id_eq, hx]
+        cases m.hyb.base.principals.find? (fun (i, _) => i == k.val) with
         | none => simp
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          cases m.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+        | some kP =>
+          rcases kP with ⟨_, kE⟩
+          cases m.hyb.base.spkBundles.find? (fun (i, _) => i == (k.val, j.val)) with
           | none => simp
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            have hKybMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                (x.1, x.2.1, x.2.2.1, x.2.2.2)) m.hyb.base.seenKyberBaseKeys =
-                m.hyb.base.seenKyberBaseKeys := List.map_id' _
+          | some bP =>
+            rcases bP with ⟨_, bE⟩
             dsimp only [Option.map]
-            rw [eval_letC, eval_letC, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-              Comp.eval, Comp.eval]
-            rw [kyberCheckE_eval K_on _ _ _
-              (by simpa [asUsedKyberTriples, Expr.eval, Env.get, authStateToVal] using hLists.usedKyberTriples_le)]
-            simp only [asUsedKyberTriples, Expr.eval, Env.get_succ, Env.get_zero,
-              Prod.map, id_eq, hKybMap, hx,
-              _root_.SignalPqxdh.LegacyCosted.hdrV, preKeyMsgToVal,
-              _root_.SignalPqxdh.LegacyCosted.preKeyMsgV, pure_bind]
-            simp only [Comp.eval, Expr.eval, Env.get_succ, Env.get_zero,
-              nat3Eq_eval, hTakeO, List.find?_map,
-              Function.comp_def, Prod.map]
-            cases m.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+            rw [eval_letC, eval_letC, eval_letC, kyberCheckE_eval K_on _ _ _
+              (by simpa [asUsedKyberTriples, Expr.eval, Env.get, authStateToVal] using
+                hLists.usedKyberTriples_le)]
+            simp only [asUsedKyberTriples, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero,
+              Prod.map, id_eq, List.map_id', hx, hdrV, preKeyMsgToVal, preKeyMsgV, nat3Eq_eval,
+              take_map_of_le _ hLists.opkEntries_le, List.find?_map, Function.comp_def]
+            cases m.hyb.base.opkEntries.find? (fun (i, _) => i == (k.val, j.val, o.val)) with
             | none => simp
-            | some op =>
-              rcases op with ⟨_, oEntry⟩
-              simp only [Option.map, eval_letC, oeConsumed, Comp.eval, Expr.eval,
-                Env.get_succ, Env.get_zero, Prod.map, opkEntryToVal]
-              by_cases hCons : oEntry.consumed = true
+            | some oP =>
+              rcases oP with ⟨_, oE⟩
+              simp only [Option.map, eval_letC, oeConsumed, Comp.eval, Expr.eval, Env.get_succ,
+                Env.get_zero, Prod.map, opkEntryToVal]
+              by_cases hCons : oE.consumed = true
               · simp [hCons]
-              · simp only [hCons, Bool.false_eq_true, ↓reduceIte, queryPrim_eval,
-                  Expr.eval, Env.get_succ, Env.get_zero, boolOr_eval, hx,
-                  sbPqspkSk, hdrKemCt, spkBundleEntryToVal,
-                  _root_.SignalPqxdh.LegacyCosted.hdrV, preKeyMsgToVal,
-                  _root_.SignalPqxdh.LegacyCosted.preKeyMsgV, map_bind]
-                simp only [evalPrimQ, evalPrimOp]
-                refine bind_congr fun canon => ?_
-                refine bind_congr fun canonEph => ?_
+              · simp only [hCons, Bool.false_eq_true, ↓reduceIte, queryPrim_eval, evalPrimQ,
+                  evalPrimOp, boolOr_eval, sbPqspkSk, hdrKemCt, Expr.eval, Env.get_succ,
+                  Env.get_zero, spkBundleEntryToVal, map_bind]
+                refine bind_congr fun canon => bind_congr fun canonEph => ?_
                 set kc := checkAndMarkKyberBaseKeySeen m.hyb.base.seenKyberBaseKeys k.val
                   msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk
                 by_cases hCheck : (!kc.1 || !canon || !canonEph) = true
                 · simp [hCheck]
-                · simp only [hCheck, Bool.false_eq_true, ↓reduceIte,
-                    map_bind]
+                · simp only [hCheck, Bool.false_eq_true, ↓reduceIte, map_bind]
                   refine bind_congr fun ss? => ?_
                   cases ss? with
                   | none => simp
                   | some ss =>
-                    simp only [ahsInitKemRecs, ahsRecvKemRecs,
-                      ahsIdealSessions, sbPqspkPk, sbSpkSk, peSecIKA0, oeOpkSk,
-                      Expr.eval, Env.get_succ, Env.get_zero,
-                      authHybridStateToVal, principalEntryToVal,
-                      map_bind]
-                    refine bind_congr fun dh1 => ?_
-                    refine bind_congr fun dh2 => ?_
-                    refine bind_congr fun dh3 => ?_
-                    refine bind_congr fun dh4 => ?_
-                    simp only [buildSecretsE_eval,
-                      Expr.eval, Env.get_succ, Env.get_zero
-                      ]
+                    simp only [ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, sbPqspkPk, sbSpkSk,
+                      peSecIKA0, oeOpkSk, Expr.eval, Env.get_succ, Env.get_zero, hx,
+                      authHybridStateToVal, principalEntryToVal, map_bind]
+                    refine bind_congr fun dh1 => bind_congr fun dh2 => bind_congr fun dh3 =>
+                      bind_congr fun dh4 => ?_
+                    simp only [buildSecretsE_eval, Expr.eval, Env.get_succ, Env.get_zero]
                     refine bind_congr fun dhR => ?_
-                    rw [findHonestC_eval S (.zero : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy)
-                      _ _ m.hyb.base (by simp [authStateToVal]) hLists.principals_le]
-                    simp only [Expr.eval, Env.get_succ, Env.get_zero,
-                      bind_map_left]
+                    rw [findHonestC_eval S stV _ _ m.hyb.base (by simp [stV, authStateToVal])
+                      hLists.principals_le]
+                    simp only [Expr.eval, Env.get_succ, Env.get_zero, bind_map_left]
                     refine bind_congr fun sender? => ?_
-                    have hUncorr : ∀ {Γ' : List PT} (eTail : Env Γ'),
-                        (eCaseOpt (.var .zero) (.bool false) fun sP => (peCorrupted (Expr.var sP).snd).not).eval
-                          (@Env.cons _ _ (.opt (.prod .nat principalEntryTy))
-                            (Option.map (Prod.map id principalEntryToVal) sender?) eTail) =
-                        match sender? with | some (_, sE) => !sE.corrupted | none => false := by
-                      intro Γ' eTail
-                      cases sender? with
-                      | none => rfl
-                      | some sp => rcases sp with ⟨_, sE⟩; rfl
-                    simp only [peIkAPk, sbSpkPk, oeOpkPk,
-                      findMV, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero
-                      ]
-                    rw [hUncorr, findML_eq_findMPrim, take_min_map_of_le _ _ hLists.idealSessions_le,
-                      ← List.map_take, findMPrim_map]
-                    simp only [bind_map_left]
-                    refine (congrArg (· >>= _) (show _ = _root_.SignalPqxdh.Security.findMPrim
-                        (matchIdealAuthHandshakePrim kEntry.ikAPk bEntry.spkPk (some oEntry.opkPk)
-                          bEntry.pqspkPk msg.hdr) (m.hyb.idealSessions.take S.N_dh) by
-                      refine congrArg (fun p => _root_.SignalPqxdh.Security.findMPrim p (m.hyb.idealSessions.take S.N_dh)) (funext fun s => ?_)
-                      exact matchIdealAuthHandshakeC_eval S _ _ _ _ _ .zero _
-                        kEntry.ikAPk bEntry.spkPk (some oEntry.opkPk) bEntry.pqspkPk msg.hdr s
-                        rfl rfl rfl rfl rfl rfl)).trans (bind_congr fun matched? => ?_)
-                    cases matched? with
-                    | none =>
-                      have hKcMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                          (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
-                      simp only [Option.map, pure_bind, firstMsgADE_eval,
-                        Expr.eval, Env.get_succ, Env.get_zero,
-                        pkmPqRatchetMsg, map_pure,
-                        preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
-                        principalEntryToVal, spkBundleEntryToVal, opkEntryToVal,
-                        preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-                        _root_.SignalPqxdh.LegacyCosted.hdrV,
-                        List.map_cons, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvKemRecordToVal,
-                        hKcMap, Bool.eq_false_iff.mpr hCons]
-                      rfl
-                    | some s =>
-                      have hKcMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                          (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
-                      simp only [Option.map, iasEphAPk, Expr.eval, Env.get_succ, Env.get_zero,
-                        bytesBeq_eval, idealAuthSessionToVal, bind_assoc, pure_bind, map_bind]
-                      refine bind_congr fun p1 => ?_
-                      refine bind_congr fun p2 => ?_
-                      simp only [Option.map, firstMsgADE_eval, Expr.eval,
-                        Env.get_succ, Env.get_zero, pkmPqRatchetMsg, map_pure,
-                        preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
-                        principalEntryToVal, spkBundleEntryToVal, opkEntryToVal,
-                        idealAuthSessionToVal, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-                        _root_.SignalPqxdh.LegacyCosted.hdrV,
-                        List.map_cons, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvKemRecordToVal,
-                        hKcMap, Bool.eq_false_iff.mpr hCons]
-                      rfl
-    · simp
+                    rw [sender_uncorr_caseOpt_eval]
+                    simp only [peIkAPk, sbSpkPk, oeOpkPk, iasEphAPk, bytesBeq_eval, Expr.eval,
+                      Env.get_succ, Env.get_zero]
+                    rw [recv_findIdeal_eval K_on _ _ _ _ _ m.hyb.idealSessions kE.ikAPk bE.spkPk
+                      bE.pqspkPk (some oE.opkPk) msg rfl rfl rfl rfl rfl rfl
+                      hLists.idealSessions_le, bind_map_left]
+                    refine bind_congr fun matched? =>
+                      recv_sameEph_bind (Option.map preparedM5RecvToVal) msg matched?
+                        (by
+                          cases matched? with
+                          | none => rfl
+                          | some _ => simp [Option.map, idealAuthSessionToVal])
+                        fun _ => ?_
+                    simp only [Option.map, firstMsgADE_eval, Expr.eval, Env.get_succ, Env.get_zero,
+                      pkmPqRatchetMsg, preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
+                      principalEntryToVal, spkBundleEntryToVal, opkEntryToVal, preKeyMsgToVal,
+                      preKeyMsgV, hdrV, List.map_cons, recvKemRecordToVal, List.map_id',
+                      Bool.eq_false_iff.mpr hCons]
+                    rfl
 
 theorem prepareAuthM5RecvKC_eval_noOpk (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Γ₂ Δ : List PT} (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy)
@@ -2013,162 +1606,109 @@ theorem prepareAuthM5RecvKC_eval_noOpk (checkAuth : Bool) (S : Setup) (K_on : �
     (prepareAuthM5RecvKC checkAuth S K_on false mst x (Δ := Δ)).eval env =
       Option.map preparedM5RecvToVal <$>
         prepareAuthM5RecvNoOPKPrim checkAuth S k j l msg m := by
-  have hTakeU : (m.hyb.base.usedRecvNoOPK.map (fun (a, b, c) => (a, (b, c)))).take K_on =
-      m.hyb.base.usedRecvNoOPK.map (fun (a, b, c) => (a, (b, c))) :=
-    List.take_of_length_le (by simpa using hLists.usedRecvNoOPK_le)
-  have hTakeP : (m.hyb.base.principals.map (Prod.map id principalEntryToVal)).take K_on =
-      m.hyb.base.principals.map (Prod.map id principalEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.principals_le)
-  have hTakeS : (m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).take K_on =
-      m.hyb.base.spkBundles.map (Prod.map id spkBundleEntryToVal) :=
-    List.take_of_length_le (by simpa using hLists.spkBundles_le)
   unfold prepareAuthM5RecvKC prepareAuthM5RecvNoOPKPrim
   simp only [letV, eval_letC, m5Hyb, ahsBase, v, Expr.eval, Ext.step_wk, Ext.refl_wk,
-    Env.get_zero, hm, authM5StateToVal, authHybridStateToVal,
-    Bool.false_eq_true, ↓reduceIte]
-  refine m5_checkAuth_gate_opt preparedM5RecvToVal checkAuth
-    (@Env.cons _ _ authHybridStateTy (authHybridStateToVal m.hyb) env) m _ _ ?_
-  simp only [eval_letC, pkmHdr, hdrSpkId, hdrPqspkId, hdrOpkId?, hdrIkAPk, hdrEkAPk,
-    pkmEphAPk, Env.get_succ, Env.get_zero, Comp.eval, Expr.eval,
-    u32Beq_eval, u32OfNat_eval, optU32Eq_eval, natEq_eval, bytesLen_eval,
-    hx, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-    _root_.SignalPqxdh.LegacyCosted.hdrV]
-  cases hHdr : (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
+    Env.get_zero, hm, authM5StateToVal, authHybridStateToVal]
+  refine m5_checkAuth_gate (Option.map preparedM5RecvToVal) checkAuth
+    (@Env.cons _ _ authHybridStateTy (authHybridStateToVal m.hyb) env) m .none none rfl _ _ ?_
+  let stV : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy := .zero
+  simp only [eval_letC, pkmHdr, hdrSpkId, hdrPqspkId, hdrOpkId?, hdrIkAPk, hdrEkAPk, pkmEphAPk,
+    Env.get_succ, Env.get_zero, Comp.eval, Expr.eval, Bool.false_eq_true, ↓reduceIte, u32Beq_eval,
+    u32OfNat_eval, optU32Eq_eval, natEq_eval, bytesLen_eval, hx, preKeyMsgToVal, preKeyMsgV, hdrV]
+  cases (msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
       msg.hdr.opkId? == none &&
-      msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)
-  · simp
-  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, eAny, asUsedRecvNoOPK,
-      Expr.eval, Env.get_succ, Env.get_zero, authStateToVal, hTakeU, List.any_map,
-      Function.comp_def, nat3Eq_eval]
-    have hPredU : (fun x : ℕ × ℕ × ℕ => ((x.1, x.2.1, x.2.2) == (k.val, j.val, l.val))) =
-        (fun x => (k.val, j.val, l.val) == x) := by
-      funext ⟨a, b, c⟩
-      apply Bool.eq_iff_iff.mpr
-      simp only [beq_iff_eq]
-      exact eq_comm
-    rw [hPredU, list_any_beq_eq_contains]
-    cases m.hyb.base.usedRecvNoOPK.contains (k.val, j.val, l.val)
-    · simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
-      rw [koskSenderOkC_eval S K_on (.zero : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy)
-        _ _ m.hyb.base rfl hLists.advKeys_le hLists.principals_le]
-      simp only [Expr.eval, Env.get_succ, Env.get_zero,
-        map_bind]
+      msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32) with
+  | false => simp
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, eAny, asUsedRecvNoOPK, Expr.eval,
+      Env.get_succ, Env.get_zero, authStateToVal, take_map_of_le _ hLists.usedRecvNoOPK_le,
+      List.any_map, Function.comp_def, nat3Eq_eval, list_any_triple_beq_eq_contains]
+    cases m.hyb.base.usedRecvNoOPK.contains (k.val, j.val, l.val) with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
+      rw [koskSenderOkC_eval S K_on stV _ _ m.hyb.base rfl hLists.advKeys_le hLists.principals_le]
+      simp only [Expr.eval, Env.get_succ, Env.get_zero, map_bind]
       refine bind_congr fun koskOk => ?_
       cases koskOk with
       | false => simp
       | true =>
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, caseOptV, eFind,
-          asPrincipals, asSpkBundles, Comp.eval, Expr.eval, natEq_eval, nat2Eq_eval,
-          Env.get_succ, Env.get_zero, hTakeP, hTakeS, List.find?_map,
-          Function.comp_def, Prod.map, id_eq, hx]
-        cases m.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, caseOptV, eFind, asPrincipals,
+          asSpkBundles, Comp.eval, Expr.eval, natEq_eval, nat2Eq_eval, Env.get_succ, Env.get_zero,
+          take_map_of_le _ hLists.principals_le, take_map_of_le _ hLists.spkBundles_le,
+          List.find?_map, Function.comp_def, Prod.map, id_eq, hx]
+        cases m.hyb.base.principals.find? (fun (i, _) => i == k.val) with
         | none => simp
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          cases m.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+        | some kP =>
+          rcases kP with ⟨_, kE⟩
+          cases m.hyb.base.spkBundles.find? (fun (i, _) => i == (k.val, j.val)) with
           | none => simp
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            have hKybMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                (x.1, x.2.1, x.2.2.1, x.2.2.2)) m.hyb.base.seenKyberBaseKeys =
-                m.hyb.base.seenKyberBaseKeys := List.map_id' _
+          | some bP =>
+            rcases bP with ⟨_, bE⟩
             dsimp only [Option.map]
-            rw [eval_letC, eval_letC, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-              Comp.eval, Comp.eval]
-            rw [kyberCheckE_eval K_on _ _ _
-              (by simpa [asUsedKyberTriples, Expr.eval, Env.get, authStateToVal] using hLists.usedKyberTriples_le)]
-            simp only [asUsedKyberTriples, Comp.eval, queryPrim_eval, Expr.eval,
-              Env.get_succ, Env.get_zero, Prod.map, id_eq, hKybMap,
-              boolOr_eval, hx,
-              _root_.SignalPqxdh.LegacyCosted.hdrV, preKeyMsgToVal,
-              _root_.SignalPqxdh.LegacyCosted.preKeyMsgV, pure_bind, map_bind]
-            simp only [evalPrimQ, evalPrimOp]
-            refine bind_congr fun canon => ?_
-            refine bind_congr fun canonEph => ?_
+            rw [eval_letC, eval_letC, eval_letC, kyberCheckE_eval K_on _ _ _
+              (by simpa [asUsedKyberTriples, Expr.eval, Env.get, authStateToVal] using
+                hLists.usedKyberTriples_le)]
+            simp only [asUsedKyberTriples, Comp.eval, queryPrim_eval, evalPrimQ, evalPrimOp,
+              Expr.eval, Env.get_succ, Env.get_zero, Prod.map, id_eq, List.map_id', boolOr_eval,
+              hx, hdrV, preKeyMsgToVal, preKeyMsgV, map_bind]
+            refine bind_congr fun canon => bind_congr fun canonEph => ?_
             set kc := checkAndMarkKyberBaseKeySeen m.hyb.base.seenKyberBaseKeys k.val
               msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk
-            cases hCheck : (!kc.1 || !canon || !canonEph)
-            · simp only [Bool.false_eq_true, ↓reduceIte,
-                sbPqspkSk, hdrKemCt, Expr.eval,
-                Env.get_succ, Env.get_zero, spkBundleEntryToVal,
-                map_bind]
+            cases (!kc.1 || !canon || !canonEph) with
+            | true => simp
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte, sbPqspkSk, hdrKemCt, Expr.eval,
+                Env.get_succ, Env.get_zero, spkBundleEntryToVal, map_bind]
               refine bind_congr fun ss? => ?_
               cases ss? with
               | none => simp
               | some ss =>
                 simp only [eval_letC, ahsUpd, ahsMk, ahsInitKemRecs, ahsRecvKemRecs,
-                  ahsIdealSessions, rkrMk, sbPqspkPk, sbSpkSk, peSecIKA0,
-                  Comp.eval, queryPrim_eval, Expr.eval, Env.get_succ, Env.get_zero,
-                  authHybridStateToVal, principalEntryToVal,
-                  _root_.SignalPqxdh.LegacyCosted.hdrV,
-                  preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV, hx, map_bind]
-                simp only [evalPrimQ, evalPrimOp]
-                refine bind_congr fun dh1 => ?_
-                refine bind_congr fun dh2 => ?_
-                refine bind_congr fun dh3 => ?_
-                simp only [buildSecretsE_eval,
-                  Expr.eval, Env.get_succ, Env.get_zero
-                  ]
+                  ahsIdealSessions, rkrMk, sbPqspkPk, sbSpkSk, peSecIKA0, Comp.eval, queryPrim_eval,
+                  evalPrimQ, evalPrimOp, Expr.eval, Env.get_succ, Env.get_zero,
+                  authHybridStateToVal, principalEntryToVal, hdrV, preKeyMsgToVal, preKeyMsgV, hx,
+                  map_bind]
+                refine bind_congr fun dh1 => bind_congr fun dh2 => bind_congr fun dh3 => ?_
+                simp only [buildSecretsE_eval, Expr.eval, Env.get_succ, Env.get_zero]
                 refine bind_congr fun dhR => ?_
-                rw [findHonestC_eval S (.zero : Var (authStateTy :: authHybridStateTy :: Δ) authStateTy)
-                  _ _ m.hyb.base (by simp [authStateToVal]) hLists.principals_le]
-                simp only [Expr.eval, Env.get_succ, Env.get_zero,
-                  bind_map_left]
+                rw [findHonestC_eval S stV _ _ m.hyb.base (by simp [stV, authStateToVal])
+                  hLists.principals_le]
+                simp only [Expr.eval, Env.get_succ, Env.get_zero, bind_map_left]
                 refine bind_congr fun sender? => ?_
-                have hUncorr : ∀ {Γ' : List PT} (eTail : Env Γ'),
-                    (eCaseOpt (.var .zero) (.bool false) fun sP => (peCorrupted (Expr.var sP).snd).not).eval
-                      (@Env.cons _ _ (.opt (.prod .nat principalEntryTy))
-                        (Option.map (Prod.map id principalEntryToVal) sender?) eTail) =
-                    match sender? with | some (_, sE) => !sE.corrupted | none => false := by
-                  intro Γ' eTail
-                  cases sender? with
-                  | none => rfl
-                  | some sp => rcases sp with ⟨_, sE⟩; rfl
-                simp only [peIkAPk, sbSpkPk,
-                  findMV, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero
-                  ]
-                rw [hUncorr, findML_eq_findMPrim, take_min_map_of_le _ _ hLists.idealSessions_le,
-                  ← List.map_take, findMPrim_map]
-                simp only [bind_map_left]
-                refine (congrArg (· >>= _) (show _ = _root_.SignalPqxdh.Security.findMPrim
-                    (matchIdealAuthHandshakePrim kEntry.ikAPk bEntry.spkPk none
-                      bEntry.pqspkPk msg.hdr) (m.hyb.idealSessions.take S.N_dh) by
-                  refine congrArg (fun p => _root_.SignalPqxdh.Security.findMPrim p (m.hyb.idealSessions.take S.N_dh)) (funext fun s => ?_)
-                  exact matchIdealAuthHandshakeC_eval S _ _ _ _ _ .zero _
-                    kEntry.ikAPk bEntry.spkPk none bEntry.pqspkPk msg.hdr s
-                    rfl rfl rfl rfl rfl rfl)).trans (bind_congr fun matched? => ?_)
-                cases matched? with
-                | none =>
-                  have hKcMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                      (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
-                  simp only [Option.map, pure_bind, firstMsgADE_eval,
-                    Expr.eval, Env.get_succ, Env.get_zero,
-                    pkmPqRatchetMsg, map_pure,
-                    preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
-                    principalEntryToVal, spkBundleEntryToVal,
-                    preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-                    _root_.SignalPqxdh.LegacyCosted.hdrV,
-                    List.map_cons, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvKemRecordToVal,
-                    hKcMap]
-                  rfl
-                | some s =>
-                  have hKcMap : List.map (fun x : ℕ × SignalPqxdh.KeyId × SignalPqxdh.KeyId × Bytes =>
-                      (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
-                  simp only [Option.map, iasEphAPk, Expr.eval, Env.get_succ, Env.get_zero,
-                    bytesBeq_eval, idealAuthSessionToVal, bind_assoc, pure_bind, map_bind]
-                  refine bind_congr fun p1 => ?_
-                  refine bind_congr fun p2 => ?_
-                  simp only [Option.map, firstMsgADE_eval, Expr.eval,
-                    Env.get_succ, Env.get_zero, pkmPqRatchetMsg, map_pure,
-                    preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
-                    principalEntryToVal, spkBundleEntryToVal,
-                    idealAuthSessionToVal, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-                    _root_.SignalPqxdh.LegacyCosted.hdrV,
-                    List.map_cons, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvKemRecordToVal,
-                    hKcMap]
-                  rfl
-            · simp
-    · simp
+                rw [sender_uncorr_caseOpt_eval]
+                simp only [peIkAPk, sbSpkPk, iasEphAPk, bytesBeq_eval, Expr.eval, Env.get_succ,
+                  Env.get_zero]
+                rw [recv_findIdeal_eval K_on _ _ _ _ _ m.hyb.idealSessions kE.ikAPk bE.spkPk
+                  bE.pqspkPk none msg rfl rfl rfl rfl rfl rfl hLists.idealSessions_le, bind_map_left]
+                refine bind_congr fun matched? =>
+                  recv_sameEph_bind (Option.map preparedM5RecvToVal) msg matched?
+                    (by
+                      cases matched? with
+                      | none => rfl
+                      | some _ => simp [Option.map, idealAuthSessionToVal])
+                    fun _ => ?_
+                simp only [Option.map, firstMsgADE_eval, Expr.eval, Env.get_succ, Env.get_zero,
+                  pkmPqRatchetMsg, preparedM5RecvToVal, m5RecvTagToVal, authHybridStateToVal,
+                  principalEntryToVal, spkBundleEntryToVal, preKeyMsgToVal, preKeyMsgV, hdrV,
+                  List.map_cons, recvKemRecordToVal, List.map_id']
+                rfl
+
+private theorem consumeFirstML_sim_bind {S : Setup} {Ev α β : Type} {evTy : PT} {K_on : ℕ}
+    (evToVal : Ev → evTy.denote) (g : α → β)
+    {pC : evTy.denote → OracleComp PrimBaseSpec Bool} {uC : evTy.denote → evTy.denote}
+    {pP : Ev → OracleComp PrimBaseSpec Bool} {uP : Ev → Ev} {evList : List Ev}
+    {evListV : List evTy.denote} {kL : Bool × List evTy.denote → β} {kR : Bool × List Ev → α}
+    (hLen : evList.length ≤ K_on) (hEv : evListV = evList.map evToVal)
+    (hp : ∀ x, pC (evToVal x) = pP x) (hu : ∀ x, uC (evToVal x) = evToVal (uP x))
+    (hk : ∀ ok ys, kL (ok, ys.map evToVal) = g (kR (ok, ys))) :
+    (consumeFirstML pC uC (List.take (min K_on S.N_dh) evListV) >>= fun mOut => pure (kL mOut)) =
+    g <$> (consumeFirstMPrim pP uP (evList.take S.N_dh) >>= fun mOut => pure (kR mOut)) := by
+  rw [hEv, consumeFirstML_eq_consumeFirstMPrim, take_min_map_of_le _ _ hLen, ← List.map_take, map_bind]
+  refine (congrArg (· >>= _) (consumeFirstMPrim_map_congr evToVal pC pP uC uP _ hp hu)).trans ?_
+  rw [bind_map_left]
+  exact bind_congr (m := OracleComp PrimBaseSpec) fun ⟨ok, ys⟩ => by
+    simp only [Prod.map, id_eq, map_pure, hk ok ys]
 
 theorem finishAuthM5RecvKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Δ : List PT} (tag : Var Γ₁ recvFinishTagTy)
@@ -2185,37 +1725,58 @@ theorem finishAuthM5RecvKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ)
         tv.finishPrim checkAuth sv := by
   rcases sv with ⟨res?, rc', rrc', irc', mkc'⟩
   unfold finishAuthM5RecvKC AuthM5RecvTag.finishPrim
-  simp only [letV, caseSumV, caseOptV, eval_letC, Comp.eval, Expr.eval, v,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, htag, hsched, m5RecvSchedResToVal]
+  have hNone {Γ'} {e : Env Γ'} : aNone.eval e = authRespToVal .noneResp := by
+    simp [aNone, Expr.eval, authRespToVal, authRenc]
+  have hHon {Γ'} {e : Env Γ'} : aRecvHonest.eval e = authRespToVal .recvHonestResp := by
+    simp [aRecvHonest, Expr.eval, authRespToVal, authRenc]
   cases tv with
-  | opk k j o kE bE oE ut msg hstDec =>
-    dsimp only [AuthM5RecvTag.hstDec] at hPrin hOpk hSentO hSentN
-    have hTakeO : (hstDec.base.opkEntries.map
-        (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal)).take K_on =
-        hstDec.base.opkEntries.map
-          (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal) :=
-      List.take_of_length_le (by simpa using hOpk)
-    simp only [m5RecvTagToVal, ahsBase, Expr.eval, Env.get_zero,
-      authHybridStateToVal]
-    cases res? with
-    | none =>
-      simp only [Option.map, aNone, ahsInitKemRecs, ahsRecvKemRecs,
-        ahsIdealSessions, asSecb, asHasWonAuth, asPrincipals, asSpkBundles,
-        asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-        asUsedKyberTriples, asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-        asAdvKeys, Expr.eval, Env.get_succ, Env.get_zero,
-        authHybridStateToVal, authStateToVal, authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-        authM5StateToVal, map_pure, Prod.map]
-    | some tup =>
-      rcases tup with ⟨drKey, rk1, ck1_1, pt⟩
-      simp only [Option.map, eval_letC, bindV, eMap, asOpkEntries, oeUpd, oeMk, oeOpkSk, oeOpkPk,
-        Comp.eval, Expr.eval, nat3Eq_eval, Env.get_succ, Env.get_zero, authStateToVal, hTakeO]
+  | noOpk k j l kE bE ut msg hstDec =>
+    simp only [letV, caseSumV, caseOptV, eval_letC, Comp.eval, Expr.eval, v, Ext.step_wk,
+      Ext.refl_wk, Env.get_succ, Env.get_zero, htag, hsched, m5RecvSchedResToVal, m5RecvTagToVal,
+      ahsBase, authHybridStateToVal]
+    dsimp only [AuthM5RecvTag.hstDec] at hPrin hSentN
+    rcases res? with none | ⟨drKey, rk1, ck1_1, pt⟩
+    · exact congrArg pure (Prod.ext hNone rfl)
+    · simp only [Option.map, bindV, eval_letC, Comp.eval]
       rw [findHonestC_eval S (.zero : Var _ authStateTy) _ _ hstDec.base rfl hPrin]
       simp only [hdrIkAPk, pkmHdr, Expr.eval, Env.get_succ, Env.get_zero, preKeyMsgToVal,
-        _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-        _root_.SignalPqxdh.LegacyCosted.hdrV, map_bind, bind_map_left]
-      refine congrArg (_ >>= ·) (funext fun sender? => ?_)
-      have hOpkMap :
+        preKeyMsgV, hdrV, map_bind, bind_map_left]
+      refine bind_congr (m := OracleComp PrimBaseSpec) fun sender? => ?_
+      rcases sender? with none | ⟨_, sE⟩
+      · exact congrArg pure (Prod.ext (by simp [aRecvUnfresh, Expr.eval, authRespToVal, authRenc,
+          drKeyToVal]) rfl)
+      · simp only [Option.map, Prod.map, id_eq, peCorrupted, Expr.eval, Env.get_zero]
+        cases hC : sE.corrupted with
+        | true =>
+          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, principalEntryToVal, hC, map_pure]
+          exact congrArg pure (Prod.ext hHon rfl)
+        | false =>
+          simp only [Bool.not_false, ↓reduceIte, principalEntryToVal, hC, consumeFirstMV,
+            asSentNoOPKEvents, peIkAPk, sbSpkPk, sbPqspkPk, hdrEkAPk, hdrKemCt, Comp.eval,
+            Expr.eval, Env.get_succ, Env.get_zero, spkBundleEntryToVal]
+          set recvEv : RecvdNoOPKEvent :=
+            ⟨kE.corrupted, msg.hdr.ikAPk, kE.ikAPk, bE.spkPk, msg.hdr.ekAPk, bE.pqspkPk,
+              msg.hdr.kemCt, pt⟩
+          refine consumeFirstML_sim_bind sentNoOPKEventToVal (Prod.map authRespToVal authM5StateToVal)
+            hSentN rfl (fun sv => matchSentNoOPKC_eval _ _ _ recvEv sv rfl rfl) (fun _ => rfl)
+            fun ok ys => ?_
+          cases checkAuth with
+          | false | true =>
+            simp only [aRecvHonest, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, asSecb,
+              asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
+              asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asSentOPKEvents,
+              asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys, boolOr_eval, Bool.false_eq_true,
+              Bool.false_and, Bool.true_and, Bool.or_false, ↓reduceIte, Expr.eval, Env.get_succ,
+              Env.get_zero, authM5StateToVal, authHybridStateToVal, authStateToVal, authRespToVal,
+              authRenc, recvEv, recvdNoOPKEventToVal, List.map_cons, Prod.map]
+  | opk k j o kE bE oE ut msg hstDec =>
+    simp only [letV, caseSumV, caseOptV, eval_letC, Comp.eval, Expr.eval, v, Ext.step_wk,
+      Ext.refl_wk, Env.get_succ, Env.get_zero, htag, hsched, m5RecvSchedResToVal, m5RecvTagToVal,
+      ahsBase, authHybridStateToVal]
+    dsimp only [AuthM5RecvTag.hstDec] at hPrin hOpk hSentO
+    rcases res? with none | ⟨drKey, rk1, ck1_1, pt⟩
+    · exact congrArg pure (Prod.ext hNone rfl)
+    · have hOpkMap :
           (hstDec.base.opkEntries.map (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal)).map
             (fun e => if (e.1 == (k.val, j.val, o.val)) = true then
                 (e.1, (e.2.1, (e.2.2.1, true))) else e) =
@@ -2223,142 +1784,62 @@ theorem finishAuthM5RecvKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ)
             if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))).map
             (Prod.map (fun x => (x.1, x.2.1, x.2.2)) opkEntryToVal) := by
         simp only [List.map_map, Function.comp_def, Prod.map]
-        refine List.map_congr_left fun ⟨⟨a, b, c⟩, oe⟩ _ => ?_
-        cases ((a, b, c) == (k.val, j.val, o.val)) <;> rfl
-      cases sender? with
-      | none =>
-        simp only [Option.map, Expr.eval, Env.get_succ, Env.get_zero, aRecvUnfresh,
-          ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-          asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asSessions,
-          asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asSentOPKEvents, asSentNoOPKEvents,
-          asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys, hOpkMap,
-          authHybridStateToVal, authStateToVal, authRespToVal,
-          _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal, drKeyToVal,
-          List.map_cons, map_pure, Prod.map]
-      | some sp =>
-        rcases sp with ⟨_, sE⟩
-        simp only [Option.map, Prod.map, id_eq, peCorrupted, Expr.eval,
-          Env.get_succ, Env.get_zero, principalEntryToVal]
-        cases hCorr : sE.corrupted with
-        | true =>
-          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            Expr.eval, Env.get_succ, Env.get_zero, aRecvHonest,
-            ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, asSecb, asHasWonAuth,
-            asPrincipals, asSpkBundles, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-            asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-            hOpkMap, authHybridStateToVal, authStateToVal, authRespToVal,
-            _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-            List.map_cons, map_pure, Prod.map]
-        | false =>
-          simp only [Bool.not_false, ↓reduceIte, consumeFirstMV,
-            peIkAPk, sbSpkPk, sbPqspkPk, hdrEkAPk, hdrKemCt,
-            asSentOPKEvents, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero,
-            spkBundleEntryToVal, opkEntryToVal
-            ]
-          rw [consumeFirstML_eq_consumeFirstMPrim, take_min_map_of_le _ _ hSentO, ← List.map_take]
-          set recvEv : RecvdOPKEvent := {
-            bCorr := kE.corrupted, a0 := msg.hdr.ikAPk, b0 := kE.ikAPk,
-            sb := bE.spkPk, ob := oE.opkPk, a1 := msg.hdr.ekAPk,
-            pk1 := bE.pqspkPk, ct := msg.hdr.kemCt, m := pt }
-          rw [map_bind]
-          refine (congrArg (· >>= _) (consumeFirstMPrim_map_congr
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sentOPKEventToVal
-            _ (matchSentOPKPrim recvEv) _ (fun s => { s with matched := true })
-            (hstDec.base.sentOPKEvents.take S.N_dh) ?_ ?_)).trans ?_
-          · intro sv
-            exact matchSentOPKC_eval _ _ _ recvEv sv rfl rfl
-          · intro sv
-            rfl
-          · rw [bind_map_left]
-            refine bind_congr fun mp => ?_
-            rcases mp with ⟨matchedOk, sentOPK'⟩
-            cases checkAuth <;> (
-              simp [aRecvHonest, boolOr_eval, ahsInitKemRecs,
-                ahsRecvKemRecs, ahsIdealSessions, asSecb, asHasWonAuth, asPrincipals,
-                asSpkBundles, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-                asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-                Expr.eval, authHybridStateToVal, authStateToVal,
-                authRespToVal, authM5StateToVal,
-                _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvdOPKEventToVal,
-                recvEv, Prod.map]
-              intro a a_1 b b_1 _; split_ifs <;> rfl)
-  | noOpk k j l kE bE ut msg hstDec =>
-    dsimp only [AuthM5RecvTag.hstDec] at hPrin hOpk hSentO hSentN
-    simp only [m5RecvTagToVal, ahsBase, Expr.eval, Env.get_zero,
-      authHybridStateToVal]
-    cases res? with
-    | none =>
-      simp only [Option.map, aNone, ahsInitKemRecs, ahsRecvKemRecs,
-        ahsIdealSessions, asSecb, asHasWonAuth, asPrincipals, asSpkBundles,
-        asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-        asUsedKyberTriples, asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-        asAdvKeys, Expr.eval, Env.get_succ, Env.get_zero,
-        authHybridStateToVal, authStateToVal, authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-        authM5StateToVal, map_pure, Prod.map]
-    | some tup =>
-      rcases tup with ⟨drKey, rk1, ck1_1, pt⟩
-      simp only [Option.map, bindV, Comp.eval]
+        refine List.map_congr_left fun ⟨⟨a, b, c⟩, _⟩ _ => ?_
+        cases ((a, b, c) == (k.val, j.val, o.val)) with
+        | false | true => rfl
+      have hOpkE : (authStateToVal hstDec.base).2.2.2.2.1 =
+          hstDec.base.opkEntries.map (Prod.map (fun x => (x.1, (x.2.1, x.2.2))) opkEntryToVal) := rfl
+      simp only [Option.map, eMap, oeUpd, oeMk, oeOpkSk, oeOpkPk, asOpkEntries, Expr.eval,
+        nat3Eq_eval, Env.get_succ, Env.get_zero, hOpkE, take_map_of_le _ hOpk, hOpkMap,
+        bindV, eval_letC, Comp.eval]
       rw [findHonestC_eval S (.zero : Var _ authStateTy) _ _ hstDec.base rfl hPrin]
       simp only [hdrIkAPk, pkmHdr, Expr.eval, Env.get_succ, Env.get_zero, preKeyMsgToVal,
-        _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-        _root_.SignalPqxdh.LegacyCosted.hdrV, map_bind, bind_map_left]
-      refine congrArg (_ >>= ·) (funext fun sender? => ?_)
-      cases sender? with
-      | none =>
-        simp only [Option.map, Expr.eval, Env.get_succ, Env.get_zero, aRecvUnfresh,
-          ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-          asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-          asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asSentOPKEvents, asSentNoOPKEvents,
-          asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-          authHybridStateToVal, authStateToVal, authRespToVal,
-          _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal, drKeyToVal,
-          List.map_cons, map_pure, Prod.map]
-      | some sp =>
-        rcases sp with ⟨_, sE⟩
-        simp only [Option.map, Prod.map, id_eq, peCorrupted, Expr.eval,
-          Env.get_zero, principalEntryToVal]
-        cases hCorr : sE.corrupted with
+        preKeyMsgV, hdrV, map_bind, bind_map_left]
+      refine bind_congr (m := OracleComp PrimBaseSpec) fun sender? => ?_
+      rcases sender? with none | ⟨_, sE⟩
+      · exact congrArg pure (Prod.ext (by simp [aRecvUnfresh, Expr.eval, authRespToVal, authRenc,
+          drKeyToVal]) rfl)
+      · simp only [Option.map, Prod.map, id_eq, peCorrupted, Expr.eval, Env.get_zero]
+        cases hC : sE.corrupted with
         | true =>
-          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            Expr.eval, Env.get_succ, Env.get_zero, aRecvHonest,
-            ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, asSecb, asHasWonAuth,
-            asPrincipals, asSpkBundles, asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK,
-            asUsedRecvNoOPK, asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-            asAdvKeys, authHybridStateToVal, authStateToVal, authRespToVal,
-            _root_.SignalPqxdh.LegacyCosted.authRenc, authM5StateToVal,
-            List.map_cons, map_pure, Prod.map]
+          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, principalEntryToVal, hC, map_pure]
+          exact congrArg pure (Prod.ext hHon rfl)
         | false =>
-          simp only [Bool.not_false, ↓reduceIte, eval_letC, consumeFirstMV, rnoMk,
-            peIkAPk, sbSpkPk, sbPqspkPk, hdrEkAPk, hdrKemCt,
-            asSentNoOPKEvents, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero,
-            spkBundleEntryToVal,
-            authStateToVal]
-          rw [consumeFirstML_eq_consumeFirstMPrim, take_min_map_of_le _ _ hSentN, ← List.map_take]
-          set recvEv : RecvdNoOPKEvent := {
-            bCorr := kE.corrupted, a0 := msg.hdr.ikAPk, b0 := kE.ikAPk,
-            sb := bE.spkPk, a1 := msg.hdr.ekAPk,
-            pk1 := bE.pqspkPk, ct := msg.hdr.kemCt, m := pt }
-          rw [map_bind]
-          refine (congrArg (· >>= _) (consumeFirstMPrim_map_congr
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sentNoOPKEventToVal
-            _ (matchSentNoOPKPrim recvEv) _ (fun s => { s with matched := true })
-            (hstDec.base.sentNoOPKEvents.take S.N_dh) ?_ ?_)).trans ?_
-          · intro sv
-            exact matchSentNoOPKC_eval _ _ _ recvEv sv rfl rfl
-          · intro sv
+          simp only [Bool.not_false, ↓reduceIte, principalEntryToVal, hC, consumeFirstMV,
+            asSentOPKEvents, peIkAPk, sbSpkPk, sbPqspkPk, hdrEkAPk, hdrKemCt, Comp.eval, Expr.eval,
+            Env.get_succ, Env.get_zero, spkBundleEntryToVal]
+          set recvEv : RecvdOPKEvent :=
+            ⟨kE.corrupted, msg.hdr.ikAPk, kE.ikAPk, bE.spkPk, oE.opkPk, msg.hdr.ekAPk, bE.pqspkPk,
+              msg.hdr.kemCt, pt⟩
+          refine consumeFirstML_sim_bind sentOPKEventToVal (Prod.map authRespToVal authM5StateToVal)
+            hSentO rfl (fun sv => matchSentOPKC_eval _ _ _ recvEv sv
+              (by simp [opkEntryToVal, recvEv, recvdOPKEventToVal]) rfl)
+            (fun _ => rfl) fun ok ys => ?_
+          cases checkAuth with
+          | false | true =>
+            simp only [aRecvHonest, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, asSecb,
+              asHasWonAuth, asPrincipals, asSpkBundles, asSessions, asUsedSendSessions,
+              asUsedRecvOPK, asUsedRecvNoOPK, asSentNoOPKEvents, asRecvdOPKEvents,
+              asRecvdNoOPKEvents, asAdvKeys, boolOr_eval, Bool.false_eq_true, Bool.false_and,
+              Bool.true_and, Bool.or_false, ↓reduceIte, Expr.eval, Env.get_succ, Env.get_zero,
+              authM5StateToVal, authHybridStateToVal, authStateToVal, authRespToVal, authRenc,
+              recvEv, recvdOPKEventToVal, List.map_cons, Prod.map]
             rfl
-          · rw [bind_map_left]
-            refine bind_congr fun mp => ?_
-            rcases mp with ⟨matchedOk, sentNoOPK'⟩
-            cases checkAuth <;>
-              simp [aRecvHonest, boolOr_eval, ahsInitKemRecs,
-                ahsRecvKemRecs, ahsIdealSessions, asSecb, asHasWonAuth, asPrincipals,
-                asSpkBundles, asOpkEntries, asSessions, asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK,
-                asSentOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys,
-                Expr.eval, authHybridStateToVal, authStateToVal,
-                authRespToVal, authM5StateToVal,
-                _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvdNoOPKEventToVal,
-                recvEv, Prod.map]
+
+private theorem sidPair_findPred_eval {S : Setup} {α β : Type} [BEq α] {τ : PT} {Γ' : List PT}
+    (encA : α → Bytes) (encB : β → τ.denote) (hEqA : ∀ a1 a2, (encA a1 == encA a2) = (a1 == a2))
+    (sid : SessionId S) (a0 : α) (eTail : Env Γ') :
+    (fun x : (SessionId S × α) × β =>
+      (sidEq (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero)))).eval
+          (@Env.cons _ _ (.prod (.prod sessionIdTy (B 32)) τ)
+            ((sessionIdToVal x.1.1, encA x.1.2), encB x.2)
+            (@Env.cons _ _ (B 32) (encA a0)
+              (@Env.cons _ _ sessionIdTy (sessionIdToVal sid) eTail))) &&
+        (encA x.1.2 == encA a0)) =
+    (fun (k, _) => k == (sid, a0)) := funext fun ⟨⟨s, a⟩, _⟩ => by
+  rw [sidEq_eval (S := S) (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero))) _ s sid rfl rfl,
+    hEqA]
+  rfl
 
 theorem evalIdealRootCacheKC_eval {S : Setup} (K_on : ℕ) {Γ : List PT}
     (ircE : Expr pqxdhOps Γ idealRootCacheTy) (sidE : Expr pqxdhOps Γ sessionIdTy)
@@ -2369,33 +1850,16 @@ theorem evalIdealRootCacheKC_eval {S : Setup} (K_on : ℕ) {Γ : List PT}
     (hDh : dhE.eval env = dh) (hLen : irc.length ≤ K_on) :
     (evalIdealRootCacheKC K_on ircE sidE dhE).eval env =
       Prod.map id idealRootCacheToVal <$> embedUnif (evalIdealRootCache irc sid dh) := by
-  have hTake : (idealRootCacheToVal irc).take K_on = idealRootCacheToVal irc :=
-    List.take_of_length_le (by simpa [idealRootCacheToVal] using hLen)
   unfold evalIdealRootCacheKC evalIdealRootCache
-  simp only [letV, caseOptV, bindV, eFind, eval_letC, v, Ext.step_wk, Ext.refl_wk,
-    Comp.eval, Expr.eval, Env.get_succ, Env.get_zero, bytesBeq_eval, hIrc, hSid, hDh, hTake]
-  simp only [idealRootCacheToVal, List.find?_map, Function.comp_def]
-  have hPred : ∀ {Γ' : List PT} (eTail : Env Γ'),
-      (fun x : (SessionId S × Bytes) × (Bytes × Bytes) =>
-        (sidEq (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero)))).eval
-            (@Env.cons _ _ (.prod (.prod sessionIdTy (B 32)) (.prod (B 32) (B 32)))
-              ((sessionIdToVal x.1.1, x.1.2), x.2)
-              (@Env.cons _ _ (B 32) dh
-                (@Env.cons _ _ sessionIdTy (sessionIdToVal sid) eTail))) &&
-          (x.1.2 == dh)) =
-      (fun (k, _) => k == (sid, dh)) := by
-    intro Γ' eTail
-    funext ⟨⟨s, d⟩, out⟩
-    rw [sidEq_eval (S := S) (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero))) _ s sid rfl rfl]
-    rfl
-  rw [hPred]
+  simp only [letV, caseOptV, bindV, eFind, eval_letC, v, Ext.step_wk, Ext.refl_wk, Comp.eval,
+    Expr.eval, Env.get_succ, Env.get_zero, bytesBeq_eval, hIrc, hSid, hDh, idealRootCacheToVal,
+    take_map_of_le _ hLen, List.find?_map, Function.comp_def]
+  rw [sidPair_findPred_eval (S := S) (fun b => b) (τ := .prod (B 32) (B 32)) (fun p => p)
+    (fun _ _ => rfl)]
   cases irc.find? (fun (k, _) => k == (sid, dh)) with
-  | some p =>
-    rcases p with ⟨k, out⟩
-    simp [embedUnif, liftComp, idealRootCacheToVal, Prod.map]
+  | some p => simp [embedUnif, liftComp, idealRootCacheToVal, Prod.map]
   | none =>
-    simp [samplePrim_bytes32_eval, embedUnif, liftComp, idealRootCacheToVal,
-      map_bind, Prod.map]
+    simp [samplePrim_bytes32_eval, embedUnif, liftComp, idealRootCacheToVal, map_bind, Prod.map]
 
 theorem evalMkSaltCacheKC_eval {S : Setup} (K_on : ℕ) {Γ : List PT}
     (mkcE : Expr pqxdhOps Γ m5MkSaltCacheTy) (sidE : Expr pqxdhOps Γ sessionIdTy)
@@ -2407,38 +1871,15 @@ theorem evalMkSaltCacheKC_eval {S : Setup} (K_on : ℕ) {Γ : List PT}
     (hSalt : saltE.eval env = salt.toList) (hLen : mkc.length ≤ K_on) :
     (evalMkSaltCacheKC K_on mkcE sidE saltE).eval env =
       Prod.map msgKeysToVal m5MkSaltCacheToVal <$> embedUnif (evalMkSaltCache mkc sid salt) := by
-  have hTake : (m5MkSaltCacheToVal mkc).take K_on = m5MkSaltCacheToVal mkc :=
-    List.take_of_length_le (by simpa [m5MkSaltCacheToVal] using hLen)
   unfold evalMkSaltCacheKC evalMkSaltCache
-  simp only [letV, caseOptV, bindV, eFind, eval_letC, v, Ext.step_wk, Ext.refl_wk,
-    Comp.eval, Expr.eval, Env.get_succ, Env.get_zero, bytesBeq_eval, hMkc, hSid, hSalt, hTake]
-  simp only [m5MkSaltCacheToVal, List.find?_map, Function.comp_def]
-  have hPred : ∀ {Γ' : List PT} (eTail : Env Γ'),
-      (fun x : (SessionId S × List.Vector UInt8 32) × MessageKeys =>
-        (sidEq (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero)))).eval
-            (@Env.cons _ _ (.prod (.prod sessionIdTy (B 32)) msgKeysTy)
-              ((sessionIdToVal x.1.1, x.1.2.toList), msgKeysToVal x.2)
-              (@Env.cons _ _ (B 32) salt.toList
-                (@Env.cons _ _ sessionIdTy (sessionIdToVal sid) eTail))) &&
-          (x.1.2.toList == salt.toList)) =
-      (fun (k, _) => k == (sid, salt)) := by
-    intro Γ' eTail
-    funext ⟨⟨s, v32⟩, mk⟩
-    rw [sidEq_eval (S := S) (.fst (.fst (.var .zero))) (.var (.succ (.succ .zero))) _ s sid rfl rfl]
-    have hV : (v32.toList == salt.toList) = (v32 == salt) := by
-      cases h : (v32 == salt)
-      · simp only [beq_eq_false_iff_ne] at h ⊢
-        intro hL; exact h (List.Vector.eq v32 salt hL)
-      · simp only [beq_iff_eq] at h ⊢; rw [h]
-    rw [hV]; rfl
-  rw [hPred]
+  simp only [letV, caseOptV, bindV, eFind, eval_letC, v, Ext.step_wk, Ext.refl_wk, Comp.eval,
+    Expr.eval, Env.get_succ, Env.get_zero, bytesBeq_eval, hMkc, hSid, hSalt, m5MkSaltCacheToVal,
+    take_map_of_le _ hLen, List.find?_map, Function.comp_def]
+  rw [sidPair_findPred_eval List.Vector.toList (τ := msgKeysTy) msgKeysToVal vector_toList_beq_eq]
   cases mkc.find? (fun (k, _) => k == (sid, salt)) with
-  | some p =>
-    rcases p with ⟨k, mk⟩
-    simp [embedUnif, liftComp, m5MkSaltCacheToVal, Prod.map]
+  | some p => simp [embedUnif, liftComp, m5MkSaltCacheToVal, Prod.map]
   | none =>
-    simp [samplePrim_msgKeys80_eval, embedUnif, liftComp, m5MkSaltCacheToVal,
-      Prod.map]
+    simp [samplePrim_msgKeys80_eval, embedUnif, liftComp, m5MkSaltCacheToVal, Prod.map]
 
 theorem evalCorruptedTailKC_eval {S : Setup} {Γ : List PT}
     (drKeyE : Expr pqxdhOps Γ drKeyTy) (rk1E ck1_0E : Expr pqxdhOps Γ (B 32))
@@ -2454,19 +1895,17 @@ theorem evalCorruptedTailKC_eval {S : Setup} {Γ : List PT}
   unfold evalCorruptedTailKC evalCorruptedTailMuPrim
   simp only [letV, bindV, caseOptV, eval_letC, Comp.eval, queryPrim_eval, evalPrimQ, evalPrimOp,
     v, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hdk, hrk, hck, had, hpq, hct, drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV, map_bind]
+    hdk, hrk, hck, had, hpq, hct, drKeyToVal, drKeyV, map_bind]
   refine bind_congr fun sp? => ?_
   cases sp? with
   | none => simp
   | some sp =>
     rcases sp with ⟨_, salt?⟩
-    simp only [map_bind]
-    simp only [bind_map_left, valToMsgKeys_msgKeysToVal]
-    refine congrArg (_ >>= ·) (funext fun mkSeed => ?_)
-    refine congrArg (_ >>= ·) (funext fun ck1_1 => ?_)
-    refine congrArg (_ >>= ·) (funext fun mk => ?_)
-    refine congrArg (_ >>= ·) (funext fun pt? => ?_)
-    cases pt? <;> simp
+    simp only [map_bind, bind_map_left, valToMsgKeys_msgKeysToVal]
+    refine bind_congr fun mkSeed => bind_congr fun ck1_1 => bind_congr fun mk =>
+      bind_congr fun pt? => ?_
+    cases pt? with
+    | none | some _ => simp
 
 theorem finishRecvG3_7TailKC_eval {S : Setup} {Γ : List PT}
     (drKeyE : Expr pqxdhOps Γ drKeyTy) (rk1E mkSeedE ck1_1E : Expr pqxdhOps Γ (B 32))
@@ -2489,18 +1928,16 @@ theorem finishRecvG3_7TailKC_eval {S : Setup} {Γ : List PT}
   unfold finishRecvG3_7TailKC finishRecvScheduleG3_7TailPrim
   simp only [letV, bindV, caseOptV, eval_letC, Comp.eval, queryPrim_eval, evalPrimQ, evalPrimOp,
     v, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hdk, hrk, hms, hc1, had, hpq, hct, hrc, hrrc, hirc, hmkc,
-    drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV, map_bind]
+    hdk, hrk, hms, hc1, had, hpq, hct, hrc, hrrc, hirc, hmkc, drKeyToVal, drKeyV, map_bind]
   refine bind_congr fun sp? => ?_
   cases sp? with
   | none => simp [m5RecvSchedResToVal]
   | some sp =>
     rcases sp with ⟨_, salt?⟩
-    simp only [map_bind]
-    simp only [bind_map_left, valToMsgKeys_msgKeysToVal]
-    refine congrArg (_ >>= ·) (funext fun mk => ?_)
-    refine congrArg (_ >>= ·) (funext fun pt? => ?_)
-    cases pt? <;> simp [m5RecvSchedResToVal, drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV]
+    simp only [map_bind, bind_map_left, valToMsgKeys_msgKeysToVal]
+    refine bind_congr fun mk => bind_congr fun pt? => ?_
+    cases pt? with
+    | none | some _ => simp [m5RecvSchedResToVal, drKeyToVal, drKeyV]
 
 theorem evalRecvScheduleG3_7KC_eval {S : Setup} (K_on K_ro : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (mst : Var Γ₁ authM5StateTy) (p : Var Γ₂ preparedM5RecvTy) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -2517,140 +1954,53 @@ theorem evalRecvScheduleG3_7KC_eval {S : Setup} (K_on K_ro : ℕ) {Γ₁ Γ₂ �
   simp only [letV, caseOptV, eval_letC, ahsBase, pmrHstDec, pmrMatched?,
     v, Ext.step_wk, Ext.refl_wk, Comp.eval, Expr.eval, Env.get_succ,
     hp, preparedM5RecvToVal, authHybridStateToVal, hBase]
+  have hAd : (Env.get env (h₂.wk p)).2.2.2.2.2.1 = pv.ad := by simp [hp, preparedM5RecvToVal]
+  have hPq : (pkmPqRatchetMsg (pmrMsg (v p))).eval env = pv.msg.pqRatchetMsg := by
+    simp [pkmPqRatchetMsg, pmrMsg, v, Expr.eval, hp, preparedM5RecvToVal, preKeyMsgToVal, preKeyMsgV]
+  have hCt : (pkmAeadCt (pmrMsg (v p))).eval env = pv.msg.aeadCt := by
+    simp [pkmAeadCt, pmrMsg, v, Expr.eval, hp, preparedM5RecvToVal, preKeyMsgToVal, preKeyMsgV]
+  have hMkc : (Env.get env (h₁.wk mst)).2.2 = m5MkSaltCacheToVal m.mkSaltCache := by
+    simp [hm, authM5StateToVal]
   cases pv.matchedSess? with
   | none =>
     simp only [Option.map, bindV, Comp.eval]
     rw [hkdfRoC_eval S K_ro (.zero : Var _ authStateTy) _ _ m.hyb.base rfl hRo]
-    simp only [Expr.eval, Env.get_succ, hp, preparedM5RecvToVal,
-      map_bind, bind_map_left]
-    refine congrArg (_ >>= ·) (funext fun rDr => ?_)
+    simp only [Expr.eval, Env.get_succ, hp, preparedM5RecvToVal, map_bind, bind_map_left]
+    refine bind_congr fun rDr => ?_
     rw [rootRoC_eval S K_ro (.zero : Var _ authStateTy) _ _ _ m.hyb.base rfl hRt]
-    simp only [Expr.eval, Env.get_succ, Env.get_zero, hp, preparedM5RecvToVal,
-      Prod.map, drKeyToVal, _root_.SignalPqxdh.LegacyCosted.drKeyV]
-    refine congrArg (_ >>= ·) (funext fun rRk => ?_)
-    simp only [queryPrim_eval, Expr.eval, Env.get_succ, Env.get_zero]
-    simp only [evalPrimQ, evalPrimOp]
-    refine congrArg (_ >>= ·) (funext fun mkSeed => ?_)
-    refine congrArg (_ >>= ·) (funext fun ck1_1 => ?_)
-    exact finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _
-      rDr.1 rRk.1.1 mkSeed ck1_1 pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt
-      rDr.2 rRk.2 m.idealRootCache m.mkSaltCache
-      (by simp [Expr.eval]) rfl rfl rfl
-      (by simp [Expr.eval, hp])
-      (by simp [pkmPqRatchetMsg, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
-      (by simp [pkmAeadCt, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
-      (by simp [Expr.eval]) rfl
-      (by simp [Expr.eval, hm]) (by simp [Expr.eval, hm])
+    simp only [queryPrim_eval, evalPrimQ, evalPrimOp, Expr.eval, Env.get_succ, Env.get_zero,
+      hp, preparedM5RecvToVal, Prod.map, drKeyToVal, drKeyV]
+    refine bind_congr fun rRk => bind_congr fun mkSeed => bind_congr fun ck1_1 =>
+      finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _ rDr.1 rRk.1.1 mkSeed ck1_1
+        pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt rDr.2 rRk.2 m.idealRootCache m.mkSaltCache
+        rfl rfl rfl rfl hAd hPq hCt rfl rfl (by simp [Expr.eval, hm]) hMkc
   | some s =>
-    simp only [Option.map
-      ]
+    simp only [Option.map]
     cases pv.sameEph with
     | true =>
       simp only [↓reduceIte]
-      exact finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _
-        s.drKey s.rk1 s.mkSeed s.ck1_1 pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt
-        m.hyb.base.roCache m.hyb.base.rootRoCache m.idealRootCache m.mkSaltCache
+      exact finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _ s.drKey s.rk1 s.mkSeed s.ck1_1
+        pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt m.hyb.base.roCache m.hyb.base.rootRoCache
+        m.idealRootCache m.mkSaltCache
         (by simp [iasDrKey, Expr.eval, idealAuthSessionToVal])
         (by simp [iasRk1, Expr.eval, idealAuthSessionToVal])
         (by simp [iasMkSeed, Expr.eval, idealAuthSessionToVal])
-        (by simp [iasCk1_1, Expr.eval, idealAuthSessionToVal])
-        (by simp [Expr.eval, hp])
-        (by simp [pkmPqRatchetMsg, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
-        (by simp [pkmAeadCt, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
+        (by simp [iasCk1_1, Expr.eval, idealAuthSessionToVal]) hAd hPq hCt
         (by simp [asRoCache, Expr.eval, authStateToVal])
-        (by simp [asRootRoCache, Expr.eval, authStateToVal])
-        (by simp [Expr.eval, hm]) (by simp [Expr.eval, hm])
+        (by simp [asRootRoCache, Expr.eval, authStateToVal]) (by simp [Expr.eval, hm]) hMkc
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
       rw [evalIdealRootCacheKC_eval K_on _ _ _ _ m.idealRootCache s.sid pv.dhRatchet
-        (by simp [Expr.eval, hm])
-        (by simp [iasSid, Expr.eval, idealAuthSessionToVal])
+        (by simp [Expr.eval, hm]) (by simp [iasSid, Expr.eval, idealAuthSessionToVal])
         (by simp [Expr.eval, hp]) hIrc]
-      simp only [map_bind, bind_map_left]
-      refine congrArg (_ >>= ·) (funext fun rIrc => ?_)
-      simp only [queryPrim_eval, Expr.eval, Env.get_succ, Env.get_zero,
-        Prod.map, id_eq]
-      simp only [evalPrimQ, evalPrimOp]
-      refine congrArg (_ >>= ·) (funext fun mkSeed => ?_)
-      refine congrArg (_ >>= ·) (funext fun ck1_1 => ?_)
-      exact finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _
-        s.drKey rIrc.1.1 mkSeed ck1_1 pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt
-        m.hyb.base.roCache m.hyb.base.rootRoCache rIrc.2 m.mkSaltCache
-        (by simp [iasDrKey, Expr.eval, idealAuthSessionToVal])
-        rfl rfl rfl
-        (by simp [Expr.eval, hp])
-        (by simp [pkmPqRatchetMsg, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
-        (by simp [pkmAeadCt, pmrMsg, Expr.eval, hp, preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV])
-        (by simp [asRoCache, Expr.eval, authStateToVal])
-        (by simp [asRootRoCache, Expr.eval, authStateToVal])
-        (by simp [Expr.eval]) (by simp [Expr.eval, hm])
-
-private theorem authSubHops1to3_mapMPrim_eq_m5 {α β : Type}
-    (f : α → OracleComp PrimBaseSpec β) (xs : List α) :
-    _root_.SignalPqxdh.Security.AuthSubHops1to3.mapMPrim f xs =
-      _root_.SignalPqxdh.Security.mapMPrim f xs := by
-  induction xs with
-  | nil => rfl
-  | cons x tl ih =>
-    simp only [_root_.SignalPqxdh.Security.AuthSubHops1to3.mapMPrim,
-      _root_.SignalPqxdh.Security.mapMPrim, ih]
-
-private theorem allHonestEcPksAuthPrim_length_le_min_m5 (S : Setup) (K : Nat) (st : AuthState S)
-    (hP : st.principals.length ≤ K) (hS : st.spkBundles.length ≤ K)
-    (hO : st.opkEntries.length ≤ K) (hSe : st.sessions.length ≤ K) :
-    HoldsOnLeaves (fun ecPks => ecPks.length ≤ 4 * min K S.N_dh)
-      (allHonestEcPksAuthPrim S st) := by
-  unfold allHonestEcPksAuthPrim
-  rw [← take_min_of_le (N := S.N_dh) st.principals hP,
-      ← take_min_of_le (N := S.N_dh) st.spkBundles hS,
-      ← take_min_of_le (N := S.N_dh) st.opkEntries hO,
-      ← take_min_of_le (N := S.N_dh) st.sessions hSe]
-  refine HoldsOnLeaves.bind (mapMPrim_length_le_take _ (min K S.N_dh) st.principals) (fun p1 hp1 => ?_)
-  refine HoldsOnLeaves.bind (mapMPrim_length_le_take _ (min K S.N_dh) st.spkBundles) (fun p2 hp2 => ?_)
-  refine HoldsOnLeaves.bind (mapMPrim_length_le_take _ (min K S.N_dh) st.opkEntries) (fun p3 hp3 => ?_)
-  refine HoldsOnLeaves.bind (mapMPrim_length_le_take _ (min K S.N_dh) st.sessions) (fun p4 hp4 => ?_)
-  exact HoldsOnLeaves.pure (by simp only [List.length_append]; omega)
-
-private theorem allHonestEcPksAuthDslK_eval_m5 (S : Setup) (K : Nat) {Γ : List PT}
-    (st : AuthState S) (env : Env Γ)
-    (hP : st.principals.length ≤ K) (hS : st.spkBundles.length ≤ K)
-    (hO : st.opkEntries.length ≤ K) (hSe : st.sessions.length ≤ K) :
-    (allHonestEcPksAuthDslK S K).eval (.cons (authStateToVal st) env) =
-      allHonestEcPksAuthPrim S st := by
-  simp only [allHonestEcPksAuthPrim, mapML_eq_mapMPrim, authSubHops1to3_mapMPrim_eq_m5,
-    Comp.eval, Expr.eval, Env.get,
-    asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    peIkAPk, sbSpkPk, oeOpkPk, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseEkASk,
-    authStateToVal, queryPrim_eval, evalPrimQ, evalPrimOp, ← List.map_take, mapMPrim_map,
-    Prod.map, id_eq, principalEntryToVal, spkBundleEntryToVal,
-    opkEntryToVal, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authSessionEntryToVal]
-  rw [take_min_of_le (N := S.N_dh) st.principals hP,
-      take_min_of_le (N := S.N_dh) st.spkBundles hS,
-      take_min_of_le (N := S.N_dh) st.opkEntries hO,
-      take_min_of_le (N := S.N_dh) st.sessions hSe]
-  have h1 := mapMPrim_length_le_take
-    (fun (x : Nat × PrincipalEntry) => primQ (.pow8 x.2.ikAPk)) (min K S.N_dh) st.principals
-  have h2 := mapMPrim_length_le_take
-    (fun (x : (Nat × Nat) × SpkBundleEntry) => primQ (.pow8 x.2.spkPk)) (min K S.N_dh) st.spkBundles
-  have h3 := mapMPrim_length_le_take
-    (fun (x : (Nat × Nat × Nat) × OpkEntry) => primQ (.pow8 x.2.opkPk)) (min K S.N_dh) st.opkEntries
-  have h4 := mapMPrim_length_le_take
-    (fun (s : _root_.SignalPqxdh.AuthInitiatorEntry S) =>
-      primQ (.x25519Base s.ekASk) >>= fun pk => primQ (.pow8 pk))
-    (min K S.N_dh) st.sessions
-  rw [take_min_of_le (N := S.N_dh) st.principals hP] at h1
-  rw [take_min_of_le (N := S.N_dh) st.spkBundles hS] at h2
-  rw [take_min_of_le (N := S.N_dh) st.opkEntries hO] at h3
-  rw [take_min_of_le (N := S.N_dh) st.sessions hSe] at h4
-  rw [authSubHops1to3_mapMPrim_eq_m5] at h1 h2 h3 h4
-  refine h1.bind_congr _ _ (fun p1 hp1 => ?_)
-  refine h2.bind_congr _ _ (fun p2 hp2 => ?_)
-  refine h3.bind_congr _ _ (fun p3 hp3 => ?_)
-  refine h4.bind_congr _ _ (fun p4 hp4 => ?_)
-  have h12 : (p1 ++ p2).length ≤ 4 * min K S.N_dh := by simp [List.length_append]; omega
-  have h123 : (p1 ++ p2 ++ p3).length ≤ 4 * min K S.N_dh := by simp [List.length_append]; omega
-  have h1234 : (p1 ++ p2 ++ p3 ++ p4).length ≤ 4 * min K S.N_dh := by simp [List.length_append]; omega
-  rw [List.take_of_length_le h12, List.take_of_length_le h123, List.take_of_length_le h1234]
+      simp only [map_bind, bind_map_left, queryPrim_eval, evalPrimQ, evalPrimOp, Expr.eval,
+        Env.get_succ, Env.get_zero, Prod.map, id_eq]
+      refine bind_congr fun rIrc => bind_congr fun mkSeed => bind_congr fun ck1_1 =>
+        finishRecvG3_7TailKC_eval _ _ _ _ _ _ _ _ _ _ _ _ s.drKey rIrc.1.1 mkSeed ck1_1
+          pv.ad pv.msg.pqRatchetMsg pv.msg.aeadCt m.hyb.base.roCache m.hyb.base.rootRoCache
+          rIrc.2 m.mkSaltCache (by simp [iasDrKey, Expr.eval, idealAuthSessionToVal]) rfl rfl rfl
+          hAd hPq hCt (by simp [asRoCache, Expr.eval, authStateToVal])
+          (by simp [asRootRoCache, Expr.eval, authStateToVal]) rfl hMkc
 
 theorem finalizeAuthM5HybKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ) {Γ : List PT}
     (secb b' : Bool) (mst : AuthM5State S) (env : Env Γ) {nRo nRoot : ℕ}
@@ -2658,59 +2008,76 @@ theorem finalizeAuthM5HybKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ) {Γ
     (finalizeAuthM5HybKC checkAuth S K_on (Γ := Γ)).eval
       (.cons (authHybridStateToVal mst.hyb) (.cons b' (.cons secb env))) =
     finalizeAuthM5Prim S checkAuth secb b' mst := by
-  let env0 : Env (authStateTy :: authHybridStateTy :: .bool :: .bool :: Γ) :=
-    .cons (authStateToVal mst.hyb.base)
-      (.cons (authHybridStateToVal mst.hyb) (.cons b' (.cons secb env)))
-  have hBody : ∀ ecPks : List Bytes, ecPks.length ≤ 4 * min K_on S.N_dh →
-      (finalizeAuthM5BodyKC checkAuth S K_on (Γ := Γ)).eval (.cons ecPks env0) =
-      (if (hasDuplicateBytes ecPks || hasBadSigAuth mst.hyb || hasKemPkCollisionAuth mst.hyb ||
-            hasBadKemShCrRecordsPure mst.hyb.initKemRecs mst.hyb.recvKemRecs) = true then
-          embedUnif ($ᵗ Bool)
-        else if (checkAuth && mst.hyb.base.hasWonAuth) = true then pure true
-        else if (!allChallengedCleanPure mst.hyb.base) = true then embedUnif ($ᵗ Bool)
-        else pure (b' == secb)) := by
-    intro ecPks hEcLen
-    let env1 : Env (.list (B 32) :: authStateTy :: authHybridStateTy :: .bool :: .bool :: Γ) :=
-      .cons ecPks env0
-    have hDup := hasDuplicateBytesDsl_eval 32 (4 * min K_on S.N_dh) (.var .zero) env1 hEcLen
-    simp only [env1, Expr.eval, Env.get_zero] at hDup
-    have hSig := hasBadSigAuthDsl_eval K_on (.var (.succ (.succ .zero))) env1 mst.hyb
-      rfl hLists.sessions_le
-    have hKem := hasKemPkCollisionAuthDsl_eval K_on (.var (.succ (.succ .zero))) env1 mst.hyb
-      rfl hLists.spkBundles_le
-    have hShCr := hasBadKemShCrRecordsDsl_eval K_on (.var (.succ (.succ .zero))) env1 mst.hyb rfl
-      hLists.initKemRecs_le hLists.recvKemRecs_le
-    have hClean := notAllChallengedCleanDsl_eval K_on (.var (.succ .zero)) env1 mst.hyb.base
-      rfl hLists.sessions_le
-    have hCond :
-        (boolOr
-          (boolOr
-            (boolOr
-              (hasDuplicateBytesDsl 32 (4 * min K_on S.N_dh) (.var .zero))
-              (hasBadSigAuthDsl K_on (.var (.succ (.succ .zero)))))
-            (hasKemPkCollisionAuthDsl K_on (.var (.succ (.succ .zero)))))
-          (hasBadKemShCrRecordsDsl K_on (.var (.succ (.succ .zero))))).eval env1 =
-        (hasDuplicateBytes ecPks || hasBadSigAuth mst.hyb || hasKemPkCollisionAuth mst.hyb ||
-          hasBadKemShCrRecordsPure mst.hyb.initKemRecs mst.hyb.recvKemRecs) := by
-      simp only [boolOr_eval]; rw [hDup, hSig, hKem, hShCr]
-    cases checkAuth with
-    | false =>
-      simp only [finalizeAuthM5BodyKC, Bool.false_eq_true, Bool.false_and, ↓reduceIte,
-        Comp.eval, samplePrim_bool_eval, boolBeq_eval]
-      rw [hCond, hClean]; rfl
-    | true =>
-      simp only [finalizeAuthM5BodyKC, Bool.true_and, ↓reduceIte,
-        Comp.eval, samplePrim_bool_eval, boolBeq_eval]
-      rw [hCond, hClean]; rfl
+  have hT {α β : Type} (f : α → OracleComp PrimBaseSpec β) (l : List α) (hl : l.length ≤ K_on) :
+      HoldsOnLeaves (fun ys => ys.length ≤ min K_on S.N_dh) (mapMPrim f (l.take S.N_dh)) := by
+    have h := mapMPrim_length_le_take f (min K_on S.N_dh) l
+    rw [take_min_of_le l hl, authSubHops1to3_mapMPrim_eq] at h
+    exact h
+  have hEcEval : (allHonestEcPksAuthDslK S K_on).eval
+      (.cons (authStateToVal mst.hyb.base)
+        (.cons (authHybridStateToVal mst.hyb) (.cons (t := .bool) b' (.cons (t := .bool) secb env)))) =
+      allHonestEcPksAuthPrim S mst.hyb.base := by
+    simp only [allHonestEcPksAuthPrim, mapML_eq_mapMPrim, authSubHops1to3_mapMPrim_eq,
+      Comp.eval, Expr.eval, Env.get, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
+      peIkAPk, sbSpkPk, oeOpkPk, aseEkASk, authStateToVal, queryPrim_eval, evalPrimQ, evalPrimOp,
+      ← List.map_take, mapMPrim_map, Prod.map, id_eq, principalEntryToVal, spkBundleEntryToVal,
+      opkEntryToVal, authSessionEntryToVal,
+      take_min_of_le (N := S.N_dh) mst.hyb.base.principals hLists.principals_le,
+      take_min_of_le (N := S.N_dh) mst.hyb.base.spkBundles hLists.spkBundles_le,
+      take_min_of_le (N := S.N_dh) mst.hyb.base.opkEntries hLists.opkEntries_le,
+      take_min_of_le (N := S.N_dh) mst.hyb.base.sessions hLists.sessions_le]
+    refine (hT _ _ hLists.principals_le).bind_congr _ _ fun _ hp1 =>
+      (hT _ _ hLists.spkBundles_le).bind_congr _ _ fun _ hp2 =>
+      (hT _ _ hLists.opkEntries_le).bind_congr _ _ fun _ hp3 =>
+      (hT _ _ hLists.sessions_le).bind_congr _ _ fun _ hp4 => ?_
+    rw [List.take_of_length_le, List.take_of_length_le, List.take_of_length_le]
+    · simp only [List.length_append]
+      omega
+    · simp only [List.length_append, List.length_take]
+      omega
+    · simp only [List.length_append, List.length_take]
+      omega
+  have hEcBnd : HoldsOnLeaves (fun ecPks => ecPks.length ≤ 4 * min K_on S.N_dh)
+      (allHonestEcPksAuthPrim S mst.hyb.base) := by
+    unfold allHonestEcPksAuthPrim
+    simp only [authSubHops1to3_mapMPrim_eq]
+    exact HoldsOnLeaves.bind (hT _ _ hLists.principals_le) fun _ hp1 =>
+      HoldsOnLeaves.bind (hT _ _ hLists.spkBundles_le) fun _ hp2 =>
+      HoldsOnLeaves.bind (hT _ _ hLists.opkEntries_le) fun _ hp3 =>
+      HoldsOnLeaves.bind (hT _ _ hLists.sessions_le) fun _ hp4 =>
+      HoldsOnLeaves.pure (by
+        simp only [List.length_append]
+        omega)
   unfold finalizeAuthM5HybKC finalizeAuthM5Prim
+  dsimp only [authHybridStateToVal] at hEcEval
   rw [Comp.eval, Comp.eval]
   simp only [Expr.eval, Env.get_zero, ahsBase, authHybridStateToVal]
-  rw [pure_bind, Comp.eval]
-  rw [allHonestEcPksAuthDslK_eval_m5 S K_on mst.hyb.base _
-    hLists.principals_le hLists.spkBundles_le hLists.opkEntries_le hLists.sessions_le]
-  exact (allHonestEcPksAuthPrim_length_le_min_m5 S K_on mst.hyb.base
-    hLists.principals_le hLists.spkBundles_le hLists.opkEntries_le hLists.sessions_le).bind_congr
-    _ _ hBody
+  rw [pure_bind, Comp.eval, hEcEval]
+  refine hEcBnd.bind_congr _ _ fun ecPks hEcLen => ?_
+  let env1 : Env (.list (B 32) :: authStateTy :: authHybridStateTy :: .bool :: .bool :: Γ) :=
+    .cons ecPks (.cons (authStateToVal mst.hyb.base)
+      (.cons (authHybridStateToVal mst.hyb) (.cons b' (.cons secb env))))
+  have hCond :
+      (boolOr (boolOr (boolOr (hasDuplicateBytesDsl 32 (4 * min K_on S.N_dh) (.var .zero))
+          (hasBadSigAuthDsl K_on (.var (.succ (.succ .zero)))))
+        (hasKemPkCollisionAuthDsl K_on (.var (.succ (.succ .zero)))))
+        (hasBadKemShCrRecordsDsl K_on (.var (.succ (.succ .zero))))).eval env1 =
+      (hasDuplicateBytes ecPks || hasBadSigAuth mst.hyb || hasKemPkCollisionAuth mst.hyb ||
+        hasBadKemShCrRecordsPure mst.hyb.initKemRecs mst.hyb.recvKemRecs) := by
+    simp only [boolOr_eval]
+    rw [hasDuplicateBytesDsl_eval 32 (4 * min K_on S.N_dh) (.var .zero) env1 hEcLen,
+      hasBadSigAuthDsl_eval K_on _ _ mst.hyb rfl hLists.sessions_le,
+      hasKemPkCollisionAuthDsl_eval K_on _ _ mst.hyb rfl hLists.spkBundles_le,
+      hasBadKemShCrRecordsDsl_eval K_on _ _ mst.hyb rfl hLists.initKemRecs_le hLists.recvKemRecs_le]
+    rfl
+  have hClean := notAllChallengedCleanDsl_eval K_on (.var (.succ .zero)) env1
+    mst.hyb.base rfl hLists.sessions_le
+  dsimp only [env1, authHybridStateToVal] at hCond hClean
+  cases checkAuth with
+  | false | true =>
+    simp only [finalizeAuthM5BodyKC, Bool.false_eq_true, Bool.false_and, Bool.true_and, ↓reduceIte,
+      Comp.eval, samplePrim_bool_eval, boolBeq_eval, hCond, hClean]
+    rfl
 
 theorem finalizeAuthM5ClosedKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     (secb b' : Bool) (mst : AuthM5State S) {nRo nRoot : ℕ}
@@ -2719,53 +2086,124 @@ theorem finalizeAuthM5ClosedKC_eval (checkAuth : Bool) (S : Setup) (K_on : ℕ)
       (@Env.cons _ _ (.prod authM5StateTy (.prod .bool .bool)) (authM5StateToVal mst, (b', secb)) .nil) =
     finalizeAuthM5Prim S checkAuth secb b' mst := by
   unfold finalizeAuthM5ClosedKC
-  rw [Comp.eval, Comp.eval]; dsimp only [Expr.eval, Env.get]; rw [pure_bind]
-  rw [Comp.eval, Comp.eval]; dsimp only [Expr.eval, Env.get]; rw [pure_bind]
-  rw [Comp.eval, Comp.eval]; dsimp only [Expr.eval, Env.get, m5Hyb, authM5StateToVal]; rw [pure_bind]
+  simp only [Comp.eval, Expr.eval, Env.get, authM5StateToVal, pure_bind]
   exact finalizeAuthM5HybKC_eval checkAuth S K_on secb b' mst
     (@Env.cons _ _ (.prod authM5StateTy (.prod .bool .bool)) (authM5StateToVal mst, (b', secb)) .nil) hLists
 
 /-! ## Section 6: `AuthM5ListsBounded` & `CacheStepAtMostOne` Preservation Lemmas -/
 
+private theorem mem_support_ite_pure_none {ι : Type} {spec : OracleSpec ι} {α : Type}
+    {c : Prop} [Decidable c] {m : OracleComp spec (Option α)} {a : α}
+    (h : some a ∈ support (if c then pure none else m)) : ¬ c ∧ some a ∈ support m := by
+  split_ifs at h with hc
+  · simp at h
+  · exact ⟨hc, h⟩
+
+private theorem mem_support_bind_opt_some {ι : Type} {spec : OracleSpec ι} {α β : Type}
+    {m : OracleComp spec (Option α)} {f : Option α → OracleComp spec (Option β)} {b : β}
+    (h : some b ∈ support (m >>= f)) (hNone : f none = pure none) :
+    ∃ x, some x ∈ support m ∧ some b ∈ support (f (some x)) := by
+  rcases (mem_support_bind_iff _ _ _).mp h with ⟨none | x, ho, h⟩
+  · simp [hNone] at h
+  · exact ⟨x, ho, h⟩
+
+private theorem cacheFind_step {K V : Type} [BEq K] (cache : List (K × V)) (k : K)
+    {pred : K × V → Bool} {sample : ProbComp V} {p : V × List (K × V)}
+    (hPred : ∀ kv, pred kv = (kv.1 == k))
+    (hp : p ∈ support (Option.casesOn (motive := fun _ => ProbComp (V × List (K × V))) (cache.find? pred)
+      (sample >>= fun v => pure (v, (k, v) :: cache)) (fun kv => pure (kv.2, cache)))) :
+    CacheStepAtMostOne cache p.2 := by
+  cases hF : cache.find? pred with
+  | some _ =>
+    rw [hF, support_pure, Set.mem_singleton_iff] at hp
+    exact Or.inl (congrArg Prod.snd hp)
+  | none =>
+    simp only [hF, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
+    rcases hp with ⟨v, _, rfl⟩
+    refine Or.inr ⟨k, v, Option.isNone_iff_eq_none.mpr ?_, rfl⟩
+    rwa [show (fun kv : K × V => kv.1 == k) = pred from funext fun kv => (hPred kv).symm]
+
 theorem evalHkdfRoPure_cacheStep (roCache : List (Bytes × DRKey)) (sec : Bytes)
     {p : DRKey × List (Bytes × DRKey)} (hp : p ∈ support (evalHkdfRoPure roCache sec)) :
-    CacheStepAtMostOne roCache p.2 := by
-  unfold evalHkdfRoPure at hp
-  cases hFind : roCache.find? (fun (k, _) => k == sec) with
-  | some q =>
-    rw [hFind] at hp
-    rw [support_pure, Set.mem_singleton_iff] at hp
-    subst hp; exact Or.inl rfl
-  | none =>
-    rw [hFind] at hp
-    rw [mem_support_bind_iff] at hp
-    rcases hp with ⟨dk, _, hp'⟩
-    rw [support_pure, Set.mem_singleton_iff] at hp'
-    subst hp'
-    exact Or.inr ⟨sec, dk, by simp [hFind], rfl⟩
+    CacheStepAtMostOne roCache p.2 :=
+  cacheFind_step roCache sec (fun ⟨_, _⟩ => rfl) (by
+    unfold evalHkdfRoPure at hp
+    cases hF : roCache.find? (fun (s, _) => s == sec) with
+    | none | some _ => rwa [hF] at hp)
 
 theorem evalRootKdfRoPure_cacheStep (rootRoCache : List ((Bytes × Bytes) × (Bytes × Bytes)))
     (rk dh : Bytes) {p : (Bytes × Bytes) × List ((Bytes × Bytes) × (Bytes × Bytes))}
     (hp : p ∈ support (evalRootKdfRoPure rootRoCache rk dh)) :
-    CacheStepAtMostOne rootRoCache p.2 := by
-  unfold evalRootKdfRoPure at hp
-  cases hFind : rootRoCache.find? (fun (k, _) => k == (rk, dh)) with
-  | some q =>
-    rw [hFind] at hp
-    rw [support_pure, Set.mem_singleton_iff] at hp
-    subst hp; exact Or.inl rfl
-  | none =>
-    rw [hFind] at hp
-    rw [mem_support_bind_iff] at hp
-    rcases hp with ⟨r1, _, hp1⟩
-    rw [mem_support_bind_iff] at hp1
-    rcases hp1 with ⟨c1, _, hp2⟩
-    rw [support_pure, Set.mem_singleton_iff] at hp2
-    subst hp2
-    exact Or.inr ⟨(rk, dh), (r1, c1), by
-      rw [show (fun p : (Bytes × Bytes) × (Bytes × Bytes) => p.1 == (rk, dh)) =
-          (fun (k, _) => k == (rk, dh)) from funext fun ⟨_, _⟩ => rfl, hFind]
-      rfl, rfl⟩
+    CacheStepAtMostOne rootRoCache p.2 :=
+  cacheFind_step rootRoCache (rk, dh) (fun ⟨⟨_, _⟩, _⟩ => rfl)
+    (sample := sampleBytes32 >>= fun a => sampleBytes32 >>= fun b => pure (a, b)) (by
+      unfold evalRootKdfRoPure at hp
+      cases hF : rootRoCache.find? (fun (k, _) => k == (rk, dh)) with
+      | some _ => simpa only [hF] using hp
+      | none => simpa only [hF, bind_assoc, pure_bind] using hp)
+
+/-- Combined online-step list-bound and exact RO-cache preservation lemma for `stepAuthM5OtherPrim`
+    on any non-RO query (reused by `stepAuthM5OtherPrim_online_bounded` and `AuthM5KSendSim`). -/
+theorem stepAuthM5OtherPrim_online_bounded_eq {S : Setup} (checkAuth : Bool)
+    {nOn nRo nRoot : ℕ} (q : AuthQuery S) (mst : AuthM5State S)
+    (hNotRo : ∀ sec, q ≠ .roQuery sec) (hNotRt : ∀ rk dh, q ≠ .roRootQuery rk dh)
+    (hB : AuthM5ListsBounded nOn nRo nRoot mst)
+    {p : AuthResponse × AuthM5State S}
+    (hp : p ∈ support (stepAuthM5OtherPrim checkAuth S q mst)) :
+    AuthM5ListsBounded (nOn + 1) nRo nRoot p.2 ∧
+    p.2.hyb.base.roCache = mst.hyb.base.roCache ∧
+    p.2.hyb.base.rootRoCache = mst.hyb.base.rootRoCache := by
+  let P : AuthResponse × AuthM5State S → Prop := fun p =>
+    AuthM5ListsBounded (nOn + 1) nRo nRoot p.2 ∧
+    p.2.hyb.base.roCache = mst.hyb.base.roCache ∧
+    p.2.hyb.base.rootRoCache = mst.hyb.base.rootRoCache
+  have hSame : P (.noneResp, mst) :=
+    ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), rfl, rfl⟩
+  have hIte {c : Prop} [Decidable c] {m : OracleComp PrimBaseSpec (AuthResponse × AuthM5State S)}
+      (h : p ∈ support (if c then pure (.noneResp, mst) else m)) (hm : p ∈ support m → P p) : P p := by
+    split_ifs at h
+    · exact (by simpa [support_pure] using h : p = _) ▸ hSame
+    · exact hm h
+  have hBind2 {α β : Type} {m1 : OracleComp PrimBaseSpec α} {m2 : α → OracleComp PrimBaseSpec β}
+      {f : α → β → AuthResponse × AuthM5State S}
+      (h : p ∈ support (m1 >>= fun a => m2 a >>= fun b => pure (f a b)))
+      (hf : ∀ a b, P (f a b)) : P p := by
+    simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at h
+    rcases h with ⟨a, _, b, _, rfl⟩
+    exact hf a b
+  unfold stepAuthM5OtherPrim at hp
+  dsimp only at hp
+  refine hIte hp fun hp => ?_
+  cases q with
+  | roQuery sec => exact absurd rfl (hNotRo sec)
+  | roRootQuery rk dh => exact absurd rfl (hNotRt rk dh)
+  | revealDhSecrets | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ =>
+    exact (by simpa [support_pure] using hp : p = _) ▸ hSame
+  | initPrin u =>
+    exact hIte hp fun hp => hBind2 hp fun _ _ =>
+      ⟨{ hSame.1 with principals_le := Nat.succ_le_succ hB.principals_le }, rfl, rfl⟩
+  | corruptIK u =>
+    dsimp only at hp
+    cases hF : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => exact (by simpa [hF, support_pure] using hp : p = _) ▸ hSame
+    | some _ =>
+      rcases (by simpa [hF, support_pure] using hp : p = _) with rfl
+      exact ⟨{ hSame.1 with
+        principals_le := by simpa [List.length_map] using Nat.le_succ_of_le hB.principals_le }, rfl, rfl⟩
+  | genSPK u j =>
+    refine hIte hp fun hp => ?_
+    cases hF : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => exact (by simpa [hF, support_pure] using hp : p = _) ▸ hSame
+    | some _ =>
+      simp only [hF, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
+      rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩
+      exact ⟨{ hSame.1 with spkBundles_le := Nat.succ_le_succ hB.spkBundles_le }, rfl, rfl⟩
+  | genOPK u j o =>
+    exact hIte hp fun hp => hBind2 hp fun _ _ =>
+      ⟨{ hSame.1 with opkEntries_le := Nat.succ_le_succ hB.opkEntries_le }, rfl, rfl⟩
+  | registerKey sk =>
+    exact hIte hp fun hp => hBind2 hp fun _ _ =>
+      ⟨{ hSame.1 with advKeys_le := Nat.succ_le_succ hB.advKeys_le }, rfl, rfl⟩
 
 theorem stepAuthM5OtherPrim_online_bounded {S : Setup} (checkAuth : Bool)
     {nOn nRo nRoot : ℕ} (q : AuthQuery S) (mst : AuthM5State S)
@@ -2776,62 +2214,8 @@ theorem stepAuthM5OtherPrim_online_bounded {S : Setup} (checkAuth : Bool)
     AuthM5ListsBounded (nOn + 1) nRo nRoot p.2 ∧
     CacheStepAtMostOne mst.hyb.base.roCache p.2.hyb.base.roCache ∧
     CacheStepAtMostOne mst.hyb.base.rootRoCache p.2.hyb.base.rootRoCache := by
-  unfold stepAuthM5OtherPrim at hp
-  dsimp only at hp
-  split_ifs at hp with hWon
-  · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-    exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-  · cases q with
-    | roQuery sec => exact absurd rfl (hNotRo sec)
-    | roRootQuery rk dh => exact absurd rfl (hNotRt rk dh)
-    | revealDhSecrets | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ =>
-      rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-      exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-    | initPrin u =>
-      dsimp only at hp; split_ifs at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-        exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-        rcases hp with ⟨_, _, _, _, rfl⟩
-        exact ⟨{ hB.mono (Nat.le_succ _) (le_refl _) (le_refl _) with
-          principals_le := Nat.succ_le_succ hB.principals_le }, Or.inl rfl, Or.inl rfl⟩
-    | corruptIK u =>
-      dsimp only at hp
-      cases hF : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) <;>
-        simp only [hF, support_pure, Set.mem_singleton_iff] at hp <;> subst hp
-      · exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-      · exact ⟨{ hB.mono (Nat.le_succ _) (le_refl _) (le_refl _) with
-          principals_le := by simpa [List.length_map] using Nat.le_succ_of_le hB.principals_le },
-          Or.inl rfl, Or.inl rfl⟩
-    | genSPK u j =>
-      dsimp only at hp; split_ifs at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-        exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-      · cases hF : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp only [hF, support_pure, Set.mem_singleton_iff] at hp; subst hp
-          exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-        | some up =>
-          simp only [hF, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-          rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩
-          exact ⟨{ hB.mono (Nat.le_succ _) (le_refl _) (le_refl _) with
-            spkBundles_le := Nat.succ_le_succ hB.spkBundles_le }, Or.inl rfl, Or.inl rfl⟩
-    | genOPK u j o =>
-      dsimp only at hp; split_ifs at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-        exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-        rcases hp with ⟨_, _, _, _, rfl⟩
-        exact ⟨{ hB.mono (Nat.le_succ _) (le_refl _) (le_refl _) with
-          opkEntries_le := Nat.succ_le_succ hB.opkEntries_le }, Or.inl rfl, Or.inl rfl⟩
-    | registerKey sk =>
-      dsimp only at hp; split_ifs at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-        exact ⟨hB.mono (Nat.le_succ _) (le_refl _) (le_refl _), Or.inl rfl, Or.inl rfl⟩
-      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-        rcases hp with ⟨_, _, _, _, rfl⟩
-        exact ⟨{ hB.mono (Nat.le_succ _) (le_refl _) (le_refl _) with
-          advKeys_le := Nat.succ_le_succ hB.advKeys_le }, Or.inl rfl, Or.inl rfl⟩
+  obtain ⟨hL, hRo, hRt⟩ := stepAuthM5OtherPrim_online_bounded_eq checkAuth q mst hNotRo hNotRt hB hp
+  exact ⟨hL, Or.inl hRo, Or.inl hRt⟩
 
 theorem prepareAuthM5SendPrim_cacheStep {S : Setup} (checkAuth idealFreshAead : Bool)
     (sid : SessionId S) (u : Fin S.N_id) (bu : PreKeyBundleInput) (m0 m1 : Bytes)
@@ -2841,55 +2225,36 @@ theorem prepareAuthM5SendPrim_cacheStep {S : Setup} (checkAuth idealFreshAead : 
     CacheStepAtMostOne mst.hyb.base.rootRoCache p.rootRoCache' := by
   unfold prepareAuthM5SendPrim at hp
   dsimp only at hp
-  by_cases hG1 : (checkAuth && mst.hyb.base.hasWonAuth) = true
-  · simp only [hG1, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; cases hp
-  simp only [hG1, Bool.false_eq_true, ↓reduceIte] at hp
-  by_cases hG2 : (m0.length != m1.length) = true
-  · simp only [hG2, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; cases hp
-  simp only [hG2, Bool.false_eq_true, ↓reduceIte] at hp
-  by_cases hG3 : mst.hyb.base.usedSendSessions.contains sid = true
-  · simp only [hG3, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; cases hp
-  simp only [hG3, Bool.false_eq_true, ↓reduceIte] at hp
-  cases hP : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-  | none => simp [hP] at hp
-  | some up =>
-    rw [hP] at hp; dsimp only at hp
-    rw [mem_support_bind_iff] at hp; rcases hp with ⟨peer?, _, hp⟩
-    cases peer? <;> dsimp only at hp
-    all_goals
-      split at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-      · rw [mem_support_bind_iff] at hp; rcases hp with ⟨koskOk, _, hp⟩
-        split at hp
-        · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-        · simp only [mem_support_bind_iff] at hp
-          rcases hp with ⟨ekASk, _, kemCoins, _, ephASk, _, spqrCoins, _, sigPkB, _,
-            vSpk, _, vPq, _, hp⟩
-          split at hp
-          · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-          · rw [mem_support_bind_iff] at hp; rcases hp with ⟨enc?, _, hp⟩
-            cases enc? with
-            | none => rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-            | some ssCt =>
-              simp only [mem_support_bind_iff] at hp
-              rcases hp with ⟨ekAPk, _, prov, _, spkHonIdeal, _, dh1, _, dh2, _, dh3, _, dh4?, _,
-                drPair, hdrPair, ephAPk, _, dhR, _, rkPair, hrkPair, hp⟩
-              rw [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
-              subst hp
-              dsimp only
-              constructor
-              · unfold sampleSendDrKeyPrim at hdrPair
-                split_ifs at hdrPair
-                · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hdrPair
-                  rcases hdrPair with ⟨_, _, rfl⟩; exact Or.inl rfl
-                · exact evalHkdfRoPure_cacheStep mst.hyb.base.roCache _
-                    (mem_support_simulateQ _ _ hdrPair)
-              · unfold sampleSendRkPrim at hrkPair
-                split_ifs at hrkPair
-                · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrkPair
-                  rcases hrkPair with ⟨_, _, _, _, rfl⟩; exact Or.inl rfl
-                · exact evalRootKdfRoPure_cacheStep mst.hyb.base.rootRoCache _ _
-                    (mem_support_simulateQ _ _ hrkPair)
+  obtain ⟨_, hp⟩ := mem_support_ite_pure_none (mem_support_ite_pure_none (mem_support_ite_pure_none hp).2).2
+  cases hU : mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
+  | none => simp [hU] at hp
+  | some _ =>
+    simp only [hU, mem_support_bind_iff] at hp
+    rcases hp with ⟨_, _, hp⟩
+    obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    rcases (mem_support_bind_iff _ _ _).mp hp with ⟨_, _, hp⟩
+    obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    simp only [mem_support_bind_iff] at hp
+    rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hp⟩
+    obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    obtain ⟨_, _, hp⟩ := mem_support_bind_opt_some hp rfl
+    simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
+    rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      drPair, hdrPair, _, _, _, _, rkPair, hrkPair, rfl⟩
+    constructor
+    · unfold sampleSendDrKeyPrim at hdrPair
+      split_ifs at hdrPair
+      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hdrPair
+        rcases hdrPair with ⟨_, _, rfl⟩
+        exact Or.inl rfl
+      · exact evalHkdfRoPure_cacheStep mst.hyb.base.roCache _ (mem_support_simulateQ _ _ hdrPair)
+    · unfold sampleSendRkPrim at hrkPair
+      split_ifs at hrkPair
+      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrkPair
+        rcases hrkPair with ⟨_, _, _, _, rfl⟩
+        exact Or.inl rfl
+      · exact evalRootKdfRoPure_cacheStep mst.hyb.base.rootRoCache _ _
+          (mem_support_simulateQ _ _ hrkPair)
 
 theorem finishAuthM5SendNoP_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     (sid : SessionId S) (uEntry : PrincipalEntry)
@@ -2905,26 +2270,71 @@ theorem finishAuthM5SendNoP_bounded {S : Setup} {nOn nRo nRoot : ℕ}
       (finishAuthM5SendNoP sid uEntry peerPrincipal? isFreshPeer isIdealSend bundle m0 m1
         ekASk ekAPk ss kemCt ephASk ephAPk spkHon opkHon pqspkHon drKey rk1 ck1_0
         mkSeed ck1_1 spqrSalt? pqRatchetMsg mk ad aeadCt msgPlain roCache' rootRoCache' mst).2 := by
-  unfold finishAuthM5SendNoP; dsimp only
-  have hBase := hB.mono (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _)
-  cases peerPrincipal?.isSome <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  all_goals
-    refine { hBase with
-      sessions_le := Nat.succ_le_succ hB.sessions_le
-      usedSendSessions_le := Nat.succ_le_succ hB.usedSendSessions_le
-      initKemRecs_le := Nat.succ_le_succ hB.initKemRecs_le
-      sentOPKEvents_le := ?_
-      sentNoOPKEvents_le := ?_
-      idealSessions_le := ?_
-      roCache_le := hRo'
-      rootRoCache_le := hRt' }
-    · cases peerPrincipal? <;> cases bundle.opkB? <;> dsimp only
-      all_goals first | exact Nat.le_succ_of_le hB.sentOPKEvents_le | exact Nat.succ_le_succ hB.sentOPKEvents_le
-    · cases peerPrincipal? <;> cases bundle.opkB? <;> dsimp only
-      all_goals first | exact Nat.le_succ_of_le hB.sentNoOPKEvents_le | exact Nat.succ_le_succ hB.sentNoOPKEvents_le
-    · cases isIdealSend <;> simp only [Bool.false_eq_true, ↓reduceIte, List.length_cons]
-      · exact Nat.le_succ_of_le hB.idealSessions_le
-      · exact Nat.succ_le_succ hB.idealSessions_le
+  unfold finishAuthM5SendNoP
+  dsimp only
+  rw [apply_ite Prod.snd, ite_self]
+  refine { hB.mono (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _) with
+    sessions_le := Nat.succ_le_succ hB.sessions_le
+    usedSendSessions_le := Nat.succ_le_succ hB.usedSendSessions_le
+    initKemRecs_le := Nat.succ_le_succ hB.initKemRecs_le
+    sentOPKEvents_le := by
+      rcases peerPrincipal? with none | _
+      · exact Nat.le_succ_of_le hB.sentOPKEvents_le
+      · cases bundle.opkB? with
+        | none => exact Nat.le_succ_of_le hB.sentOPKEvents_le
+        | some _ => exact Nat.succ_le_succ hB.sentOPKEvents_le
+    sentNoOPKEvents_le := by
+      rcases peerPrincipal? with none | _
+      · exact Nat.le_succ_of_le hB.sentNoOPKEvents_le
+      · cases bundle.opkB? with
+        | none => exact Nat.succ_le_succ hB.sentNoOPKEvents_le
+        | some _ => exact Nat.le_succ_of_le hB.sentNoOPKEvents_le
+    idealSessions_le := by
+      cases isIdealSend with
+      | false => exact Nat.le_succ_of_le hB.idealSessions_le
+      | true => exact Nat.succ_le_succ hB.idealSessions_le
+    roCache_le := hRo'
+    rootRoCache_le := hRt' }
+
+/-- Updates `AuthM5ListsBounded` and `CacheStepAtMostOne` bounds when persisting updated RO caches
+    `(rc', rrc')` after a step (reused by `AuthM5KBaseSim` and `AuthM5KSendSim`). -/
+theorem authM5ListsBounded_withCaches_step {S : Setup} {nOn nRo nRoot : ℕ}
+    (mst : AuthM5State S) {rc' : List (Bytes × DRKey)}
+    {rrc' : List ((Bytes × Bytes) × (Bytes × Bytes))}
+    (hB : AuthM5ListsBounded nOn nRo nRoot mst)
+    (hRoS : CacheStepAtMostOne mst.hyb.base.roCache rc')
+    (hRtS : CacheStepAtMostOne mst.hyb.base.rootRoCache rrc') :
+    AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1)
+      { mst with hyb := { mst.hyb with base := { mst.hyb.base with
+          roCache := rc'
+          rootRoCache := rrc' } } } ∧
+    CacheStepAtMostOne mst.hyb.base.roCache rc' ∧
+    CacheStepAtMostOne mst.hyb.base.rootRoCache rrc' :=
+  ⟨(hB.withCaches (Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1))
+    (Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1))).mono
+    (Nat.le_succ _) (le_refl _) (le_refl _), hRoS, hRtS⟩
+
+/-- Combined list-bound and `CacheStepAtMostOne` preservation for `finishAuthM5SendNoP` given a
+    prepared send `p` whose RO caches satisfy `CacheStepAtMostOne` (reused by `AuthM5KBaseSim` and
+    `AuthM5KSendSim`). -/
+theorem finishAuthM5SendNoP_step_bounded {S : Setup} {nOn nRo nRoot : ℕ}
+    (p : PreparedAuthM5Send S) (isIdeal : Bool) (mkSeed ck1_1 : Bytes) (spqrSalt? : Option Bytes)
+    (pqMsg : Bytes) (mk : MessageKeys) (ad aeadCt msgPlain : Bytes) (mst : AuthM5State S)
+    (hB : AuthM5ListsBounded nOn nRo nRoot mst)
+    (hRoS : CacheStepAtMostOne mst.hyb.base.roCache p.roCache')
+    (hRtS : CacheStepAtMostOne mst.hyb.base.rootRoCache p.rootRoCache') :
+    let out := finishAuthM5SendNoP p.sid p.uEntry p.peerPrincipal? p.isFreshPeer isIdeal
+      p.bundle p.m0 p.m1 p.ekASk p.ekAPk p.ss p.kemCt p.ephASk p.ephAPk
+      p.spkHon p.opkHon p.pqspkHon p.drKey p.rk1 p.ck1_0 mkSeed ck1_1 spqrSalt? pqMsg mk
+      ad aeadCt msgPlain p.roCache' p.rootRoCache' mst
+    AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) out.2 ∧
+    CacheStepAtMostOne mst.hyb.base.roCache out.2.hyb.base.roCache ∧
+    CacheStepAtMostOne mst.hyb.base.rootRoCache out.2.hyb.base.rootRoCache := by
+  refine ⟨finishAuthM5SendNoP_bounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    hB (Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1))
+    (Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1)),
+    by simpa only [finishAuthM5SendNoP, apply_ite Prod.snd, ite_self] using hRoS,
+    by simpa only [finishAuthM5SendNoP, apply_ite Prod.snd, ite_self] using hRtS⟩
 
 theorem finishNonIdealSendPrim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     (p : PreparedAuthM5Send S) (mst : AuthM5State S)
@@ -2936,21 +2346,18 @@ theorem finishNonIdealSendPrim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) r.2 ∧
     CacheStepAtMostOne mst.hyb.base.roCache r.2.hyb.base.roCache ∧
     CacheStepAtMostOne mst.hyb.base.rootRoCache r.2.hyb.base.rootRoCache := by
-  have hRo' : p.roCache'.length ≤ nRo + 1 := Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1)
-  have hRt' : p.rootRoCache'.length ≤ nRoot + 1 := Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1)
   unfold finishNonIdealSendPrim at hr
   simp only [mem_support_bind_iff] at hr
   rcases hr with ⟨mkSeed, _, ck1_1, _, sp?, _, hr⟩
   cases sp? with
   | none =>
-    rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
-    exact ⟨(hB.withCaches hRo' hRt').mono (Nat.le_succ _) (le_refl _) (le_refl _), hRoS, hRtS⟩
+    rcases (by simpa [support_pure] using hr : r = _) with rfl
+    exact authM5ListsBounded_withCaches_step mst hB hRoS hRtS
   | some sp =>
     simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
     rcases hr with ⟨mk, _, aeadCt, _, rfl⟩
-    refine ⟨finishAuthM5SendNoP_bounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hB hRo' hRt',
-      by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRoS,
-      by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRtS⟩
+    exact finishAuthM5SendNoP_step_bounded p false mkSeed ck1_1 sp.2.1 sp.2.2 mk _ aeadCt p.msgPlain
+      mst hB hRoS hRtS
 
 theorem finishUnifSendPrim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     (p : PreparedAuthM5Send S) (mst : AuthM5State S) (nb : List Bytes)
@@ -2962,28 +2369,40 @@ theorem finishUnifSendPrim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) r.2.1 ∧
     CacheStepAtMostOne mst.hyb.base.roCache r.2.1.hyb.base.roCache ∧
     CacheStepAtMostOne mst.hyb.base.rootRoCache r.2.1.hyb.base.rootRoCache := by
-  have hRo' : p.roCache'.length ≤ nRo + 1 := Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1)
-  have hRt' : p.rootRoCache'.length ≤ nRoot + 1 := Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1)
   unfold finishUnifSendPrim at hr
   dsimp only at hr
   simp only [mem_support_bind_iff] at hr
   rcases hr with ⟨ckP, _, sp?, _, hr⟩
   cases sp? with
   | none =>
-    rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
-    exact ⟨(hB.withCaches hRo' hRt').mono (Nat.le_succ _) (le_refl _) (le_refl _), hRoS, hRtS⟩
+    rcases (by simpa [support_pure] using hr : r = _) with rfl
+    exact authM5ListsBounded_withCaches_step mst hB hRoS hRtS
   | some sp =>
     split_ifs at hr
     · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
-      rcases hr with ⟨_, _, _, _, _, _, rfl⟩
-      exact ⟨finishAuthM5SendNoP_bounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hB hRo' hRt',
-        by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRoS,
-        by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRtS⟩
+      rcases hr with ⟨mk, _, ct0, _, t, _, rfl⟩
+      exact finishAuthM5SendNoP_step_bounded p p.isIdealSend ckP.1 ckP.2 sp.2.1 sp.2.2 mk _
+        (etmBody ct0 ++ t.take 8) p.msgPlain mst hB hRoS hRtS
     · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
-      rcases hr with ⟨_, _, _, _, rfl⟩
-      exact ⟨finishAuthM5SendNoP_bounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hB hRo' hRt',
-        by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRoS,
-        by unfold finishAuthM5SendNoP; cases p.peerPrincipal?.isSome <;> exact hRtS⟩
+      rcases hr with ⟨mk, _, aeadCt, _, rfl⟩
+      exact finishAuthM5SendNoP_step_bounded p p.isIdealSend ckP.1 ckP.2 sp.2.1 sp.2.2 mk _ aeadCt
+        p.msgPlain mst hB hRoS hRtS
+
+private theorem mem_support_sameEph_some {S : Setup} {α : Type} {msg : PreKeyMsg}
+    {matched? : Option (IdealAuthSession S)} {f : Bool → α} {a : α}
+    (hp : some a ∈ support (match matched? with
+      | some s => primQ (.pow8 msg.ephAPk) >>= fun p1 => primQ (.pow8 s.ephAPk) >>= fun p2 =>
+          pure (p1 == p2) >>= fun sameEph => pure (some (f sameEph))
+      | none => pure false >>= fun sameEph => pure (some (f sameEph)))) : ∃ b, a = f b := by
+  cases matched? with
+  | none =>
+    simp only [pure_bind, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
+    exact ⟨false, hp⟩
+  | some _ =>
+    simp only [mem_support_bind_iff, pure_bind, support_pure, Set.mem_singleton_iff,
+      Option.some.injEq] at hp
+    rcases hp with ⟨_, _, _, _, rfl⟩
+    exact ⟨_, rfl⟩
 
 theorem prepareAuthM5RecvOPKPrim_props {S : Setup} (checkAuth : Bool)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
@@ -2996,38 +2415,22 @@ theorem prepareAuthM5RecvOPKPrim_props {S : Setup} (checkAuth : Bool)
     p.hstDec.idealSessions = mst.hyb.idealSessions ∧
     (match p.tag with | .opk _ _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1
                       | .noOpk _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1) := by
-  unfold prepareAuthM5RecvOPKPrim at hp; dsimp only at hp
-  split_ifs at hp
-  all_goals try (rw [support_pure, Set.mem_singleton_iff] at hp; cases hp)
-  rw [mem_support_bind_iff] at hp; rcases hp with ⟨koskOk, _, hp⟩
-  split_ifs at hp
-  · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-  · cases hP : mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) <;>
-    cases hS : mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) <;>
-    cases hO : mst.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) <;>
-    simp only [hP, hS, hO] at hp
-    all_goals try (rw [support_pure, Set.mem_singleton_iff] at hp; cases hp)
-    split_ifs at hp
-    · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-    · simp only [mem_support_bind_iff] at hp
-      rcases hp with ⟨canon, _, canonEph, _, hp⟩
-      split_ifs at hp
-      · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-      · rw [mem_support_bind_iff] at hp; rcases hp with ⟨ss?, _, hp⟩
-        cases ss? with
-        | none => rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-        | some ss =>
-          simp only [mem_support_bind_iff] at hp
-          rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, matched?, _, hp⟩
-          cases matched? with
-          | none =>
-            simp only [pure_bind, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
-            subst hp
-            exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
-          | some _ =>
-            simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
-            rcases hp with ⟨_, _, _, _, _, _, rfl⟩
-            exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
+  unfold prepareAuthM5RecvOPKPrim at hp
+  dsimp only at hp
+  obtain ⟨_, hp⟩ := mem_support_ite_pure_none (mem_support_ite_pure_none (mem_support_ite_pure_none hp).2).2
+  rcases (mem_support_bind_iff _ _ _).mp hp with ⟨_, _, hp⟩
+  obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+  split at hp
+  · obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    simp only [mem_support_bind_iff] at hp
+    rcases hp with ⟨_, _, _, _, hp⟩
+    obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    obtain ⟨_, _, hp⟩ := mem_support_bind_opt_some hp rfl
+    simp only [mem_support_bind_iff] at hp
+    rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hp⟩
+    obtain ⟨_, rfl⟩ := mem_support_sameEph_some hp
+    exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
+  · simp at hp
 
 theorem prepareAuthM5RecvNoOPKPrim_props {S : Setup} (checkAuth : Bool)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
@@ -3040,64 +2443,45 @@ theorem prepareAuthM5RecvNoOPKPrim_props {S : Setup} (checkAuth : Bool)
     p.hstDec.idealSessions = mst.hyb.idealSessions ∧
     (match p.tag with | .opk _ _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1
                       | .noOpk _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1) := by
-  unfold prepareAuthM5RecvNoOPKPrim at hp; dsimp only at hp
-  split_ifs at hp
-  all_goals try (rw [support_pure, Set.mem_singleton_iff] at hp; cases hp)
-  rw [mem_support_bind_iff] at hp; rcases hp with ⟨koskOk, _, hp⟩
-  split_ifs at hp
-  · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-  · cases hP : mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) <;>
-    cases hS : mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) <;>
-    simp only [hP, hS] at hp
-    all_goals try (rw [support_pure, Set.mem_singleton_iff] at hp; cases hp)
+  unfold prepareAuthM5RecvNoOPKPrim at hp
+  dsimp only at hp
+  obtain ⟨_, hp⟩ := mem_support_ite_pure_none (mem_support_ite_pure_none (mem_support_ite_pure_none hp).2).2
+  rcases (mem_support_bind_iff _ _ _).mp hp with ⟨_, _, hp⟩
+  obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+  split at hp
+  · simp only [mem_support_bind_iff] at hp
+    rcases hp with ⟨_, _, _, _, hp⟩
+    obtain ⟨_, hp⟩ := mem_support_ite_pure_none hp
+    obtain ⟨_, _, hp⟩ := mem_support_bind_opt_some hp rfl
     simp only [mem_support_bind_iff] at hp
-    rcases hp with ⟨canon, _, canonEph, _, hp⟩
-    split_ifs at hp
-    · rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-    · rw [mem_support_bind_iff] at hp; rcases hp with ⟨ss?, _, hp⟩
-      cases ss? with
-      | none => rw [support_pure, Set.mem_singleton_iff] at hp; cases hp
-      | some ss =>
-        simp only [mem_support_bind_iff] at hp
-        rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, matched?, _, hp⟩
-        cases matched? with
-        | none =>
-          simp only [pure_bind, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
-          subst hp
-          exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
-        | some _ =>
-          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hp
-          rcases hp with ⟨_, _, _, _, _, _, rfl⟩
-          exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
+    rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hp⟩
+    obtain ⟨_, rfl⟩ := mem_support_sameEph_some hp
+    exact ⟨rfl, rfl, by simp, rfl, rfl, checkAndMarkKyberUsed_length_le _ _ _ _ _ (le_refl _)⟩
+  · simp at hp
 
 theorem evalIdealRootCache_length_le {S : Setup} {n : ℕ}
     (irc : List ((SessionId S × Bytes) × (Bytes × Bytes))) (sid : SessionId S) (dh : Bytes)
     (hLen : irc.length ≤ n) {p : (Bytes × Bytes) × List ((SessionId S × Bytes) × (Bytes × Bytes))}
     (hp : p ∈ support (evalIdealRootCache irc sid dh)) :
-    p.2.length ≤ n + 1 := by
-  unfold evalIdealRootCache at hp
-  cases hF : irc.find? (fun (k, _) => k == (sid, dh)) with
-  | some q =>
-    rw [hF, support_pure, Set.mem_singleton_iff] at hp; subst hp; dsimp only; omega
-  | none =>
-    rw [hF] at hp
-    simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-    rcases hp with ⟨_, _, _, _, rfl⟩; simp; omega
+    p.2.length ≤ n + 1 :=
+  Nat.le_trans (cacheFind_step irc (sid, dh) (fun ⟨⟨_, _⟩, _⟩ => rfl)
+    (sample := sampleBytes32 >>= fun a => sampleBytes32 >>= fun b => pure (a, b)) (by
+      unfold evalIdealRootCache at hp
+      cases hF : irc.find? (fun (k, _) => k == (sid, dh)) with
+      | some _ => simpa only [hF] using hp
+      | none => simpa only [hF, bind_assoc, pure_bind] using hp)).length_le
+    (Nat.add_le_add_right hLen 1)
 
 theorem evalMkSaltCache_length_le {S : Setup} {n : ℕ}
     (mkc : List ((SessionId S × List.Vector UInt8 32) × MessageKeys))
     (sid : SessionId S) (salt : List.Vector UInt8 32) (hLen : mkc.length ≤ n)
     {p : MessageKeys × List ((SessionId S × List.Vector UInt8 32) × MessageKeys)}
     (hp : p ∈ support (evalMkSaltCache mkc sid salt)) :
-    p.2.length ≤ n + 1 := by
-  unfold evalMkSaltCache at hp
-  cases hF : mkc.find? (fun (k, _) => k == (sid, salt)) with
-  | some q =>
-    rw [hF, support_pure, Set.mem_singleton_iff] at hp; subst hp; dsimp only; omega
-  | none =>
-    rw [hF] at hp
-    simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hp
-    rcases hp with ⟨_, _, rfl⟩; simp; omega
+    p.2.length ≤ n + 1 :=
+  Nat.le_trans (cacheFind_step mkc (sid, salt) (fun ⟨⟨_, _⟩, _⟩ => rfl) (by
+    unfold evalMkSaltCache at hp
+    cases hF : mkc.find? (fun (k, _) => k == (sid, salt)) with
+    | none | some _ => rwa [hF] at hp)).length_le (Nat.add_le_add_right hLen 1)
 
 theorem evalAuthM5RecvScheduleG3_7Prim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     (mst : AuthM5State S) (p : PreparedAuthM5Recv S)
@@ -3107,56 +2491,79 @@ theorem evalAuthM5RecvScheduleG3_7Prim_bounded {S : Setup} {nOn nRo nRoot : ℕ}
     CacheStepAtMostOne mst.hyb.base.roCache r.2.1 ∧
     CacheStepAtMostOne mst.hyb.base.rootRoCache r.2.2.1 ∧
     r.2.2.2.1.length ≤ nOn + 1 ∧ r.2.2.2.2.length ≤ nOn + 1 := by
-  have hTail : ∀ drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt rc' rrc' irc' mkc'
-      {res : AuthM5RecvScheduleRes S},
-      res ∈ support (finishRecvScheduleG3_7TailPrim drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt
-        rc' rrc' irc' mkc') →
-      res.2 = (rc', rrc', irc', mkc') := by
-    intro drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt rc' rrc' irc' mkc' res hres
+  have hTail {drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt rc' rrc' irc' mkc'}
+      {res : AuthM5RecvScheduleRes S}
+      (hres : res ∈ support (finishRecvScheduleG3_7TailPrim drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt
+        rc' rrc' irc' mkc')) : res.2 = (rc', rrc', irc', mkc') := by
     unfold finishRecvScheduleG3_7TailPrim at hres
-    rw [mem_support_bind_iff] at hres; rcases hres with ⟨sp?, _, hres⟩
+    rcases (mem_support_bind_iff _ _ _).mp hres with ⟨sp?, _, hres⟩
     cases sp? with
-    | none => rw [support_pure, Set.mem_singleton_iff] at hres; subst hres; rfl
-    | some sp =>
-      simp only [mem_support_bind_iff] at hres; rcases hres with ⟨_, _, pt?, _, hres⟩
-      cases pt? <;> (rw [support_pure, Set.mem_singleton_iff] at hres; subst hres; rfl)
-  unfold evalAuthM5RecvScheduleG3_7Prim at hr; dsimp only at hr
+    | none => exact congrArg Prod.snd (by simpa [support_pure] using hres : _ = _)
+    | some _ =>
+      simp only [mem_support_bind_iff] at hres
+      rcases hres with ⟨_, _, pt?, _, hres⟩
+      cases pt? with
+      | none | some _ => exact congrArg Prod.snd (by simpa [support_pure] using hres : _ = _)
+  unfold evalAuthM5RecvScheduleG3_7Prim at hr
   cases hM : p.matchedSess? with
   | some s =>
-    rw [hM] at hr; dsimp only at hr
+    simp only [hM] at hr
     split_ifs at hr
-    · have h2 := hTail _ _ _ _ _ _ _ _ _ _ _ hr
-      rw [h2]; exact ⟨Or.inl rfl, Or.inl rfl, Nat.le_succ_of_le hB.irc_le, Nat.le_succ_of_le hB.mkc_le⟩
+    · rw [hTail hr]
+      exact ⟨Or.inl rfl, Or.inl rfl, Nat.le_succ_of_le hB.irc_le, Nat.le_succ_of_le hB.mkc_le⟩
     · simp only [mem_support_bind_iff] at hr
       rcases hr with ⟨rIrc, hrIrc, _, _, _, _, hres⟩
-      have h2 := hTail _ _ _ _ _ _ _ _ _ _ _ hres
-      rw [h2]
-      refine ⟨Or.inl rfl, Or.inl rfl, ?_, Nat.le_succ_of_le hB.mkc_le⟩
-      exact evalIdealRootCache_length_le _ _ _ hB.irc_le (mem_support_simulateQ _ _ hrIrc)
+      rw [hTail hres]
+      exact ⟨Or.inl rfl, Or.inl rfl,
+        evalIdealRootCache_length_le _ _ _ hB.irc_le (mem_support_simulateQ _ _ hrIrc),
+        Nat.le_succ_of_le hB.mkc_le⟩
   | none =>
-    rw [hM] at hr; dsimp only at hr
-    simp only [mem_support_bind_iff] at hr
+    simp only [hM, mem_support_bind_iff] at hr
     rcases hr with ⟨rDr, hrDr, rRk, hrRk, _, _, _, _, hres⟩
-    have h2 := hTail _ _ _ _ _ _ _ _ _ _ _ hres
-    rw [h2]
+    rw [hTail hres]
     exact ⟨evalHkdfRoPure_cacheStep _ _ (mem_support_simulateQ _ _ hrDr),
       evalRootKdfRoPure_cacheStep _ _ _ (mem_support_simulateQ _ _ hrRk),
       Nat.le_succ_of_le hB.irc_le, Nat.le_succ_of_le hB.mkc_le⟩
 
-private theorem consumeFirstMPrim_length_le {α : Type} (p : α → OracleComp PrimBaseSpec Bool)
-    (upd : α → α) : ∀ (xs : List α) {r : Bool × List α},
-    r ∈ support (consumeFirstMPrim p upd xs) → r.2.length = xs.length
-  | [], r, hr => by simp [consumeFirstMPrim] at hr; subst hr; rfl
-  | x :: xs, r, hr => by
-    unfold consumeFirstMPrim at hr
-    rw [mem_support_bind_iff] at hr; rcases hr with ⟨b, _, hr⟩
-    cases b with
-    | true => simp at hr; subst hr; rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte] at hr
-      rw [mem_support_bind_iff] at hr; rcases hr with ⟨q, hq, hr⟩
-      rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
-      simp [consumeFirstMPrim_length_le p upd xs hq]
+private theorem mem_support_finishRecv_branch {α β : Type}
+    {f : OracleComp PrimBaseSpec (Option (ℕ × PrincipalEntry))}
+    {evList : List α} {n N : ℕ} {matchP : α → OracleComp PrimBaseSpec Bool} {upd : α → α}
+    {mVal : Bool × List α → β} {uVal cVal out : β} {P : β → Prop}
+    (hS : out ∈ support (f >>= fun sender? => match sender? with
+      | some (_, sE) =>
+          if !sE.corrupted then consumeFirstMPrim matchP upd (evList.take N) >>= fun mp => pure (mVal mp)
+          else pure cVal
+      | none => pure uVal))
+    (hLen : evList.length ≤ n) (hU : P uVal) (hC : P cVal)
+    (hM : ∀ mp : Bool × List α, mp.2.length ≤ n → P (mVal mp)) :
+    P out := by
+  have hLenPrim : ∀ (xs : List α) {r : Bool × List α},
+      r ∈ support (consumeFirstMPrim matchP upd xs) → r.2.length = xs.length := by
+    intro xs
+    induction xs with
+    | nil =>
+      intro r hr
+      exact congrArg (List.length ∘ Prod.snd) (by simpa [consumeFirstMPrim] using hr : r = (false, []))
+    | cons x xs ih =>
+      intro r hr
+      simp only [consumeFirstMPrim, mem_support_bind_iff] at hr
+      rcases hr with ⟨false | true, _, hr⟩
+      · simp only [Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff, support_pure,
+          Set.mem_singleton_iff] at hr
+        rcases hr with ⟨_, hq, rfl⟩
+        simp [ih hq]
+      · exact congrArg (List.length ∘ Prod.snd) (by simpa using hr : r = (true, upd x :: xs))
+  rw [mem_support_bind_iff] at hS
+  rcases hS with ⟨none | ⟨_, sE⟩, _, hS⟩
+  · exact (by simpa [support_pure] using hS : out = _) ▸ hU
+  · dsimp only at hS
+    split_ifs at hS
+    · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hS
+      rcases hS with ⟨mp, hmp, rfl⟩
+      exact hM mp (Nat.le_trans (by
+        rw [hLenPrim _ hmp, List.length_take]
+        exact Nat.min_le_right _ _) hLen)
+    · exact (by simpa [support_pure] using hS : out = _) ▸ hC
 
 theorem authM5RecvTag_finishPrim_bounded {S : Setup} (checkAuth : Bool) {nOn nRo nRoot : ℕ}
     (mst : AuthM5State S) (tag : AuthM5RecvTag S)
@@ -3179,100 +2586,106 @@ theorem authM5RecvTag_finishPrim_bounded {S : Setup} (checkAuth : Bool) {nOn nRo
     AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) out.2 ∧
     CacheStepAtMostOne mst.hyb.base.roCache out.2.hyb.base.roCache ∧
     CacheStepAtMostOne mst.hyb.base.rootRoCache out.2.hyb.base.rootRoCache := by
-  have hRo' : rc'.length ≤ nRo + 1 := Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1)
-  have hRt' : rrc'.length ≤ nRoot + 1 := Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1)
   have hBaseM := hB.mono (Nat.le_succ _) (Nat.le_succ _) (Nat.le_succ _)
-  have hMk (hstDec : AuthHybridState S)
-      (hBd : hstDec.base = mst.hyb.base)
-      (hRR : hstDec.recvKemRecs.length ≤ nOn + 1) (hIR : hstDec.initKemRecs.length ≤ nOn + 1)
-      (hId : hstDec.idealSessions.length ≤ nOn + 1)
-      (won : Bool) (opks : List ((ℕ × ℕ × ℕ) × OpkEntry))
-      (uO uN : List (ℕ × ℕ × ℕ)) (seen : List (ℕ × UInt32 × UInt32 × Bytes))
-      (sO : List SentOPKEvent) (sN : List SentNoOPKEvent)
-      (rO : List RecvdOPKEvent) (rN : List RecvdNoOPKEvent)
-      (hO : opks.length ≤ nOn + 1) (hUO : uO.length ≤ nOn + 1) (hUN : uN.length ≤ nOn + 1)
-      (hUK : seen.length ≤ nOn + 1) (hSO : sO.length ≤ nOn + 1) (hSN : sN.length ≤ nOn + 1) :
-      AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1)
-        { hyb := { hstDec with base := { hstDec.base with
-            hasWonAuth := won, opkEntries := opks, usedRecvOPK := uO, usedRecvNoOPK := uN,
-            seenKyberBaseKeys := seen, sentOPKEvents := sO, sentNoOPKEvents := sN,
-            recvdOPKEvents := rO, recvdNoOPKEvents := rN, roCache := rc', rootRoCache := rrc' } },
-          idealRootCache := irc', mkSaltCache := mkc' } ∧
-      CacheStepAtMostOne mst.hyb.base.roCache rc' ∧
-      CacheStepAtMostOne mst.hyb.base.rootRoCache rrc' :=
-    ⟨⟨hBd ▸ hBaseM.principals_le, hBd ▸ hBaseM.spkBundles_le, hO, hBd ▸ hBaseM.sessions_le,
-      hBd ▸ hBaseM.usedSendSessions_le, hUO, hUN, hUK, hBd ▸ hBaseM.advKeys_le, hIR, hRR,
-      hSO, hSN, hId, hIrc', hMkc', hRo', hRt'⟩, hRoS, hRtS⟩
-  cases tag with
-  | opk k j o kE bE oE ut msg hstDec =>
-    dsimp only [AuthM5RecvTag.hstDec] at hBase hRecvR hInitR hIdeal hUt
-    unfold AuthM5RecvTag.finishPrim at hout; dsimp only at hout
-    have hOpkM : (hstDec.base.opkEntries.map (fun (idx, e) =>
-        if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))).length ≤ nOn + 1 := by
-      simpa [List.length_map, hBase] using hBaseM.opkEntries_le
-    have hUO' : ((k.val, j.val, o.val) :: hstDec.base.usedRecvOPK).length ≤ nOn + 1 := by
-      simpa [hBase] using Nat.succ_le_succ hB.usedRecvOPK_le
-    cases res? with
-    | none =>
-      rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-      exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-        (hBase ▸ hBaseM.opkEntries_le) (hBase ▸ hBaseM.usedRecvOPK_le) (hBase ▸ hBaseM.usedRecvNoOPK_le)
-        (hBase ▸ hBaseM.usedKyberTriples_le) (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
-    | some tup =>
-      rcases tup with ⟨drKey, rk1, ck1_1, pt⟩
-      rw [mem_support_bind_iff] at hout; rcases hout with ⟨sender?, _, hout⟩
-      cases sender? with
-      | none =>
-        rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-        exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-          hOpkM hUO' (hBase ▸ hBaseM.usedRecvNoOPK_le) hUt
-          (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
-      | some sp =>
-        rcases sp with ⟨_, sE⟩; dsimp only at hout; split_ifs at hout
-        · rw [mem_support_bind_iff] at hout; rcases hout with ⟨mp, hmp, hout⟩
-          rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-          have hLenS : mp.2.length ≤ nOn + 1 := by
-            rw [consumeFirstMPrim_length_le _ _ _ hmp, List.length_take, hBase]
-            exact Nat.le_trans (Nat.min_le_right _ _) hBaseM.sentOPKEvents_le
-          exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-            hOpkM hUO' (hBase ▸ hBaseM.usedRecvNoOPK_le) hUt hLenS (hBase ▸ hBaseM.sentNoOPKEvents_le)
-        · rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-          exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-            hOpkM hUO' (hBase ▸ hBaseM.usedRecvNoOPK_le) hUt
-            (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
-  | noOpk k j l kE bE ut msg hstDec =>
-    dsimp only [AuthM5RecvTag.hstDec] at hBase hRecvR hInitR hIdeal hUt
-    unfold AuthM5RecvTag.finishPrim at hout; dsimp only at hout
-    have hUN' : ((k.val, j.val, l.val) :: hstDec.base.usedRecvNoOPK).length ≤ nOn + 1 := by
-      simpa [hBase] using Nat.succ_le_succ hB.usedRecvNoOPK_le
-    cases res? with
-    | none =>
-      rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-      exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-        (hBase ▸ hBaseM.opkEntries_le) (hBase ▸ hBaseM.usedRecvOPK_le) (hBase ▸ hBaseM.usedRecvNoOPK_le)
-        (hBase ▸ hBaseM.usedKyberTriples_le) (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
-    | some tup =>
-      rcases tup with ⟨drKey, rk1, ck1_1, pt⟩
-      rw [mem_support_bind_iff] at hout; rcases hout with ⟨sender?, _, hout⟩
-      cases sender? with
-      | none =>
-        rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-        exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-          (hBase ▸ hBaseM.opkEntries_le) (hBase ▸ hBaseM.usedRecvOPK_le) hUN' hUt
-          (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
-      | some sp =>
-        rcases sp with ⟨_, sE⟩; dsimp only at hout; split_ifs at hout
-        · rw [mem_support_bind_iff] at hout; rcases hout with ⟨mp, hmp, hout⟩
-          rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-          have hLenS : mp.2.length ≤ nOn + 1 := by
-            rw [consumeFirstMPrim_length_le _ _ _ hmp, List.length_take, hBase]
-            exact Nat.le_trans (Nat.min_le_right _ _) hBaseM.sentNoOPKEvents_le
-          exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-            (hBase ▸ hBaseM.opkEntries_le) (hBase ▸ hBaseM.usedRecvOPK_le) hUN' hUt
-            (hBase ▸ hBaseM.sentOPKEvents_le) hLenS
-        · rw [support_pure, Set.mem_singleton_iff] at hout; subst hout
-          exact hMk hstDec hBase hRecvR hInitR hIdeal _ _ _ _ _ _ _ _ _
-            (hBase ▸ hBaseM.opkEntries_le) (hBase ▸ hBaseM.usedRecvOPK_le) hUN' hUt
-            (hBase ▸ hBaseM.sentOPKEvents_le) (hBase ▸ hBaseM.sentNoOPKEvents_le)
+  let Goal : AuthResponse × AuthM5State S → Prop := fun out =>
+    AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) out.2 ∧
+    CacheStepAtMostOne mst.hyb.base.roCache out.2.hyb.base.roCache ∧
+    CacheStepAtMostOne mst.hyb.base.rootRoCache out.2.hyb.base.rootRoCache
+  have hMk {initR recvR ideals resp hasWon opkE usedO usedN ut' sentO sentN recvdO recvdN}
+      (hRR : recvR.length ≤ nOn + 1) (hIR : initR.length ≤ nOn + 1) (hId : ideals.length ≤ nOn + 1)
+      (hO : opkE.length ≤ nOn + 1) (hUO : usedO.length ≤ nOn + 1) (hUN : usedN.length ≤ nOn + 1)
+      (hUK : ut'.length ≤ nOn + 1) (hSO : sentO.length ≤ nOn + 1) (hSN : sentN.length ≤ nOn + 1) :
+      Goal (resp, ⟨⟨{ mst.hyb.base with
+        hasWonAuth := hasWon
+        opkEntries := opkE
+        usedRecvOPK := usedO
+        usedRecvNoOPK := usedN
+        seenKyberBaseKeys := ut'
+        sentOPKEvents := sentO
+        sentNoOPKEvents := sentN
+        recvdOPKEvents := recvdO
+        recvdNoOPKEvents := recvdN
+        roCache := rc'
+        rootRoCache := rrc' }, initR, recvR, ideals⟩, irc', mkc'⟩) :=
+    ⟨⟨hBaseM.principals_le, hBaseM.spkBundles_le, hO, hBaseM.sessions_le, hBaseM.usedSendSessions_le,
+      hUO, hUN, hUK, hBaseM.advKeys_le, hIR, hRR, hSO, hSN, hId, hIrc', hMkc',
+      Nat.le_trans hRoS.length_le (Nat.add_le_add_right hB.roCache_le 1),
+      Nat.le_trans hRtS.length_le (Nat.add_le_add_right hB.rootRoCache_le 1)⟩, hRoS, hRtS⟩
+  cases res? with
+  | none =>
+    cases tag with
+    | opk _ _ _ _ _ _ _ _ hstDec | noOpk _ _ _ _ _ _ _ hstDec =>
+      rcases hstDec with ⟨base, initR, recvR, ideals⟩
+      dsimp only [AuthM5RecvTag.hstDec] at hBase hRecvR hInitR hIdeal
+      subst hBase
+      unfold AuthM5RecvTag.finishPrim at hout
+      exact (by simpa [support_pure] using hout : out = _) ▸
+        hMk hRecvR hInitR hIdeal hBaseM.opkEntries_le hBaseM.usedRecvOPK_le
+          hBaseM.usedRecvNoOPK_le hBaseM.usedKyberTriples_le hBaseM.sentOPKEvents_le
+          hBaseM.sentNoOPKEvents_le
+  | some _ =>
+    cases tag with
+    | opk k j o _ _ _ ut _ hstDec =>
+      rcases hstDec with ⟨base, initR, recvR, ideals⟩
+      dsimp only [AuthM5RecvTag.hstDec] at hBase hRecvR hInitR hIdeal hUt
+      subst hBase
+      unfold AuthM5RecvTag.finishPrim at hout
+      have hO : (mst.hyb.base.opkEntries.map (fun (idx, e) =>
+          if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true })
+          else (idx, e))).length ≤ nOn + 1 := by
+        simpa [List.length_map] using hBaseM.opkEntries_le
+      let hM {resp hasWon sentO recvdO} (hSO : sentO.length ≤ nOn + 1) :=
+        hMk (resp := resp) (hasWon := hasWon) (usedO := (k.val, j.val, o.val) :: mst.hyb.base.usedRecvOPK)
+          (sentO := sentO) (recvdO := recvdO) (recvdN := mst.hyb.base.recvdNoOPKEvents)
+          hRecvR hInitR hIdeal hO (Nat.succ_le_succ hB.usedRecvOPK_le)
+          hBaseM.usedRecvNoOPK_le hUt hSO hBaseM.sentNoOPKEvents_le
+      exact mem_support_finishRecv_branch (P := Goal) hout hBaseM.sentOPKEvents_le
+        (hM hBaseM.sentOPKEvents_le) (hM hBaseM.sentOPKEvents_le) fun _ hSO => hM hSO
+    | noOpk k j l _ _ ut _ hstDec =>
+      rcases hstDec with ⟨base, initR, recvR, ideals⟩
+      dsimp only [AuthM5RecvTag.hstDec] at hBase hRecvR hInitR hIdeal hUt
+      subst hBase
+      unfold AuthM5RecvTag.finishPrim at hout
+      let hM {resp hasWon sentN recvdN} (hSN : sentN.length ≤ nOn + 1) :=
+        hMk (resp := resp) (hasWon := hasWon) (usedN := (k.val, j.val, l.val) :: mst.hyb.base.usedRecvNoOPK)
+          (sentN := sentN) (recvdO := mst.hyb.base.recvdOPKEvents) (recvdN := recvdN)
+          hRecvR hInitR hIdeal hBaseM.opkEntries_le hBaseM.usedRecvOPK_le
+          (Nat.succ_le_succ hB.usedRecvNoOPK_le) hUt hBaseM.sentOPKEvents_le hSN
+      exact mem_support_finishRecv_branch (P := Goal) hout hBaseM.sentNoOPKEvents_le
+        (hM hBaseM.sentNoOPKEvents_le) (hM hBaseM.sentNoOPKEvents_le) fun _ hSN => hM hSN
+
+/-- Combines prepared-receive properties (`prepareAuthM5RecvOPKPrim_props` /
+    `prepareAuthM5RecvNoOPKPrim_props`), schedule cache bounds, and `AuthM5RecvTag.finishPrim`
+    boundedness into a single receive-step preservation lemma (reused by `AuthM5KSendSim`). -/
+theorem authM5Recv_finish_bounded_of_prep {S : Setup} (checkAuth : Bool) {nOn nRo nRoot : ℕ}
+    (mst : AuthM5State S) (p : PreparedAuthM5Recv S) (sr : AuthM5RecvScheduleRes S)
+    (hB : AuthM5ListsBounded nOn nRo nRoot mst)
+    (hPrep : p.hstDec.base = mst.hyb.base ∧
+      p.tag.hstDec = p.hstDec ∧
+      p.hstDec.recvKemRecs.length = mst.hyb.recvKemRecs.length + 1 ∧
+      p.hstDec.initKemRecs = mst.hyb.initKemRecs ∧
+      p.hstDec.idealSessions = mst.hyb.idealSessions ∧
+      (match p.tag with
+       | .opk _ _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1
+       | .noOpk _ _ _ _ _ ut _ _ => ut.length ≤ mst.hyb.base.seenKyberBaseKeys.length + 1))
+    (hSched : CacheStepAtMostOne mst.hyb.base.roCache sr.2.1 ∧
+      CacheStepAtMostOne mst.hyb.base.rootRoCache sr.2.2.1 ∧
+      sr.2.2.2.1.length ≤ nOn + 1 ∧ sr.2.2.2.2.length ≤ nOn + 1)
+    {out : AuthResponse × AuthM5State S}
+    (hout : out ∈ support (p.tag.finishPrim checkAuth sr)) :
+    AuthM5ListsBounded (nOn + 1) (nRo + 1) (nRoot + 1) out.2 ∧
+    CacheStepAtMostOne mst.hyb.base.roCache out.2.hyb.base.roCache ∧
+    CacheStepAtMostOne mst.hyb.base.rootRoCache out.2.hyb.base.rootRoCache := by
+  obtain ⟨hBase, hTagHst, hRecvR, hInitR, hIdeal, hUt⟩ := hPrep
+  obtain ⟨hRoS, hRtS, hIrc', hMkc'⟩ := hSched
+  rcases sr with ⟨res?, rc', rrc', irc', mkc'⟩
+  cases hTag : p.tag with
+  | opk _ _ _ _ _ _ _ _ _ | noOpk _ _ _ _ _ _ _ _ =>
+    rw [hTag] at hTagHst hUt hout
+    exact authM5RecvTag_finishPrim_bounded checkAuth mst _ res? rc' rrc' irc' mkc' hB
+      (hTagHst ▸ hBase) (hTagHst.symm ▸ hRecvR.symm ▸ Nat.succ_le_succ hB.recvKemRecs_le)
+      (hTagHst.symm ▸ hInitR.symm ▸ Nat.le_succ_of_le hB.initKemRecs_le)
+      (hTagHst.symm ▸ hIdeal.symm ▸ Nat.le_succ_of_le hB.idealSessions_le)
+      (Nat.le_trans hUt (Nat.succ_le_succ hB.usedKyberTriples_le)) hRoS hRtS hIrc' hMkc' hout
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseSim

@@ -16,7 +16,7 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuthLeafOK  -- proof
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.KindHandle  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.KindFuelSim  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared 2-Kind `Auth` Query-Bound & Handle-Loop Coupling (`PqCanonAuthChalLeaf`)
@@ -86,7 +86,7 @@ theorem isQueryBoundP_or_add {ι α : Type} {spec : OracleSpec ι} {R P Q : ι �
       IsQueryBoundP oa P m → IsQueryBoundP oa Q n → IsQueryBoundP oa R (m + n) := by
   intro oa
   induction oa using OracleComp.inductionOn with
-  | pure _ => intros; trivial
+  | pure _ => intros; exact isQueryBoundP_pure _ _ _
   | query_bind q mx ih =>
     intro m n hm hn
     rw [isQueryBoundP_query_bind_iff] at hm hn ⊢

@@ -73,7 +73,7 @@ theorem SafePost.ofGuarded {P : α → Prop} {oa : OracleComp spec α}
 theorem SafePost.to_isQueryBoundP [DecidablePred Q] {P : α → Prop} {oa : OracleComp spec α}
     (h : SafePost Q P oa) : IsQueryBoundP oa Q 0 := by
   induction h with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure Q _ 0
   | @query_bind t mx hQt _ ih =>
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl hQt, fun u => by simpa [hQt] using ih u⟩

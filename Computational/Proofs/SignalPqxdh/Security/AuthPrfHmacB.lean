@@ -38,7 +38,7 @@ open RoKem
 /-- The `PrfHmac` oracle of `prfHmacExp` for challenge bit `b` and key `k`. -/
 @[expose] def prfEvalImpl (P : Primitives) (b : Bool) (k : Bytes) :
     QueryImpl prfHmacSpec (StateT (List (Bytes × Bytes)) ProbComp) :=
-  fun (.eval msg) => do
+  QueryImpl.mk fun (.eval msg) => do
     if b then
       return hmacSha256Ref P k msg
     else

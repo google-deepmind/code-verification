@@ -262,24 +262,24 @@ local notation "GameM" =>
   StateT (State SenderState ReceiverState AssocData Message Ciphertext) ProbComp
 
 def transmitImpl : QueryImpl ((AssocData × Message) →ₒ Option Ciphertext) GameM :=
-  fun q => modifyGet (transmit fs · q.1 q.2)
+  QueryImpl.mk fun q => modifyGet (transmit fs · q.1 q.2)
 
 def challengeImpl : QueryImpl ((AssocData × Message × Message) →ₒ Option Ciphertext) GameM :=
-  fun q => modifyGet (challenge fs · q.1 q.2.1 q.2.2)
+  QueryImpl.mk fun q => modifyGet (challenge fs · q.1 q.2.1 q.2.2)
 
 def corruptSenderImpl : QueryImpl (Unit →ₒ Option SenderState) GameM :=
-  fun _ => modifyGet corruptSender
+  QueryImpl.mk fun _ => modifyGet corruptSender
 
 def corruptReceiverImpl : QueryImpl (Unit →ₒ Option (SenderState × ReceiverState)) GameM :=
-  fun _ => modifyGet corruptReceiver
+  QueryImpl.mk fun _ => modifyGet corruptReceiver
 
 def deliverImpl :
     QueryImpl ((AssocData × Ciphertext) →ₒ Option (ReceiveResult Message)) GameM :=
-  fun q => modifyGet (deliver fs · q.1 q.2)
+  QueryImpl.mk fun q => modifyGet (deliver fs · q.1 q.2)
 
 def injectImpl :
     QueryImpl ((AssocData × Ciphertext) →ₒ Option (ReceiveResult Message)) GameM :=
-  fun q => modifyGet (inject fs · q.1 q.2)
+  QueryImpl.mk fun q => modifyGet (inject fs · q.1 q.2)
 
 /-- Combined `QueryImpl` for all ACD19 Fig. 5 oracles. -/
 def oracleImpl : QueryImpl (spec SenderState ReceiverState AssocData Message Ciphertext) GameM :=

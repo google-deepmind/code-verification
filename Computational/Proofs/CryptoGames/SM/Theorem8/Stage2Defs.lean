@@ -84,9 +84,9 @@ winning `inject` epoch in `winEp`. -/
   let cfg := bucketAuthCfg (M := M) Δcka tL
   let BM := StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)
   let i₀ : QueryImpl unifSpec BM :=
-    fun n => StateT.lift (query (spec := unifSpec + CKA.spec Γ CCoins T I) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + CKA.spec Γ CCoins T I) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) BM :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -100,19 +100,19 @@ winning `inject` epoch in `winEp`. -/
           set ({ es0 with g := s₁.record (2 + Δcka) P st' recE false, h := h' }, winEp0)
           return some ct
   let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) BM :=
-    fun _ => pure none
+    QueryImpl.mk fun _ => pure none
   let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) BM :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((Engine.deliverE hk fs.maxSkip cfg x).run es0)
       set (es', winEp0); return out
   let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) BM :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((Engine.injectE hk (2 + Δcka) qep cfg x).run es0)
       set (es', if !es0.g.win && es'.g.win then some x.2.1.1 else winEp0); return out
   let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) BM :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
       let (res, h') ← StateT.lift ((hk.reveal es0.g P (es0.g.st P)).run es0.h)

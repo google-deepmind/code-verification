@@ -1,0 +1,229 @@
+# `ProofLib` (`AtomSep` & ProofLib V2): Program Logic, Verified Decompilation, & Static ELF Linking
+
+`ProofLib` (organized under Lean namespaces `AtomSep.*` and `VDec.*`) is the untrusted verification library layered over `Arm64.Trusted.ISA` and `Arm64.Trusted.Process`.
+
+- **ARM64 production default through V5 Iter-3 (ProofLib V2):** Set `v2 = true` in `decompile.toml` (or pass `arm64-decompile --v2`) and prove directly against `LowIR` with `ProofLib.Arm64.VDec.V2` ([`VDec/V2/COOKBOOK.md`](Arm64/VDec/V2/COOKBOOK.md), `VDec/V2/AGENT_MEMORY.md`), `ProofLib.Arm64.ABI.V2` ([`ABI/README.md`](Arm64/ABI/README.md#7-prooflib-v2-abi-abstract-contracts-v2lean-v2contractlean-v2fnspecatlean)), and deterministic IPM ([`IPM/README.md`](Arm64/IPM/README.md)). For a compact `<= 70`-line lemma/tactic discovery map, see [`CAPABILITY_MAP.md`](CAPABILITY_MAP.md).
+- **Default forward-looking IR (ProofLib V5 — Tier 0 `MidProg` + Tier 1 `Mem2Reg`/`BufReaches`):** Sole forward-looking IR (`ProofLib.Arm64.V5` over `ProofLib.Core.V5`; active for `.erased` AArch64 scalar FP raw islands, scalar loops, and NEON SIMD, with experimental `.traced` CT bridge [`Arm64/V5/Arm64CtBridge.lean`](Arm64/V5/Arm64CtBridge.lean) / [`Core/V5/MidProg/TracedRules.lean`](Core/V5/MidProg/TracedRules.lean), experimental Go `ABIInternal` bridge [`Arm64/V5/Arm64GoBridge.lean`](Arm64/V5/Arm64GoBridge.lean), and experimental x86-64 [`X86/README.md`](X86/README.md)). Emit Cert 1+2 with `arm64-decompile --v4-atom-bridge` (`v4_atom_bridge = true`, `v4_no_tpidr = true`, `v4_emit_with = true` in `decompile.toml`) and import [`ProofLib.Arm64.V5`](Arm64/V5.lean) (or [`ProofLib.Arm64.V5.Arm64Bridge`](Arm64/V5/Arm64Bridge.lean)) privately to prove multi-function clusters and leaves using **Tier 0 `MidProg`** (`prog_steps`/`prog_inline`/`prog_call!`/`prog_ind_call!`, `v5_cfg_cases`, `v5_vcgen`, Tier-0 IPM `v5_ipm_*`, `abiCallOk_of_midFn_ext`) and **Tier 1 `Mem2Reg`+`BufReaches`** (`inferEntryAbs`/`buf_*`/`funcm_*`/`v5_vcgen`), exporting `FnSpecAt`/`AbiCallOk` directly ([`Arm64/V5/COOKBOOK.md`](Arm64/V5/COOKBOOK.md)). For experimental `.traced` CT proofs, use [`Arm64/V5/Arm64CtBridge.lean`](Arm64/V5/Arm64CtBridge.lean) (`wpTracedFn` / `ctFnSpecAt_of_wpTracedFn`), [`Effects/README.md`](Arm64/Effects/README.md) (`CtFnSpecAt` / `WpAtEff` / `SubroutineCt`), or legacy [`Arm64/V4/Arm64CtBridge.lean`](Arm64/V4/Arm64CtBridge.lean) (`CtCallSummary` / `v4_ct_call`).
+- **Low-level / V1 layer (`AtomSep`):** Relocation-native AArch64 symbolic execution (`Reaches`, `AbiCallOk`, `sym_*`), reflected spatial frame tactics (`sep_*`, `ptsTo_focus`, `stack_frame`), ABI/wire-format representations, and $O(N)$ whole-ELF static carving (`elab_static_carve`) — used for `SVC #0` syscalls, tiny hand-written wrappers, non-decompilable atoms, and whole-ELF linking.
+- **Deprecated — legacy maintenance only (Shallow V4):** Shallow V4 (`Origins`/`MemState`/`WorldState`/`v4_vcgen` in [`ProofLib.Arm64.V4.Upper`](Arm64/V4/Upper.lean) and [`ProofLib.Core.V4.Tactics`](Core/V4/Tactics.lean); `Arm64/V4/AGENT_MEMORY.md`, [`Arm64/V4/COOKBOOK.md`](Arm64/V4/COOKBOOK.md)) is **deprecated for all new proofs** (zero new migrations). Existing compiled V4 proofs remain intact and compose seamlessly with V2 and V5 over `FnSpecAt`/`AbiCallOk`, and the underlying V4 L0/L1/L2 + `Arm64AtomBridge` certificate layer continues to back V5.
+
+> [!NOTE]
+> **Choosing between V2, V5, and V4:** Use **ProofLib V2** (`ProofLib.Arm64.VDec.V2` + `ProofLib.Arm64.ABI.V2` + `ProofLib.Arm64.IPM`) as the **ARM64 production default** through V5 Iter-3, and **ProofLib V5** (Tier 0 `MidProg` + Tier 1 `Mem2Reg`/`BufReaches`) as the **default forward-looking IR** (`.erased` scalar FP raw islands, scalar loops, NEON SIMD, `.traced` CT via [`Arm64/V5/Arm64CtBridge.lean`](Arm64/V5/Arm64CtBridge.lean), plus experimental x86-64 in [`X86/README.md`](X86/README.md)). **Shallow V4** is **deprecated** (maintenance only, zero new migrations).
+
+Trusted `Role::Spec` files (`CaseStudies/<Campaign>/Spec/Top.lean`) never import `ProofLib`; they state whole-process `Arm64.Process.ElfRunsTo` contracts, which untrusted `Proofs/` modules discharge using `ProofLib`.
+
+---
+
+## 1. 5-Minute Agent Quickstart
+
+### Standard ProofLib V2 Module Header, Imports, & `open` Block
+
+Keep `ProofLib.Arm64.IPM`, `ProofLib.Arm64.VDec.V2`, and generated `*Atoms`/`*Decomp` modules as **private** `import`s so downstream `.olean` cones stay small; only `public import` signature types (`ProofLib`, `ProofLib.Arm64.ABI.V2`):
+
+```lean
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64
+public import ProofLib.Arm64.ABI.V2
+-- Private proof-only imports (invisible to downstream .olean cones):
+import ProofLib.Arm64.IPM
+import ProofLib.Arm64.VDec.V2
+import CaseStudies.Widget.Generated.WidgetAtoms
+import CaseStudies.Widget.Generated.MyFnDecomp
+-- Optional: add `public import ProofLib.Arm64.Process` when using `Brk.lean` or `MmapFixed.lean`
+-- Optional: add `public meta import ProofLib.Arm64` when defining custom macros/tactics/elaborators
+
+public section
+
+set_option autoImplicit false
+
+namespace CaseStudies.Widget.Proofs
+
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+-- Optional subsystem opens:
+-- open AtomSep.ABI.Rust      -- Rust slices, Vec, String, niche Option/Result, sym_br_table
+-- open AtomSep.Codec.Prost   -- Protobuf/varint slice cursors and decode loop invariants
+-- open AtomSep.Specs         -- AllocIface, mallocAbiSpec, freeAbiSpec, callocAbiSpec
+```
+
+### Which Top-Level `ProofLib` Module to Import
+
+| Import | What It Provides | Included in `ProofLib`? |
+|---|---|---:|
+| `public import ProofLib.Arm64.ABI.V2` ([`ABI/V2.lean`](Arm64/ABI/V2.lean), [`ABI/README.md`](Arm64/ABI/README.md)) | **ProofLib V2** ABI-abstract contracts (`CallSpec`, `fn0`–`fn8`, `fn0_void`–`fn8_void`, `fn0_pair`–`fn4_pair`, `sret0`–`sret4`, FP/SIMD `fn_v*`, `CallSpec.ofAbiSpec`, `FnSpecAt`, `fnSpecAt_of_abiCallOk_{c,sret,ofAbiSpec}`, `fnSpecAt_{mono,frame}`, `SymFnSpec`, `UnwindEnv`/`UnwindFnSpecAt`/`UnwindAbiCallOk` in [`ABI/V2/Unwind.lean`](Arm64/ABI/V2/Unwind.lean), `AtomVeneersLoaded`, `GotSlotsLoaded`) | **No** |
+| `import ProofLib.Arm64.IPM` ([`IPM.lean`](Arm64/IPM.lean), [`IPM/README.md`](Arm64/IPM/README.md)) | **ProofLib V2** deterministic Iris Proof Mode (`EnvsEntails`, structured `ipm <verb>` DSL: `ipm enter`/`exit`/`intro`/`have`/`update`/`goal`/`frame`/`ctx`, and domain memory library [`IPM/Memory.lean`](Core/IPM/Memory.lean)) over sealed `SepProp` | **No** |
+| `import ProofLib.Arm64.VDec.V2` ([`VDec/V2.lean`](Arm64/VDec/V2.lean), [`VDec/V2/README.md`](Arm64/VDec/V2/README.md), [`VDec/V2/COOKBOOK.md`](Arm64/VDec/V2/COOKBOOK.md), `VDec/V2/AGENT_MEMORY.md`) | **ProofLib V2 (ARM64 production default through V5 Iter-3)** WP-direct verified decompilation (`v2_start [as pat]`, `wp_steps` across all 17 mem ops, FP/SIMD `v0..v7` calls/returns, `wp_call`, `wp_branch`, `wp_switch`, `wp_nat_loop`/`wp_loop`, `wp_ret`, `liftFn_{sound,abiCallOk}_decompiled*`, plus dual-exit `setjmp`/`longjmp` unwind `liftFn_{sound_unwind,unwindAbiCallOk}_decompiled*` in [`VDec/V2/Unwind.lean`](Arm64/VDec/V2/Unwind.lean)) | **No** |
+| `import ProofLib.Arm64.V5` ([`Arm64/V5.lean`](Arm64/V5.lean), [`Arm64/V5/Arm64Bridge.lean`](Arm64/V5/Arm64Bridge.lean), [`Arm64/V5/Arm64CtBridge.lean`](Arm64/V5/Arm64CtBridge.lean), [`Arm64/V5/Arm64GoBridge.lean`](Arm64/V5/Arm64GoBridge.lean), [`Arm64/V5/GoRepr.lean`](Arm64/V5/GoRepr.lean), [`Arm64/V5/COOKBOOK.md`](Arm64/V5/COOKBOOK.md), [`Core/V5.lean`](Core/V5.lean)) | **ProofLib V5 (default forward-looking IR)** (`ProofLibCoreV5` / `ProofLibArm64V5` `lean_lib` targets, outside `defaultTargets`; over `arm64-decompile --v4-atom-bridge` certs): shared `CorePureEval` + `Core/V5/Helpers` + two composable tiers — **Tier 0 `MidProg`** (`wpProgCall`, `wpProgCallN`/`Arm64ProgLinkedDepth[Tpidr]` self-recursion, `Arm64ProgLinked[Tpidr]`, `MidBlockCtx`, `prog_steps`/`prog_steps_block`/`prog_inline`/`prog_call!`/`prog_ext_call!`/`prog_ind_call!`/`prog_materialize`/`prog_reclaim`, `v5_cfg_cases`, `v5_vcgen`, Tier-0 IPM `v5_ipm_*`, traced CT `wpTracedFn`/`Arm64ProgLinkedTraced`/`ctFnSpecAt_of_wpTracedFn`) and **Tier 1 `Mem2Reg`+`BufReaches`** (`inferEntryAbs`/`checkMem2Reg`/`promoteFn`/`buf_*`/`funcm_*`/`liftedCall`/`v5_vcgen`), Go `ABIInternal` `-8(sp)` red-zone linking & runtime predicates (`Arm64GoBridge.lean`, `GoRepr.lean`), plus 1-line `FnSpecAt`/`AbiCallOk` export, one-shot wrappers (`abiCallOk_of_midFn_ext`, `Arm64ExtCallee.*`), & V1/V2/V4 seam adapters (`Arm64ExtSound`, `Arm64EnvCtx.withCall`, `fnSpecAt_of_abiCallOk_seam`, `V4CallSpec.ofCallSpecExact`, `V4CallSpec.ofCallSpecSret`, `abiCallOk_of_wpProgCall_sret_first`) | **No** |
+| `import ProofLib.Arm64.V4.Upper` + `import ProofLib.Core.V4.Tactics` (`Arm64/V4/AGENT_MEMORY.md`, [`Arm64/V4/COOKBOOK.md`](Arm64/V4/COOKBOOK.md), [`Arm64/V4/README.md`](Arm64/V4/README.md), [`Core/V4/README.md`](Core/V4/README.md)) | **ProofLib V4 (Shallow V4 deprecated — legacy maintenance only)** (`ProofLibCoreV4` / `ProofLibArm64V4` `lean_lib` targets, outside `defaultTargets`; zero new Shallow V4 proofs or migrations): ISA-agnostic Core IR + L1/L2 certificates (`prooflib-core`, shared with V5), AArch64 `Arm64AtomBridge` + legacy `Arm64ShallowBridges` / `Arm64ErasedBridges` / `Arm64AllocBridge`, `.erased` WP steppers (`wp_erased_*`, `wp_arm64_isaRaw`, `wp_alloca_reclaim`), concrete-`AtomSep` `v4_call_with`/`v4_frame`/`origin_budget_solve`, legacy Shallow `Origins`/`AllocModel`/`OriginsBudget`/`RegionLift`/`FlatFallback`, and `.traced` `CtCallSummary`/`v4_ct_call` | **No** |
+| `public import ProofLib.Arm64` ([`ProofLib/Arm64.lean`](Arm64.lean)) | Umbrella export of `Logic`, `Sep` (including `Sep.SpatialPlanner`), `SymExec`, `ABI` (including `ABI.FrameAuto`), `BV` (including `BV.Solve`, `BV.Addr`, `BV.SliceSmt`, `BV.LimbSmt`, and dev-only `BV.SmtOracle`), [`Solvers`](Arm64/Solvers/README.md) (`list_solve`, `list_norm`, `nat_ring`, `nat_divmod`, `nat_max_le`, `cond_norm`, `cond_solve`, `list_sum_solve`, `enc_cursor_solve`, `bound_solve`, `BitSchema`/`bit_schema_solve`, `supp_solve`/`supp_solve!`), `Object` / [`Core/ObjUnit`](Core/README.md), [`Pure`](Core/Pure/README.md), `Codec`, [`Specs/Allocator`](Arm64/Specs/README.md), `Process/ElfInit`, `Process/StaticCarve` (and transitive `Process/FastElf`), [`Meta/Compat`](Core/Meta/README.md) | — |
+| `public import ProofLib.Core.Pure` ([`Pure.lean`](Core/Pure.lean)) | Lightweight ISA-free pure byte/slice/BitOps/Limbs/alignment/ASCII/SIMD/Protobuf library ([`Pure/README.md`](Core/Pure/README.md)) for `Proofs/Pure/` modules without separation logic | **Yes** |
+| `public import ProofLib.Arm64.Solvers` ([`Solvers.lean`](Arm64/Solvers.lean)) | Standalone ISA-free, Mathlib-free deterministic pure solvers (`list_solve`, `list_norm`, `nat_ring`, `nat_divmod`, `nat_max_le`, `cond_norm`, `cond_solve`, `list_sum_solve`, `enc_cursor_solve`, `bound_solve`/`bound_norm`, `BitSchema`/`bit_schema_solve`, `supp_solve`/`supp_solve!`/`supp_norm`) without pulling in `Logic`/`Sep`/`SymExec`/`BV` ([`Solvers/README.md`](Arm64/Solvers/README.md)) | **Yes** |
+| `import ProofLib.Arm64.FastExec` / `import ProofLib.Core.FastExec` ([`Arm64/FastExec.lean`](Arm64/FastExec.lean), [`Core/FastExec.lean`](Core/FastExec.lean)) | Optional ISA-agnostic + AArch64 fast concrete/partial execution & Hoare-hook bypass framework (`FastMem`, `FastFs`, `PartialOverlay`, `CkptMacro`, `Chunked`, `DecCache`, `Arm64PartialFastState`, `HoareHookBridge`, `FastSimdPure`, `FastSyscalls`, `FastSyscallsSignal`, `ReconvergentDiamond`, `evalCondCompareRegPartial`, `tryForkCbzPartial`, `guardedStatic`, `Runner`, `rfl_kernel`) | **No** |
+| `import ProofLib.Arm64.Go.StackMapTV` ([`Arm64/Go/README.md`](Arm64/Go/README.md)) | **Experimental:** zero-TCB Go 1.28rc1 AArch64 `gopclntab`, `pcsp`, async-preemption (`PCDATA_UnsafePoint`), `morestack`, and GC stack-map translation validator (`checkGoFuncBinaryOnly`, `checkGoFuncStackMaps`, `checkGoFuncCodeAtom`) | **No** |
+| `public import ProofLib.Arm64.Process` ([`Process.lean`](Arm64/Process.lean)) | Adds `SYS_brk` growth/adequacy ([`Process/Brk.lean`](Arm64/Process/Brk.lean)) and `SYS_madvise` / `MAP_FIXED` anonymous `SYS_mmap` ([`Process/MmapFixed.lean`](Arm64/Process/MmapFixed.lean)) | **No** |
+| `public import ProofLib.Arm64.Effects` ([`Effects.lean`](Arm64/Effects.lean), [`Effects/README.md`](Arm64/Effects/README.md), `docs/dev/guides/constant-time.md`) | Orthogonal effect-channel proof library for **experimental** constant-time specs & proofs (`ctTraceOwn`, `CtFnSpecAt`, `ct_nat_loop`, `SubroutineCt`: `subroutine_ct_with`, `ComputesCT`, `ElfLib.*`; opt-in `SubroutineCtDeclass`, `SubroutineCtAlloc` for `EnvModel.linuxAlloc` + single-branch `ComputesCTDeclass`, & `SubroutineCtExt` for secret randomness tapes / `NoResidue` / `StreamingCt`), `Tactics` (`eff_eval`, `eff_eval_gpr`), memory-access bounds (`memCredits`, `memSpent`, `memBoundCap`, `mem_nat_loop`), syscall equivalence (`syscallTraceOwn`, `syscOnlyCtx`), and interactive reactive servers (`ReactiveServer`: `always`, `Responsive`, `elfPartialRunsTo_*_eff`) over `WpAtEff` / `FnSpecEffAt` | **No** |
+| `public meta import ProofLib.Arm64` | Exposes `ProofLib` tactic/command elaborators at meta phase when authoring new `macro`/`elab` helpers under `module` | Meta phase |
+| `import ProofLib.Core.TrustedClosure` ([`TrustedClosure.lean`](Core/TrustedClosure.lean)) | Kernel-environment transitive declaration & axiom cone auditor (`#trusted_closure_modules!`) | **No** |
+| `import ProofLib.Arm64.VDec.IR.Tactics` / `ProofLib.Arm64.VDec.Lift.AbiBridge` ([`VDec/README.md`](Arm64/VDec/README.md), [`VDec/COOKBOOK.md`](Arm64/VDec/COOKBOOK.md)) | V1 verified decompilation layer (`LowIR`, `FnCert` `decide +kernel` lifter, `ir_*` tactics, `MProg`, `AutoEquiv`, and `liftFnAtom_abi_sound`) | **No** |
+
+### Mandatory `module` & `@[expose]` Hygiene Rules
+
+1. **Always use plain `public section` + `set_option autoImplicit false` on `Proofs/*.lean` files.**
+   - **NEVER** write file-wide `@[expose] public section` in proof modules: doing so exports every `theorem` proof term into public `.olean` headers instead of `.olean.private`, causing **`15–20 GiB` RSS** in downstream imports.
+2. **Attach `@[expose]` ONLY to non-`private` `def` declarations whose bodies callers unfold** (such as `AbiSpec` definitions, spatial context bundles, and small pure helpers; write `@[expose, reducible] def` when typeclass/whnf reducibility is also desired).
+   - Omitting `@[expose]` on `def mySpec : AbiSpec` inside `public section` leaves `mySpec.pre`, `mySpec.post`, and `mySpec.stackNeed` opaque in downstream modules (`#derive_fn_specs` emits a warning if an `AbiSpec` head lacks `@[expose]`).
+3. **NEVER attach `@[expose]` to `abbrev`, `structure`, `inductive`, or `private def`** — under `-DwarningAsError=true`, Lean rejects redundant or invalid `@[expose]` attributes as hard errors.
+4. **NEVER write an inline `match` expression inside an `@[expose] def`** — Lean compiles inline `match` into a `_private` auxiliary `myDef._match_1` that downstream modules cannot unfold. Use `if ... then ... else ...`, `Option.casesOn`, `Bool.casesOn`, or a separate `@[expose]` helper function.
+
+---
+
+## 2. Master Lookup Table: Which Module & Tactic for Which Goal Shape
+
+| Goal Shape or Verification Task | Primary Tactics / Combinators | Subdirectory Guide & Source Modules |
+|---|---|---|
+| **ProofLib V2 (ARM64 production default through V5 Iter-3)**, **ProofLib V5 (default forward-looking IR: Tier 0 `MidProg` + Tier 1 `Mem2Reg`/`BufReaches`)**, & **Shallow V4 (deprecated — legacy maintenance only)** | **V2 (ARM64 default):** `v2_start [as pat]`, `wp_steps`/`wp_call`/`wp_branch`/`wp_switch`/`wp_nat_loop`/`wp_ret`, `CallSpec`, `FnSpecAt`, `ipm <verb>`; **V5 (forward IR):** `prog_enter`/`prog_steps`/`prog_steps_block`/`prog_inline`/`prog_call!`/`prog_reclaim`, `v5_cfg_cases`, `v5_vcgen`, `v5_ipm_*`, `inferEntryAbs`/`checkMem2Reg`/`buf_*`/`funcm_*`, `Arm64EnvCtx.withCall`, `fnSpecAt_of_abiCallOk_seam`; **V4 (legacy maintenance):** `wp_erased_*`, `wp_arm64_isaRaw`, `wp_alloca_reclaim`, `v4_call_with`/`v4_frame`/`v4_origin_rw`/`origin_budget_solve`/`v4_ct_call`, `AllocModel`/`OriginsBudget` | [`VDec/V2/COOKBOOK.md`](Arm64/VDec/V2/COOKBOOK.md), `VDec/V2/AGENT_MEMORY.md`, [`IPM/README.md`](Arm64/IPM/README.md), [`ABI/README.md`](Arm64/ABI/README.md), [`Arm64/V5/COOKBOOK.md`](Arm64/V5/COOKBOOK.md), [`Core/V5.lean`](Core/V5.lean), `Arm64/V4/AGENT_MEMORY.md`, [`Arm64/V4/COOKBOOK.md`](Arm64/V4/COOKBOOK.md), [`Core/V4/README.md`](Core/V4/README.md) |
+| V1 subroutine contract `AbiCallOk onExit (pl.atomAddr fnAtom.id) ctx spec` (syscalls / tiny wrappers) | `apply AbiCallOk.of_exact_stack; intro rb0 hsp; dsimp only [mySpec]` or `sym_open_inv` | [`Logic/README.md`](Arm64/Logic/README.md), [`SymExec/README.md`](Arm64/SymExec/README.md) |
+| Straight-line AArch64 instructions, `ADRP+ADD`, `LDP`/`STP`, LSE atomics | `sym_steps`, `sym_steps!`, `sym_steps to 0x40`, `sym_block`, `sym_block!`, `sym_block to 0x40`, `sym_step`, `sym_stxr`, `norm_regs` | [`SymExec/README.md`](Arm64/SymExec/README.md) ([`Stepper.lean`](Arm64/SymExec/Stepper.lean)) |
+| Long unrolled straight-line / SIMD / crypto blocks (`200–2,000` insns) | `sym_chunk_steps (chunk := 32)`, `sym_cuts [0x40, 0x80, ...]`, `sym_block_chunks`, `sym_latch_regs` | [`SymExec/README.md`](Arm64/SymExec/README.md) ([`BlockChunk.lean`](Arm64/SymExec/BlockChunk.lean)) |
+| Conditional branch (`CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `B.cond`) | `sym_branch hbr` (+ `beq_iff_eq` / `bne_iff_ne`) | [`SymExec/README.md`](Arm64/SymExec/README.md), [`BV/README.md`](Arm64/BV/README.md) |
+| Direct call (`BL`), tail call (`B`), indirect vtable/callback (`BLR`/`BR`) | `sym_call`, `sym_call (callee_sym_ok ...)`, `sym_jump`, `@[fn_spec]`, `#derive_fn_specs`, `#check_fn_specs` | [`SymExec/README.md`](Arm64/SymExec/README.md), [`ABI/README.md`](Arm64/ABI/README.md) |
+| Automatic `AbiSpec.FrameX16` / `FrameX30` synthesis | `abi_frame_regs`, `#derive_abi_frames <spec>+`, `#derive_abi_frames <spec> as <base>` | [`ABI/README.md`](Arm64/ABI/README.md) ([`FrameAuto.lean`](Arm64/ABI/FrameAuto.lean)) |
+| Subroutine `RET`, `∨ₛ` postcondition selection, or invariant packing | `sym_ret`, `sym_pack_post`, `sym_or_left`, `sym_or_right`, `sym_split_or` | [`SymExec/README.md`](Arm64/SymExec/README.md) ([`InvFrame.lean`](Arm64/SymExec/InvFrame.lean)) |
+| Loop headers & large spatial frames in `Reaches` | `sym_frame_keep [...] as R`, `sym_generalize_regs rb keeping [...]`, `sym_bind_regs`, `AbiLoopPreserved`, `induction` | [`SymExec/README.md`](Arm64/SymExec/README.md) ([`InvFrame.lean`](Arm64/SymExec/InvFrame.lean)), [`Logic/README.md`](Arm64/Logic/README.md) |
+| Spatial permutation `P = Q`, entailment `P ⊢ Q`, framing `?R`, `∃ₛ` unpacking, non-syntactic offsets / multi-chunk coalescing, or `\|==>` view-shift | `sep_perm`, `sep_cancel`, `sep_frame`, `sep_frame!`, `sep_rw [...]`, `sep_apply lem`, `sep_unpack_exists`, `sym_bupd`, `reframe_wand_ac` *(automatic `bv-smt --plan-spatial` fallback in `sep_frame`, `sep_frame!`, `ptsTo_focus`, `sym_step`, `sym_call`)* | [`Sep/README.md`](Arm64/Sep/README.md) ([`Tactics.lean`](Arm64/Sep/Tactics.lean), [`Focus.lean`](Arm64/Sep/Focus.lean), [`SpatialPlanner.lean`](Core/Sep/SpatialPlanner.lean)), [`SymExec/README.md`](Arm64/SymExec/README.md) |
+| Struct byte-field windows & `@[irreducible]` byte packers | `ptsTo_focus base off len`, `ptsTo_focus addr len`, `ptsTo_unfocus`, `@[abi_struct_pack]`, `#abi_struct_pack` | [`Sep/README.md`](Arm64/Sep/README.md) ([`Focus.lean`](Arm64/Sep/Focus.lean)), [`ABI/README.md`](Arm64/ABI/README.md) ([`StructPack.lean`](Core/ABI/StructPack.lean)) |
+| Element `i` of strided upward/downward array (`PtsToArray`, `PtsToArrayBelow`) | `ptsTo_array_focus i base`, `ptsTo_array_unfocus` | [`Sep/README.md`](Arm64/Sep/README.md) ([`Array.lean`](Arm64/Sep/Array.lean)) |
+| Prologue/epilogue stack frame, `CalleeSavedAt`, or AAPCS64 `x8` `sret` slots | `sym_stack_alloc N`, `stack_frame split base [s1, s2, ...]`, `stack_frame join`, `sym_stack_free` | [`Sep/README.md`](Arm64/Sep/README.md) ([`StackFrame.lean`](Arm64/Sep/StackFrame.lean)), [`ABI/README.md`](Arm64/ABI/README.md) |
+| Rust `&[u8]`, `Vec<u8>`, `String`, niche `Option`/`Result`, `drop_in_place`, jump tables | `RustSliceOwn`, `RustVecOwn`, `NicheOptionOwn`, `NicheResultAt`, `sym_br_table`, `case_br_table` | [`ABI/README.md`](Arm64/ABI/README.md) ([`RustRepr.lean`](Arm64/ABI/RustRepr.lean)) |
+| Go `ABIInternal` AArch64 functions (**experimental**: `-8(sp)` red zone, stack guards, strings/slices, closures/interfaces, 3/4-tuple returns) & Go 1.28rc1 stack-map / async-preemption TV | `GoAbiCallOk`, `abiCallOk_of_goAbiCallOk`, `goAbiCallOk_of_midFn_ext[_atSp]`, `goAbiCallOk_of_selfRec_atSp`, `Arm64ProgLinkedGo`, `Arm64ExtSoundGo[AtSp]`, `GoStackGuard[RO]`, `GoWriteBarrierOff[RO]`, `GoAbiSpill`, `GoString[Own/RO]`, `GoSlice[Own/Byte/64]`, `GoClosure*`, `GoIfaceMethod*RO`, `checkGoFuncBinaryOnly`, `checkGoFuncStackMaps`, `checkGoFuncCodeAtom` | [`Arm64/V5/COOKBOOK.md`](Arm64/V5/COOKBOOK.md#5-go-abiinternal-aarch64-verification-arm64gobridge--gorepr) ([`Arm64GoBridge.lean`](Arm64/V5/Arm64GoBridge.lean), [`GoRepr.lean`](Arm64/V5/GoRepr.lean)), [`Arm64/Go/README.md`](Arm64/Go/README.md) |
+| General `BitVec` / overflow / mask / shift / SWAR / flag / AC goals | `bv_solve` (default #1, Tiers 0–6 including `bv_smt` by default), `bv_solve_fast` (Tiers 0–4), `bv_kernel`, `bv_ac`, `bv_bits`, `bv_arith`, `bv_norm`, `bv_disjoint_or`; dev-only `bv_smt_check` / `bv_oracle` | [`BV/README.md`](Arm64/BV/README.md) ([`Solve.lean`](Core/BV/Solve.lean), [`AC.lean`](Core/BV/AC.lean), [`BvSmt.lean`](Core/BV/BvSmt.lean), [`KernelSat.lean`](Core/BV/KernelSat.lean), [`SmtOracle.lean`](Core/BV/SmtOracle.lean)) |
+| Affine `BitVec` pointer/address arithmetic, modular `omega`, & context-pruned `omega` | `bv_addr`, `bv_addr [t1, ...]`, `bv_omega_goal`, `bv_omega_goal [t1, ...]`, `omega_only`, `omega_only [h1, ...]` | [`BV/README.md`](Arm64/BV/README.md) ([`Addr.lean`](Core/BV/Addr.lean)) |
+| Mixed `BitVec`/`UInt*` + `Int`/`Nat` (`List.length`, `Fin.val`, `Min.min`, `Int.natAbs`) + `ite`/`AddWithCarry`/`PState` + EUF congruence, or fast non-Z3 SAT counterexample | Call `bv_smt` directly (skips Tiers 1–5; `proofLib.bv.smtTimeoutMs`, `proofLib.bv.smtMaxConflicts`) | [`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) ([`BvSmt.lean`](Core/BV/BvSmt.lean)) |
+| Pure `List` / `take`/`drop`/`extract`/`++`/`replicate`/`map`/`set`/indexing goals (fast pure-Lean normalizer) | `list_solve`, `list_solve [def1, ...]`, `list_norm`, `@[list_solve_len]` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`ListSlice.lean`](Core/Solvers/ListSlice.lean), [`ListSliceLemmas.lean`](Core/Solvers/ListSliceLemmas.lean)) |
+| Deep `List (BitVec 8)` read-over-write equalities (`readSlice`/`writeSlice` nesting/stitching/commutation, `leBytes*`/`word*OfBytesLE`, symbolic `[base, base+len)` bounds & mixed `BitVec 64` offsets) | `slice_smt` (`proofLib.slice.timeoutMs`, `proofLib.slice.trace`; also auto-invoked by `sep_frame!` on hard slice residuals) | [`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) ([`SliceSmt.lean`](Core/BV/SliceSmt.lean)) |
+| Mathlib-free `Nat`/`Int` polynomial ring, modular `lhs % m = rhs % m`, radix-`2^k` `div`/`mod`/shift/mask, `Nat.mod_eq_of_lt`, & alignment `e % d = 0` goals | `nat_ring`, `nat_divmod` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`NatAlgebra.lean`](Core/Solvers/NatAlgebra.lean), [`NatAlgebraLemmas.lean`](Core/Solvers/NatAlgebraLemmas.lean)) |
+| Multi-limb crypto/bignum arithmetic (`MUL`+`UMULH`, `ADDS`+`ADC`/`CINC` carry chains, radix-`2^64`/`2^52`/`2^51`/`2^26` limb sums, Montgomery/Barrett/Solinas reductions mod constant prime `p`) | `limb_smt`, `limb_smt [def1, ...]` (`proofLib.limb.timeoutMs`, `proofLib.limb.trace`) | [`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt) ([`LimbCert.lean`](Core/BV/LimbCert.lean), [`LimbSmt.lean`](Core/BV/LimbSmt.lean)) |
+| Hypothesis-aware `ite`/`dite`/`cond` pruning, `Bool`↔`Prop` reflection (`==`/`!=`/`&&`/`decide`), & `Option`/`Except`/`Prod` `do`-block inversion | `cond_norm`, `cond_solve`, `cond_solve!` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`CondNorm.lean`](Core/Solvers/CondNorm.lean), [`CondNormLemmas.lean`](Core/Solvers/CondNormLemmas.lean)) |
+| Linear `Nat` functionals over `List.sum`, `map`, `filter`, `flatMap`, `take`/`drop`, & `length` (budget / partition bounds) | `list_sum_solve` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`ListSum.lean`](Core/Solvers/ListSum.lean), [`ListSumLemmas.lean`](Core/Solvers/ListSumLemmas.lean)) |
+| `Specs.Codec.Enc` combinator (`emit`/`check`/`pickCanon`/`capture`/`bind`) intro/inversion/uniqueness & prefix-cursor wire framing (`w₁ ++ r₁ = w₂ ++ r₂`, `take`/`drop`, cursor `>>=`) | `enc_cursor_solve`, `enc_cursor_solve [def1, ...]`, `cursor_solve`, `enc_cursor_norm`, `@[enc_cursor_simp]` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`EncCursor.lean`](Arm64/Solvers/EncCursor.lean), [`EncCursorLemmas.lean`](Arm64/Solvers/EncCursorLemmas.lean)) |
+| Monotone `Nat` inequalities & `2 ^ k` capacity/budget bounds (`+`, `*`, `-`, `^`, `/`, `min`, `max`, `log2`) without expanding large `2 ^ K` literals | `bound_solve`, `bound_solve [extra, ...]`, `bound_norm`, `@[bound_simp]` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`BoundSolve.lean`](Core/Solvers/BoundSolve.lean), [`BoundSolveLemmas.lean`](Core/Solvers/BoundSolveLemmas.lean)) |
+| Prefix-free bit/byte wire-format combinators, roundtrips, prefix uniqueness, & encoded-length bounds | `BitSchema` (`bitVec`, `fixedNat`, `framedBits`, `prod`, `option`, `sum`, `listDelim`, `listPrefixed`, `iso`, `refine`), `bit_schema_solve`, `bit_schema_norm`, `@[bit_schema_simp]` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`BitSchema.lean`](Arm64/Solvers/BitSchema.lean), [`BitSchemaLemmas.lean`](Arm64/Solvers/BitSchemaLemmas.lean)) |
+| Open-term monadic support membership & invariant propagation across `bind`/`StateT`/`Option`/`Except`/`List` chains | `supp_solve`, `supp_solve!`, `supp_norm`, `@[supp_simp]`, `@[supp_inv]` | [`Solvers/README.md`](Arm64/Solvers/README.md) ([`SupportSolve.lean`](Arm64/Solvers/SupportSolve.lean), [`SupportSolveLemmas.lean`](Arm64/Solvers/SupportSolveLemmas.lean)) |
+| Fast concrete/partial AArch64 execution & Hoare-hook bypass for whole-binary witnesses (`FastExec`) | `Arm64FastState`, `Arm64PartialFastState`, `HoareHookBridge`, `Runner`, `rfl_kernel` | [`Arm64/FastExec.lean`](Arm64/FastExec.lean), [`Core/FastExec.lean`](Core/FastExec.lean) |
+| Pure evaluators (ALU/SIMD/scalar FP & Int↔FP), `AddWithCarry`/`subPState` flags, `BitVec.setWidth`, `Init` shims | `evalPureInstr?`, `EvalPureFp`, `SimdEval` (`narrowSimdLanes_*`, `zipSimdLanes_*`), `subPState`, `BitVec.toNat_setWidth`, `ite_eq_left`/`ite_eq_right` | [`BV/README.md`](Arm64/BV/README.md) ([`EvalPureFp.lean`](Arm64/BV/EvalPureFp.lean)), [`Meta/README.md`](Core/Meta/README.md) ([`Compat.lean`](Core/Meta/Compat.lean)) |
+| Relocatable `CodeAtom`/`ObjDataAtom`, sub-atom ranges, placement transport/reification, `.rodata` tables | `CodeAtomLoaded`, `CodeAtomRangeLoaded`, `sliceRange_noReloc`, `sliceSubAtom_noReloc`, `slice_atom_bytes%`, `reify_gen_atom%`, `pullPlacement`, `CodeAtomLoaded.transport`, `rebindPlSym`, `RODataAtomLoaded`, `GotSlotFrozen`, `withNat` | [`Object/README.md`](Arm64/Object/README.md), [`Core/README.md`](Core/README.md) ([`ObjUnit.lean`](Arm64/Core/ObjUnit.lean), [`Object/Types.lean`](Arm64/Object/Types.lean), [`Object/PlacementTransport.lean`](Arm64/Object/PlacementTransport.lean), [`Object/ReifyAtom.lean`](Core/Object/ReifyAtom.lean)) |
+| Whole-ELF `ElfRunsTo` / `ElfPartialRunsTo` adequacy, `fsTreeOwn` batch bridges, `.oomAllowed` + `stopAllowed` mode, reactive servers (`always` / `Responsive`), static carving & dead-symbol masking, `brk`, `madvise` / `MAP_FIXED` | `elab_static_carve ... [masking [...]]`, `extract_loaded_ctx`, `extract_writable_init`, `elfRunsTo_oomTrue_of_budgeted`, `oomAllowed`, `elfRunsTo_of_loadState_{execAt,reaches}_oom`, `loadState_world_init{,_with_sigs}_fsTree{,_at}`, `elfRunsTo_of_loadState_{execAt,reaches}{,_oom,_prog}_fsTree{,_at}`, `elf_loadState_adequacy_or_stop_fsTree{,_at}`, `elfPartialRunsTo_of_loadState_{execAt,reaches}_oom_partialStop`, `elfPartialRunsTo_{always_of_inv,responsive_of_reaches}` | [`Process/README.md`](Arm64/Process/README.md), [`Logic/README.md`](Arm64/Logic/README.md) |
+| Effect-trace judgments (`tracePost`, constant-time, memory-access bounds, syscall equivalence, reactive servers) | `WpAtEff`, `FnSpecEffAt`, `CtFnSpecAt`, `ctTraceOwn`, `ditOwn`, `memCredits`/`memSpent`/`memBoundCap`, `syscallTraceOwn`, `ct_nat_loop`, `mem_nat_loop`, `elf_adequacy_*`, `ReactiveServer` (`elfPartialRunsTo_*_eff`), `effectsOwn`, `ExecAtEff`, `ReachesEff` | [`Effects/README.md`](Arm64/Effects/README.md), [`Logic/README.md`](Arm64/Logic/README.md) ([`Core.lean`](Arm64/Logic/Core.lean)) |
+| Linux AArch64 `SVC #0` syscalls, excused-stop / divergence, & non-deterministic rejection loops (`stopAllowed`, `SepNoStop`) | `ExecAt.step_sys_exit`, `ExecAt.stop_regs`, `ExecAt.stop_of_partial_false`, `Reaches.stop_diverge_loop_here`, `Reaches.partial_loop`, `Reaches.partial_loop_multi`, `Reaches.partial_loop_here`, `Reaches.step_sys_*_in_ctx` | [`Logic/README.md`](Arm64/Logic/README.md), [`Core/README.md`](Core/README.md) ([`SyscallDefs.lean`](Arm64/Core/SyscallDefs.lean), [`SyscallFsDefs.lean`](Arm64/Core/SyscallFsDefs.lean)) |
+| ISA-free pure byte/BitOps/Limbs/slice/align/ASCII/SIMD-lane/Protobuf helpers (`AtomSep.Pure`) | `readSlice`/`writeSlice`, `leBytes*` ↔ `word*OfBytesLE`, `trunc32_zext64`, `beBytes*`/`bswap*`, `ctMask`/`ctSelect`, `adc64`/`umulh64`/`limbsVal`/`magicDiv`, `mapPrefix`/`copyPrefix`/`fillPrefix`, `pageOf_add_lo12Of`, `asciiToUpper`, `lane*`/`simd*`/`sqdmulh*`, `WireType`/`encodeVarint`/`decodeVarint`/`skipField` | [`Pure/README.md`](Core/Pure/README.md) |
+| Protobuf / `prost` separation-logic cursors & existential heap allocator (`AllocIface`) | `SliceCursorOwn`, `SliceWindowOwn`, `ProtoDecodeLoopInv`, `AllocIface`, `mallocAbiSpec`, `freeAbiSpec`, `callocAbiSpec` | [`Codec/README.md`](Arm64/Codec/README.md), [`Specs/README.md`](Arm64/Specs/README.md) |
+| Verified decompilation V1 (`LowIR` SSA / `MProg` / `AutoEquiv` lifted to `AbiCallOk`) | `checkFnDecompiled_of_perBlock`, `ir_enter`, `ir_steps`, `ir_bv`, `ir_branch_bv`, `liftFnAtom_abi_sound` | [`VDec/README.md`](Arm64/VDec/README.md), [`VDec/COOKBOOK.md`](Arm64/VDec/COOKBOOK.md) ([`Tactics.lean`](Arm64/VDec/IR/Tactics.lean), [`AbiBridge.lean`](Arm64/VDec/Lift/AbiBridge.lean)) |
+
+*(See [`Core/README.md`](Core/README.md) for the boundary between the 6 user-facing non-Iris `Core/` modules — `Lo12Reloc`, `ObjUnit`, `SyscallDefs`, `SyscallFsDefs`, `GroundDefs`, `MachineSemantics` — and the 51 sealed internal `Iris` / `prooflib-core` model modules including `GenericModel`, `ModelIcache`, `ModelEffects`, `ModelProg`, `ModelReactiveServer*`, `ModelDirOpenSyscalls`, and `ModelInteractive*`, which are privately imported inside [`Logic/Core.lean`](Arm64/Logic/Core.lean) and [`Logic/Generic.lean`](Arm64/Logic/Generic.lean) and never imported by user proofs.)*
+
+### Which Solver When?
+
+All five zero-TCB solvers below construct kernel-checked proofs strictly over `[propext, Classical.choice, Quot.sound]` (zero `Lean.ofReduceBool`, zero `bv_decide`):
+
+| Goal Shape | Reach For | Boundary & Details |
+|---|---|---|
+| Any `BitVec`, AArch64 flag, mask, shift, overflow, alignment, or SWAR goal | **`bv_solve`** *(default #1)* | Runs Tiers 0–6 (incl. `bv_smt` by default); use **`bv_solve_fast`** for Tiers 0–4 only ([`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt)). |
+| Mixed `BitVec`/`UInt*` + `Int`/`Nat` (`List.length`, `Fin.val`, `Min.min`, `Int.natAbs`) + `ite`/`cond` + `AddWithCarry`/`PState` + EUF | **`bv_smt`** *(direct)* | Skips Tiers 1–5 heartbeats; also gives fast non-Z3 SAT counterexamples ([`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt)). |
+| Reassociated/subtracted offsets (`sp - 64 + 16`), shifted indices (`base + (i <<< 3)`), pointer aliases (`p = base + k`), or multi-chunk `ptsTo`/`ptsToUninit` coalescing | **Automatic spatial planner** *(zero new tactic)* | Fires transparently in `sep_frame`, `sep_frame!`, `ptsTo_focus`, `sym_step`, and `sym_call` when syntactic linear-offset matching misses (`proofLib.sep.useSpatialPlanner`; [`Sep/README.md`](Arm64/Sep/README.md#automatic-spatial-carving--coalescing-planner-spatialplannerlean)). |
+| General `List` / `take`/`drop`/`extract`/`++`/`replicate`/`map`/`set`/indexing vs. deep nested `readSlice`/`writeSlice` + `BitVec 64` offsets | **`list_solve`** vs. **`slice_smt`** | **`list_solve`** ([`Solvers/README.md`](Arm64/Solvers/README.md)) is a fast pure-Lean normalizer (no subprocess). **`slice_smt`** ([`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt)) handles deep read-over-write stitching/disjointness/commutation/overlap, `leBytes*`/`word*OfBytesLE` splits, and symbolic `[base, base+len)` bounds (also auto-invoked by `sep_frame!`). |
+| Pure `Nat`/`Int` polynomial rings & radix-`2^k` `div`/`mod`/alignment vs. multi-limb crypto/bignum arithmetic | **`nat_ring` / `nat_divmod`** vs. **`limb_smt`** | **`nat_ring` / `nat_divmod`** ([`Solvers/README.md`](Arm64/Solvers/README.md)) handle pure `Nat`/`Int` rings, simple `lhs % m = rhs % m`, shifts/masks, and `e % d = 0`. **`limb_smt` / `limb_smt [def1, ...]`** ([`BV/README.md`](Arm64/BV/README.md#when-to-reach-for-each-solver-bv_solve-bv_smt-slice_smt-limb_smt)) solves `MUL`+`UMULH`, `ADDS`+`ADC`/`CINC` carry chains, radix-`2^64`/`2^52`/`2^51`/`2^26` limb sums, and Montgomery/Barrett/Solinas reductions mod constant primes `p`. |
+
+---
+
+## 3. Disassembly & Inner-Loop Checking Cheat Sheet
+
+Run `lean-ide doctor --build` once per worktree to verify and build the release binaries (`lean-ide`, `arm64-dev`, `repo-lints`, `bv-smt`, `arm64-decompile`).
+
+### Searching `ProofLib` & `VerifiedLibraries`
+
+```bash
+# BM25 + structural type-pattern search across .ilean/.olean metadata, Generated/ sources, Lean Init/Std stdlib, and Markdown guides (repeatable --type/--regex):
+lean-ide search --pattern 'MProgOk _ ((?A ∨ₛ ?B) ∗ ?R)'
+lean-ide search "wand" --module ProofLib --docs
+lean-ide search --from ptsTo --to ptsToUninit
+lean-ide search --type "ptsTo" --kernel --limit 15
+lean-ide search ptsTo_uninit_of_full --module ProofLib
+lean-ide search --regex 'wpLoad|wpMem' --module ProofLib
+lean-ide suggest <File.lean> <line>   # non-mutating exact?/apply? probe
+
+# Outline a file's declarations without reading proof bodies:
+lean-ide outline ProofLib/Arm64/ABI/Sret.lean --public-only --lines
+
+# Look up the AtomSep tactic, guide README, and live public lemmas for an AArch64 mnemonic:
+arm64-dev rule SUBS
+```
+
+### Inspecting Generated Atoms & Disassembly (Never Read `Generated/` Directly)
+
+```bash
+# List or disassemble symbols from a generated *Atoms.lean file (prints +0xXX atom offsets and RelocSites):
+arm64-dev disasm <Path/To/Generated/TargetAtoms.lean> --list
+arm64-dev disasm <Path/To/Generated/TargetAtoms.lean> <sym>
+
+# Look up an atom's exact Lean constant name or signature without reading huge *Atoms.lean files:
+lean-ide search <pattern> --module TargetAtoms
+```
+
+### Fast Inner-Loop Proof Checking
+
+```bash
+# Warm incremental LSP check (auto-appends live goals on error/sorry; pass --no-goals for diagnostics only, --head/--tail to slice):
+lean-ide check <File.lean> --tail 40
+
+# Isolate a single declaration (optionally stubbing earlier proofs with --stub-earlier):
+lean-ide check <File.lean> --decl <thm> --stub-earlier --tail 40
+
+# Inspect the live tactic or term goal at a line/column, and apply deterministic LSP/linter fixes:
+lean-ide goal <File.lean> <line> [col]
+lean-ide fix <File.lean>
+
+# Multi-file proof chains in a shared worktree using a private .olean overlay (merged base+overlay importArts):
+export OV=".lake/overlays/lane1"
+lean-ide check <Upstream.lean> --emit-olean --overlay "$OV" --tail 60
+lean-ide check <File.lean> --overlay "$OV" --tail 60
+lean-ide axioms <File.lean> --overlay "$OV"
+
+# Check transitive .olean freshness, workspace proof status, or run a contained lake build:
+lean-ide stale <File.lean>
+lean-ide status <Proofs/>
+lean-ide run -- timeout 600 lake build --no-ansi <Target>
+```
+
+**Mandatory CLI Guardrails:**
+- **NEVER** pipe `lean-ide` or `lake build` into `| head` or `| tail` without `set -o pipefail` (masks non-zero exit codes); pass `--head <N>` or `--tail <N>` directly to `lean-ide check`.
+- **NEVER** set `LEAN_NUM_THREADS=32` on single-file `lean-ide check` calls (causes severe thread contention; leave default `≤ 4`).
+- **NEVER** run `lean-ide check --emit-olean` without `--overlay "$OV"` inside standalone packages with `srcDir := "../.."`, and always keep `--overlay` under `<worktree>/.lake/overlays/<lane>` (never `/tmp`, `.lake/build`, or `.lake/packages`).
+- **NEVER** run `lake env lean` / `lake lean` directly on proof files.
+
+---
+
+## 4. 12 High-Frequency Pitfalls & Instant Fixes
+
+| # | Pitfall / Symptom | Root Cause | Instant Fix |
+|---:|---|---|---|
+| **1** | `dsimp only` hangs for `60s+` or hits `maxHeartbeats` on `Reaches` / `AbiCallOk` | Bare `dsimp only` (with no `[...]`) unfolds **all** `@[expose]` definitions—including `CodeAtomLoaded`'s entire instruction byte list! | **Never** write bare `dsimp only`. Write `dsimp only [mySpec]` to unfold specific defs, or `dsimp only []` to zeta-reduce `let` bindings only. |
+| **2** | `by ac_rfl` takes `2s+` per call or times out in `whnf` on `SepProp` | `ac_rfl` runs default-transparency `isDefEq`, unfolding `Nat.succ` chains on symbolic offsets (`2.07s` vs `0.05s`). | Always use **`by sep_perm`** for `SepProp` AC equalities and entailments (`40x` faster, safe open-term normalization). |
+| **3** | `Invalid field 'nzcv'` / `'pc'` / `'v0'` on `rb : MachineRegs`, or giant goals after `cases rb` | Flags live at **`rb.pstate`** (`Arm64.PState`), SIMD registers live at **`rb.simd.v0`..`rb.simd.v31`**, and **`pc` is an external argument** of `Reaches onExit pc` (not in `MachineRegs`). `cases rb` explodes 36 fields. | Project `rb.pstate` and `rb.simd.v0`; use `norm_regs`, `sym_bind_regs`, `sym_latch_regs`, or `MachineRegs.eta_eq` instead of `cases rb`. |
+| **4** | `sym_branch hbr` gives `==` instead of `=`, OR next `·` bullet fails with `No goals to be solved` | (a) Branch conditions simplify to boolean `(rb.x0 == 0#64) = true/false` (`!=`). (b) When a branch condition reduces to closed `true` or `false`, `sym_branch` **silently prunes the dead branch**, leaving **1 goal** instead of 2! | Convert `hbr` with `beq_iff_eq` / `bne_iff_ne` (or `decide_eq_true_eq`). On concrete-input calls where one branch is dead, do not write a second `·` bullet. |
+| **5** | Loop or cut helper fails at `sym_ret` with `pc' = rb0.x30` unprovable, or `CalleeSavedPreserved.mk` fails with `12 vs 20 fields` | **`CalleeSavedPreserved` has 20 fields (`x19..x29`, `sp`, low-64 `d8..d15`) and deliberately EXCLUDES `x30` (`LR`)!** | Use **`AbiLoopPreserved rb0 rb`** (extends `CalleeSavedPreserved` with `x30_eq`) or carry spilled stack `x30` explicitly across loop invariants and mid-function `Reaches` helpers; heed `atomsep.symexec.lintX30` warnings in `sym_generalize_regs`/`sym_latch_regs`, and compose via `.refl` / `.trans`. |
+| **6** | `sep_rw [h]` fails on `h : a + 8#64 = b`, OR `rw [ptsTo_append]` corrupts the postcondition | `sep_rw` accepts **only** `SepProp` `=` / `⊢` / `\|==>` lemmas (never pure `BitVec` `=`). Plain `rw` on `Reaches` rewrites matching terms in **both** `pre` and `post`! | Use `sep_rw` for spatial rewrites in `pre`; for pure address rewrites in `pre` only, rewrite via `conv` on `pre` or `ptsTo_focus` / `sep_perm` (which normalizes linear offsets automatically). |
+| **7** | `sep_perm: could not derive RHS from LHS` when RHS contains `regsOwn ?m` | `sep_perm`'s internal matcher rejects unassigned metavariables inside atom arguments (`allowMVar := false`), though it supports a trailing `LHS = target ∗ ?R` frame MVar. | Instantiate inner metavariables (`regsOwn rb`) first, or use **`sep_frame`** when framing spatial entailments with `?frame` holes. |
+| **8** | `sym_step` or `sym_call` slows to `30s+` or hits `whnf` timeout when `(rb.x1 + 0xf318#64).toNat` is in context | `omega` side-condition discharge scans local `.toNat` hypotheses and reduces `(0xf318#64).toNat` into `62,232` unary `Nat.succ` constructors on **every** step. | Never keep unreduced `(x + K#64).toNat` hypotheses across `sym_steps`/`sym_call`; state bounds in `Nat` (`x.toNat + 62232`) or introduce `.toNat` facts right where consumed. |
+| **9** | `simp` / `sym_step` hits `maxHeartbeats` on a 15-field C/Rust struct byte packer `packWidget` | Leaving a multi-field `leBytes64 a ++ leBytes64 b ++ ...` packer transparent causes `simp`'s `DiscrTree` to WHNF-expand 20-way `++` trees inside `List.length`. | Attach **`@[abi_struct_pack]`** (or run `#abi_struct_pack packWidget` from [`ABI/StructPack.lean`](Core/ABI/StructPack.lean)) to automatically generate `@[simp]` `<name>_length`, `<name>_readSlice_<off>`, and `<name>_writeSlice_<off>` lemmas and mark the packer `@[irreducible]`. |
+| **10** | `sym_ret`, `sym_pack_post`, or `sym_or_left` fails to recognize `post` | Those tactics inspect `post` at reducible transparency and will not unfold a `semireducible` helper `def myExitPost : BitVec 64 → SepProp`. | Run `dsimp only [myExitPost]` before `sym_ret`/`sym_pack_post`/`sym_or_*`, or mark short continuation aliases `@[expose, reducible]`. |
+| **11** | `sym_call` fails on `.call26`/`.jump26` veneer side goal, OR `Application type mismatch` passing `undefWeak = false` | Direct `BL` / tail `B` relocations require `pl.veneerAt callerAtom.id 0xXX = none` in scope. Conversely, non-weak `.sym "foo" false` reduces `pl.isUndefWeakTarget ... = false` to `false = false` by `rfl`! | Bundle `veneerAt ... = none` fields into a per-module `*Placement pl` `Prop` structure; pass **zero** `undefWeak` hypotheses for non-weak `.sym name false` calls. |
+| **12** | `15+ GiB` RSS / `maxRecDepth` certifying multi-KiB `.rodata` tables with `by decide` | Naive `decide` / unary `Nat` list indexing builds millions of kernel WHNF thunks on `8–32 KiB` `.rodata` lookup tables. | Guard intermediate offsets/indices with `AtomSep.Process.withNat` + `Nat.beq` / `Nat.blt` (see [`Object/README.md`](Arm64/Object/README.md#4-certifying-large-rodata-lookup-tables-in-low-rss)). |

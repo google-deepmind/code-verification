@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhD -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.WellFormedDelta
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 
 public section

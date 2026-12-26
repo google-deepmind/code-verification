@@ -183,7 +183,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
 @[expose] def abortE : EMt Unit := modify fun es => { es with abort := true }
 
 @[expose] def transmitE : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) EMt :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let es ← get
     if es.abort || es.g.win then return none
     match es.g.epMgmt Δ qep P r.isSome with
@@ -202,7 +202,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
         return some c
 
 @[expose] def challE : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) EMt :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let es ← get
     if es.abort || es.g.win then return none
     match es.g.epMgmt Δ qep P r.isSome with
@@ -232,7 +232,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
   | some new' => return some { s₁ with st := Function.update s₁.st P new' }
 
 @[expose] def deliverE : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) EMt :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let es ← get
     if es.abort || es.g.win then return none
     let s := es.g
@@ -256,7 +256,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
           return some (.accepted t' i' (if s.chall.contains r.pos then none else some m'))
 
 @[expose] def injectE : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) EMt :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let es ← get
     let s := es.g
     if es.abort || s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
@@ -278,7 +278,8 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
         if cfg.injectFull t' then modify fun es => { es with g := { es.g with win := true } }
         return some .rejected
 
-@[expose] def corrE : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) EMt := fun P => do
+@[expose] def corrE : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) EMt :=
+  QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowed P) then return none
   let s₁ := es.g.afterCorr P
@@ -293,8 +294,9 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
     modify fun es => { es with g := s₁ }
     return some st
 
-@[expose] def coinsE : QueryImpl unifSpec EMt := fun n =>
-  StateT.lift (query (spec := unifSpec + tspec) (.inl n))
+@[expose] def coinsE : QueryImpl unifSpec EMt :=
+  QueryImpl.mk fun n =>
+    StateT.lift (query (spec := unifSpec + tspec) (.inl n))
 
 @[expose] def implE : QueryImpl (unifSpec + spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) EMt :=
   let i₀ : QueryImpl unifSpec EMt := coinsE

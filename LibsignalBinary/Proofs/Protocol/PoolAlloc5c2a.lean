@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5a -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c2 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.RawVecGenBase
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Pooled `RawVec<{Chain, MessageKey, Vec<u8>}>::grow_one` Contracts (`Protocol.PoolAlloc5c2a`)

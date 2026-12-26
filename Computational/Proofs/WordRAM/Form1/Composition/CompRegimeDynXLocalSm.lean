@@ -88,7 +88,7 @@ import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.FsSim2Base
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Decoupled Local-`SM` `dynX` Bounds (`CompRegimeDynXLocalSm`, #67)

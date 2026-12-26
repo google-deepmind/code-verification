@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-meta import Lean
 import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
 meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 -- proof-setup: allow-public-import (`PrefixHeadroom`, `prefixReachShp`, etc. in exported signatures)
@@ -51,6 +50,7 @@ import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Compile.NatRange
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Compile.Templates.BlobEqW
 import Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
 import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindArms
@@ -91,49 +91,6 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSOKDDr
-
-private meta def pmOmegaCore : Lean.Elab.Tactic.TacticM Unit := do
-  Lean.Elab.Tactic.withMainContext do
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let lctx ← Lean.getLCtx
-    let target ← Lean.instantiateMVars (← g.getType)
-    let mut keep : Lean.FVarIdHashSet := {}
-    let mut worklist : List Lean.Expr := [target]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if (← Lean.Meta.isProp ty) then
-        let s := (← Lean.Meta.ppExpr ty).pretty
-        if s.contains '≤' || s.contains '<' || s.contains '=' || s.contains '≠' ||
-           s.contains '+' || s.contains '-' || s.contains '*' || s.contains '/' ||
-           s.contains '≥' || s.contains '>' || s.contains '¬' then
-          if s.length ≤ 280 then
-            keep := keep.insert decl.fvarId
-            worklist := ty :: worklist
-    let mut changed := true
-    while changed do
-      changed := false
-      let mut nextWork : List Lean.Expr := []
-      for e in worklist do
-        for fv in (Lean.collectFVars {} e).fvarIds do
-          if !keep.contains fv then
-            keep := keep.insert fv
-            changed := true
-            if let some d := lctx.find? fv then
-              nextWork := (← Lean.instantiateMVars d.type) :: nextWork
-              if let some v := d.value? then
-                nextWork := (← Lean.instantiateMVars v) :: nextWork
-      worklist := nextWork
-    let mut toClear : Array Lean.FVarId := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if !keep.contains decl.fvarId then
-        toClear := toClear.push decl.fvarId
-    let g' ← if toClear.isEmpty then pure g else g.tryClearMany toClear
-    Lean.Elab.Tactic.replaceMainGoal [g']
-    Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
-
-local elab "pm_omega" : tactic => pmOmegaCore
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec Fits RAMWordWindow ShortAnsAt)

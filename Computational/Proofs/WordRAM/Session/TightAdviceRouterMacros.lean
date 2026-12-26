@@ -11,9 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Session.DynIdsFsSim  -- proof-setup: allow-public-import compileFsMulti{,DF}AtomicExt / dummyFsStage2AtomicProgExt appear in exported theorems
 public import Computational.Proofs.WordRAM.Session.DynSpkRegimeTightFig8Core  -- proof-setup: allow-public-import cka* / qfCompLen / compSmallCtrlNodes / compLoopCtrlNodes appear in exported theorems
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
+import Computational.Proofs.E2E.SessionAuthBridge
 import Computational.Proofs.ReductionDsl.FsAtomicBundles
 import Computational.Proofs.ReductionDsl.FsAtomicMacros
 import Computational.Proofs.ReductionDsl.FsAtomicOps
@@ -26,182 +24,296 @@ import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 import Computational.Proofs.SessionCostedHalt
+import Computational.Proofs.SpecLemmas.Reductions.Primitives.AEAD.CostedTables
+import Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables
+import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
 import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
-import Computational.Proofs.WordRAM.Compile.CodeSize
 import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
-import Computational.Proofs.WordRAM.Compile.CodeSizeReq
-import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
 import Computational.Proofs.WordRAM.Session.DynIdBase
 import Computational.Proofs.WordRAM.Session.Fig8AstOps
 import Computational.Proofs.WordRAM.Session.Fig8Compile
 import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs
+import Computational.Proofs.WordRAM.Session.FsExtCode
 import Computational.Proofs.WordRAM.Session.TightAdviceCore
 import Computational.Proofs.WordRAM.Session.TightAdviceMacro
 import Computational.Proofs.WordRAM.Session.TightAdviceSharp
 import Computational.Proofs.WordRAM.Session.TightAdviceWeight
 
 /-!
-# Tight Multi-FS Router Macro Bounds & Transfers (`TightAdviceRouterMacros`)
+# Sharp Router Macro Bounds & Multi-FS Transfers (`Session/TightAdviceRouterMacros`)
 
-**Not trusted** (`Computational/Proofs/` only, `0` edits to `Specifications/` or `Theorems/`).
+**Not trusted** (`Computational/Proofs/` only, `std3` axioms only, `0` edits to `Specifications/`).
 
-Proves sharp `qFree`-aware length bounds, `compOpW` bounds, and small-HMAC `CompOps` bounds on
-`routerQueryMacroExt` across all 6 `FSHdrTag`s, and exports unified tight/sharp transfers for
-`compileFsMulti{,DF}AtomicExt`, `dummyFsStage2AtomicProgExt`, and `dummyFig8Sm{,DF}Red`.
+Proves sharp lifted-length, `compOpW`, and small-HMAC bounds for `routerQueryMacroExt`
+and the exported multi-session FS-AEAD transfers (`elimDynRed_compileFsMulti{,DF}AtomicExt_*`,
+`elimDynRed_dummyFsStage2AtomicProgExt_tight_le`,
+`elimDynRed_liftStaticRed_dummyFig8Sm{,DF}Red_tight_le`).
 -/
 
 public section
 
 set_option autoImplicit false
 
-open OracleComp OracleSpec
-open CryptoGames (Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (CKASamp DHFun)
-open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
-open CryptoGames.FSAEAD.Thm5 (IndexedOtccaSpec)
-open CryptoGames.FSAEAD.Thm5.Costed (callC challengeBody corruptSenderBody decIdxBody
-  deliverBody encIdxBody genStepKcBody genUpToBody genUpToC hsTy initHSE injectBody
-  prependNewSkippedBody receiveBody stTy transmitBody)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoGames.OTCCA.Costed (otccaOps)
-open CryptoGames.PRFPRNG (FSHdrTag prngSMCodec prngSMCodecDF)
-open CryptoGames.PRG.Costed (prgOps)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart
-  lAeadR lChainPRG lIdeal)
-open CryptoGames.SM.Construction (Header fsaeadMultiHeaderAdIface)
-open CryptoVerification.E2E (Bytes)
-open CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open ReductionDsl (AtomicBaseUnif AtomicPureOp B BV256 Comp CostedReduction Expr FSAEADTag
-  GameCodec IdKey Iface OTCCATag Ops PlainT PtT Sig Ty U32 U64 Var atomicFig8Ops atomicFsOps
-  atomicSessionOps atomicSig bits coinOnlyBaseIface derivedMsgKeysT fig8PubAdT fsRecvStT fsRrT
-  fsSendStT fig8SmCodec fig8SmCodecDF fsaeadHeaderIface lctT lpubT slotAdT
-  slotOtccaTargetIface wireSaltCtT wireSignalHdrT)
-open SessionPrim (sessPrimSpec)
-
 namespace Computational.Proofs.WordRAM.Session.TightAdviceRouterMacros
 
 open Computational.Proofs.E2E.SessionAuthBridge (authHopCutoff)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (hybBaseTy multiMacroBundle
-  prgZeroMacroBundle slotSwMacroBundle swBaseTy)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1
-  compilePureComp compilePureExpr)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (clampedProtoSignalCodec exprWkTop1
-  idKeyLitExpr lHeaderExpr lPubOfExpr opPtEncPk opPure opSym pkLitExpr saltOfSlotAdExpr
-  sampleIdealComp sampleMsgKeyComp sampleU64Comp signalEncodeSerOnlyExpr)
-open Computational.Proofs.ReductionDsl.MacroLift (callMacroAux guardRed mapTy)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (hybBaseTy multiMacroBundle)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1 compilePureComp
+  compilePureExpr)
+open Computational.Proofs.ReductionDsl.FsAtomicOps (clampedProtoSignalCodec exprWkTop1 idKeyLitExpr
+  lHeaderExpr lPubOfExpr opPtEncPk opPure opSym pkLitExpr saltOfSlotAdExpr sampleIdealComp
+  sampleMsgKeyComp sampleU64Comp signalEncodeSerOnlyExpr)
+open Computational.Proofs.ReductionDsl.MacroLift (dummyRed guardRed mapCtx mapTy)
 open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl SampQTbl TEmbed qFree withOpQ)
 open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb)
-open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum fig8Tbl fsTbl
-  ptEncTbl sessTblL symTbl)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxAdapters PureAuxBundle
-  callAdaptR compilePureAuxComp)
-open Computational.Proofs.SessionCostedFig8.Bundles (fig8CkaOpsShallow fSortCKA)
+open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum fig8Tbl fsTbl ptEncTbl
+  sessTblL symTbl)
+open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxAdapters callAdaptR
+  compilePureAuxComp)
+open Computational.Proofs.SessionCostedFig8.Bundles (fSortCKA fig8CkaOpsShallow)
 open Computational.Proofs.SessionCostedFig8.BundlesAdapters (fig8AdaptQ fig8AdaptQDF fig8AdaptR
   fig8AdaptRDF)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (callBinaryComp
-  emptySaltSlotAtomExpr envFst2 envId1 envSwapFst2 exprWk1 fsMultiPureAuxBundle
-  fsMultiSampMacro fsaeadMultiAtomicIface hybSessStTy initRouterStExpr liftEnvMk3 liftFsExpr
-  mapRrWithPubExpr realCrStep routerStTy saltSlotStAtomTy slotCrStep slotSessStTy substExpr
-  substNoQueryComp substQueryComp substQueryRed toFsTag)
+open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (emptySaltSlotAtomExpr envFst2
+  envId1 envSwapFst2 exprWk1 fsMultiPureAuxBundle fsaeadMultiAtomicIface
+  hybSessStTy initRouterStExpr liftFsExpr mapRrWithPubExpr realCrStep routerStTy saltSlotStAtomTy
+  slotCrStep slotSessStTy substQueryComp substQueryRed toFsTag)
 open Computational.Proofs.SessionCostedHalt (dummyFig8SmDFRed dummyFig8SmRed)
-open Computational.Proofs.SpecLemmas.Reductions.Primitives.AEAD.CostedTables (WireOp)
+open Computational.Proofs.SpecLemmas.Reductions.Primitives.AEAD.CostedTables (WireOp slotOtccaIface)
 open Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables (OtccaOp)
-open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (astCompM astCompQF astExprM
-  loopCtrlSpec macroLenSpec opWSpec qWeightSpec smallCtrlSpec sqWeightSpec tightLenSpec
-  tightLenSpec_compLe_macroLenSpec varCountSpec)
+open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (AstCostSpec astCompM astCompM_renameM
+  astCompQF astExprM astExprM_loopCtrlSpec_zero astExprM_qWeightSpec_zero astExprM_renameM
+  astExprM_smallCtrlSpec_zero astExprQF loopCtrlSpec macroLenSpec opWSpec qWeightSpec smallCtrlSpec
+  sqWeightSpec tightLenSpec tightLenSpec_compLe_macroLenSpec varCountSpec)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps RedOps compOpW exprOpW)
 open Computational.Proofs.WordRAM.Compile.LiftOpsOn (compOps_renameM exprOps_renameM)
-open Computational.Proofs.WordRAM.Session.DynIdBase (defaultIdOf dynExtOps dynIdKeyE
-  dynPartyIdKeyE elimDynComp elimDynExpr elimDynRed liftStaticC liftStaticE pureOpLiftFig8)
-open Computational.Proofs.WordRAM.Session.DynIdsFsSim (ckaDFToFig8AdaptersExt
-  ckaToFig8AdaptersExt compileFsMultiAtomicExt compileFsMultiDFAtomicExt
-  compilePureAuxRedLift dummyFsStage2AtomicProgExt ensureSessInitExt fig8SplitInExt
-  hybOpMacroExt initHybSessStExprExt initRealSessCompExt initSlotSessCompExt liftBaseSampExt
-  liftFsCoinCompExt liftFsExprExt liftFsSlotCompExt liftNoQuerySlotCompExt liftSlotHybStepExt
-  liftStaticRed multiMacroBundleExt prgZeroMacroBundleExt realChStepExt realCsStepExt
-  realDlStepExt realIjStepExt realTrStepExt routerQueryMacroExt runLazyPubSessExt
-  slotChStepExt slotCsStepExt slotDlStepExt slotIjStepExt slotOtccaImplExt
-  slotSwMacroBundleExt slotTrStepExt swOpMacroExt)
+open Computational.Proofs.WordRAM.Session.DynIdBase (defaultIdOf dynExtOps dynIdKeyE dynPartyIdKeyE
+  elimDynComp elimDynExpr elimDynRed liftStaticC liftStaticE pureOpLiftFig8)
+open Computational.Proofs.WordRAM.Session.DynIdsFsSim (ckaDFToFig8AdaptersExt ckaToFig8AdaptersExt
+  compileFsMultiAtomicExt compileFsMultiDFAtomicExt compilePureAuxRedLift
+  dummyFsStage2AtomicProgExt ensureSessInitExt fig8SplitInExt hybOpMacroExt initHybSessStExprExt
+  initRealSessCompExt initSlotSessCompExt liftBaseSampExt liftFsCoinCompExt liftFsExprExt
+  liftFsSlotCompExt liftNoQuerySlotCompExt liftSlotHybStepExt liftStaticRed multiMacroBundleExt
+  prgZeroMacroBundleExt realCsStepExt routerQueryMacroExt runLazyPubSessExt slotCsStepExt
+  slotOtccaImplExt slotSwMacroBundleExt swOpMacroExt)
+open Computational.Proofs.WordRAM.Session.DynSpkRegimeTightFig8Core (addSpec astCompM_addSpec
+  ckaOpL ckaOpMacro_liftLen ckaOpMacro_opW ckaOpMacro_qFree ckaOpMacro_tightLen ckaOpMacro_varCount
+  ckaOpW ckaQOp ckaTOpL ckaVarC compLeafNodes compLeafNodes_compilePureAuxComp compLeafNodes_renameM
+  compLoopCtrlNodes compLoopCtrlNodes_compilePureAuxComp compLoopCtrlNodes_eq_ast
+  compLoopCtrlNodes_renameM compOpW_compilePureAuxComp_le compOpW_eq_ast compOps_of_opW_zero
+  compQWeight_eq_ast compSQWeight_eq_ast compSmallCtrlNodes compSmallCtrlNodes_compilePureAuxComp
+  compSmallCtrlNodes_eq_ast compSmallCtrlNodes_renameM compVarCount_eq_ast exprOpW_eq_ast
+  exprOps_ckaOpMacro_smallHmac exprOps_of_opW_zero exprQFree exprVarCount_eq_ast
+  f8OpL f8OpQL f8OpW f8Tbl f8WithChalLen leafCtrlSpec liftCompLen_compilePureAuxComp_le_qf
+  liftCompLen_fig8ToSessOps liftCompLen_substQueryComp_sharp liftCompLen_substQueryComp_ultra
+  liftExprLen_eq_ast liftOpCost mapStructSpec qFree_eq_ast qfCompLen qfCompLen_eq_ast qfExprLen
+  qfExprLen_renameM tightExprLen_eq_ast two_mul_compLeafNodes_le)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (compOps_compilePureAuxComp
   compOps_substQueryComp)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps inlOpsRed ptStbl
   withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (fig8SmallHmacOpB)
-open Computational.Proofs.WordRAM.Session.DynSpkRegimeTightFig8Core (addSpec astCompM_addSpec
-  ckaOpL ckaOpMacro_liftLen ckaOpMacro_opW ckaOpMacro_qFree ckaOpMacro_tightLen ckaOpMacro_varCount
-  ckaOpW ckaQOp ckaSampL ckaTOpL ckaVarC compLeafNodes compLeafNodes_compilePureAuxComp
-  compLeafNodes_renameM compLoopCtrlNodes compLoopCtrlNodes_compilePureAuxComp
-  compLoopCtrlNodes_eq_ast compLoopCtrlNodes_renameM compOpW_compilePureAuxComp_le compOpW_eq_ast
-  compOps_of_opW_zero compQWeight_eq_ast compSQWeight_eq_ast compSmallCtrlNodes
-  compSmallCtrlNodes_compilePureAuxComp compSmallCtrlNodes_eq_ast compSmallCtrlNodes_renameM
-  compVarCount_eq_ast exprOpW_eq_ast exprOps_ckaOpMacro_smallHmac exprOps_of_opW_zero exprQFree
-  exprQFree_renameM exprVarCount_eq_ast f8OpL f8OpQL f8OpW f8Tbl f8WithChalLen
-  liftCompLen_compilePureAuxComp_le_qf liftCompLen_fig8ToSessOps liftCompLen_substQueryComp_sharp
-  liftCompLen_substQueryComp_ultra liftExprLen_eq_ast liftOpCost qFree_eq_ast qfCompLen
-  qfCompLen_eq_ast qfExprLen qfExprLen_renameM tightExprLen_eq_ast two_mul_compLeafNodes_le)
+open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp)
 open Computational.Proofs.WordRAM.Session.TightAdviceCore (compOpW_elimDynComp_le compOpW_inlOpsC
-  compOpW_renameM dynOpLen dynOpW exprOpW_elimDynExpr_le exprOpW_mono exprOpW_renameM
-  isCompMFTbl0Op liftCompLen liftExprLen liftExprLen_of_qFree pureOpLenTight pureOpWTight
-  sessOpLenTight sessOpWTight tightExprLen tightExprLen_renameM)
+  compOpW_mono compOpW_renameM dynOpLen dynOpW exprOpW_renameM isCompMFTbl0Op liftCompLen
+  liftExprLen liftExprLen_of_qFree pureOpLenTight pureOpWTight sessOpLenTight sessOpWTight
+  tightExprLen tightExprLen_renameM)
 open Computational.Proofs.WordRAM.Session.TightAdviceMacro (SmallEnvMap compOpW_substQueryComp_le
-  compQWeight compSQWeight compVarCount compVarCount_compilePureAuxComp compVarCount_renameM
-  dynOpQL dynOpQTbl dynTagQL exprVarCount exprVarCount_renameM liftCompLen_elimDynComp_le
-  liftCompLen_mono liftCompLen_renameM liftExprLen_renameM qFree_renameM)
-open Computational.Proofs.WordRAM.Session.TightAdviceSharp (sessBaseTagLenSharp
-  sessSymTagLenSharp)
+  compQWeight compQWeight_compilePureAuxComp compQWeight_renameM compSQWeight compVarCount
+  compVarCount_compilePureAuxComp compVarCount_renameM dynOpQL dynOpQTbl dynTagQL exprVarCount
+  exprVarCount_renameM liftCompLen_elimDynComp_le liftCompLen_mono liftCompLen_renameM
+  liftExprLen_letE liftExprLen_renameM qFree_renameM)
+open Computational.Proofs.WordRAM.Session.TightAdviceSharp (sessBaseTagLenSharp sessSymTagLenSharp)
+open Computational.Proofs.WordRAM.Session.TightAdviceWeight (liftOpMacroL)
+open _root_.CryptoGames (Party)
+open _root_.CryptoGames.AEAD.Costed (saltWireOps)
+open _root_.CryptoGames.CBC (Plain)
+open _root_.CryptoGames.CKA (CKASamp DHFun ckaSig)
+open _root_.CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
+open _root_.CryptoGames.FSAEAD.Costed (FSort fsSig fsStateSampleSort)
+open _root_.CryptoGames.FSAEAD.Thm5 (IndexedOtccaSpec)
+open _root_.CryptoGames.FSAEAD.Thm5.Costed (callC challengeBody corruptSenderBody decIdxBody deliverBody
+  encIdxBody genStepKcBody genUpToBody genUpToC hsTy initHSE injectBody prependNewSkippedBody
+  receiveBody stTy transmitBody)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open _root_.CryptoGames.OTCCA.Costed (idealSamplers otccaIface otccaOps)
+open _root_.CryptoGames.PRFPRNG (FSHdrTag prngSMCodec prngSMCodecDF)
+open _root_.CryptoGames.PRG.Costed (prgIface prgOps)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart lAeadR
+  lChainPRG lIdeal)
+open _root_.CryptoGames.Ratchet.LibsignalInst.Costed (slotSaltDecC slotSaltEncC)
+open _root_.CryptoGames.SM.Construction (Header fsaeadMultiHeaderAdIface)
+open _root_.CryptoVerification.E2E (Bytes)
+open _root_.CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
+open _root_.ReductionDsl (AtomicBaseUnif B Comp CostedReduction Expr GameCodec
+  IdKey Iface OTCCATag Ops PlainT Sig Ty Var atomicFig8Ops atomicFsOps atomicSig
+  coinOnlyBaseIface fig8PubAdT fig8SmCodec fig8SmCodecDF fsRecvStT fsRrT fsSendStT
+  fsaeadHeaderIface lctT lpubT slotAdT slotOtccaTargetIface unifSamplers wireSaltCtT)
+open _root_.SessionPrim (sessPrimSpec)
 
-/-! ## §1. `PureMacroBundle` `qFree`-Aware Transfers & Ext-Lift Structural Lemmas -/
+/-! ## §1. Generic `AstCostSpec`, `PureMacroBundle`, & Ext-Lift Structural Lemmas -/
+
+section GenericAstHelpers
+
+variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+
+private theorem compLeafNodes_eq_ast : ∀ {Γ t} (c : Comp O I Γ t),
+    compLeafNodes c = astCompM (leafCtrlSpec S O I) c := by
+  intro _ _ c
+  have he0 : ∀ {Δ u} (e : Expr O Δ u), astExprM (leafCtrlSpec S O I) e = 0 := by
+    intro _ _ e
+    induction e with
+    | _ =>
+      simp only [astExprM, *, Nat.add_zero]
+      rfl
+  induction c with
+  | ret _ | sample _ _ | query _ _ =>
+    simp only [compLeafNodes, astCompM, he0]
+    dsimp only [leafCtrlSpec]
+  | _ =>
+    simp only [compLeafNodes, astCompM, *]
+    dsimp only [leafCtrlSpec]
+    omega
+
+private theorem compSQWeight_one_le_leaf_small : ∀ {Γ t} (c : Comp O I Γ t),
+    compSQWeight (fun _ => 1) (fun _ => 1) c ≤ compLeafNodes c ∧
+    compSQWeight (fun _ => 1) (fun _ => 1) c ≤ compSmallCtrlNodes c := by
+  intro _ _ c
+  induction c with
+  | ret _ => exact ⟨Nat.zero_le _, Nat.zero_le _⟩
+  | sample _ _ | query _ _ => exact ⟨le_rfl, le_rfl⟩
+  | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+    dsimp only [compSQWeight, compLeafNodes, compSmallCtrlNodes]
+    omega
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compSQWeight_lin_mono {s₁ s₂ : I.smp.Samp → ℕ} {q₁ q₂ : I.Tag → ℕ} (a b : ℕ)
+    (hs : ∀ s, a * s₁ s ≤ b * s₂ s) (hq : ∀ g, a * q₁ g ≤ b * q₂ g) :
+    ∀ {Γ t} (c : Comp O I Γ t), a * compSQWeight s₁ q₁ c ≤ b * compSQWeight s₂ q₂ c := by
+  intro _ _ c
+  induction c with
+  | ret _ => exact Nat.zero_le _
+  | sample s _ => exact hs s
+  | query g _ => exact hq g
+  | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+    dsimp only [compSQWeight]
+    rw [Nat.mul_add, Nat.mul_add]
+    exact Nat.add_le_add i1 i2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compSQWeight_scale_mono {s₁ s₂ : I.smp.Samp → ℕ} {q₁ q₂ : I.Tag → ℕ} (k : ℕ)
+    (hs : ∀ s, s₁ s ≤ k * s₂ s) (hq : ∀ g, q₁ g ≤ k * q₂ g) {Γ t} (c : Comp O I Γ t) :
+    compSQWeight s₁ q₁ c ≤ k * compSQWeight s₂ q₂ c := by
+  simpa only [Nat.one_mul] using compSQWeight_lin_mono 1 k
+    (fun s => (Nat.one_mul _).le.trans (hs s)) (fun g => (Nat.one_mul _).le.trans (hq g)) c
+
+private theorem compSQWeight_eq_qWeight {sW : I.smp.Samp → ℕ} {qW : I.Tag → ℕ}
+    (hs : ∀ s, sW s = 0) {Γ t} (c : Comp O I Γ t) : compSQWeight sW qW c = compQWeight qW c := by
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => exact hs s
+  | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+    exact congrArg₂ (· + ·) i1 i2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compQWeight_lin_mono {q₁ q₂ : I.Tag → ℕ} (a b : ℕ)
+    (hq : ∀ g, a * q₁ g ≤ b * q₂ g) {Γ t} (c : Comp O I Γ t) :
+    a * compQWeight q₁ c ≤ b * compQWeight q₂ c := by
+  rw [← compSQWeight_eq_qWeight (fun _ => rfl) c, ← compSQWeight_eq_qWeight (fun _ => rfl) c]
+  exact compSQWeight_lin_mono a b (fun _ => Nat.zero_le _) hq c
+
+private theorem qfExprLen_eq_tight_of_qFree (qOp : O.Op → Bool) (tOpL mOpL : O.Op → ℕ)
+    {Γ t} (e : Expr O Γ t) (hq : exprQFree qOp e = true) :
+    qfExprLen qOp tOpL mOpL e = tightExprLen tOpL e := by
+  cases e
+  all_goals try rfl
+  all_goals
+    dsimp only [qfExprLen]
+    simp only [hq, ↓reduceIte]
+
+end GenericAstHelpers
 
 section PureMacroHelpers
 
 variable {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
   {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
 
-private theorem qFree_compilePureExpr {ι' : Type} {T' : OracleSpec ι'}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (tbl : OpQTbl O₂ T') (qOp : O₁.Op → Bool)
-    (hOp : ∀ o, qOp o = true → qFree tbl (M.opMacro o) = true) :
+private theorem astExprM_compilePureExpr_le (M : PureMacroBundle O₁ O₂ I₁ I₂)
+    (sp : AstCostSpec S₂ O₂ I₂) {fOp : O₁.Op → ℕ} (fS : I₁.smp.Samp → ℕ) (fQ : I₁.Tag → ℕ)
+    (hOp : ∀ o, sp.cLetE + astExprM sp (M.opMacro o) ≤ fOp o) :
     ∀ {Γ t} (e : Expr O₁ Γ t),
-      exprQFree qOp e = true → qFree tbl (compilePureExpr M e) = true := by
-  intro _ _ e; induction e with
+      astExprM sp (compilePureExpr M e) ≤ astExprM (mapStructSpec I₁ sp fOp fS fQ) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
   | op o _ ih =>
-    intro h; obtain ⟨ho, ha⟩ := Bool.and_eq_true_iff.mp h
-    dsimp only [compilePureExpr, Expr.wkTop1, qFree]
-    rw [qFree_renameM, hOp o ho, ih ha]; rfl
-  | var _ | unit | bool _ | nat _ | none | nil => intro _; rfl
+    have := hOp o
+    dsimp only [compilePureExpr, Expr.wkTop1, astExprM, mapStructSpec] at ih ⊢
+    rw [astExprM_renameM]
+    omega
   | _ =>
-    intro h; simp only [compilePureExpr, exprQFree, qFree, Bool.and_eq_true] at h ⊢
-    tauto
+    dsimp only [compilePureExpr, astExprM, mapStructSpec] at *
+    omega
 
-private theorem tightExprLen_compilePureExpr_le_of_qFree (M : PureMacroBundle O₁ O₂ I₁ I₂)
-    (opL : O₂.Op → ℕ) (qOp : O₁.Op → Bool) (tOpL : O₁.Op → ℕ)
+private theorem astCompM_compilePureComp_le (M : PureMacroBundle O₁ O₂ I₁ I₂)
+    (sp : AstCostSpec S₂ O₂ I₂) {fOp : O₁.Op → ℕ} {fS : I₁.smp.Samp → ℕ} {fQ : I₁.Tag → ℕ}
+    (hOp : ∀ o, sp.cLetE + astExprM sp (M.opMacro o) ≤ fOp o)
+    (hS : ∀ s, sp.cBind + sp.cRet + astCompM sp (M.sampMacro s) ≤ fS s)
+    (hQ : ∀ g, sp.cBind + sp.cRet + astCompM sp (M.queryMacro g) ≤ fQ g) :
+    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
+      astCompM sp (compilePureComp M c) ≤ astCompM (mapStructSpec I₁ sp fOp fS fQ) c := by
+  have hE := fun {Γ' t'} (e : Expr O₁ Γ' t') => astExprM_compilePureExpr_le M sp fS fQ hOp e
+  intro _ _ c
+  induction c with
+  | sample s e | query s e =>
+    have h1 := hE e
+    have h2 := by
+      first
+      | exact hS s
+      | exact hQ s
+    dsimp only [compilePureComp, compWkTop1, astCompM, mapStructSpec] at h1 h2 ⊢
+    rw [astCompM_renameM]
+    omega
+  | _ =>
+    dsimp only [compilePureComp, astCompM, mapStructSpec] at *
+    gcongr
+    all_goals exact hE _
+
+private theorem compilePureExpr_qFree_and_tight {ι' : Type} {T' : OracleSpec ι'}
+    (M : PureMacroBundle O₁ O₂ I₁ I₂) (tbl : OpQTbl O₂ T') (opL : O₂.Op → ℕ)
+    (qOp : O₁.Op → Bool) (tOpL : O₁.Op → ℕ)
+    (hqOp : ∀ o, qOp o = true → qFree tbl (M.opMacro o) = true)
     (htOp : ∀ o, qOp o = true → tightExprLen opL (M.opMacro o) + 6 ≤ tOpL o) :
-    ∀ {Γ t} (e : Expr O₁ Γ t),
-      exprQFree qOp e = true →
-      tightExprLen opL (compilePureExpr M e) ≤ tightExprLen tOpL e := by
-  intro _ _ e; induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => intro _; exact le_rfl
+    ∀ {Γ t} (e : Expr O₁ Γ t), exprQFree qOp e = true →
+      qFree tbl (compilePureExpr M e) = true ∧ tightExprLen opL (compilePureExpr M e) ≤ tightExprLen tOpL e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact fun _ => ⟨rfl, le_rfl⟩
   | op o _ ih =>
-    intro h; obtain ⟨ho, ha⟩ := Bool.and_eq_true_iff.mp h
-    have := ih ha; have := htOp o ho
-    dsimp only [compilePureExpr, Expr.wkTop1, tightExprLen]
-    rw [tightExprLen_renameM]; omega
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
-  | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    intro h; have := ih h; dsimp only [compilePureExpr, tightExprLen]; omega
-  | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2 | pair _ _ i1 i2
-  | cons _ _ i1 i2 | take _ _ i1 i2 | appendL _ _ _ i1 i2 | findB _ _ _ i1 i2 | anyB _ _ _ i1 i2
-  | mapB _ _ _ i1 i2 | tget _ _ i1 i2 | letE _ _ i1 i2 =>
-    intro h; obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
-    have := i1 h1; have := i2 h2; dsimp only [compilePureExpr, tightExprLen]; omega
-  | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3
-  | foldrB _ _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
-    intro h; obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.mp h
-    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h12
-    have := i1 h1; have := i2 h2; have := i3 h3
-    dsimp only [compilePureExpr, tightExprLen]; omega
+    intro h
+    obtain ⟨ho, ha⟩ := Bool.and_eq_true_iff.mp h
+    have ⟨hf, hl⟩ := ih ha
+    have := htOp o ho
+    dsimp only [compilePureExpr, Expr.wkTop1, qFree, tightExprLen]
+    rw [qFree_renameM, hqOp o ho, hf, tightExprLen_renameM]
+    exact ⟨rfl, by omega⟩
+  | _ =>
+    intro h
+    simp only [compilePureExpr, exprQFree, qFree, tightExprLen, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, ?_⟩
+    · simp_all only [and_self]
+    · gcongr
+      all_goals
+        first
+        | exact (‹_ → _ ∧ _› h).2
+        | exact (‹_ → _ ∧ _› h.1).2
+        | exact (‹_ → _ ∧ _› h.2).2
+        | exact (‹_ → _ ∧ _› h.1.1).2
+        | exact (‹_ → _ ∧ _› h.1.2).2
 
 private theorem liftExprLen_compilePureExpr_le_qf {ι' : Type} {T' : OracleSpec ι'}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (tbl : OpQTbl O₂ T') (opL : O₂.Op → ℕ)
@@ -212,25 +324,29 @@ private theorem liftExprLen_compilePureExpr_le_qf {ι' : Type} {T' : OracleSpec 
     (hmOp : ∀ o, liftExprLen tbl opL qL_op (M.opMacro o) ≤ mOpL o) :
     ∀ {Γ t} (e : Expr O₁ Γ t),
       liftExprLen tbl opL qL_op (compilePureExpr M e) ≤ qfExprLen qOp tOpL mOpL e := by
-  intro _ _ e; induction e with
+  intro _ _ e
+  induction e with
   | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
-  | op o a iha =>
-    conv_rhs => unfold qfExprLen
-    split_ifs with hq
-    · rw [liftExprLen_of_qFree _ _ _ _ (qFree_compilePureExpr M tbl qOp hqOp (.op o a) hq)]
-      exact tightExprLen_compilePureExpr_le_of_qFree M opL qOp tOpL htOp (.op o a) hq
-    · have := hmOp o; dsimp only [compilePureExpr, Expr.wkTop1]
-      rw [TightAdviceMacro.liftExprLen_letE, liftExprLen_renameM]; omega
   | _ =>
     conv_rhs => unfold qfExprLen
     split_ifs with hq
-    · rw [liftExprLen_of_qFree _ _ _ _ (qFree_compilePureExpr M tbl qOp hqOp _ hq)]
-      exact tightExprLen_compilePureExpr_le_of_qFree M opL qOp tOpL htOp _ hq
-    · dsimp only [compilePureExpr]; conv_lhs => unfold liftExprLen
-      split_ifs with h2
-      · simp only [qFree, Bool.and_eq_true] at h2
-        simp only [tightExprLen]; simp_all only [liftExprLen_of_qFree]; omega
-      · dsimp only [mapTy]; omega
+    · let ⟨hf, hl⟩ := compilePureExpr_qFree_and_tight M tbl opL qOp tOpL hqOp htOp _ hq
+      exact (le_of_eq (liftExprLen_of_qFree tbl opL qL_op _ hf)).trans hl
+    · first
+      | (rename_i o _ _
+         have := hmOp o
+         dsimp only [compilePureExpr, Expr.wkTop1]
+         rw [liftExprLen_letE, liftExprLen_renameM]
+         omega)
+      | (dsimp only [compilePureExpr]
+         conv_lhs => unfold liftExprLen
+         split_ifs with h2
+         · simp only [qFree, Bool.and_eq_true] at h2
+           simp only [tightExprLen]
+           simp_all only [liftExprLen_of_qFree]
+           omega
+         · dsimp only [mapTy]
+           omega)
 
 private theorem liftCompLen_compilePureComp_le_qf {ι' : Type} {T' : OracleSpec ι'}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (E : TEmbed T T') (tbl : OpQTbl O₂ T')
@@ -249,251 +365,143 @@ private theorem liftCompLen_compilePureComp_le_qf {ι' : Type} {T' : OracleSpec 
   have hE := fun {Γ' t'} (e : Expr O₁ Γ' t') =>
     liftExprLen_compilePureExpr_le_qf M tbl opL (fun g => qL (.inl g))
       qOp tOpL mOpL hqOp htOp hmOp e
+  have hQf := fun {Γ' t'} (e : Expr O₁ Γ' t') (h : exprQFree qOp e = true) =>
+    (compilePureExpr_qFree_and_tight M tbl opL qOp tOpL hqOp htOp e h).1
+  have hIf : ∀ {a b : Bool} {k₁ k₂ : ℕ}, (b = true → a = true) → k₁ ≤ k₂ →
+      (if a = true then k₁ else k₂) ≤ (if b = true then k₁ else k₂) := fun hab hk => by
+    split_ifs
+    all_goals
+      first
+      | exact le_rfl
+      | exact hk
+      | exact absurd (hab ‹_›) ‹_›
   induction c with
   | ret e => exact hE e
-  | bind _ _ _ _ => dsimp only [compilePureComp, liftCompLen, qfCompLen]; omega
-  | sample s e =>
-    have := hE e; have := hsW s
+  | sample s e | query s e =>
+    have := hE e
+    have := by
+      first
+      | exact hsW s
+      | exact hqW s
     dsimp only [compilePureComp, compWkTop1, liftCompLen, qfCompLen]
-    rw [liftCompLen_renameM]; omega
-  | query g e =>
-    have := hE e; have := hqW g
-    dsimp only [compilePureComp, compWkTop1, liftCompLen, qfCompLen]
-    rw [liftCompLen_renameM]; omega
+    rw [liftCompLen_renameM]
+    omega
+  | bind _ _ _ _ =>
+    dsimp only [compilePureComp, liftCompLen, qfCompLen]
+    omega
   | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _
   | iter _ b _ _ | findM _ b _ _ | anyM _ b _ _ | mapM _ b _ _ =>
-    have := hE b; dsimp only [compilePureComp, liftCompLen, qfCompLen]
-    cases hq : exprQFree qOp b with
-    | true => rw [qFree_compilePureExpr M tbl qOp hqOp b hq]; simp only [↓reduceIte]; omega
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+    have := hE b
+    dsimp only [compilePureComp, liftCompLen, qfCompLen]
+    gcongr
+    exact hIf (hQf b) (by omega)
   | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
-    have := hE l; have := hE mk; dsimp only [compilePureComp, liftCompLen, qfCompLen]
-    cases hql : exprQFree qOp l <;> cases hqm : exprQFree qOp mk
-    · simp only [Bool.false_eq_true, Bool.and_false, ↓reduceIte]; split_ifs <;> omega
-    · simp only [Bool.false_eq_true, Bool.false_and, ↓reduceIte]; split_ifs <;> omega
-    · simp only [Bool.false_eq_true, Bool.and_false, ↓reduceIte]; split_ifs <;> omega
-    · rw [qFree_compilePureExpr M tbl qOp hqOp l hql,
-          qFree_compilePureExpr M tbl qOp hqOp mk hqm]
-      simp only [Bool.and_self, ↓reduceIte]; omega
-
-private theorem compQWeight_compilePureComp (M : PureMacroBundle O₁ O₂ I₁ I₂) (w : I₂.Tag → ℕ) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compQWeight w (compilePureComp M c) =
-        compSQWeight (fun s => compQWeight w (M.sampMacro s))
-          (fun g => compQWeight w (M.queryMacro g)) c := by
-  intro _ _ c; induction c <;> simp only [compilePureComp, compWkTop1, compQWeight, compSQWeight,
-    TightAdviceMacro.compQWeight_renameM, Nat.zero_add, *]
-
-private theorem compSmallCtrlNodes_compilePureComp (M : PureMacroBundle O₁ O₂ I₁ I₂) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compSmallCtrlNodes (compilePureComp M c) =
-        compSmallCtrlNodes c +
-          compSQWeight (fun s => compSmallCtrlNodes (M.sampMacro s) + 1)
-            (fun g => compSmallCtrlNodes (M.queryMacro g) + 1) c := by
-  intro _ _ c; induction c <;> simp only [compilePureComp, compWkTop1, compSmallCtrlNodes,
-    compSQWeight, compSmallCtrlNodes_renameM] <;> omega
-
-private theorem compLoopCtrlNodes_compilePureComp (M : PureMacroBundle O₁ O₂ I₁ I₂) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compLoopCtrlNodes (compilePureComp M c) =
-        compLoopCtrlNodes c +
-          compSQWeight (fun s => compLoopCtrlNodes (M.sampMacro s))
-            (fun g => compLoopCtrlNodes (M.queryMacro g)) c := by
-  intro _ _ c; induction c <;> simp only [compilePureComp, compWkTop1, compLoopCtrlNodes,
-    compSQWeight, compLoopCtrlNodes_renameM] <;> omega
-
-private theorem exprVarCount_compilePureExpr (M : PureMacroBundle O₁ O₂ I₁ I₂) :
-    ∀ {Γ t} (e : Expr O₁ Γ t),
-      exprVarCount (compilePureExpr M e) =
-        exprVarCount e + exprOpW (fun o => exprVarCount (M.opMacro o)) e := by
-  intro _ _ e; induction e <;> simp only [compilePureExpr, Expr.wkTop1, exprVarCount,
-    exprOpW, exprVarCount_renameM] <;> omega
-
-private theorem compVarCount_compilePureComp (M : PureMacroBundle O₁ O₂ I₁ I₂) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compVarCount (compilePureComp M c) =
-        compVarCount c + compOpW (fun o => exprVarCount (M.opMacro o)) c +
-          compSQWeight (fun s => compVarCount (M.sampMacro s))
-            (fun g => compVarCount (M.queryMacro g)) c := by
-  intro _ _ c; induction c <;> simp only [compilePureComp, compWkTop1, compVarCount, compOpW,
-    compSQWeight, exprVarCount_compilePureExpr, compVarCount_renameM] <;> omega
+    have := hE l
+    have := hE mk
+    dsimp only [compilePureComp, liftCompLen, qfCompLen]
+    gcongr
+    exact hIf (fun h => by
+      obtain ⟨hx, hy⟩ := Bool.and_eq_true_iff.mp h
+      simp only [hQf l hx, hQf mk hy, Bool.and_self]) (by omega)
 
 private theorem compOpW_compilePureComp_le (M : PureMacroBundle O₁ O₂ I₁ I₂)
     (opW₂ : O₂.Op → ℕ) (opW₁ : O₁.Op → ℕ) (sW : I₁.smp.Samp → ℕ) (qW : I₁.Tag → ℕ)
     (hOp : ∀ o, exprOpW opW₂ (M.opMacro o) ≤ opW₁ o)
     (hS : ∀ s, compOpW opW₂ (M.sampMacro s) ≤ sW s)
-    (hQ : ∀ g, compOpW opW₂ (M.queryMacro g) ≤ qW g) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compOpW opW₂ (compilePureComp M c) ≤ compOpW opW₁ c + compSQWeight sW qW c := by
-  have hE : ∀ {Γ t} (e : Expr O₁ Γ t),
-      exprOpW opW₂ (compilePureExpr M e) ≤ exprOpW opW₁ e := by
-    intro _ _ e; induction e with
-    | op o _ ih =>
-      dsimp only [compilePureExpr, Expr.wkTop1, exprOpW]
-      rw [exprOpW_renameM]; have := hOp o; omega
-    | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
-    | _ => dsimp only [compilePureExpr, exprOpW]; omega
-  intro _ _ c; induction c with
-  | ret e => exact (hE e).trans (Nat.le_add_right _ _)
-  | sample s e =>
-    dsimp only [compilePureComp, compOpW, compSQWeight, compWkTop1]
-    rw [compOpW_renameM]; have := hE e; have := hS s; omega
-  | query g e =>
-    dsimp only [compilePureComp, compOpW, compSQWeight, compWkTop1]
-    rw [compOpW_renameM]; have := hE e; have := hQ g; omega
-  | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _
-  | iter _ b _ _ | findM _ b _ _ | anyM _ b _ _ | mapM _ b _ _ =>
-    have := hE b; dsimp only [compilePureComp, compOpW, compSQWeight]; omega
-  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
-    have := hE l; have := hE mk; dsimp only [compilePureComp, compOpW, compSQWeight]; omega
-  | bind _ _ _ _ => dsimp only [compilePureComp, compOpW, compSQWeight]; omega
-
-private theorem compOps_compilePureComp (M : PureMacroBundle O₁ O₂ I₁ I₂) (P : O₂.Op → Prop)
-    (hOp : ∀ o, ExprOps P (M.opMacro o)) (hS : ∀ s, CompOps P (M.sampMacro s))
-    (hQ : ∀ g, CompOps P (M.queryMacro g)) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t), CompOps P (compilePureComp M c) := by
-  have hE : ∀ {Γ t} (e : Expr O₁ Γ t), ExprOps P (compilePureExpr M e) := by
-    intro _ _ e; induction e with
-    | op o _ ih => exact ⟨ih, (exprOps_renameM _ _).2 (hOp o)⟩
-    | var _ | unit | bool _ | nat _ | none | nil => trivial
-    | _ => simp only [compilePureExpr, ExprOps]; tauto
-  intro _ _ c; induction c with
-  | ret e => exact hE e
-  | sample s e => exact ⟨hE e, (compOps_renameM _ _).2 (hS s)⟩
-  | query g e => exact ⟨hE e, (compOps_renameM _ _).2 (hQ g)⟩
-  | bind _ _ i1 i2 => exact ⟨i1, i2⟩
-  | ite b _ _ i1 i2 | caseOpt b _ _ i1 i2 | caseSum b _ _ i1 i2 => exact ⟨hE b, i1, i2⟩
-  | iter _ e _ i1 | findM _ e _ i1 | anyM _ e _ i1 | mapM _ e _ i1 => exact ⟨hE e, i1⟩
-  | consumeFirstM _ l _ mk i1 => exact ⟨hE l, i1, hE mk⟩
-  | foldM _ l z _ i1 => exact ⟨hE l, hE z, i1⟩
+    (hQ : ∀ g, compOpW opW₂ (M.queryMacro g) ≤ qW g) {Γ t} (c : Comp O₁ I₁ Γ t) :
+    compOpW opW₂ (compilePureComp M c) ≤ compOpW opW₁ c + compSQWeight sW qW c := by
+  rw [compOpW_eq_ast, compOpW_eq_ast, compSQWeight_eq_ast, astCompM_addSpec]
+  exact astCompM_compilePureComp_le M (opWSpec I₂ opW₂)
+    (fun o => (Nat.zero_add _).le.trans ((exprOpW_eq_ast I₂ opW₂ _ ▸ hOp o).trans (Nat.le_add_right _ _)))
+    (fun s => (Nat.zero_add _).le.trans ((compOpW_eq_ast opW₂ _ ▸ hS s).trans (Nat.le_add_left _ _)))
+    (fun g => (Nat.zero_add _).le.trans ((compOpW_eq_ast opW₂ _ ▸ hQ g).trans (Nat.le_add_left _ _))) c
 
 end PureMacroHelpers
-
-section GenericCompHelpers
-
-private theorem compQWeight_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
-    (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (w : I₂.Tag → ℕ) :
-    ∀ {Γ t} (c : Comp O₁ I₁ Γ t),
-      compQWeight w (compilePureAuxComp M c) =
-        compSQWeight (fun s => compQWeight w (M.sampMacro s))
-          (fun g => compQWeight w (M.queryMacro g)) c := by
-  intro _ _ c; induction c <;> simp only [compilePureAuxComp, callMacroAux, compQWeight,
-    compSQWeight, TightAdviceMacro.compQWeight_renameM, Nat.zero_add, *]
-
-private theorem compSQWeight_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {s₁ s₂ : I.smp.Samp → ℕ} {q₁ q₂ : I.Tag → ℕ}
-    (hs : ∀ s, s₁ s ≤ s₂ s) (hq : ∀ g, q₁ g ≤ q₂ g) :
-    ∀ {Γ t} (c : Comp O I Γ t), compSQWeight s₁ q₁ c ≤ compSQWeight s₂ q₂ c := by
-  intro _ _ c
-  induction c <;> (dsimp only [compSQWeight]; first | exact le_rfl | exact hs _ | exact hq _ | omega)
-
-private theorem compSQWeight_eq_qWeight {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {sW : I.smp.Samp → ℕ} {qW : I.Tag → ℕ} (hs : ∀ s, sW s = 0) :
-    ∀ {Γ t} (c : Comp O I Γ t), compSQWeight sW qW c = compQWeight qW c := by
-  intro _ _ c; induction c with
-  | sample s _ => dsimp only [compSQWeight, compQWeight]; exact hs s
-  | _ => simp only [compSQWeight, compQWeight, *]
-
-private theorem compSQWeight_le_smallCtrl {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} : ∀ {Γ t} (c : Comp O I Γ t),
-    compSQWeight (fun _ => 1) (fun _ => 1) c ≤ compSmallCtrlNodes c := by
-  intro _ _ c; induction c <;> (dsimp only [compSQWeight, compSmallCtrlNodes]; omega)
-
-private theorem qfExprLen_of_qFree_eq {S : Sig} {O : Ops S} (qOp : O.Op → Bool)
-    (tOpL mOpL : O.Op → ℕ) {Γ t} (e : Expr O Γ t) (hq : exprQFree qOp e = true) :
-    qfExprLen qOp tOpL mOpL e = tightExprLen tOpL e := by
-  cases e <;> (unfold qfExprLen; simp only [hq, ↓reduceIte])
-
-end GenericCompHelpers
-
-local macro "ind_exprOps" e:ident "," h:ident "," o:ident "," ih:ident "=>" opT:tacticSeq : tactic =>
-  `(tactic| (
-    induction $e:ident with
-    | var _ | unit | bool _ | nat _ | none | nil => trivial
-    | op $o:ident _ $ih:ident => $opT
-    | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
-    | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih $h:ident
-    | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
-    | pair _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | appendL _ _ _ i1 i2 | findB _ _ _ i1 i2
-    | anyB _ _ _ i1 i2 | mapB _ _ _ i1 i2 | tget _ _ i1 i2 | letE _ _ i1 i2 =>
-      exact ⟨i1 (And.left $h:ident), i2 (And.right $h:ident)⟩
-    | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3
-    | foldrB _ _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
-      exact ⟨i1 (And.left $h:ident), i2 (And.left (And.right $h:ident)),
-        i3 (And.right (And.right $h:ident))⟩))
-
-local macro "ind_compOps" c:ident "," h:ident "," eLem:term ","
-    s:ident "," e:ident "," g:ident "," sampT:tacticSeq "," qryT:tacticSeq : tactic =>
-  `(tactic| (
-    induction $c:ident with
-    | ret e => exact $eLem e $h:ident
-    | sample $s:ident $e:ident => $sampT
-    | query $g:ident $e:ident => $qryT
-    | bind _ _ i1 i2 => exact ⟨i1 (And.left $h:ident), i2 (And.right $h:ident)⟩
-    | ite b _ _ i1 i2 | caseOpt b _ _ i1 i2 | caseSum b _ _ i1 i2 =>
-      exact ⟨$eLem b (And.left $h:ident), i1 (And.left (And.right $h:ident)),
-        i2 (And.right (And.right $h:ident))⟩
-    | iter _ e _ i1 | findM _ e _ i1 | anyM _ e _ i1 | mapM _ e _ i1 =>
-      exact ⟨$eLem e (And.left $h:ident), i1 (And.right $h:ident)⟩
-    | consumeFirstM _ l _ mk i1 =>
-      exact ⟨$eLem l (And.left $h:ident), i1 (And.left (And.right $h:ident)),
-        $eLem mk (And.right (And.right $h:ident))⟩
-    | foldM _ l z _ i1 =>
-      exact ⟨$eLem l (And.left $h:ident), $eLem z (And.left (And.right $h:ident)),
-        i1 (And.right (And.right $h:ident))⟩))
 
 section LiftStaticHelpers
 
 variable {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
   {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
 
-@[simp] private theorem exprOpW_liftStaticE (opW : (dynExtOps O).Op → ℕ) :
+private theorem astExprM_liftStaticE (sp : AstCostSpec (atomicSig ℓ Pt) (dynExtOps O) I) :
     ∀ {Γ t} (e : Expr O Γ t),
-      exprOpW opW (liftStaticE e) = exprOpW (fun o => opW (.inl o)) e := by
-  intro _ _ e; induction e <;> simp only [liftStaticE, exprOpW, *]
+      astExprM sp (liftStaticE e) =
+        astExprM (mapStructSpec I sp (fun o => sp.cOp (.inl o)) sp.cSample sp.cQuery) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | _ =>
+    dsimp only [liftStaticE, astExprM]
+    simp only [*]
+    rfl
 
-@[simp] private theorem exprVarCount_liftStaticE :
-    ∀ {Γ t} (e : Expr O Γ t), exprVarCount (liftStaticE e) = exprVarCount e := by
-  intro _ _ e; induction e <;> simp only [liftStaticE, exprVarCount, *]
-
-@[simp] private theorem compVarCount_liftStaticC :
-    ∀ {Γ t} (c : Comp O I Γ t), compVarCount (liftStaticC c) = compVarCount c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compVarCount, exprVarCount_liftStaticE, *]
-
-private theorem compOpW_liftStaticC (opW : (dynExtOps O).Op → ℕ) :
+private theorem astCompM_liftStaticC (sp : AstCostSpec (atomicSig ℓ Pt) (dynExtOps O) I) :
     ∀ {Γ t} (c : Comp O I Γ t),
-      compOpW opW (liftStaticC c) = compOpW (fun o => opW (.inl o)) c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compOpW, exprOpW_liftStaticE, *]
+      astCompM sp (liftStaticC c) =
+        astCompM (mapStructSpec I sp (fun o => sp.cOp (.inl o)) sp.cSample sp.cQuery) c := by
+  intro _ _ c
+  induction c with
+  | _ =>
+    dsimp only [liftStaticC, astCompM]
+    simp only [astExprM_liftStaticE, *]
+    rfl
 
-private theorem compQWeight_liftStaticC (w : I.Tag → ℕ) :
-    ∀ {Γ t} (c : Comp O I Γ t), compQWeight w (liftStaticC c) = compQWeight w c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compQWeight, *]
+private theorem tightExprLen_liftStaticE (opL : O.Op → ℕ) {Γ t} (e : Expr O Γ t) :
+    tightExprLen (dynOpLen opL) (liftStaticE e) = tightExprLen opL e :=
+  (tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim _).trans
+    ((astExprM_liftStaticE _ e).trans (tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim e).symm)
 
-private theorem compSmallCtrlNodes_liftStaticC :
-    ∀ {Γ t} (c : Comp O I Γ t), compSmallCtrlNodes (liftStaticC c) = compSmallCtrlNodes c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compSmallCtrlNodes, *]
+private theorem exprOpW_liftStaticE (opW : O.Op → ℕ) {Γ t} (e : Expr O Γ t) :
+    exprOpW (dynOpW opW) (liftStaticE e) = exprOpW opW e :=
+  (exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt) _ _).trans
+    ((astExprM_liftStaticE _ e).trans (exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt) _ e).symm)
 
-private theorem compLoopCtrlNodes_liftStaticC :
-    ∀ {Γ t} (c : Comp O I Γ t), compLoopCtrlNodes (liftStaticC c) = compLoopCtrlNodes c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compLoopCtrlNodes, *]
+private theorem compOpW_liftStaticC (opW : O.Op → ℕ) {Γ t} (c : Comp O I Γ t) :
+    compOpW (dynOpW opW) (liftStaticC c) = compOpW opW c :=
+  (compOpW_eq_ast _ _).trans ((astCompM_liftStaticC _ c).trans (compOpW_eq_ast _ c).symm)
 
-private theorem compLeafNodes_liftStaticC :
-    ∀ {Γ t} (c : Comp O I Γ t), compLeafNodes (liftStaticC c) = compLeafNodes c := by
-  intro _ _ c; induction c <;> simp only [liftStaticC, compLeafNodes, *]
+private theorem compQWeight_liftStaticC (qW : I.Tag → ℕ) {Γ t} (c : Comp O I Γ t) :
+    compQWeight qW (liftStaticC c) = compQWeight qW c :=
+  (compQWeight_eq_ast _ _).trans ((astCompM_liftStaticC _ c).trans (compQWeight_eq_ast _ c).symm)
+
+private theorem compVarCount_liftStaticC {Γ t} (c : Comp O I Γ t) :
+    compVarCount (liftStaticC c) = compVarCount c :=
+  (compVarCount_eq_ast _).trans ((astCompM_liftStaticC _ c).trans (compVarCount_eq_ast c).symm)
+
+private theorem compLeafNodes_liftStaticC {Γ t} (c : Comp O I Γ t) :
+    compLeafNodes (liftStaticC c) = compLeafNodes c :=
+  (compLeafNodes_eq_ast _).trans ((astCompM_liftStaticC _ c).trans (compLeafNodes_eq_ast c).symm)
+
+private theorem compSmallCtrlNodes_liftStaticC {Γ t} (c : Comp O I Γ t) :
+    compSmallCtrlNodes (liftStaticC c) = compSmallCtrlNodes c :=
+  (compSmallCtrlNodes_eq_ast _).trans ((astCompM_liftStaticC _ c).trans (compSmallCtrlNodes_eq_ast c).symm)
+
+private theorem compLoopCtrlNodes_liftStaticC {Γ t} (c : Comp O I Γ t) :
+    compLoopCtrlNodes (liftStaticC c) = compLoopCtrlNodes c :=
+  (compLoopCtrlNodes_eq_ast _).trans ((astCompM_liftStaticC _ c).trans (compLoopCtrlNodes_eq_ast c).symm)
 
 private theorem exprOps_liftStaticE {P : O.Op → Prop} {Q : (dynExtOps O).Op → Prop}
     (hPQ : ∀ o, P o → Q (.inl o)) :
     ∀ {Γ t} (e : Expr O Γ t), ExprOps P e → ExprOps Q (liftStaticE e) := by
-  intro _ _ e h
-  ind_exprOps e, h, o, ih => exact ⟨hPQ o h.1, ih h.2⟩
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact fun _ => trivial
+  | op o _ ih => exact fun h => ⟨hPQ o h.1, ih h.2⟩
+  | _ =>
+    intro h
+    simp only [liftStaticE, ExprOps] at h ⊢
+    tauto
 
 private theorem compOps_liftStaticC {P : O.Op → Prop} {Q : (dynExtOps O).Op → Prop}
     (hPQ : ∀ o, P o → Q (.inl o)) :
     ∀ {Γ t} (c : Comp O I Γ t), CompOps P c → CompOps Q (liftStaticC c) := by
-  intro _ _ c h
-  ind_compOps c, h, exprOps_liftStaticE hPQ, s, e, g,
-    exact exprOps_liftStaticE hPQ e h, exact exprOps_liftStaticE hPQ e h
+  intro _ _ c
+  have hE := fun {Γ' t'} (e : Expr O Γ' t') => exprOps_liftStaticE hPQ e
+  induction c with
+  | _ =>
+    intro h
+    simp only [liftStaticC, CompOps] at h ⊢
+    tauto
 
 end LiftStaticHelpers
 
@@ -503,550 +511,62 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
   {lam : Pt}
 
-private def fsOpLenS : (atomicFsOps ℓ Pt C encT).Op → ℕ
+private abbrev FsOps (ℓ : ℕ) (Pt : Type) (C : Crypto) (encT : Pt → PublicKey) :=
+  atomicFsOps ℓ Pt C encT
+
+private abbrev FsExtOps (ℓ : ℕ) (Pt : Type) (C : Crypto) (encT : Pt → PublicKey) :=
+  dynExtOps (FsOps ℓ Pt C encT)
+
+private abbrev F8Ops (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] (C : Crypto)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) :=
+  atomicFig8Ops ℓ Pt C Dh encPt encT lam
+
+private abbrev F8ExtOps (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] (C : Crypto)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) :=
+  dynExtOps (F8Ops ℓ Pt C Dh encPt encT lam)
+
+private def fsToF8ExtOp :
+    (FsExtOps ℓ Pt C encT).Op → (F8ExtOps ℓ Pt C Dh encPt encT lam).Op
+  | .inl o => .inl (.inl o)
+  | .inr o => .inr o
+
+private def fsOpLenS : (FsOps ℓ Pt C encT).Op → ℕ
   | .inl p => pureOpLenTight p
   | .inr _ => 0
 
-private def fsQOp : (atomicFsOps ℓ Pt C encT).Op → Bool
-  | .inl _ => true
-  | .inr _ => false
-
-private def fsMOpL : (atomicFsOps ℓ Pt C encT).Op → ℕ
-  | .inl p => pureOpLenTight p + 6
-  | .inr (.inl _) => 218
-  | .inr (.inr o) => sessSymTagLenSharp o + 18
-
-private def fsQOpExt : (dynExtOps (atomicFsOps ℓ Pt C encT)).Op → Bool
-  | .inl o => fsQOp o
-  | .inr _ => true
-
-private def fsMOpLExt : (dynExtOps (atomicFsOps ℓ Pt C encT)).Op → ℕ
-  | .inl o => fsMOpL o
-  | .inr (.idKey _) => 27
-  | .inr (.lIds66 _) => 342
-
-private def fsOpWS (ℓ : ℕ) : (atomicFsOps ℓ Pt C encT).Op → ℕ
+private def fsOpWS (ℓ : ℕ) : (FsOps ℓ Pt C encT).Op → ℕ
   | .inl p => pureOpWTight ℓ p
   | .inr _ => 0
 
-private def fsOpWSExt (ℓ : ℕ) : (dynExtOps (atomicFsOps ℓ Pt C encT)).Op → ℕ
+private def fsOpWSExt (ℓ : ℕ) : (FsExtOps ℓ Pt C encT).Op → ℕ
   | .inl o => fsOpWS ℓ o
   | .inr (.idKey _) => 0
   | .inr (.lIds66 _) => 332
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem fsOpWSExt_eq_dynOpW :
-    (fsOpWSExt (Pt := Pt) (C := C) (encT := encT) ℓ) =
-      dynOpW (fsOpWS (Pt := Pt) (C := C) (encT := encT) ℓ) := by
-  funext o; rcases o with o | (_ | _) <;> rfl
+    fsOpWSExt ℓ (Pt := Pt) (C := C) (encT := encT) = dynOpW (fsOpWS ℓ) := by
+  funext o
+  rcases o with _ | (_ | _)
+  all_goals rfl
 
-private def fsOpQLS {ι' : Type} {T' : OracleSpec ι'} {pe : TEmbed (sessPrimSpec ℓ Pt) T'}
-    (g : { o : (atomicFsOps ℓ Pt C encT).Op // (fsTbl ℓ Pt pe C encT o).isSome = true }) : ℕ :=
-  match g.1 with
-  | .inl _ => 1100
-  | .inr (.inl _) => 200
-  | .inr (.inr o) => sessSymTagLenSharp o
+private def fsOpQLS {ι' : Type} {T' : OracleSpec ι'} {pe : TEmbed (sessPrimSpec ℓ Pt) T'} :
+    {o : (FsOps ℓ Pt C encT).Op // (fsTbl ℓ Pt pe C encT o).isSome = true} → ℕ
+  | ⟨.inl _, h⟩ => nomatch h
+  | ⟨.inr (.inl _), _⟩ => 200
+  | ⟨.inr (.inr s), _⟩ => sessSymTagLenSharp s
 
-private def fsSmallHmacOp : (atomicFsOps ℓ Pt C encT).Op → Prop
+private def fsSmallHmacOp : (FsOps ℓ Pt C encT).Op → Prop
   | .inr (.inr (.hmacSha256Op w)) => w.1 < 2 ^ 32
   | _ => True
 
-private def fsSmallHmacOpExt : (dynExtOps (atomicFsOps ℓ Pt C encT)).Op → Prop
+private def fsSmallHmacOpExt : (FsExtOps ℓ Pt C encT).Op → Prop
   | .inl o => fsSmallHmacOp o
   | .inr _ => True
 
-private def fig8SmallHmacOpExt :
-    (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)).Op → Prop
+private def fig8SmallHmacOpExt : (F8ExtOps ℓ Pt C Dh encPt encT lam).Op → Prop
   | .inl o => fig8SmallHmacOpB o = true
   | .inr _ => True
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem qFree_fsExt_eq {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    ∀ {Γ t} (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t),
-      qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e =
-        exprQFree (fsQOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) e := by
-  intro _ _ e; induction e with
-  | op o _ ih =>
-    dsimp only [qFree, exprQFree]; rw [ih]; rcases o with (p | (⟨⟩ | o)) | (_ | _) <;> rfl
-  | _ => simp only [qFree, exprQFree, *]
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem liftExprLen_fsExt_eq_qf {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-        (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e =
-      qfExprLen (fsQOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (dynOpLen fsOpLenS) fsMOpLExt e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a ih =>
-    have hq := qFree_fsExt_eq pe a
-    rcases o with (p | (⟨⟩ | o)) | (_ | _)
-    · change (if (!false && qFree _ a) = true then tightExprLen _ a + pureOpLenTight p
-        else liftExprLen _ _ _ a + pureOpLenTight p + 12) =
-        (if (true && exprQFree _ a) = true then tightExprLen _ a + pureOpLenTight p
-        else qfExprLen _ _ _ a + (pureOpLenTight p + 6) + 6)
-      rw [hq, ih]; simp only [Bool.not_false]; split_ifs <;> omega
-    · change (if (!true && qFree _ a) = true then _ else liftExprLen _ _ _ a + 200 + 24) =
-        (if (false && exprQFree _ a) = true then _ else qfExprLen _ _ _ a + 218 + 6)
-      rw [hq, ih]; simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    · change (if (!true && qFree _ a) = true then _
-          else liftExprLen _ _ _ a + sessSymTagLenSharp o + 24) =
-        (if (false && exprQFree _ a) = true then _
-          else qfExprLen _ _ _ a + (sessSymTagLenSharp o + 18) + 6)
-      rw [hq, ih]; simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; omega
-    · change (if (!false && qFree _ a) = true then tightExprLen _ a + 21
-        else liftExprLen _ _ _ a + 21 + 12) =
-        (if (true && exprQFree _ a) = true then tightExprLen _ a + 21
-        else qfExprLen _ _ _ a + 27 + 6)
-      rw [hq, ih]; simp only [Bool.not_false]
-    · change (if (!false && qFree _ a) = true then tightExprLen _ a + 336
-        else liftExprLen _ _ _ a + 336 + 12) =
-        (if (true && exprQFree _ a) = true then tightExprLen _ a + 336
-        else qfExprLen _ _ _ a + 342 + 6)
-      rw [hq, ih]; simp only [Bool.not_false]
-  | _ => unfold liftExprLen qfExprLen; dsimp only; simp only [qFree_fsExt_eq pe, *]
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem exprQFree_liftStaticE_fs :
-    ∀ {Γ t} (e : Expr (atomicFsOps ℓ Pt C encT) Γ t),
-      exprQFree (fsQOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) (liftStaticE e) =
-        exprQFree (fsQOp (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) e := by
-  intro _ _ e; induction e <;> simp only [liftStaticE, exprQFree, fsQOpExt, *]
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem tightExprLen_liftStaticE_fs :
-    ∀ {Γ t} (e : Expr (atomicFsOps ℓ Pt C encT) Γ t),
-      tightExprLen (dynOpLen fsOpLenS) (liftStaticE e) = tightExprLen fsOpLenS e := by
-  intro _ _ e; induction e <;> simp only [liftStaticE, tightExprLen, dynOpLen, *]
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem qfExprLen_liftStaticE_fs {Γ t} (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) :
-    qfExprLen (fsQOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (dynOpLen fsOpLenS) fsMOpLExt (liftStaticE e) =
-      qfExprLen (fsQOp (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) fsOpLenS fsMOpL e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a ih =>
-    simp only [liftStaticE, qfExprLen, exprQFree, tightExprLen, exprQFree_liftStaticE_fs,
-      tightExprLen_liftStaticE_fs, ih]
-    rcases o with p | (⟨⟩ | o) <;>
-      (dsimp only [fsQOpExt, fsQOp, dynOpLen, fsOpLenS, fsMOpLExt, fsMOpL]; split_ifs <;> rfl)
-  | _ =>
-    dsimp only [liftStaticE]; conv_lhs => unfold qfExprLen
-    conv_rhs => unfold qfExprLen
-    simp only [exprQFree, tightExprLen, exprQFree_liftStaticE_fs, tightExprLen_liftStaticE_fs, *]
-    exact ite_congr rfl (fun _ => rfl) (fun _ => rfl)
-
-private theorem exprOps_liftFsExprExt {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) (h : ExprOps fsSmallHmacOpExt e) :
-    ExprOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam)) (liftFsExprExt ℓ Pt C Dh encPt encT lam e) := by
-  ind_exprOps e, h, o, ih =>
-    rcases o with (p | (⟨⟩ | s)) | (_ | _)
-    · exact ⟨rfl, ih h.2⟩
-    · exact ⟨rfl, ih h.2⟩
-    · refine ⟨?_, ih h.2⟩
-      cases s with | hmacSha256Op _ => exact decide_eq_true h.1 | _ => rfl
-    · exact ⟨trivial, ih h.2⟩
-    · exact ⟨trivial, ih h.2⟩
-
-private theorem compOps_liftFsCoinCompExt [SampleableType Pt] {Γ t}
-    (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (coinOnlyBaseIface ℓ Pt) Γ t)
-    (h : CompOps fsSmallHmacOpExt c) :
-    CompOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam)) (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam c) := by
-  ind_compOps c, h, exprOps_liftFsExprExt, s, e, g,
-    (rcases s with _ | _ | b <;>
-      first | exact exprOps_liftFsExprExt e h | (cases b <;> exact exprOps_liftFsExprExt e h)),
-    exact nomatch g
-
-private theorem compOps_liftFsSlotCompExt [SampleableType Pt] {Γ t}
-    (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t)
-    (h : CompOps fsSmallHmacOpExt c) :
-    CompOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam)) (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) := by
-  ind_compOps c, h, exprOps_liftFsExprExt, s, e, g,
-    exact exprOps_liftFsExprExt e h, exact exprOps_liftFsExprExt e h
-
-private theorem compOps_liftNoQuerySlotCompExt [SampleableType Pt] {Γ t}
-    (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t)
-    (h : CompOps fsSmallHmacOpExt c) :
-    CompOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
-      (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none c) := by
-  ind_compOps c, h, exprOps_liftFsExprExt, s, e, g,
-    (rcases s with _ | _ | b <;>
-      first | exact exprOps_liftFsExprExt e h | (cases b <;> exact exprOps_liftFsExprExt e h)),
-    (cases g <;> trivial)
-
-private theorem exprOps_elimDynExpr_smallHmac {Γ t}
-    (e : Expr (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) Γ t)
-    (h : ExprOps fig8SmallHmacOpExt e) :
-    ExprOps (fun o => fig8SmallHmacOpB (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) o = true)
-      (elimDynExpr (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) e) := by
-  ind_exprOps e, h, o, ih =>
-    rcases o with o | (isB | odd)
-    · exact ⟨h.1, ih h.2⟩
-    · cases isB <;> exact ⟨ih h.2, trivial⟩
-    · cases odd <;> exact ⟨ih h.2, ⟨rfl, ⟨rfl, trivial⟩, ⟨rfl, trivial⟩⟩⟩
-
-private theorem compOps_elimDynComp_smallHmac {ι : Type} {T : OracleSpec ι}
-    {I : Iface (atomicSig ℓ Pt) T} {Γ t}
-    (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) I Γ t)
-    (h : CompOps fig8SmallHmacOpExt c) :
-    CompOps (fun o => fig8SmallHmacOpB (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) o = true)
-      (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) c) := by
-  ind_compOps c, h, exprOps_elimDynExpr_smallHmac, s, e, g,
-    exact exprOps_elimDynExpr_smallHmac e h, exact exprOps_elimDynExpr_smallHmac e h
-
-private theorem qFree_liftStaticE_f8 {ιW : Type} {W : OracleSpec ιW} :
-    ∀ {Γ t} (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t),
-      qFree (dynOpQTbl (f8Tbl (W := W))) (liftStaticE e) = qFree (f8Tbl (W := W)) e := by
-  intro _ _ e; induction e with
-  | op _ _ ih => dsimp only [liftStaticE, qFree, dynOpQTbl]; rw [Option.isSome_map, ih]
-  | _ => simp only [liftStaticE, qFree, *]
-
-private theorem tightExprLen_liftStaticE_f8 :
-    ∀ {Γ t} (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t),
-      tightExprLen (dynOpLen f8OpL) (liftStaticE e) = tightExprLen f8OpL e := by
-  intro _ _ e; induction e <;> simp only [liftStaticE, tightExprLen, dynOpLen, *]
-
-private theorem liftExprLen_liftStaticE_f8 {ιW : Type} {W : OracleSpec ιW} {Γ t}
-    (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) :
-    liftExprLen (dynOpQTbl (f8Tbl (W := W))) (dynOpLen f8OpL)
-        (dynOpQL (f8Tbl (W := W)) (f8OpQL (W := W))) (liftStaticE e) =
-      liftExprLen (f8Tbl (W := W)) f8OpL (f8OpQL (W := W)) e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a ih =>
-    simp only [liftStaticE, liftExprLen, qFree, tightExprLen, qFree_liftStaticE_f8,
-      tightExprLen_liftStaticE_f8, ih]
-    have hmap : (dynOpQTbl (f8Tbl (W := W)) (.inl o)).isSome = (f8Tbl (W := W) o).isSome := by
-      dsimp only [dynOpQTbl]; exact Option.isSome_map
-    by_cases hs : (f8Tbl (W := W) o).isSome = true
-    · simp only [hs, hmap.trans hs, ↓reduceDIte, dynOpQL, dynOpLen]
-    · have hf := Bool.eq_false_iff.mpr hs
-      simp only [hf, hmap.trans hf, Bool.false_eq_true, ↓reduceDIte, dynOpLen]
-  | _ =>
-    dsimp only [liftStaticE]; conv_lhs => unfold liftExprLen
-    conv_rhs => unfold liftExprLen
-    simp only [qFree, tightExprLen, qFree_liftStaticE_f8, tightExprLen_liftStaticE_f8, *]
-    exact ite_congr rfl (fun _ => rfl) (fun _ => rfl)
-
-private theorem liftCompLen_liftStaticC_f8 {ι ιW : Type} {T : OracleSpec.{0, 0} ι}
-    {W : OracleSpec ιW} (I : Iface (atomicSig ℓ Pt) T)
-    (E : TEmbed T (unifSpec + (sessPrimSpec ℓ Pt + W)))
-    (stbl : SampQTbl I (unifSpec + (sessPrimSpec ℓ Pt + W))) (sL : ℕ)
-    (qL : (withOpQ I E (f8Tbl (W := W)) stbl).Tag → ℕ)
-    (hqOp : ∀ g, qL (.inl g) = f8OpQL (W := W) g) :
-    ∀ {Γ t} (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I Γ t),
-      liftCompLen I E (dynOpQTbl (f8Tbl (W := W))) stbl (dynOpLen f8OpL) sL
-          (dynTagQL I E (f8Tbl (W := W)) stbl qL) (liftStaticC c) =
-        liftCompLen I E (f8Tbl (W := W)) stbl f8OpL sL qL c := by
-  have h1 : (fun g => dynTagQL I E (f8Tbl (W := W)) stbl qL (.inl g)) =
-      dynOpQL (f8Tbl (W := W)) (f8OpQL (W := W)) := funext fun ⟨o, h⟩ => by
-    cases o with
-    | inl o => dsimp only [dynTagQL, dynOpQL]; exact hqOp _
-    | inr o => exact nomatch h
-  have h2 : (fun g => qL (.inl g)) = f8OpQL (W := W) := funext hqOp
-  intro _ _ c; induction c with
-  | bind _ _ i1 i2 => dsimp only [liftStaticC, liftCompLen]; rw [i1, i2]
-  | sample s _ =>
-    dsimp only [liftStaticC, liftCompLen]
-    rw [h1, h2, qFree_liftStaticE_f8, liftExprLen_liftStaticE_f8]
-    by_cases hs : (stbl s).isSome = true
-    · simp only [hs, ↓reduceDIte, dynTagQL]
-    · simp only [Bool.eq_false_iff.mpr hs, Bool.false_eq_true, ↓reduceDIte]
-  | _ =>
-    dsimp only [liftStaticC, liftCompLen]; rw [h1, h2]
-    simp only [qFree_liftStaticE_f8, liftExprLen_liftStaticE_f8, dynTagQL, *]
-
-private theorem qFree_liftFsExprExt {ιW : Type} {W : OracleSpec ιW} {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    qFree (dynOpQTbl (f8Tbl (W := W))) (liftFsExprExt ℓ Pt C Dh encPt encT lam e) =
-      qFree (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT)) e := by
-  induction e with
-  | op o _ ih =>
-    rcases o with (p | (⟨⟩ | o)) | (_ | _) <;>
-      (dsimp only [liftFsExprExt, qFree]; erw [ih]; rfl)
-  | _ => simp only [liftFsExprExt, qFree, *]
-
-private theorem tightExprLen_liftFsExprExt {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    tightExprLen (dynOpLen f8OpL) (liftFsExprExt ℓ Pt C Dh encPt encT lam e) =
-      tightExprLen (dynOpLen fsOpLenS) e := by
-  induction e with
-  | op o _ ih =>
-    rcases o with (p | (⟨⟩ | o)) | (_ | _) <;>
-      (dsimp only [liftFsExprExt, tightExprLen]; erw [ih]; rfl)
-  | _ => simp only [liftFsExprExt, tightExprLen, *]
-
-private theorem liftExprLen_liftFsExprExt {ιW : Type} {W : OracleSpec ιW} {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    liftExprLen (dynOpQTbl (f8Tbl (W := W))) (dynOpLen f8OpL)
-        (dynOpQL (f8Tbl (W := W)) (f8OpQL (W := W)))
-        (liftFsExprExt ℓ Pt C Dh encPt encT lam e) =
-      liftExprLen (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT))
-        (dynOpLen fsOpLenS)
-        (dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT) fsOpQLS) e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a ih =>
-    have hq := qFree_liftFsExprExt (W := W) (Dh := Dh) (encPt := encPt) (lam := lam) a
-    have ht := tightExprLen_liftFsExprExt (Dh := Dh) (encPt := encPt) (lam := lam) a
-    rcases o with (p | (⟨⟩ | o)) | (_ | _) <;> (
-      dsimp only [liftFsExprExt, liftExprLen, qFree, tightExprLen, dynOpQTbl, f8Tbl, fig8Tbl,
-        fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, Option.map, Option.isSome, dynOpLen,
-        dynOpQL, f8OpL, fsOpLenS, f8OpQL, fsOpQLS]
-      simp only [Bool.false_eq_true, ↓reduceDIte]
-      exact ite_congr (by erw [hq]; rfl) (fun _ => by erw [ht]) (fun _ => by erw [ih]; rfl))
-  | _ =>
-    dsimp only [liftFsExprExt]; conv_lhs => unfold liftExprLen
-    conv_rhs => unfold liftExprLen
-    simp only [qFree, tightExprLen, qFree_liftFsExprExt, tightExprLen_liftFsExprExt, *]
-    exact ite_congr rfl (fun _ => rfl) (fun _ => rfl)
-
-private theorem exprOpW_liftFsExprExt {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    exprOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))) (liftFsExprExt ℓ Pt C Dh encPt encT lam e) =
-      exprOpW (dynOpW (fsOpWS ℓ)) e := by
-  induction e with
-  | op o _ ih =>
-    rcases o with (p | (⟨⟩ | o)) | (_ | _) <;>
-      (dsimp only [liftFsExprExt, exprOpW]; erw [ih]; rfl)
-  | _ => simp only [liftFsExprExt, exprOpW, *]
-
-private theorem exprVarCount_liftFsExprExt {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) :
-    exprVarCount (liftFsExprExt ℓ Pt C Dh encPt encT lam e) = exprVarCount e := by
-  induction e with
-  | op o _ ih => rcases o with _ | (_ | _) <;> exact ih
-  | _ => simp only [liftFsExprExt, exprVarCount, *]
-
-private theorem dynTagQL_f8WithChalLen_inl [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (chalLen : I.Tag → ℕ) :
-    (fun g => dynTagQL (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
-      (f8Tbl (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-        (W := W))
-      (ptStbl ℓ Pt W I) (f8WithChalLen I chalLen) (.inl g)) =
-    dynOpQL (f8Tbl (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (lam := lam) (W := W))
-      (f8OpQL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (lam := lam) (W := W)) := rfl
-
-private theorem liftCompLen_liftFsCoinCompExt [SampleableType Pt]
-    (sL : ℕ) (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (coinOnlyBaseIface ℓ Pt) Γ t),
-      liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-          (dynOpQTbl (f8Tbl (W := FsG Pt ℓ)))
-          (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)) (dynOpLen f8OpL) sL
-          (dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-            (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-            (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-            (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen))
-          (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam c) =
-        liftCompLen (coinOnlyBaseIface ℓ Pt) (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ))
-          (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-          (fun _ => none) (dynOpLen fsOpLenS) sL
-          (fun | .inl g₁ => dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT) fsOpQLS g₁
-               | .inr (.inl s) => nomatch s.2 | .inr (.inr g₀) => nomatch g₀) c := by
-  intro _ _ c; induction c with
-  | sample s e =>
-    have h1 := dynTagQL_f8WithChalLen_inl (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) (W := FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) chalLen
-    rcases s with _ | _ | b <;>
-      first | (dsimp only [liftFsCoinCompExt, liftBaseSampExt, liftCompLen]; rw [h1]
-               dsimp only [ptStbl, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceDIte]
-               rw [qFree_liftFsExprExt e, liftExprLen_liftFsExprExt e])
-            | (cases b <;> (
-               dsimp only [liftFsCoinCompExt, liftBaseSampExt, liftCompLen]; rw [h1]
-               dsimp only [ptStbl, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceDIte]
-               rw [qFree_liftFsExprExt e, liftExprLen_liftFsExprExt e]))
-  | query g _ => exact nomatch g
-  | _ =>
-    simp only [liftFsCoinCompExt, liftCompLen, dynTagQL_f8WithChalLen_inl,
-      qFree_liftFsExprExt, liftExprLen_liftFsExprExt, *]
-
-private theorem compOpW_liftFsCoinCompExt [SampleableType Pt] :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (coinOnlyBaseIface ℓ Pt) Γ t),
-      compOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))) (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam c) =
-      compOpW (dynOpW (fsOpWS ℓ)) c := by
-  intro _ _ c; induction c with
-  | sample s _ =>
-    rcases s with _ | _ | b <;>
-      first | exact exprOpW_liftFsExprExt _ | (cases b <;> exact exprOpW_liftFsExprExt _)
-  | query g _ => exact nomatch g
-  | _ => simp only [liftFsCoinCompExt, compOpW, exprOpW_liftFsExprExt, *]
-
-private def noQuerySlotQL
-    (Eslot : TEmbed (IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
-        LibsignalCiphertextWithSalt32) (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ))) :
-    (withOpQ (slotOtccaTargetIface ℓ Pt) Eslot
-      (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-      (fun _ => none)).Tag → ℕ
-  | .inl g₁ =>
-    dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT) fsOpQLS g₁
-  | .inr (.inl s) => nomatch s.2
-  | .inr (.inr _) => 50
-
-private theorem liftCompLen_liftNoQuerySlotCompExt_le [SampleableType Pt]
-    (Eslot : TEmbed (IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
-        LibsignalCiphertextWithSalt32) (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
-    (sL : ℕ) (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-          (dynOpQTbl (f8Tbl (W := FsG Pt ℓ)))
-          (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)) (dynOpLen f8OpL) sL
-          (dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-            (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-            (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-            (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen))
-          (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none c) ≤
-        liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-          (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-          (fun _ => none) (dynOpLen fsOpLenS) sL
-          (noQuerySlotQL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) Eslot) c := by
-  have h1 := dynTagQL_f8WithChalLen_inl (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) (W := FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) chalLen
-  have hq : (fun g => noQuerySlotQL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) Eslot (.inl g)) =
-      dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT) fsOpQLS := rfl
-  intro _ _ c; induction c with
-  | ret e =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen]
-    rw [h1, liftExprLen_liftFsExprExt e]; exact le_rfl
-  | sample s e =>
-    rcases s with _ | _ | b <;>
-      first | (dsimp only [liftNoQuerySlotCompExt, liftBaseSampExt, liftCompLen]; rw [h1]
-               dsimp only [ptStbl, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceDIte]
-               rw [qFree_liftFsExprExt e, liftExprLen_liftFsExprExt e]; exact le_rfl)
-            | (cases b <;> (
-               dsimp only [liftNoQuerySlotCompExt, liftBaseSampExt, liftCompLen]; rw [h1]
-               dsimp only [ptStbl, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceDIte]
-               rw [qFree_liftFsExprExt e, liftExprLen_liftFsExprExt e]; exact le_rfl))
-  | query g _ =>
-    cases g <;> (
-      dsimp only [liftNoQuerySlotCompExt, liftCompLen, noQuerySlotQL]
-      rw [liftExprLen_renameM]; simp only [liftExprLen, qFree, tightExprLen, ↓reduceIte]; omega)
-  | bind _ _ i1 i2 =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen, exprWk1, Expr.renameM]
-    exact Nat.add_le_add_right (Nat.add_le_add i1 i2) 6
-  | ite b _ _ i1 i2 | caseOpt b _ _ i1 i2 | caseSum b _ _ i1 i2 =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen, exprWk1, Expr.renameM]
-    rw [h1, hq, qFree_liftFsExprExt b, liftExprLen_liftFsExprExt b]
-    exact Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_left i1 _) i2) _
-  | iter _ e _ i1 | findM _ e _ i1 | anyM _ e _ i1 | mapM _ e _ i1 =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen, exprWk1, Expr.renameM]
-    rw [h1, hq, qFree_liftFsExprExt e, liftExprLen_liftFsExprExt e]
-    exact Nat.add_le_add_right (Nat.add_le_add_left i1 _) _
-  | consumeFirstM _ l _ mk i1 =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen, exprWk1, Expr.renameM]
-    rw [h1, hq, qFree_liftFsExprExt l, liftExprLen_liftFsExprExt l,
-        qFree_liftFsExprExt mk, liftExprLen_liftFsExprExt mk]
-    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left i1 _) _) _
-  | foldM _ l z _ i1 =>
-    dsimp only [liftNoQuerySlotCompExt, liftCompLen, exprWk1, Expr.renameM]
-    rw [h1, hq, qFree_liftFsExprExt l, liftExprLen_liftFsExprExt l,
-        qFree_liftFsExprExt z, liftExprLen_liftFsExprExt z]
-    exact Nat.add_le_add_right (Nat.add_le_add_left i1 _) _
-
-private theorem compOpW_liftNoQuerySlotCompExt_le [SampleableType Pt] :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)))
-        (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none c) ≤
-      compOpW (dynOpW (fsOpWS ℓ)) c := by
-  intro _ _ c; induction c with
-  | ret e => exact le_of_eq (exprOpW_liftFsExprExt e)
-  | sample s _ =>
-    rcases s with _ | _ | b <;>
-      first | exact le_of_eq (exprOpW_liftFsExprExt _)
-            | (cases b <;> exact le_of_eq (exprOpW_liftFsExprExt _))
-  | query g _ =>
-    cases g <;> (
-      dsimp only [liftNoQuerySlotCompExt, compOpW]; rw [exprOpW_renameM]; exact Nat.zero_le _)
-  | _ => simp only [liftNoQuerySlotCompExt, compOpW, exprOpW_liftFsExprExt]; omega
-
-private theorem liftCompLen_liftFsSlotCompExt {ιW : Type} {W : OracleSpec ιW}
-    (E : TEmbed (IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
-        LibsignalCiphertextWithSalt32) (unifSpec + (sessPrimSpec ℓ Pt + W)))
-    (sL : ℕ) (qTag : OTCCATag → ℕ) :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      liftCompLen (slotOtccaTargetIface ℓ Pt) E
-          (dynOpQTbl (f8Tbl (W := W))) (fun _ => none) (dynOpLen f8OpL) sL
-          (fun | .inl g₁ => dynOpQL (f8Tbl (W := W)) (f8OpQL (W := W)) g₁
-               | .inr (.inl s) => nomatch s.2 | .inr (.inr g₀) => qTag g₀)
-          (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) =
-        liftCompLen (slotOtccaTargetIface ℓ Pt) E
-          (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT))
-          (fun _ => none) (dynOpLen fsOpLenS) sL
-          (fun | .inl g₁ => dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT) fsOpQLS g₁
-               | .inr (.inl s) => nomatch s.2 | .inr (.inr g₀) => qTag g₀) c := by
-  intro _ _ c; induction c with
-  | sample _ e =>
-    dsimp only [liftFsSlotCompExt, liftCompLen, Option.isSome]
-    simp only [Bool.false_eq_true, ↓reduceDIte]
-    rw [qFree_liftFsExprExt e]
-    exact congrArg (fun x => x + sL +
-      if qFree (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT)) e = true
-      then 0 else 12) (liftExprLen_liftFsExprExt e)
-  | _ =>
-    simp only [liftFsSlotCompExt, liftCompLen, qFree_liftFsExprExt,
-      liftExprLen_liftFsExprExt, *]
-
-private theorem compOpW_liftFsSlotCompExt :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))) (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) =
-      compOpW (dynOpW (fsOpWS ℓ)) c := by
-  intro _ _ c; induction c <;> simp only [liftFsSlotCompExt, compOpW, exprOpW_liftFsExprExt, *]
-
-private theorem compQWeight_liftFsSlotCompExt (w : OTCCATag → ℕ) :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compQWeight w (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) = compQWeight w c := by
-  intro _ _ c; induction c <;> simp only [liftFsSlotCompExt, compQWeight, *]
-
-private theorem compSmallCtrlNodes_liftFsSlotCompExt :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compSmallCtrlNodes (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) =
-        compSmallCtrlNodes c := by
-  intro _ _ c; induction c <;> simp only [liftFsSlotCompExt, compSmallCtrlNodes, *]
-
-private theorem compLoopCtrlNodes_liftFsSlotCompExt :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compLoopCtrlNodes (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) =
-        compLoopCtrlNodes c := by
-  intro _ _ c; induction c <;> simp only [liftFsSlotCompExt, compLoopCtrlNodes, *]
-
-private theorem compVarCount_liftFsSlotCompExt :
-    ∀ {Γ t} (c : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (slotOtccaTargetIface ℓ Pt) Γ t),
-      compVarCount (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) = compVarCount c := by
-  intro _ _ c
-  induction c <;> simp only [liftFsSlotCompExt, compVarCount, exprVarCount_liftFsExprExt, *]
-
-private theorem compQWeight_compilePureAuxComp_fsMulti [SampleableType Pt]
-    (idOf : Party → IdentityKey) (qep qR B0 : ℕ) (w : FSHdrTag → ℕ) {Γ t}
-    (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) _ Γ t) :
-    compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w
-        (compilePureAuxComp
-          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))) c) =
-      compQWeight w c := by
-  erw [compQWeight_compilePureAuxComp]
-  have hS : (fun s => compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w
-      ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).sampMacro s)) =
-      fun _ => 0 := funext fun s => by cases s <;> rfl
-  have hQ : (fun g => compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w
-      ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).queryMacro g)) =
-      w := funext fun g => by cases g <;> rfl
-  rw [hS, hQ]; exact compSQWeight_eq_qWeight (fun _ => rfl) c
 
 end ExtHelpers
 
@@ -1056,82 +576,70 @@ section SharpFsMacros
 
 variable {ℓ : ℕ} {Pt : Type} {C : Crypto} {encT : Pt → PublicKey}
 
-private def fsSmallHmacBad : (atomicFsOps ℓ Pt C encT).Op → ℕ
+local notation "coinI" => coinOnlyBaseIface ℓ Pt
+
+private def fsSmallHmacBad : (FsOps ℓ Pt C encT).Op → ℕ
   | .inr (.inr (.hmacSha256Op w)) => if w.1 < 2 ^ 32 then 0 else 1
   | _ => 0
 
-private def fsSmallHmacBadExt : (dynExtOps (atomicFsOps ℓ Pt C encT)).Op → ℕ
+private def fsSmallHmacBadExt : (FsExtOps ℓ Pt C encT).Op → ℕ
   | .inl o => fsSmallHmacBad o
   | .inr _ => 0
 
-private theorem compOps_fsSmallHmac_of_zero {ι : Type} {T : OracleSpec ι}
-    {I : Iface (atomicSig ℓ Pt) T} {Γ t} (c : Comp (atomicFsOps ℓ Pt C encT) I Γ t)
-    (h : astCompM (opWSpec I (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) c ≤ 0) :
-    CompOps fsSmallHmacOp c :=
-  compOps_of_opW_zero (I := I) (fun o ho => by
-    rcases o with _ | (⟨⟩ | s)
-    · trivial
-    · trivial
-    · cases s with
-      | hmacSha256Op _ => dsimp only [fsSmallHmacBad] at ho; split_ifs at ho with hlt; exact hlt
-      | _ => trivial) h
+private theorem fsSmallHmac_of_bad_zero (o : (FsOps ℓ Pt C encT).Op)
+    (ho : fsSmallHmacBad o = 0) : fsSmallHmacOp o := by
+  rcases o with _ | (⟨⟩ | s)
+  · trivial
+  · trivial
+  · cases s with
+    | hmacSha256Op _ =>
+      dsimp only [fsSmallHmacBad] at ho
+      split_ifs at ho with hlt
+      exact hlt
+    | _ => trivial
 
 private theorem exprOps_fsSmallHmacExt_of_zero {Γ t}
-    (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t)
+    (e : Expr (FsExtOps ℓ Pt C encT) Γ t)
     (h : astExprM (opWSpec (coinOnlyBaseIface ℓ Pt)
         (fsSmallHmacBadExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) e ≤ 0) :
     ExprOps fsSmallHmacOpExt e :=
   exprOps_of_opW_zero (I := coinOnlyBaseIface ℓ Pt) (fun o ho => by
-    rcases o with (_ | (⟨⟩ | s)) | _
-    · trivial
-    · trivial
-    · cases s with
-      | hmacSha256Op _ =>
-        dsimp only [fsSmallHmacBadExt, fsSmallHmacBad] at ho; split_ifs at ho with hlt; exact hlt
-      | _ => trivial
-    · trivial) h
-
-private theorem astExprM_liftStaticE_fsW ⦃Γ t⦄ (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) :
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) (fsOpWSExt ℓ (Pt := Pt) (C := C) (encT := encT)))
-      (liftStaticE e) =
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) (fsOpWS ℓ (Pt := Pt) (C := C) (encT := encT))) e := by
-  rw [← exprOpW_eq_ast, ← exprOpW_eq_ast]; exact exprOpW_liftStaticE (fsOpWSExt ℓ) e
-
-private theorem astExprM_liftStaticE_fsV ⦃Γ t⦄ (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) :
-    astExprM (varCountSpec (atomicSig ℓ Pt) (dynExtOps (atomicFsOps ℓ Pt C encT))
-      (coinOnlyBaseIface ℓ Pt)) (liftStaticE e) =
-    astExprM (varCountSpec (atomicSig ℓ Pt) (atomicFsOps ℓ Pt C encT)
-      (coinOnlyBaseIface ℓ Pt)) e := by
-  rw [← exprVarCount_eq_ast, ← exprVarCount_eq_ast]; exact exprVarCount_liftStaticE e
-
-private theorem astExprM_liftStaticE_fsBad ⦃Γ t⦄ (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) :
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt)
-        (fsSmallHmacBadExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) (liftStaticE e) =
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt)
-        (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) e := by
-  rw [← exprOpW_eq_ast, ← exprOpW_eq_ast]; exact exprOpW_liftStaticE fsSmallHmacBadExt e
+    cases o with
+    | inl o => exact fsSmallHmac_of_bad_zero o ho
+    | inr _ => trivial) h
 
 private def hybOpQ : Unit ⊕ OtccaOp → Bool
   | .inl () | .inr .enc | .inr .dec | .inr .eqAD => false
   | _ => true
 
-private def hybOpT : Unit ⊕ OtccaOp → ℕ
+private def hybOpM : Unit ⊕ OtccaOp → ℕ
+  | .inl () => 1400
+  | .inr .enc => 4750
+  | .inr .dec => 6450
   | .inr .saltOf | .inr .eqSalt => 20
+  | .inr .eqAD => 1800
   | .inr .eqM => 120
   | .inr .eqC => 500
-  | _ => 0
 
-private def hybOpM : Unit ⊕ OtccaOp → ℕ
-  | .inl () => 1400 | .inr .enc => 4750 | .inr .dec => 6450 | .inr .saltOf => 20
-  | .inr .eqAD => 1800 | .inr .eqM => 120 | .inr .eqC => 500 | .inr .eqSalt => 20
+private def hybOpT (o : Unit ⊕ OtccaOp) : ℕ :=
+  if hybOpQ o then hybOpM o else 0
 
 private def hybOpWS : Unit ⊕ OtccaOp → ℕ
-  | .inl () => 14000 | .inr .enc => 12500 | .inr .dec => 20000 | .inr .saltOf => 0
-  | .inr .eqAD => 500 | .inr .eqM => 100 | .inr .eqC => 300 | .inr .eqSalt => 0
+  | .inl () => 14000
+  | .inr .enc => 12500
+  | .inr .dec => 20000
+  | .inr .eqAD => 500
+  | .inr .eqM => 100
+  | .inr .eqC => 300
+  | .inr .saltOf | .inr .eqSalt => 0
 
 private def hybOpVarS : Unit ⊕ OtccaOp → ℕ
-  | .inl () => 5 | .inr .enc => 40 | .inr .dec => 90 | .inr .saltOf => 0
-  | .inr .eqAD => 30 | .inr .eqM => 5 | .inr .eqC => 10 | .inr .eqSalt => 0
+  | .inl () | .inr .eqM => 5
+  | .inr .enc => 40
+  | .inr .dec => 90
+  | .inr .eqAD => 30
+  | .inr .eqC => 10
+  | .inr .saltOf | .inr .eqSalt => 0
 
 private abbrev SwOpT := OtccaOp ⊕ (OtccaOp ⊕ WireOp)
 
@@ -1140,344 +648,242 @@ private def swOpQ : SwOpT → Bool
   | .inr (.inl .eqAD) | .inr (.inr .hdrOf) => false
   | _ => true
 
-private def swOpT : SwOpT → ℕ
+private def swOpM : SwOpT → ℕ
+  | .inl .enc => 3850
+  | .inl .dec => 5350
+  | .inr (.inl .enc) => 4750
+  | .inr (.inl .dec) => 6450
   | .inl .saltOf | .inr (.inl .saltOf) => 70
+  | .inl .eqAD | .inr (.inl .eqAD) => 2000
   | .inl .eqM | .inr (.inl .eqM) | .inl .eqSalt | .inr (.inl .eqSalt)
   | .inr (.inr .fitPlainOp) => 120
   | .inl .eqC | .inr (.inl .eqC) => 500
   | .inr (.inr .idsOf) => 800
+  | .inr (.inr .hdrOf) => 1050
   | .inr (.inr .eqHdr) => 1160
-  | _ => 0
 
-private def swOpM : SwOpT → ℕ
-  | .inl .enc => 3850 | .inl .dec => 5350 | .inl .saltOf => 70 | .inl .eqAD => 2000
-  | .inl .eqM => 120 | .inl .eqC => 500 | .inl .eqSalt => 120
-  | .inr (.inl .enc) => 4750 | .inr (.inl .dec) => 6450 | .inr (.inl .saltOf) => 70
-  | .inr (.inl .eqAD) => 2000 | .inr (.inl .eqM) => 120 | .inr (.inl .eqC) => 500
-  | .inr (.inl .eqSalt) => 120 | .inr (.inr .idsOf) => 800 | .inr (.inr .hdrOf) => 1050
-  | .inr (.inr .eqHdr) => 1160 | .inr (.inr .fitPlainOp) => 120
+private def swOpT (o : SwOpT) : ℕ :=
+  if swOpQ o then swOpM o else 0
 
 private def swOpWS : SwOpT → ℕ
-  | .inl .enc => 10500 | .inl .dec => 18000 | .inl .saltOf => 0 | .inl .eqAD => 500
-  | .inl .eqM => 100 | .inl .eqC => 300 | .inl .eqSalt => 100
-  | .inr (.inl .enc) => 12500 | .inr (.inl .dec) => 20000 | .inr (.inl .saltOf) => 0
-  | .inr (.inl .eqAD) => 500 | .inr (.inl .eqM) => 100 | .inr (.inl .eqC) => 300
-  | .inr (.inl .eqSalt) => 100 | .inr (.inr .idsOf) => 700 | .inr (.inr .hdrOf) => 9000
-  | .inr (.inr .eqHdr) => 600 | .inr (.inr .fitPlainOp) => 65000
+  | .inl .enc => 10500
+  | .inl .dec => 18000
+  | .inr (.inl .enc) => 12500
+  | .inr (.inl .dec) => 20000
+  | .inl .saltOf | .inr (.inl .saltOf) => 0
+  | .inl .eqAD | .inr (.inl .eqAD) => 500
+  | .inl .eqM | .inr (.inl .eqM) | .inl .eqSalt | .inr (.inl .eqSalt) => 100
+  | .inl .eqC | .inr (.inl .eqC) => 300
+  | .inr (.inr .idsOf) => 700
+  | .inr (.inr .hdrOf) => 9000
+  | .inr (.inr .eqHdr) => 600
+  | .inr (.inr .fitPlainOp) => 65000
+
+local notation "fsOps" => FsOps ℓ Pt C encT
+local notation "fsExtO" => FsExtOps ℓ Pt C encT
+local notation "fsL" => fsOpLenS (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+local notation "fsWExt" => fsOpWSExt ℓ (Pt := Pt) (C := C) (encT := encT)
+local notation "fsBadExt" => fsSmallHmacBadExt (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
 
 private theorem fsExt_tight_compLe_lift {ι' : Type} {T' : OracleSpec ι'}
     (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    (tightLenSpec (coinOnlyBaseIface ℓ Pt)
-        (dynOpLen (fsOpLenS (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)))
-        (fun _ => 0) Empty.elim).CompLe
-      (macroLenSpec (coinOnlyBaseIface ℓ Pt)
-        (liftOpCost (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
+    (tightLenSpec coinI (dynOpLen fsL) (fun _ => 0) Empty.elim).CompLe
+      (macroLenSpec coinI
+        (liftOpCost (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsL)
           (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS))
         (fun _ => 0) Empty.elim) :=
   tightLenSpec_compLe_macroLenSpec (fun o => by
-    rcases o with (p | (⟨⟩ | s)) | (_ | _) <;> (
-      dsimp only [liftOpCost, TightAdviceWeight.liftOpMacroL, dynOpQTbl, fsTbl, OpQTbl.sum,
+    rcases o with (p | (⟨⟩ | s)) | (_ | _)
+    all_goals
+      dsimp only [liftOpCost, liftOpMacroL, dynOpQTbl, fsTbl, OpQTbl.sum,
         OpQTbl.none', ptEncTbl, symTbl, Option.map, Option.isSome, dynOpLen, fsOpLenS, dynOpQL,
         fsOpQLS]
-      simp only [Bool.false_eq_true, ↓reduceDIte]; omega))
+      simp only [Bool.false_eq_true, ↓reduceDIte]
+      omega)
 
-private theorem aeadREncExprExt_bounds [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    let e := hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .enc)
-    liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-      (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ 4750 ∧
-    exprOpW (dynOpW (fsOpWS ℓ)) e ≤ 12500 ∧
-    exprVarCount e ≤ 40 ∧
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) e ≤ 0 := by
+private abbrev FsExprCap {ι' : Type} {T' : OracleSpec ι'}
+    (pe : TEmbed (sessPrimSpec ℓ Pt) T') (isQFree : Bool) (bT bM bW : ℕ)
+    {Γ t} (e : Expr fsExtO Γ t) : Prop :=
+  (isQFree = true → qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e = true) ∧
+  (isQFree = true → tightExprLen (dynOpLen fsL) e + 6 ≤ bT) ∧
+  liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsL)
+    (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ bM ∧
+  exprOpW (dynOpW (fsOpWS ℓ)) e ≤ bW ∧
+  ExprOps fsSmallHmacOpExt e
+
+private theorem fsExprCap_of_ast_qf {ι' : Type} {T' : OracleSpec ι'}
+    (pe : TEmbed (sessPrimSpec ℓ Pt) T') {b bW : ℕ} {Γ t} (e : Expr fsExtO Γ t)
+    (hq : Compile.Auto.AstMetric.exprQFree (fun o => (dynOpQTbl (fsTbl ℓ Pt pe C encT) o).isSome) e = true)
+    (ht : astExprM (tightLenSpec coinI (dynOpLen fsL) (fun _ => 0) Empty.elim) e + 6 ≤ b)
+    (hw : astExprM (opWSpec coinI fsWExt) e ≤ bW)
+    (hb : astExprM (opWSpec coinI fsBadExt) e ≤ 0) :
+    FsExprCap pe true b b bW e := by
+  rw [← qFree_eq_ast] at hq
+  rw [← tightExprLen_eq_ast coinI _ (fun _ => 0) Empty.elim] at ht
+  rw [← exprOpW_eq_ast coinI, fsOpWSExt_eq_dynOpW] at hw
+  exact ⟨fun _ => hq, fun _ => ht, (liftExprLen_of_qFree _ _ _ _ hq).le.trans (Nat.le_of_add_right_le ht),
+    hw, exprOps_fsSmallHmacExt_of_zero e hb⟩
+
+private theorem fsExprCap_of_ast_nq {ι' : Type} {T' : OracleSpec ι'}
+    (pe : TEmbed (sessPrimSpec ℓ Pt) T') {bT bM bW : ℕ} {Γ t} (e : Expr fsExtO Γ t)
+    (hm : astExprQF (fun o => (dynOpQTbl (fsTbl ℓ Pt pe C encT) o).isSome)
+      (tightLenSpec coinI (dynOpLen fsL) (fun _ => 0) Empty.elim)
+      (macroLenSpec coinI
+        (liftOpMacroL (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsL)
+          (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS)) (fun _ => 0) Empty.elim) e ≤ bM)
+    (hw : astExprM (opWSpec coinI fsWExt) e ≤ bW)
+    (hb : astExprM (opWSpec coinI fsBadExt) e ≤ 0) :
+    FsExprCap pe false bT bM bW e := by
+  rw [← liftExprLen_eq_ast coinI _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim] at hm
+  rw [← exprOpW_eq_ast coinI, fsOpWSExt_eq_dynOpW] at hw
+  exact ⟨Bool.noConfusion, Bool.noConfusion, hm, hw, exprOps_fsSmallHmacExt_of_zero e hb⟩
+
+private theorem fsOpMacrosExt_bounds [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
+    (pe : TEmbed (sessPrimSpec ℓ Pt) T') (hℓ : ℓ < 10 ^ 6) :
+    (∀ o, FsExprCap pe (hybOpQ o) (hybOpT o) (hybOpM o) (hybOpWS o) (hybOpMacroExt ℓ (Pt := Pt) C encT o) ∧
+      exprVarCount (hybOpMacroExt ℓ (Pt := Pt) C encT o) ≤ hybOpVarS o) ∧
+    (∀ o, FsExprCap pe (swOpQ o) (swOpT o) (swOpM o) (swOpWS o) (swOpMacroExt ℓ (Pt := Pt) C encT o)) := by
   have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hV := astExprM_liftStaticE_fsV (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  refine ⟨?_, ?_, ?_, by auto_ast⟩
-  · rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-  · rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-  · rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
+  have hW : ∀ ⦃Γ t⦄ (e : Expr fsOps Γ t), astExprM (opWSpec coinI fsWExt) (liftStaticE e) =
+      astExprM (opWSpec coinI (fsOpWS ℓ)) e := fun _ _ e => astExprM_liftStaticE _ e
+  have hV : ∀ ⦃Γ t⦄ (e : Expr fsOps Γ t), astExprM (varCountSpec _ fsExtO coinI) (liftStaticE e) =
+      astExprM (varCountSpec _ fsOps coinI) e := fun _ _ e => astExprM_liftStaticE _ e
+  have hBad : ∀ ⦃Γ t⦄ (e : Expr fsOps Γ t), astExprM (opWSpec coinI fsBadExt) (liftStaticE e) =
+      astExprM (opWSpec coinI (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) e :=
+    fun _ _ e => astExprM_liftStaticE _ e
+  have mkNq := fun {Γ t} {bM bW bV : ℕ} (e : Expr fsExtO Γ t) hm hw hb
+      (hv : astExprM (varCountSpec _ fsExtO coinI) e ≤ bV) =>
+    (⟨fsExprCap_of_ast_nq pe e hm hw hb, (exprVarCount_eq_ast coinI e).symm ▸ hv⟩ :
+      FsExprCap pe false 0 bM bW e ∧ exprVarCount e ≤ bV)
+  have hEnc : FsExprCap pe false 0 4750 12500 (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .enc)) ∧
+      exprVarCount (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .enc)) ≤ 40 :=
+    mkNq _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  have hDec : FsExprCap pe false 0 6450 20000 (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .dec)) ∧
+      exprVarCount (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .dec)) ≤ 90 :=
+    mkNq _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  have hEqM : FsExprCap pe true 120 120 100 (swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqM)) :=
+    fsExprCap_of_ast_qf pe _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  have hEqC : FsExprCap pe true 500 500 300 (swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqC)) :=
+    fsExprCap_of_ast_qf pe _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  refine ⟨fun o => ?_, fun o => ?_⟩
+  · match o with
+    | .inl () | .inr .eqAD => exact mkNq _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+    | .inr .enc => exact hEnc
+    | .inr .dec => exact hDec
+    | .inr .saltOf | .inr .eqSalt =>
+      exact ⟨⟨fun _ => rfl, fun _ => Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl,
+        Nat.le_of_ble_eq_true rfl, exprOps_fsSmallHmacExt_of_zero _ le_rfl⟩, Nat.le_of_ble_eq_true rfl⟩
+    | .inr .eqM => exact ⟨hEqM, (exprVarCount_eq_ast coinI _).symm ▸ (by auto_ast)⟩
+    | .inr .eqC => exact ⟨hEqC, (exprVarCount_eq_ast coinI _).symm ▸ (by auto_ast)⟩
+  · match o with
+    | .inl .enc | .inl .dec | .inl .eqAD | .inr (.inl .eqAD) | .inr (.inr .hdrOf) =>
+      exact fsExprCap_of_ast_nq pe _ (by auto_ast) (by auto_ast) (by auto_ast)
+    | .inr (.inl .enc) => exact hEnc.1
+    | .inr (.inl .dec) => exact hDec.1
+    | .inl .eqM | .inr (.inl .eqM) => exact hEqM
+    | .inl .eqC | .inr (.inl .eqC) => exact hEqC
+    | .inl .saltOf | .inr (.inl .saltOf) | .inl .eqSalt | .inr (.inl .eqSalt)
+    | .inr (.inr .idsOf) | .inr (.inr .eqHdr) | .inr (.inr .fitPlainOp) =>
+      dsimp only [swOpWS]
+      exact fsExprCap_of_ast_qf pe _ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
 
-private theorem aeadRDecExprExt_bounds [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    let e := hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .dec)
-    liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-      (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ 6450 ∧
-    exprOpW (dynOpW (fsOpWS ℓ)) e ≤ 20000 ∧
-    exprVarCount e ≤ 90 ∧
-    astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) e ≤ 0 := by
-  have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hV := astExprM_liftStaticE_fsV (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  refine ⟨?_, ?_, ?_, by auto_ast⟩
-  · rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-  · rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-  · rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
+section SampBounds
 
-private theorem swShared5_opW_bad [DecidableEq Pt] :
-    let eSaltOf := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .saltOf)
-    let eEqAD := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqAD)
-    let eEqM := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqM)
-    let eEqC := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqC)
-    let eEqS := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqSalt)
-    (exprOpW (dynOpW (fsOpWS ℓ)) eSaltOf ≤ 0 ∧ astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) eSaltOf ≤ 0) ∧
-    (exprOpW (dynOpW (fsOpWS ℓ)) eEqAD ≤ 500 ∧ astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) eEqAD ≤ 0) ∧
-    (exprOpW (dynOpW (fsOpWS ℓ)) eEqM ≤ 100 ∧ astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) eEqM ≤ 0) ∧
-    (exprOpW (dynOpW (fsOpWS ℓ)) eEqC ≤ 300 ∧ astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) eEqC ≤ 0) ∧
-    (exprOpW (dynOpW (fsOpWS ℓ)) eEqS ≤ 100 ∧ astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) eEqS ≤ 0) := by
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  refine ⟨⟨?_, by auto_ast⟩, ⟨?_, by auto_ast⟩, ⟨?_, by auto_ast⟩, ⟨?_, by auto_ast⟩, ⟨?_, by auto_ast⟩⟩
-  all_goals rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
+variable {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'}
+  (pe : TEmbed (sessPrimSpec ℓ Pt) T') (I : Iface (atomicSig ℓ Pt) T) (E : TEmbed T T')
+  (qL : (withOpQ I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none)).Tag → ℕ)
 
-private theorem swShared5_qf_len [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    let eSaltOf := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .saltOf)
-    let eEqAD := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqAD)
-    let eEqM := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqM)
-    let eEqC := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqC)
-    let eEqS := swOpMacroExt ℓ (Pt := Pt) C encT (.inl .eqSalt)
-    (qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) eSaltOf = true ∧ tightExprLen (dynOpLen fsOpLenS) eSaltOf + 6 ≤ 70) ∧
-    (liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS) (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) eEqAD ≤ 2000) ∧
-    (qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) eEqM = true ∧ tightExprLen (dynOpLen fsOpLenS) eEqM + 6 ≤ 120) ∧
-    (qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) eEqC = true ∧ tightExprLen (dynOpLen fsOpLenS) eEqC + 6 ≤ 500) ∧
-    (qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) eEqS = true ∧ tightExprLen (dynOpLen fsOpLenS) eEqS + 6 ≤ 120) := by
-  have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  refine ⟨⟨?_, ?_⟩, ?_, ⟨?_, ?_⟩, ⟨?_, ?_⟩, ⟨?_, ?_⟩⟩
-  · rw [qFree_eq_ast]; auto_ast
-  · rw [tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim]; auto_ast
-  · rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-  · rw [qFree_eq_ast]; auto_ast
-  · rw [tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim]; auto_ast
-  · rw [qFree_eq_ast]; auto_ast
-  · rw [tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim]; auto_ast
-  · rw [qFree_eq_ast]; auto_ast
-  · rw [tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim]; auto_ast
+private abbrev FsSampCap {Γ t} (bL bW : ℕ) (c : Comp fsExtO I Γ t) : Prop :=
+  liftCompLen I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsL) 200 qL c ≤ bL ∧
+  compOpW (dynOpW (fsOpWS ℓ)) c ≤ bW ∧
+  CompOps fsSmallHmacOpExt c
 
-private theorem hybOpMacroExt_qf [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    ∀ o,
-      let e := hybOpMacroExt ℓ (Pt := Pt) C encT o
-      (hybOpQ o = true → qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e = true) ∧
-      (hybOpQ o = true → tightExprLen (dynOpLen fsOpLenS) e + 6 ≤ hybOpT o) ∧
-      liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-        (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ hybOpM o ∧
-      exprOpW (dynOpW (fsOpWS ℓ)) e ≤ hybOpWS o ∧
-      exprVarCount e ≤ hybOpVarS o ∧
-      ExprOps fsSmallHmacOpExt e := by
-  intro o
-  have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hV := astExprM_liftStaticE_fsV (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hShQ := swShared5_qf_len (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hShW := swShared5_opW_bad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  rcases o with ⟨⟩ | o
-  · refine ⟨Bool.noConfusion, Bool.noConfusion, ?_, ?_, ?_, exprOps_fsSmallHmacExt_of_zero _ (by auto_ast)⟩
-    · dsimp only [hybOpM]; rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-    · dsimp only [hybOpWS]; rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-    · dsimp only [hybOpVarS]; rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-  · cases o with
-    | enc =>
-      have h := aeadREncExprExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-      exact ⟨Bool.noConfusion, Bool.noConfusion, h.1, h.2.1, h.2.2.1, exprOps_fsSmallHmacExt_of_zero _ h.2.2.2⟩
-    | dec =>
-      have h := aeadRDecExprExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-      exact ⟨Bool.noConfusion, Bool.noConfusion, h.1, h.2.1, h.2.2.1, exprOps_fsSmallHmacExt_of_zero _ h.2.2.2⟩
-    | saltOf => exact ⟨fun _ => rfl, fun _ => Nat.le_of_ble_eq_true rfl,
-        Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl,
-        exprOps_fsSmallHmacExt_of_zero _ (Nat.le_refl 0)⟩
-    | eqSalt => exact ⟨fun _ => rfl, fun _ => Nat.le_of_ble_eq_true rfl,
-        Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl,
-        exprOps_fsSmallHmacExt_of_zero _ (Nat.le_refl 0)⟩
-    | eqM =>
-      refine ⟨fun _ => hShQ.2.2.1.1, fun _ => hShQ.2.2.1.2, ?_, hShW.2.2.1.1, ?_, exprOps_fsSmallHmacExt_of_zero _ hShW.2.2.1.2⟩
-      · exact (liftExprLen_of_qFree _ _ _ _ hShQ.2.2.1.1).le.trans (Nat.le_trans (Nat.le_add_right _ 6) hShQ.2.2.1.2)
-      · dsimp only [hybOpVarS]; rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-    | eqC =>
-      refine ⟨fun _ => hShQ.2.2.2.1.1, fun _ => hShQ.2.2.2.1.2, ?_, hShW.2.2.2.1.1, ?_, exprOps_fsSmallHmacExt_of_zero _ hShW.2.2.2.1.2⟩
-      · exact (liftExprLen_of_qFree _ _ _ _ hShQ.2.2.2.1.1).le.trans (Nat.le_trans (Nat.le_add_right _ 6) hShQ.2.2.2.1.2)
-      · dsimp only [hybOpVarS]; rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-    | eqAD =>
-      refine ⟨Bool.noConfusion, Bool.noConfusion, ?_, ?_, ?_, exprOps_fsSmallHmacExt_of_zero _ (by auto_ast)⟩
-      · dsimp only [hybOpM]; rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-      · dsimp only [hybOpWS]; rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-      · dsimp only [hybOpVarS]; rw [exprVarCount_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
+private abbrev IsBaseSamp {Γ t} (c : Comp fsOps I Γ t) : Prop :=
+  ∃ (s0 : I.smp.Samp) (hs : I.smp.sDom s0 = .unit) (ht : I.smp.sTy s0 = t),
+    c = Eq.rec (motive := fun u _ => Comp fsOps I Γ u) (Comp.sample s0 (hs ▸ Expr.unit)) ht
 
-private theorem swOpMacroExt_qf [DecidableEq Pt] {ι' : Type} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
-    ∀ o,
-      let e := swOpMacroExt ℓ (Pt := Pt) C encT o
-      (swOpQ o = true → qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e = true) ∧
-      (swOpQ o = true → tightExprLen (dynOpLen fsOpLenS) e + 6 ≤ swOpT o) ∧
-      liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-        (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ swOpM o := by
-  intro o
-  have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hSh := swShared5_qf_len (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
-  have hOfQ : ∀ {Γ t} (e : Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) Γ t) (B : ℕ),
-      qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e = true →
-      tightExprLen (dynOpLen fsOpLenS) e + 6 ≤ B →
-      (true = true → qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) e = true) ∧
-      (true = true → tightExprLen (dynOpLen fsOpLenS) e + 6 ≤ B) ∧
-      liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsOpLenS)
-        (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) e ≤ B :=
-    fun e B hq ht => ⟨fun _ => hq, fun _ => ht, by rw [liftExprLen_of_qFree _ _ _ _ hq]; omega⟩
-  rcases o with o | o | o
-  · cases o with
-    | enc =>
-      refine ⟨Bool.noConfusion, Bool.noConfusion, ?_⟩
-      dsimp only [swOpM]; rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-    | dec =>
-      refine ⟨Bool.noConfusion, Bool.noConfusion, ?_⟩
-      dsimp only [swOpM]; rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-    | saltOf => exact hOfQ _ _ hSh.1.1 hSh.1.2
-    | eqAD => exact ⟨Bool.noConfusion, Bool.noConfusion, hSh.2.1⟩
-    | eqM => exact hOfQ _ _ hSh.2.2.1.1 hSh.2.2.1.2
-    | eqC => exact hOfQ _ _ hSh.2.2.2.1.1 hSh.2.2.2.1.2
-    | eqSalt => exact hOfQ _ _ hSh.2.2.2.2.1 hSh.2.2.2.2.2
-  · cases o with
-    | enc => exact ⟨Bool.noConfusion, Bool.noConfusion, (aeadREncExprExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe).1⟩
-    | dec => exact ⟨Bool.noConfusion, Bool.noConfusion, (aeadRDecExprExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe).1⟩
-    | saltOf => exact hOfQ _ _ hSh.1.1 hSh.1.2
-    | eqAD => exact ⟨Bool.noConfusion, Bool.noConfusion, hSh.2.1⟩
-    | eqM => exact hOfQ _ _ hSh.2.2.1.1 hSh.2.2.1.2
-    | eqC => exact hOfQ _ _ hSh.2.2.2.1.1 hSh.2.2.2.1.2
-    | eqSalt => exact hOfQ _ _ hSh.2.2.2.2.1 hSh.2.2.2.2.2
-  · cases o with
-    | hdrOf =>
-      refine ⟨Bool.noConfusion, Bool.noConfusion, ?_⟩
-      dsimp only [swOpM]; rw [liftExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]; auto_ast
-    | idsOf | eqHdr | fitPlainOp =>
-      refine hOfQ _ _ (by rw [qFree_eq_ast]; auto_ast)
-        (by dsimp only [swOpT]; rw [tightExprLen_eq_ast (coinOnlyBaseIface ℓ Pt) _ (fun _ => 0) Empty.elim]; auto_ast)
+private theorem baseSampExt_bounds {Γ} (s0 : I.smp.Samp) (hs : I.smp.sDom s0 = .unit) :
+    let c := Comp.sample (O := fsOps) (I := I) (Γ := Γ) s0 (hs ▸ Expr.unit)
+    FsSampCap pe I E qL 220 0 (liftStaticC c) ∧ (∀ w, astCompM (opWSpec I w) c = 0) ∧ CompOps fsSmallHmacOp c := by
+  have hU : ∀ {u} (e : Expr fsOps Γ u), (∃ h : u = .unit, e = h ▸ .unit) →
+      liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsL) (fun g => qL (.inl g)) (liftStaticE e) = 4 ∧
+      qFree (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (liftStaticE e) = true ∧
+      exprOpW (dynOpW (fsOpWS ℓ)) (liftStaticE e) = 0 ∧
+      (∀ w, astExprM (opWSpec I w) e = 0) ∧ ExprOps fsSmallHmacOp e := by
+    rintro _ _ ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, fun _ => rfl, trivial⟩
+  obtain ⟨h1, h2, h3, h4, h5⟩ := hU (hs ▸ Expr.unit) ⟨hs, rfl⟩
+  exact ⟨⟨by
+      dsimp only [liftStaticC, liftCompLen, Option.isSome]
+      simp only [Bool.false_eq_true, ↓reduceDIte]
+      erw [h1, h2]
+      decide,
+    by
+      dsimp only [liftStaticC, compOpW]
+      rw [h3],
+    compOps_liftStaticC (fun _ h => h) _ h5⟩,
+    fun w => by
+      dsimp only [astCompM]
+      rw [h4 w]
+      rfl, h5⟩
 
-private theorem aeadREncDec_opW_bad [DecidableEq Pt] :
-    (exprOpW (dynOpW (fsOpWS ℓ)) (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .enc)) ≤ 12500 ∧
-      astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .enc)) ≤ 0) ∧
-    (exprOpW (dynOpW (fsOpWS ℓ)) (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .dec)) ≤ 20000 ∧
-      astExprM (opWSpec (coinOnlyBaseIface ℓ Pt) fsSmallHmacBadExt) (hybOpMacroExt ℓ (Pt := Pt) C encT (.inr .dec)) ≤ 0) := by
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  refine ⟨⟨?_, by auto_ast⟩, ⟨?_, by auto_ast⟩⟩
-  all_goals rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
+private theorem baseSampCast_bounds {Γ t} {c : Comp fsOps I Γ t} (hc : IsBaseSamp I c) :
+    FsSampCap pe I E qL 220 0 (liftStaticC c) ∧ (∀ w, astCompM (opWSpec I w) c = 0) ∧ CompOps fsSmallHmacOp c := by
+  rcases hc with ⟨s0, hs, rfl, rfl⟩
+  exact baseSampExt_bounds pe I E qL s0 hs
 
-private theorem swOpMacroExt_opW_ops [DecidableEq Pt] (hℓ : ℓ < 10 ^ 6) :
-    ∀ o,
-      let e := swOpMacroExt ℓ (Pt := Pt) C encT o
-      exprOpW (dynOpW (fsOpWS ℓ)) e ≤ swOpWS o ∧ ExprOps fsSmallHmacOpExt e := by
-  intro o
-  have hW := astExprM_liftStaticE_fsW (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hBad := astExprM_liftStaticE_fsBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hSh := swShared5_opW_bad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hAD := aeadREncDec_opW_bad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  rcases o with o | o | o
-  · cases o with
-    | enc | dec =>
-      refine ⟨?_, exprOps_fsSmallHmacExt_of_zero _ (by auto_ast)⟩
-      dsimp only [swOpWS]; rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast
-    | saltOf => exact ⟨hSh.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.1.2⟩
-    | eqAD => exact ⟨hSh.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.1.2⟩
-    | eqM => exact ⟨hSh.2.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.1.2⟩
-    | eqC => exact ⟨hSh.2.2.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.2.1.2⟩
-    | eqSalt => exact ⟨hSh.2.2.2.2.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.2.2.2⟩
-  · cases o with
-    | enc => exact ⟨hAD.1.1, exprOps_fsSmallHmacExt_of_zero _ hAD.1.2⟩
-    | dec => exact ⟨hAD.2.1, exprOps_fsSmallHmacExt_of_zero _ hAD.2.2⟩
-    | saltOf => exact ⟨hSh.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.1.2⟩
-    | eqAD => exact ⟨hSh.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.1.2⟩
-    | eqM => exact ⟨hSh.2.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.1.2⟩
-    | eqC => exact ⟨hSh.2.2.2.1.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.2.1.2⟩
-    | eqSalt => exact ⟨hSh.2.2.2.2.1, exprOps_fsSmallHmacExt_of_zero _ hSh.2.2.2.2.2⟩
-  · cases o <;> refine ⟨by dsimp only [swOpWS]; rw [← fsOpWSExt_eq_dynOpW, exprOpW_eq_ast (coinOnlyBaseIface ℓ Pt)]; auto_ast,
-      exprOps_fsSmallHmacExt_of_zero _ (by auto_ast)⟩
-
-private theorem rMacro_lPubOf {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFsOps ℓ Pt C encT) Γ wireSaltCtT)
-    (hqc : exprQFree (fsQOp (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) cV = true)
-    (hH : ExprOps fsSmallHmacOp cV) :
-    exprQFree (fsQOp (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (lPubOfExpr ℓ Pt C encT cV) = true ∧
-    tightExprLen (fsOpLenS (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (lPubOfExpr ℓ Pt C encT cV) ≤ tightExprLen fsOpLenS cV + 1400 ∧
-    exprOpW (fsOpWS ℓ) (lPubOfExpr ℓ Pt C encT cV) ≤ exprOpW (fsOpWS ℓ) cV + 7200 ∧
-    ExprOps fsSmallHmacOp (lPubOfExpr ℓ Pt C encT cV) := by
-  refine ⟨by dsimp only [lPubOfExpr, opPure, exprQFree, fsQOp]; rw [hqc]; rfl, ?_, ?_,
-    ⟨hH, ⟨trivial, trivial, trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial, trivial⟩⟩
-  · simp only [lPubOfExpr, opPure, tightExprLen, fsOpLenS, pureOpLenTight, isCompMFTbl0Op,
-      Bool.false_eq_true, ↓reduceIte]; omega
-  · simp only [lPubOfExpr, opPure, exprOpW, fsOpWS, pureOpWTight]; omega
-
-private theorem qf_sampleIdeal {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') (I : Iface (atomicSig ℓ Pt) T) (E : TEmbed T T')
-    (qL : (withOpQ I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none)).Tag → ℕ)
+private theorem sampleIdeal_bounds
     (hqInl : ∀ g, qL (.inl g) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS g)
-    (sampU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      Comp (atomicFsOps ℓ Pt C encT) I Γ (.base b.sort))
-    (hsL : ∀ {Γ} (b : AtomicBaseUnif),
-      liftCompLen I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS)
-        200 qL (liftStaticC (sampU (Γ := Γ) b)) ≤ 220) :
-    liftCompLen I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS)
-      200 qL (liftStaticC (sampleIdealComp ℓ Pt C encT sampU)) ≤ 4200 := by
-  have hfn : (fun g => qL (.inl g)) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS := funext hqInl
-  have hsu1 := hsL (Γ := [B 32, slotAdT]) .bv128
-  dsimp only [sampleIdealComp, sampleU64Comp, liftStaticC, liftCompLen]; rw [hfn]
-  simp only [liftExprLen_fsExt_eq_qf, qFree_fsExt_eq, qfExprLen_liftStaticE_fs,
-    exprQFree_liftStaticE_fs]
-  dsimp only [saltOfSlotAdExpr, lHeaderExpr, pkLitExpr, signalEncodeSerOnlyExpr, idKeyLitExpr,
-    exprWkTop1, opPure, opSym, opPtEncPk]
-  simp only [qfExprLen, exprQFree, tightExprLen, exprQFree_renameM, qfExprLen_renameM,
-    fsQOp, fsOpLenS, fsMOpL, sessSymTagLenSharp, pureOpLenTight, isCompMFTbl0Op,
-    Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte]; omega
+    {smp : ∀ {Δ} (b : AtomicBaseUnif), Comp fsOps I Δ (.base b.sort)}
+    (hSmp : ∀ {Δ} b, IsBaseSamp I (smp (Δ := Δ) b)) :
+    FsSampCap pe I E qL 4200 34000 (liftStaticC (sampleIdealComp ℓ Pt C encT smp)) := by
+  have hB := baseSampCast_bounds pe I E qL (hSmp (Δ := [B 32, slotAdT]) .bv128)
+  have hsu1 := hB.1.1
+  have hsW1 := (hB.2.1 (fsOpWS ℓ)).le
+  have hBadOf := (hB.2.1 (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))).le
+  refine ⟨?_, by
+      rw [compOpW_liftStaticC, compOpW_eq_ast]
+      auto_ast,
+    compOps_liftStaticC (fun _ h => h) _
+      (compOps_of_opW_zero (I := I) fsSmallHmac_of_bad_zero (by auto_ast))⟩
+  have hTM := fsExt_tight_compLe_lift (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) pe
+  have hRet : liftExprLen (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (dynOpLen fsL)
+      (dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS) (liftStaticE
+        (.pair (.pair (.letE (.pair (lHeaderExpr ℓ Pt C encT (.var (.succ (.succ .zero))))
+          (.var (.succ .zero))) (exprWkTop1 ℓ Pt C encT (signalEncodeSerOnlyExpr ℓ Pt C encT)))
+          (.var .zero)) (saltOfSlotAdExpr ℓ Pt C encT (.var (.succ (.succ .zero)))) :
+          Expr fsOps [.base .u64, B 32, slotAdT] _)) ≤ 3100 := by
+    rw [liftExprLen_eq_ast coinI _ _ _ (fun _ => 0) (fun _ => 0) Empty.elim Empty.elim]
+    auto_ast
+  dsimp only [sampleIdealComp, sampleU64Comp, liftStaticC, liftCompLen]
+  rw [show (fun g => qL (.inl g)) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS from funext hqInl]
+  generalize liftExprLen _ _ _ (liftStaticE (.pair (.pair (.letE _ _) _) _)) = retL at hRet ⊢
+  generalize liftCompLen I E _ (fun _ => none) _ 200 qL (liftStaticC (smp _)) = suL at hsu1 ⊢
+  simp only [liftExprLen, qFree, liftStaticE, opPure, dynOpQTbl, fsTbl, OpQTbl.sum, OpQTbl.none',
+    Option.map, Option.isSome, Bool.not_false, Bool.and_self, Bool.false_eq_true,
+    ↓reduceIte, tightExprLen, dynOpLen, fsOpLenS, pureOpLenTight, isCompMFTbl0Op]
+  omega
 
-private theorem qf_sampleMsgKey {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'}
-    (pe : TEmbed (sessPrimSpec ℓ Pt) T') (I : Iface (atomicSig ℓ Pt) T) (E : TEmbed T T')
-    (qL : (withOpQ I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none)).Tag → ℕ)
+private theorem sampleMsgKey_bounds
     (hqInl : ∀ g, qL (.inl g) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS g) {Γ}
-    (sampU : ∀ {Δ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      Comp (atomicFsOps ℓ Pt C encT) I Δ (.base b.sort))
-    (hsL : ∀ {Δ} (b : AtomicBaseUnif),
-      liftCompLen I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS)
-        200 qL (liftStaticC (sampU (Δ := Δ) b)) ≤ 220) :
-    liftCompLen I E (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS)
-      200 qL (liftStaticC (sampleMsgKeyComp ℓ Pt C encT sampU (Γ := Γ))) ≤ 750 := by
-  have hfn : (fun g => qL (.inl g)) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS := funext hqInl
-  have h1 := hsL (Δ := Γ) .bv256
-  have h2 := hsL (Δ := .base AtomicBaseUnif.bv256.sort :: Γ) .bv128
-  have h3 := hsL (Δ := .base AtomicBaseUnif.bv128.sort :: .base AtomicBaseUnif.bv256.sort :: Γ) .bv256
-  dsimp only [sampleMsgKeyComp, liftStaticC, liftCompLen]; rw [hfn]
-  simp only [liftExprLen_fsExt_eq_qf, qfExprLen_liftStaticE_fs, qfExprLen, exprQFree,
-    tightExprLen, Bool.and_true, ↓reduceIte]; omega
+    {smp : ∀ {Δ} (b : AtomicBaseUnif), Comp fsOps I Δ (.base b.sort)}
+    (hSmp : ∀ {Δ} b, IsBaseSamp I (smp (Δ := Δ) b)) :
+    FsSampCap pe I E qL 750 0 (liftStaticC (sampleMsgKeyComp ℓ Pt C encT (Γ := Γ) smp)) := by
+  have hS := fun {Δ} b => baseSampCast_bounds pe I E qL (hSmp (Δ := Δ) b)
+  refine ⟨?_, by
+      rw [compOpW_liftStaticC]
+      dsimp only [sampleMsgKeyComp, compOpW, exprOpW]
+      rw [compOpW_eq_ast, compOpW_eq_ast, compOpW_eq_ast, (hS _).2.1, (hS _).2.1, (hS _).2.1],
+    compOps_liftStaticC (fun _ h => h) _ ⟨(hS _).2.2, (hS _).2.2, (hS _).2.2, ⟨⟨trivial, trivial⟩, trivial⟩⟩⟩
+  have := (hS (Δ := Γ) .bv256).1.1
+  have := (hS (Δ := .base AtomicBaseUnif.bv256.sort :: Γ) .bv128).1.1
+  have := (hS (Δ := .base AtomicBaseUnif.bv128.sort :: .base AtomicBaseUnif.bv256.sort :: Γ) .bv256).1.1
+  dsimp only [sampleMsgKeyComp, liftStaticC, liftStaticE, liftCompLen]
+  rw [show (fun g => qL (.inl g)) = dynOpQL (fsTbl ℓ Pt pe C encT) fsOpQLS from funext hqInl]
+  simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+  omega
 
-private theorem opW_ops_sampleIdeal (_hℓ : ℓ < 10 ^ 6)
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface (atomicSig ℓ Pt) T}
-    (sampU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      Comp (atomicFsOps ℓ Pt C encT) I Γ (.base b.sort))
-    (hsW : ∀ {Γ} (b : AtomicBaseUnif), compOpW (fsOpWS ℓ) (sampU (Γ := Γ) b) = 0)
-    (hsBad : ∀ {Γ} (b : AtomicBaseUnif),
-      compOpW (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (sampU (Γ := Γ) b) = 0) :
-    compOpW (fsOpWS ℓ) (sampleIdealComp ℓ Pt C encT sampU) ≤ 34000 ∧
-    CompOps fsSmallHmacOp (sampleIdealComp ℓ Pt C encT sampU) := by
-  have hsW1 : astCompM (opWSpec I (fsOpWS ℓ)) (sampU (Γ := [B 32, slotAdT]) .bv128) ≤ 0 := by
-    rw [← compOpW_eq_ast]; exact (hsW .bv128).le
-  have hBadOf : astCompM
-      (opWSpec I (fsSmallHmacBad (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)))
-      (sampU (Γ := [B 32, slotAdT]) .bv128) ≤ 0 := by
-    rw [← compOpW_eq_ast]; exact (hsBad .bv128).le
-  exact ⟨by rw [compOpW_eq_ast]; auto_ast, compOps_fsSmallHmac_of_zero _ (by auto_ast)⟩
-
-private theorem opW_ops_sampleMsgKey {ι : Type} {T : OracleSpec.{0, 0} ι}
-    {I : Iface (atomicSig ℓ Pt) T} {Γ}
-    (sampU : ∀ {Δ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      Comp (atomicFsOps ℓ Pt C encT) I Δ (.base b.sort))
-    (hsW : ∀ {Δ} (b : AtomicBaseUnif), compOpW (fsOpWS ℓ) (sampU (Δ := Δ) b) = 0)
-    (hsH : ∀ {Δ} (b : AtomicBaseUnif), CompOps fsSmallHmacOp (sampU (Δ := Δ) b)) :
-    compOpW (fsOpWS ℓ) (sampleMsgKeyComp ℓ Pt C encT sampU (Γ := Γ)) = 0 ∧
-    CompOps fsSmallHmacOp (sampleMsgKeyComp ℓ Pt C encT sampU (Γ := Γ)) :=
-  ⟨by dsimp only [sampleMsgKeyComp, compOpW, exprOpW]; rw [hsW, hsW, hsW],
-   ⟨hsH _, hsH _, hsH _, ⟨⟨trivial, trivial⟩, trivial⟩⟩⟩
+end SampBounds
 
 end SharpFsMacros
 
@@ -1490,16 +896,14 @@ variable {CK MK AD M C : Type}
   [SampleableType MK] [SampleableType CK]
   (ae : CryptoGames.AEADScheme MK (ℕ × AD) M C)
   (G : ℕ → PRGScheme CK (CK × MK))
+  {ι : Type} {T : OracleSpec ι}
 
-private abbrev FSig (CK MK AD M C : Type) :=
-  CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C
+private abbrev FSig (CK MK AD M C : Type) := fsSig CK MK AD Unit M C
 
-private abbrev FSU :=
-  ReductionDsl.unifSamplers (S := FSig CK MK AD M C)
-    CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1)
+private abbrev FSU := unifSamplers (S := FSig CK MK AD M C) fsStateSampleSort (fun _ => 1)
 
 private abbrev HOps :=
-  ReductionDsl.Ops.sum
+  Ops.sum
     (prgOps (S := FSig CK MK AD M C)
       (Ty.prod Ty.nat (Ty.base .ss)) (Ty.prod (Ty.base .ss) (Ty.base .rs))
       (fun pw => PRGScheme.gen (G (Prod.fst pw)) (Prod.snd pw)) 1)
@@ -1513,351 +917,260 @@ private def slotOtccaLenSharp : OTCCATag → ℕ
   | .enc => 14400
   | .dec => 12000
 
+private structure HybCost (I : Iface (FSig CK MK AD M C) T) where
+  sL : I.smp.Samp → ℕ
+  sW : I.smp.Samp → ℕ
+  sSC : I.smp.Samp → ℕ
+  qL : I.Tag → ℕ
+  qW : I.Tag → ℕ
+  qQ : I.Tag → ℕ
+  qSC : I.Tag → ℕ
+
+local notation "hybSpecT(" I "," K ")" =>
+  tightLenSpec (O := HOps ae G) I hybOpT (fun s => HybCost.sL K s + 6) (fun g => HybCost.qL K g + 6)
+local notation "hybSpecM(" I "," K ")" =>
+  macroLenSpec (O := HOps ae G) I (fun o => hybOpM o + 6)
+    (fun s => HybCost.sL K s + 6) (fun g => HybCost.qL K g + 6)
+local notation "hybSpecW(" I "," K ")" =>
+  addSpec (opWSpec (O := HOps ae G) I hybOpWS) (sqWeightSpec (O := HOps ae G) I (HybCost.sW K) (HybCost.qW K))
+local notation "hybSpecSC(" I "," K ")" =>
+  addSpec (smallCtrlSpec _ (HOps ae G) I) (sqWeightSpec (O := HOps ae G) I (HybCost.sSC K) (HybCost.qSC K))
+local notation "hybSpecV(" I ")" =>
+  addSpec (varCountSpec _ (HOps ae G) I) (opWSpec (O := HOps ae G) I hybOpVarS)
+
 omit [SampleableType MK] [SampleableType CK] in
-private theorem hybOpT_compLe_hybOpM {ι : Type} {T : OracleSpec ι}
-    {I : Iface (FSig CK MK AD M C) T} (sL : I.smp.Samp → ℕ) (qL : I.Tag → ℕ) :
-    (tightLenSpec (O := HOps ae G) I hybOpT (fun s => sL s + 6) (fun g => qL g + 6)).CompLe
-      (macroLenSpec (O := HOps ae G) I (fun o => hybOpM o + 6)
-        (fun s => sL s + 6) (fun g => qL g + 6)) :=
-  tightLenSpec_compLe_macroLenSpec (fun o => by
-    rcases o with ⟨⟩ | o
-    · dsimp only [hybOpT, hybOpM]; omega
-    · cases o <;> (dsimp only [hybOpT, hybOpM]; omega))
+private theorem hybOpT_compLe_hybOpM {I : Iface (FSig CK MK AD M C) T} (K : HybCost I) :
+    (hybSpecT(I, K)).CompLe (hybSpecM(I, K)) :=
+  tightLenSpec_compLe_macroLenSpec fun o => by
+    dsimp only [hybOpT]
+    split_ifs
+    all_goals omega
 
-local macro "hyb_close6" ae:term "," G:term "," I:term ","
-    sL:term "," sW:term "," sSC:term "," qL:term "," qW:term "," qQ:term "," qSC:term : tactic =>
-  `(tactic| (
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rw [qfCompLen_eq_ast (O := HOps $ae $G) (I := $I) hybOpQ hybOpT hybOpM $sL $qL]; auto_ast
-    · rw [compOpW_eq_ast (O := HOps $ae $G) (I := $I) hybOpWS,
-          compSQWeight_eq_ast (O := HOps $ae $G) (I := $I) $sW $qW, astCompM_addSpec]; auto_ast
-    · rw [compQWeight_eq_ast (O := HOps $ae $G) (I := $I) $qQ]; auto_ast
-    · rw [compSmallCtrlNodes_eq_ast (O := HOps $ae $G) (I := $I),
-          compSQWeight_eq_ast (O := HOps $ae $G) (I := $I) $sSC $qSC, astCompM_addSpec]; auto_ast
-    · rw [compLoopCtrlNodes_eq_ast (O := HOps $ae $G) (I := $I)]; auto_ast
-    · rw [compVarCount_eq_ast (O := HOps $ae $G) (I := $I),
-          compOpW_eq_ast (O := HOps $ae $G) (I := $I) hybOpVarS, astCompM_addSpec]; auto_ast))
-
-local macro "hyb_to_ast6" h:ident "," ae:term "," G:term "," I:term ","
-    sL:term "," sW:term "," sSC:term "," qL:term "," qW:term "," qQ:term "," qSC:term : tactic =>
-  `(tactic| (
-    refine ⟨fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => ?_,
-            fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => ?_⟩
-    · rw [← qfCompLen_eq_ast (O := HOps $ae $G) (I := $I) hybOpQ hybOpT hybOpM $sL $qL]
-      exact ($h (Δ := Δ)).1
-    · rw [← astCompM_addSpec, ← compOpW_eq_ast (O := HOps $ae $G) (I := $I) hybOpWS,
-          ← compSQWeight_eq_ast (O := HOps $ae $G) (I := $I) $sW $qW]
-      exact ($h (Δ := Δ)).2.1
-    · rw [← compQWeight_eq_ast (O := HOps $ae $G) (I := $I) $qQ]; exact ($h (Δ := Δ)).2.2.1
-    · rw [← astCompM_addSpec, ← compSmallCtrlNodes_eq_ast (O := HOps $ae $G) (I := $I),
-          ← compSQWeight_eq_ast (O := HOps $ae $G) (I := $I) $sSC $qSC]
-      exact ($h (Δ := Δ)).2.2.2.1
-    · rw [← compLoopCtrlNodes_eq_ast (O := HOps $ae $G) (I := $I)]; exact ($h (Δ := Δ)).2.2.2.2.1
-    · rw [← astCompM_addSpec, ← compVarCount_eq_ast (O := HOps $ae $G) (I := $I),
-          ← compOpW_eq_ast (O := HOps $ae $G) (I := $I) hybOpVarS]
-      exact ($h (Δ := Δ)).2.2.2.2.2))
-
-local macro "hyb_at6" hl:ident "," hw:ident "," hq:ident "," hsc:ident "," hlc:ident "," hv:ident ","
-    ae:term "," G:term "," sL:term "," sW:term "," sSC:term "," qL:term "," qW:term "," qQ:term "," qSC:term : tactic =>
-  `(tactic| (
-    rw [qfCompLen_eq_ast (O := HOps $ae $G) hybOpQ hybOpT hybOpM $sL $qL] at $hl:ident
-    rw [compOpW_eq_ast (O := HOps $ae $G) hybOpWS,
-        compSQWeight_eq_ast (O := HOps $ae $G) $sW $qW, astCompM_addSpec] at $hw:ident
-    rw [compQWeight_eq_ast (O := HOps $ae $G) $qQ] at $hq:ident
-    rw [compSmallCtrlNodes_eq_ast (O := HOps $ae $G),
-        compSQWeight_eq_ast (O := HOps $ae $G) $sSC $qSC, astCompM_addSpec] at $hsc:ident
-    rw [compLoopCtrlNodes_eq_ast (O := HOps $ae $G)] at $hlc:ident
-    rw [compVarCount_eq_ast (O := HOps $ae $G),
-        compOpW_eq_ast (O := HOps $ae $G) hybOpVarS, astCompM_addSpec] at $hv:ident))
-
-private abbrev HybCap {ι : Type} {T : OracleSpec ι} {I : Iface (FSig CK MK AD M C) T}
-    (sL sW sSC : I.smp.Samp → ℕ) (qL qW qQ qSC : I.Tag → ℕ)
+private abbrev HybCap {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
     (bL bW bQ bSC bLC bV : ℕ) {Γ t} (c : Comp (HOps ae G) I Γ t) : Prop :=
-  qfCompLen hybOpQ hybOpT hybOpM sL qL c ≤ bL ∧
-  compOpW hybOpWS c + compSQWeight sW qW c ≤ bW ∧
-  compQWeight qQ c ≤ bQ ∧
-  compSmallCtrlNodes c + compSQWeight sSC qSC c ≤ bSC ∧
+  qfCompLen hybOpQ hybOpT hybOpM K.sL K.qL c ≤ bL ∧
+  compOpW hybOpWS c + compSQWeight K.sW K.qW c ≤ bW ∧
+  compQWeight K.qQ c ≤ bQ ∧
+  compSmallCtrlNodes c + compSQWeight K.sSC K.qSC c ≤ bSC ∧
   compLoopCtrlNodes c ≤ bLC ∧
   compVarCount c + compOpW hybOpVarS c ≤ bV
 
-private abbrev HybAstCap {ι : Type} {T : OracleSpec ι} (I : Iface (FSig CK MK AD M C) T)
-    (sL sW sSC : I.smp.Samp → ℕ) (qL qW qQ qSC : I.Tag → ℕ)
+private abbrev HybAstCap1 {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
+    (bL bW bQ bSC bLC bV : ℕ) {Γ t} (c : Comp (HOps ae G) I Γ t) : Prop :=
+  astCompQF (fun o => !hybOpQ o) (hybSpecT(I, K)) (hybSpecM(I, K)) c ≤ bL ∧
+  astCompM (hybSpecW(I, K)) c ≤ bW ∧
+  astCompM (qWeightSpec (O := HOps ae G) I K.qQ) c ≤ bQ ∧
+  astCompM (hybSpecSC(I, K)) c ≤ bSC ∧
+  astCompM (loopCtrlSpec _ (HOps ae G) I) c ≤ bLC ∧
+  astCompM (hybSpecV(I)) c ≤ bV
+
+private abbrev HybAstCap {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
     (bL bW bQ bSC bLC bV : ℕ) {argTy t : HT CK MK AD M C}
     (f : ∀ ⦃Δ : List (HT CK MK AD M C)⦄, Comp (HOps ae G) I (argTy :: Δ) t) : Prop :=
-  (∀ ⦃Δ⦄, astCompQF (fun o => !hybOpQ o)
-    (tightLenSpec (O := HOps ae G) I hybOpT (fun s => sL s + 6) (fun g => qL g + 6))
-    (macroLenSpec (O := HOps ae G) I (fun o => hybOpM o + 6)
-      (fun s => sL s + 6) (fun g => qL g + 6)) (f (Δ := Δ)) ≤ bL) ∧
-  (∀ ⦃Δ⦄, astCompM (addSpec (opWSpec (O := HOps ae G) I hybOpWS)
-    (sqWeightSpec (O := HOps ae G) I sW qW)) (f (Δ := Δ)) ≤ bW) ∧
-  (∀ ⦃Δ⦄, astCompM (qWeightSpec (O := HOps ae G) I qQ) (f (Δ := Δ)) ≤ bQ) ∧
-  (∀ ⦃Δ⦄, astCompM (addSpec (smallCtrlSpec _ (HOps ae G) I)
-    (sqWeightSpec (O := HOps ae G) I sSC qSC)) (f (Δ := Δ)) ≤ bSC) ∧
+  (∀ ⦃Δ⦄, astCompQF (fun o => !hybOpQ o) (hybSpecT(I, K)) (hybSpecM(I, K)) (f (Δ := Δ)) ≤ bL) ∧
+  (∀ ⦃Δ⦄, astCompM (hybSpecW(I, K)) (f (Δ := Δ)) ≤ bW) ∧
+  (∀ ⦃Δ⦄, astCompM (qWeightSpec (O := HOps ae G) I K.qQ) (f (Δ := Δ)) ≤ bQ) ∧
+  (∀ ⦃Δ⦄, astCompM (hybSpecSC(I, K)) (f (Δ := Δ)) ≤ bSC) ∧
   (∀ ⦃Δ⦄, astCompM (loopCtrlSpec _ (HOps ae G) I) (f (Δ := Δ)) ≤ bLC) ∧
-  (∀ ⦃Δ⦄, astCompM (addSpec (varCountSpec _ (HOps ae G) I)
-    (opWSpec (O := HOps ae G) I hybOpVarS)) (f (Δ := Δ)) ≤ bV)
+  (∀ ⦃Δ⦄, astCompM (hybSpecV(I)) (f (Δ := Δ)) ≤ bV)
 
-private abbrev DecSpec {ι : Type} {T : OracleSpec ι} {I : Iface (FSig CK MK AD M C) T}
-    (sL sW sSC : I.smp.Samp → ℕ) (qL qW qQ qSC : I.Tag → ℕ)
+omit [SampleableType MK] [SampleableType CK] in
+private theorem hybCap_iff_ast {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
+    (bL bW bQ bSC bLC bV : ℕ) {Γ t} (c : Comp (HOps ae G) I Γ t) :
+    HybCap ae G K bL bW bQ bSC bLC bV c ↔ HybAstCap1 ae G K bL bW bQ bSC bLC bV c := by
+  dsimp only [HybCap, HybAstCap1]
+  rw [qfCompLen_eq_ast (O := HOps ae G) (I := I) hybOpQ hybOpT hybOpM K.sL K.qL,
+    compOpW_eq_ast (O := HOps ae G) (I := I) hybOpWS,
+    compSQWeight_eq_ast (O := HOps ae G) (I := I) K.sW K.qW, astCompM_addSpec,
+    compQWeight_eq_ast (O := HOps ae G) (I := I) K.qQ,
+    compSmallCtrlNodes_eq_ast (O := HOps ae G) (I := I),
+    compSQWeight_eq_ast (O := HOps ae G) (I := I) K.sSC K.qSC, astCompM_addSpec,
+    compLoopCtrlNodes_eq_ast (O := HOps ae G) (I := I),
+    compVarCount_eq_ast (O := HOps ae G) (I := I),
+    compOpW_eq_ast (O := HOps ae G) (I := I) hybOpVarS, astCompM_addSpec]
+
+omit [SampleableType MK] [SampleableType CK] in
+private theorem hybAstCap_of_forall {I : Iface (FSig CK MK AD M C) T} {K : HybCost I}
+    {bL bW bQ bSC bLC bV : ℕ} {argTy t : HT CK MK AD M C}
+    {f : ∀ ⦃Δ : List (HT CK MK AD M C)⦄, Comp (HOps ae G) I (argTy :: Δ) t}
+    (h : ∀ ⦃Δ⦄, HybAstCap1 ae G K bL bW bQ bSC bLC bV (f (Δ := Δ))) :
+    HybAstCap ae G K bL bW bQ bSC bLC bV f :=
+  ⟨fun ⦃Δ⦄ => (h (Δ := Δ)).1, fun ⦃Δ⦄ => (h (Δ := Δ)).2.1, fun ⦃Δ⦄ => (h (Δ := Δ)).2.2.1,
+    fun ⦃Δ⦄ => (h (Δ := Δ)).2.2.2.1, fun ⦃Δ⦄ => (h (Δ := Δ)).2.2.2.2.1,
+    fun ⦃Δ⦄ => (h (Δ := Δ)).2.2.2.2.2⟩
+
+private abbrev DecSpec {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
     (specialDec : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
       Comp (HOps ae G) I Δ (.opt (.base .msg)))) : Prop :=
   ∀ sDec, specialDec = some sDec →
     ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct))),
-      HybCap ae G sL sW sSC qL qW qQ qSC
-        (qfExprLen hybOpQ hybOpT hybOpM e + 150) (exprOpW hybOpWS e) 12000 5 0
+      HybCap ae G K (qfExprLen hybOpQ hybOpT hybOpM e + 150) (exprOpW hybOpWS e) 12000 5 0
         (exprVarCount e + exprOpW hybOpVarS e + 5) (sDec e)
 
-private abbrev IdealSpec {ι : Type} {T : OracleSpec ι} {I : Iface (FSig CK MK AD M C) T}
-    (sL sW sSC : I.smp.Samp → ℕ) (qL qW qQ qSC : I.Tag → ℕ)
+private abbrev IdealSpec {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
     (sampleIdeal : ∀ {Δ}, Expr (HOps ae G) Δ (.prod .nat (.base .ad)) →
       Comp (HOps ae G) I Δ (.base .ct)) : Prop :=
   ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod .nat (.base .ad))),
-    HybCap ae G sL sW sSC qL qW qQ qSC
-      (qfExprLen hybOpQ hybOpT hybOpM e + 4250) (exprOpW hybOpWS e + 34000) 0 11 0
+    HybCap ae G K (qfExprLen hybOpQ hybOpT hybOpM e + 4250) (exprOpW hybOpWS e + 34000) 0 11 0
       (exprVarCount e + exprOpW hybOpVarS e + 20) (sampleIdeal e)
 
-private abbrev EncSpec {ι : Type} {T : OracleSpec ι} {I : Iface (FSig CK MK AD M C) T}
-    (sL sW sSC : I.smp.Samp → ℕ) (qL qW qQ qSC : I.Tag → ℕ)
+private abbrev EncSpec {I : Iface (FSig CK MK AD M C) T} (K : HybCost I)
     (specialEnc : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
       Comp (HOps ae G) I Δ (.base .ct))) : Prop :=
   ∀ sEnc, specialEnc = some sEnc →
     ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg))),
-      HybCap ae G sL sW sSC qL qW qQ qSC
-        (2 * qfExprLen hybOpQ hybOpT hybOpM e + 4550) (2 * exprOpW hybOpWS e + 34000) 14400 17 0
-        (2 * (exprVarCount e + exprOpW hybOpVarS e) + 30) (sEnc e)
+      HybCap ae G K (2 * qfExprLen hybOpQ hybOpT hybOpM e + 4550) (2 * exprOpW hybOpWS e + 34000)
+        14400 17 0 (2 * (exprVarCount e + exprOpW hybOpVarS e) + 30) (sEnc e)
 
-private theorem rHyb_genUpTo_ast {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : (I₀.withSamp FSU).smp.Samp → ℕ} {qL qW qQ qSC : I₀.Tag → ℕ}
-    (hs220 : ∀ b, sL (.inr (.base b)) ≤ 220) (hsW0 : ∀ b, sW (.inr (.base b)) = 0)
-    (hsSC2 : ∀ b, sSC (.inr (.base b)) ≤ 2) (maxSkip jPos : ℕ) :
-    HybAstCap ae G (I₀.withSamp FSU) sL sW sSC qL qW qQ qSC 5650 30000 0 30 2 60
+private abbrev UnifSampOK {I₀ : Iface (FSig CK MK AD M C) T} (K : HybCost (I₀.withSamp FSU)) : Prop :=
+  (∀ b, K.sL (.inr (.base b)) ≤ 220) ∧ (∀ b, K.sW (.inr (.base b)) = 0) ∧ (∀ b, K.sSC (.inr (.base b)) ≤ 2)
+
+private theorem rHyb_genUpTo_ast {I₀ : Iface (FSig CK MK AD M C) T}
+    {K : HybCost (I₀.withSamp FSU)} (hU : UnifSampOK K) (maxSkip jPos : ℕ) :
+    HybAstCap ae G K 5650 30000 0 30 2 60
       (fun ⦃Δ⦄ => genUpToBody (I₀ := I₀) (Γ := Δ) ae G 1 1 maxSkip jPos) := by
-  let I' := I₀.withSamp FSU
-  have hL0 := hs220 false; have hL1 := hs220 true; have hW0 := hsW0 false; have hW1 := hsW0 true
-  have hS0 := hsSC2 false; have hS1 := hsSC2 true
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I') sL qL
-  have hC : ∀ {Δ}, HybCap ae G sL sW sSC qL qW qQ qSC 5650 30000 0 30 2 60
-      (genUpToBody (I₀ := I₀) (Γ := Δ) ae G 1 1 maxSkip jPos) := fun {Δ} => by
-    refine ⟨?_, ?_, le_rfl, ?_, ?_, ?_⟩
-    · rw [qfCompLen_eq_ast (O := HOps ae G) (I := I') hybOpQ hybOpT hybOpM sL qL]; auto_ast
-    · rw [compOpW_eq_ast (O := HOps ae G) (I := I') hybOpWS,
-          compSQWeight_eq_ast (O := HOps ae G) (I := I') sW qW]; auto_ast
-    · rw [compSmallCtrlNodes_eq_ast (O := HOps ae G) (I := I'),
-          compSQWeight_eq_ast (O := HOps ae G) (I := I') sSC qSC]; auto_ast
-    · rw [compLoopCtrlNodes_eq_ast (O := HOps ae G) (I := I')]; auto_ast
-    · rw [compVarCount_eq_ast (O := HOps ae G) (I := I'),
-          compOpW_eq_ast (O := HOps ae G) (I := I') hybOpVarS]; auto_ast
-  hyb_to_ast6 hC, ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC
+  rcases K with ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  have ⟨hL0, hL1, hW0, hW1, hS0, hS1⟩ :
+      sL (.inr (.base false)) ≤ 220 ∧ sL (.inr (.base true)) ≤ 220 ∧
+      sW (.inr (.base false)) = 0 ∧ sW (.inr (.base true)) = 0 ∧
+      sSC (.inr (.base false)) ≤ 2 ∧ sSC (.inr (.base true)) ≤ 2 :=
+    ⟨hU.1 false, hU.1 true, hU.2.1 false, hU.2.1 true, hU.2.2 false, hU.2.2 true⟩
+  have hTM := hybOpT_compLe_hybOpM ae G ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  refine ⟨fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => by auto_ast,
+    fun ⦃Δ⦄ => ?_, fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => by auto_ast⟩
+  all_goals
+    rw [← astCompM_addSpec]
+    auto_ast
 
 omit [SampleableType MK] [SampleableType CK] in
-private theorem rHyb_decIdx_ast {ι : Type} {T : OracleSpec ι}
-    {I : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : I.smp.Samp → ℕ} {qL qW qQ qSC : I.Tag → ℕ} (mSlot : ℕ)
+private theorem hybCap_weaken_qf {I : Iface (FSig CK MK AD M C) T} {K : HybCost I}
+    {bL bW bQ bSC bLC bV bL' bW' bV' : ℕ} {Γ t} {c : Comp (HOps ae G) I Γ t}
+    (h : HybCap ae G K bL bW bQ bSC bLC bV c) (hL : bL ≤ bL') (hW : bW ≤ bW') (hV : bV ≤ bV') :
+    HybAstCap1 ae G K bL' bW' bQ bSC bLC bV' c :=
+  (hybCap_iff_ast ae G K bL' bW' bQ bSC bLC bV' c).mp
+    ⟨h.1.trans hL, h.2.1.trans hW, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.trans hV⟩
+
+omit [SampleableType MK] [SampleableType CK] in
+private theorem rHyb_decIdx_ast {I : Iface (FSig CK MK AD M C) T} {K : HybCost I} (mSlot : ℕ)
     (specialDec : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
-      Comp (HOps ae G) I Δ (.opt (.base .msg))))
-    (hSpec : DecSpec ae G sL sW sSC qL qW qQ qSC specialDec) :
-    HybAstCap ae G I sL sW sSC qL qW qQ qSC 8000 21000 12000 15 0 160
+      Comp (HOps ae G) I Δ (.opt (.base .msg)))) (hSpec : DecSpec ae G K specialDec) :
+    HybAstCap ae G K 8000 21000 12000 15 0 160
       (fun ⦃Δ⦄ => decIdxBody (I := I) (Γ := Δ) ae G 1 1 mSlot specialDec) := by
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I) sL qL
-  have hC : ∀ {Δ}, HybCap ae G sL sW sSC qL qW qQ qSC 8000 21000 12000 15 0 160
-      (decIdxBody (I := I) (Γ := Δ) ae G 1 1 mSlot specialDec) := fun {Δ} => by
-    cases hsp : specialDec with
-    | none => hyb_close6 ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
-    | some sDec =>
-      let dTy : HT CK MK AD M C :=
-        .prod (.prod (.opt (.base .msg)) (.prod .nat (.prod (.base .ad) (.base .ct)))) hsTy
-      obtain ⟨hls, hws, hqs, hscs, hlcs, hvs⟩ := hSpec sDec hsp (Δ := dTy :: Δ)
-        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-          (.snd (.snd (.snd (.fst .v0)))))
-      have hls : qfCompLen hybOpQ hybOpT hybOpM sL qL (sDec _) ≤ 333 :=
-        hls.trans (by
-          dsimp only [Expr.v0, qfExprLen, exprQFree, tightExprLen]
-          simp only [Bool.and_true, ↓reduceIte]; omega)
-      have hws : compOpW hybOpWS (sDec _) + compSQWeight sW qW (sDec _) ≤ 0 :=
-        hws.trans (by dsimp only [Expr.v0, exprOpW]; omega)
-      have hvs : compVarCount (sDec _) + compOpW hybOpVarS (sDec _) ≤ 8 :=
-        hvs.trans (by dsimp only [Expr.v0, exprVarCount, exprOpW]; omega)
-      hyb_at6 hls, hws, hqs, hscs, hlcs, hvs, ae, G, sL, sW, sSC, qL, qW, qQ, qSC
-      hyb_close6 ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
-  hyb_to_ast6 hC, ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
+  have hTM := hybOpT_compLe_hybOpM ae G K
+  refine hybAstCap_of_forall ae G fun ⦃Δ⦄ => ?_
+  cases hsp : specialDec with
+  | none => exact ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩
+  | some sDec =>
+    obtain ⟨hls, hws, hqs, hscs, hlcs, hvs⟩ := hybCap_weaken_qf ae G
+      (hSpec sDec hsp (Δ := (.prod (.prod (.opt (.base .msg))
+          (.prod .nat (.prod (.base .ad) (.base .ct)))) hsTy) :: Δ)
+        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0))))) (.snd (.snd (.snd (.fst .v0))))))
+      (bL' := 333) (bW' := 0) (bV' := 8)
+      (Nat.le_of_ble_eq_true rfl) (Nat.le_of_ble_eq_true rfl) (Nat.le_of_ble_eq_true rfl)
+    exact ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩
 
 omit [SampleableType MK] [SampleableType CK] in
-private theorem rHyb_encIdx_ast {ι : Type} {T : OracleSpec ι}
-    {I : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : I.smp.Samp → ℕ} {qL qW qQ qSC : I.Tag → ℕ} (mSlot : ℕ)
-    (sampleIdeal : ∀ {Δ}, Expr (HOps ae G) Δ (.prod .nat (.base .ad)) →
-      Comp (HOps ae G) I Δ (.base .ct))
-    (hId : IdealSpec ae G sL sW sSC qL qW qQ qSC sampleIdeal)
+private theorem rHyb_encIdx_ast {I : Iface (FSig CK MK AD M C) T} {K : HybCost I} (mSlot : ℕ)
+    (sampleIdeal : ∀ {Δ}, Expr (HOps ae G) Δ (.prod .nat (.base .ad)) → Comp (HOps ae G) I Δ (.base .ct))
+    (hId : IdealSpec ae G K sampleIdeal)
     (specialEnc : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
-      Comp (HOps ae G) I Δ (.base .ct)))
-    (hSpec : EncSpec ae G sL sW sSC qL qW qQ qSC specialEnc) :
-    HybAstCap ae G I sL sW sSC qL qW qQ qSC 19500 120000 14400 45 0 180
+      Comp (HOps ae G) I Δ (.base .ct))) (hSpec : EncSpec ae G K specialEnc) :
+    HybAstCap ae G K 19500 120000 14400 45 0 180
       (fun ⦃Δ⦄ => encIdxBody (I := I) (Γ := Δ) ae G 1 1 mSlot sampleIdeal specialEnc) := by
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I) sL qL
-  have hC : ∀ {Δ}, HybCap ae G sL sW sSC qL qW qQ qSC 19500 120000 14400 45 0 180
-      (encIdxBody (I := I) (Γ := Δ) ae G 1 1 mSlot sampleIdeal specialEnc) := fun {Δ} => by
-    let eTy : HT CK MK AD M C :=
-      .prod (.prod .nat (.prod (.base .ad) (.base .msg))) hsTy
-    obtain ⟨hli1, hwi1, hqi1, hsci1, hlci1, hvi1⟩ :=
-      hId (Δ := eTy :: Δ) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-    dsimp only [] at hli1 hwi1 hqi1 hsci1 hlci1 hvi1
-    have hli1 : qfCompLen hybOpQ hybOpT hybOpM sL qL (sampleIdeal _) ≤ 4330 :=
-      hli1.trans (by
+  rcases K with ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  have hTM := hybOpT_compLe_hybOpM ae G ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  refine hybAstCap_of_forall ae G fun ⦃Δ⦄ => ?_
+  dsimp only [HybAstCap1]
+  obtain ⟨hli1, hwi1, hqi1, hsci1, hlci1, hvi1⟩ := hybCap_weaken_qf ae G
+    (hId (Δ := (.prod (.prod .nat (.prod (.base .ad) (.base .msg))) hsTy) :: Δ)
+      (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))))
+    (bL' := 4330) (bW' := 34000) (bV' := 22)
+    (by
+      dsimp only [Expr.v0, qfExprLen, exprQFree, tightExprLen]
+      simp only [Bool.and_true, ↓reduceIte]
+      omega)
+    (Nat.zero_add 34000).le (Nat.le_of_ble_eq_true rfl)
+  dsimp only [] at hli1 hwi1 hqi1 hsci1 hlci1 hvi1
+  cases hsp : specialEnc with
+  | none => exact ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩
+  | some sEnc =>
+    obtain ⟨hls, hws, hqs, hscs, hlcs, hvs⟩ := hybCap_weaken_qf ae G
+      (hSpec sEnc hsp (Δ := (.prod (.prod .nat (.prod (.base .ad) (.base .msg))) hsTy) :: Δ)
+        (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0)))))
+      (bL' := 4820) (bW' := 34000) (bV' := 36)
+      (by
         dsimp only [Expr.v0, qfExprLen, exprQFree, tightExprLen]
-        simp only [Bool.and_true, ↓reduceIte]; omega)
-    have hwi1 : compOpW hybOpWS (sampleIdeal _) + compSQWeight sW qW (sampleIdeal _) ≤ 34000 :=
-      hwi1.trans (by dsimp only [Expr.v0, exprOpW]; omega)
-    have hvi1 : compVarCount (sampleIdeal _) + compOpW hybOpVarS (sampleIdeal _) ≤ 22 :=
-      hvi1.trans (by dsimp only [Expr.v0, exprVarCount, exprOpW]; omega)
-    hyb_at6 hli1, hwi1, hqi1, hsci1, hlci1, hvi1, ae, G, sL, sW, sSC, qL, qW, qQ, qSC
-    cases hsp : specialEnc with
-    | none => hyb_close6 ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
-    | some sEnc =>
-      obtain ⟨hls, hws, hqs, hscs, hlcs, hvs⟩ := hSpec sEnc hsp (Δ := eTy :: Δ)
-        (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0))))
-      have hls : qfCompLen hybOpQ hybOpT hybOpM sL qL (sEnc _) ≤ 4820 :=
-        hls.trans (by
-          dsimp only [Expr.v0, qfExprLen, exprQFree, tightExprLen]
-          simp only [Bool.and_true, ↓reduceIte]; omega)
-      have hws : compOpW hybOpWS (sEnc _) + compSQWeight sW qW (sEnc _) ≤ 34000 :=
-        hws.trans (by dsimp only [Expr.v0, exprOpW]; omega)
-      have hvs : compVarCount (sEnc _) + compOpW hybOpVarS (sEnc _) ≤ 36 :=
-        hvs.trans (by dsimp only [Expr.v0, exprVarCount, exprOpW]; omega)
-      hyb_at6 hls, hws, hqs, hscs, hlcs, hvs, ae, G, sL, sW, sSC, qL, qW, qQ, qSC
-      hyb_close6 ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
-  hyb_to_ast6 hC, ae, G, I, sL, sW, sSC, qL, qW, qQ, qSC
+        simp only [Bool.and_true, ↓reduceIte]
+        omega)
+      (Nat.zero_add 34000).le (Nat.le_of_ble_eq_true rfl)
+    dsimp only [] at hls hws hqs hscs hlcs hvs
+    exact ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩
 
-private theorem rHyb_receive_ast {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : (I₀.withSamp FSU).smp.Samp → ℕ} {qL qW qQ qSC : I₀.Tag → ℕ}
-    (hs220 : ∀ b, sL (.inr (.base b)) ≤ 220) (hsW0 : ∀ b, sW (.inr (.base b)) = 0)
-    (hsSC2 : ∀ b, sSC (.inr (.base b)) ≤ 2) (maxSkip jPos mSlot : ℕ) (la : Bool)
-    (specialDec : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
-      Comp (HOps ae G) (I₀.withSamp _) Δ (.opt (.base .msg))))
-    (hSpecD : DecSpec ae G sL sW sSC qL qW qQ qSC specialDec) :
-    HybAstCap ae G (I₀.withSamp FSU) sL sW sSC qL qW qQ qSC 24800 85000 24000 90 4 500
-      (fun ⦃Δ⦄ => receiveBody (I₀ := I₀) (Γ := Δ) ae G 1 1 maxSkip jPos mSlot la specialDec) := by
-  let I' := I₀.withSamp FSU
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I') sL qL
-  obtain ⟨hlg, hwg, hqg, hscg, hlcg, hvg⟩ := rHyb_genUpTo_ast ae G (I₀ := I₀)
-    (sL := sL) (sW := sW) (sSC := sSC) (qL := qL) (qW := qW) (qQ := qQ) (qSC := qSC)
-    hs220 hsW0 hsSC2 maxSkip jPos
-  obtain ⟨hld, hwd, hqd, hscd, hlcd, hvd⟩ := rHyb_decIdx_ast ae G (I := I')
-    (sL := sL) (sW := sW) (sSC := sSC) (qL := qL) (qW := qW) (qQ := qQ) (qSC := qSC)
-    mSlot specialDec hSpecD
-  dsimp only [] at hlg hwg hqg hscg hlcg hvg hld hwd hqd hscd hlcd hvd
-  have hC : ∀ {Δ}, HybCap ae G sL sW sSC qL qW qQ qSC 24800 85000 24000 90 4 500
-      (receiveBody (I₀ := I₀) (Γ := Δ) ae G 1 1 maxSkip jPos mSlot la specialDec) := fun {Δ} => by
-    cases la <;> (hyb_close6 ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC)
-  hyb_to_ast6 hC, ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC
-
-private theorem rHyb_trCh_caps {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : (I₀.withSamp FSU).smp.Samp → ℕ} {qL qW qQ qSC : I₀.Tag → ℕ}
-    (hs220 : ∀ b, sL (.inr (.base b)) ≤ 220) (hsW0 : ∀ b, sW (.inr (.base b)) = 0)
-    (hsSC2 : ∀ b, sSC (.inr (.base b)) ≤ 2) (maxSkip jPos mSlot : ℕ)
+private theorem rHyb_trCh_caps {I₀ : Iface (FSig CK MK AD M C) T} {K : HybCost (I₀.withSamp FSU)}
+    (hU : UnifSampOK K) (maxSkip jPos mSlot : ℕ)
     (sampleIdeal : ∀ {Δ}, Expr (HOps ae G) Δ (.prod .nat (.base .ad)) →
       Comp (HOps ae G) (I₀.withSamp _) Δ (.base .ct))
-    (hId : IdealSpec ae G sL sW sSC qL qW qQ qSC sampleIdeal)
+    (hId : IdealSpec ae G K sampleIdeal)
     (specialEnc : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
       Comp (HOps ae G) (I₀.withSamp _) Δ (.base .ct)))
-    (hSpecE : EncSpec ae G sL sW sSC qL qW qQ qSC specialEnc) :
-    ∀ (Γ : List (HT CK MK AD M C)),
-      HybCap ae G sL sW sSC qL qW qQ qSC 27000 155000 14400 85 2 320
-        (transmitBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sampleIdeal specialEnc) ∧
-      HybCap ae G sL sW sSC qL qW qQ qSC 27500 150000 14400 90 2 320
-        (challengeBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sampleIdeal specialEnc) := by
-  intro Γ; let I' := I₀.withSamp FSU
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I') sL qL
-  obtain ⟨hlg, hwg, hqg, hscg, hlcg, hvg⟩ := rHyb_genUpTo_ast ae G (I₀ := I₀)
-    (sL := sL) (sW := sW) (sSC := sSC) (qL := qL) (qW := qW) (qQ := qQ) (qSC := qSC)
-    hs220 hsW0 hsSC2 maxSkip jPos
-  obtain ⟨hle, hwe, hqe, hsce, hlce, hve⟩ := rHyb_encIdx_ast ae G (I := I')
-    (sL := sL) (sW := sW) (sSC := sSC) (qL := qL) (qW := qW) (qQ := qQ) (qSC := qSC)
-    mSlot sampleIdeal hId specialEnc hSpecE
+    (hSpecE : EncSpec ae G K specialEnc) (Γ : List (HT CK MK AD M C)) :
+    HybCap ae G K 27000 155000 14400 85 2 320
+      (transmitBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sampleIdeal specialEnc) ∧
+    HybCap ae G K 27500 150000 14400 90 2 320
+      (challengeBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sampleIdeal specialEnc) := by
+  have hTM := hybOpT_compLe_hybOpM ae G K
+  obtain ⟨hlg, hwg, hqg, hscg, hlcg, hvg⟩ := rHyb_genUpTo_ast ae G hU maxSkip jPos
+  obtain ⟨hle, hwe, hqe, hsce, hlce, hve⟩ := rHyb_encIdx_ast ae G mSlot sampleIdeal hId specialEnc hSpecE
   dsimp only [] at hlg hwg hqg hscg hlcg hvg hle hwe hqe hsce hlce hve
-  exact ⟨by hyb_close6 ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC,
-         by hyb_close6 ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC⟩
+  exact ⟨(hybCap_iff_ast ae G K _ _ _ _ _ _ _).mpr
+      ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩,
+    (hybCap_iff_ast ae G K _ _ _ _ _ _ _).mpr
+      ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩⟩
 
-private theorem rHyb_corruptSender_caps {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T}
-    {sL sW : (I₀.withSamp FSU).smp.Samp → ℕ} {qL qW : I₀.Tag → ℕ}
-    (hs220 : ∀ b, sL (.inr (.base b)) ≤ 220) (hsW0 : ∀ b, sW (.inr (.base b)) = 0)
-    (qR : ℕ) (la : Bool) :
-    ∀ (Γ : List (HT CK MK AD M C)),
-      qfCompLen hybOpQ hybOpT hybOpM sL qL
-        (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) ≤ 6500 ∧
-      compOpW hybOpWS (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) +
-        compSQWeight sW qW (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) ≤ 20000 := by
-  intro Γ; let I' := I₀.withSamp FSU
-  have hL0 := hs220 false; have hL1 := hs220 true; have hW0 := hsW0 false; have hW1 := hsW0 true
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I') sL qL
-  cases la <;> refine ⟨?_, ?_⟩ <;> first
-    | (rw [qfCompLen_eq_ast (O := HOps ae G) (I := I') hybOpQ hybOpT hybOpM sL qL]; auto_ast)
-    | (rw [compOpW_eq_ast (O := HOps ae G) (I := I') hybOpWS,
-        compSQWeight_eq_ast (O := HOps ae G) (I := I') sW qW]; auto_ast)
+private theorem rHyb_corruptSender_caps {I₀ : Iface (FSig CK MK AD M C) T}
+    {K : HybCost (I₀.withSamp FSU)} (hU : UnifSampOK K)
+    (qR : ℕ) (la : Bool) (Γ : List (HT CK MK AD M C)) :
+    qfCompLen hybOpQ hybOpT hybOpM K.sL K.qL
+      (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) ≤ 6500 ∧
+    compOpW hybOpWS (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) +
+      compSQWeight K.sW K.qW (corruptSenderBody (I₀ := I₀) (Γ := Γ) ae G 1 1 qR la) ≤ 20000 := by
+  rcases K with ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  have ⟨hL0, hL1, hW0, hW1⟩ :
+      sL (.inr (.base false)) ≤ 220 ∧ sL (.inr (.base true)) ≤ 220 ∧
+      sW (.inr (.base false)) = 0 ∧ sW (.inr (.base true)) = 0 :=
+    ⟨hU.1 false, hU.1 true, hU.2.1 false, hU.2.1 true⟩
+  have hTM := hybOpT_compLe_hybOpM ae G ⟨sL, sW, sSC, qL, qW, qQ, qSC⟩
+  rw [qfCompLen_eq_ast (O := HOps ae G) (I := I₀.withSamp FSU) hybOpQ hybOpT hybOpM sL qL,
+    compOpW_eq_ast (O := HOps ae G) (I := I₀.withSamp FSU) hybOpWS,
+    compSQWeight_eq_ast (O := HOps ae G) (I := I₀.withSamp FSU) sW qW]
+  cases la
+  all_goals exact ⟨by auto_ast, by auto_ast⟩
 
-private theorem rHyb_dlIj_caps {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T}
-    {sL sW sSC : (I₀.withSamp FSU).smp.Samp → ℕ} {qL qW qQ qSC : I₀.Tag → ℕ}
-    (hs220 : ∀ b, sL (.inr (.base b)) ≤ 220) (hsW0 : ∀ b, sW (.inr (.base b)) = 0)
-    (hsSC2 : ∀ b, sSC (.inr (.base b)) ≤ 2) (maxSkip qR jPos mSlot : ℕ) (la : Bool)
+private theorem rHyb_dlIj_caps {I₀ : Iface (FSig CK MK AD M C) T} {K : HybCost (I₀.withSamp FSU)}
+    (hU : UnifSampOK K) (maxSkip qR jPos mSlot : ℕ) (la : Bool)
     (specialDec : Option (∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
       Comp (HOps ae G) (I₀.withSamp _) Δ (.opt (.base .msg))))
-    (hSpecD : DecSpec ae G sL sW sSC qL qW qQ qSC specialDec) :
-    ∀ (Γ : List (HT CK MK AD M C)),
-      HybCap ae G sL sW sSC qL qW qQ qSC 34300 90000 24000 105 4 660
-        (deliverBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la specialDec) ∧
-      HybCap ae G sL sW sSC qL qW qQ qSC 32800 90000 24000 105 4 650
-        (injectBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la specialDec) := by
-  intro Γ; let I' := I₀.withSamp FSU
-  have hTM := hybOpT_compLe_hybOpM ae G (I := I') sL qL
-  obtain ⟨hlr, hwr, hqr, hscr, hlcr, hvr⟩ := rHyb_receive_ast ae G (I₀ := I₀)
-    (sL := sL) (sW := sW) (sSC := sSC) (qL := qL) (qW := qW) (qQ := qQ) (qSC := qSC)
-    hs220 hsW0 hsSC2 maxSkip jPos mSlot la specialDec hSpecD
+    (hSpecD : DecSpec ae G K specialDec) (Γ : List (HT CK MK AD M C)) :
+    HybCap ae G K 34300 90000 24000 105 4 660
+      (deliverBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la specialDec) ∧
+    HybCap ae G K 32800 90000 24000 105 4 650
+      (injectBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la specialDec) := by
+  have hTM := hybOpT_compLe_hybOpM ae G K
+  obtain ⟨hlg, hwg, hqg, hscg, hlcg, hvg⟩ := rHyb_genUpTo_ast ae G hU maxSkip jPos
+  obtain ⟨hld, hwd, hqd, hscd, hlcd, hvd⟩ := rHyb_decIdx_ast ae G mSlot specialDec hSpecD
+  dsimp only [] at hlg hwg hqg hscg hlcg hvg hld hwd hqd hscd hlcd hvd
+  have hRec : HybAstCap ae G K 24800 85000 24000 90 4 500
+      (fun ⦃Δ⦄ => receiveBody (I₀ := I₀) (Γ := Δ) ae G 1 1 maxSkip jPos mSlot la specialDec) := by
+    cases la
+    all_goals
+      exact ⟨fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => by auto_ast,
+        fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => by auto_ast, fun ⦃Δ⦄ => by auto_ast⟩
+  obtain ⟨hlr, hwr, hqr, hscr, hlcr, hvr⟩ := hRec
   dsimp only [] at hlr hwr hqr hscr hlcr hvr
-  exact ⟨by hyb_close6 ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC,
-         by hyb_close6 ae, G, I', sL, sW, sSC, qL, qW, qQ, qSC⟩
-
-private theorem compSQWeight_trCh_le {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T} {sW : (I₀.withSamp FSU).smp.Samp → ℕ}
-    (hs0 : ∀ b, sW (.inr (.base b)) = 0) (maxSkip jPos mSlot : ℕ)
-    (sIdeal : ∀ {Δ}, Expr (HOps ae G) Δ (.prod .nat (.base .ad)) →
-      Comp (HOps ae G) (I₀.withSamp _) Δ (.base .ct))
-    (sEnc : ∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) →
-      Comp (HOps ae G) (I₀.withSamp _) Δ (.base .ct))
-    (hId : ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod .nat (.base .ad))),
-      compSQWeight sW (fun _ => 0) (sIdeal e) = 1)
-    (hEnc : ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .msg))),
-      compSQWeight sW (fun _ => 0) (sEnc e) = 1) :
-    ∀ (Γ : List (HT CK MK AD M C)),
-      compSQWeight sW (fun _ => 0)
-        (transmitBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sIdeal (some sEnc)) ≤ 3 ∧
-      compSQWeight sW (fun _ => 0)
-        (challengeBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip jPos mSlot sIdeal (some sEnc)) ≤ 3 := by
-  intro Γ
-  constructor <;> (
-    dsimp only [transmitBody, challengeBody, genUpToC, genUpToBody, genStepKcBody, encIdxBody,
-      callC, compSQWeight]; simp only [hs0, hId, hEnc]; omega)
-
-private theorem compSQWeight_dlIj_zero {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface (FSig CK MK AD M C) T} {sW : (I₀.withSamp FSU).smp.Samp → ℕ}
-    (hs0 : ∀ b, sW (.inr (.base b)) = 0) (maxSkip qR jPos mSlot : ℕ) (la : Bool)
-    (sDec : ∀ {Δ}, Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct)) →
-      Comp (HOps ae G) (I₀.withSamp _) Δ (.opt (.base .msg)))
-    (hDec : ∀ {Δ} (e : Expr (HOps ae G) Δ (.prod (.prod .nat (.base .ad)) (.base .ct))),
-      compSQWeight sW (fun _ => 0) (sDec e) = 0) :
-    ∀ (Γ : List (HT CK MK AD M C)),
-      compSQWeight sW (fun _ => 0)
-        (deliverBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la (some sDec)) = 0 ∧
-      compSQWeight sW (fun _ => 0)
-        (injectBody (I₀ := I₀) (Γ := Γ) ae G 1 1 maxSkip qR jPos mSlot la (some sDec)) = 0 := by
-  intro Γ
-  constructor <;> (
-    dsimp only [deliverBody, injectBody, receiveBody, prependNewSkippedBody, genUpToC,
-      genUpToBody, genStepKcBody, decIdxBody, callC, compSQWeight]
-    simp only [hs0, hDec, Nat.add_zero])
+  exact ⟨(hybCap_iff_ast ae G K _ _ _ _ _ _ _).mpr
+      ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩,
+    (hybCap_iff_ast ae G K _ _ _ _ _ _ _).mpr
+      ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast, by auto_ast⟩⟩
 
 end SourceBodies
 
@@ -1865,68 +1178,333 @@ section SlotSaltBodies
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] (C : Crypto) (encT : Pt → PublicKey)
 
-private def slotSwSampLSharp :
-    (CryptoGames.AEAD.Costed.slotOtccaIface (Pt := Pt) C clampedProtoSignalCodec ℓ encT 1).smp.Samp → ℕ
-  | .inl () => 4200 | .inr (.base false) => 750 | .inr _ => 220
+private abbrev swSrcOps := saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1
+private abbrev swSrcIface := slotOtccaIface (Pt := Pt) C clampedProtoSignalCodec ℓ encT 1
 
-private def slotSwSampWS :
-    (CryptoGames.AEAD.Costed.slotOtccaIface (Pt := Pt) C clampedProtoSignalCodec ℓ encT 1).smp.Samp → ℕ
-  | .inl () => 34000 | .inr _ => 0
+private def slotSwSampLSharp : (swSrcIface (ℓ := ℓ) (Pt := Pt) C encT).smp.Samp → ℕ
+  | .inl () => 4200
+  | .inr (.base false) => 750
+  | .inr _ => 220
 
-private theorem swOpT_compLe_swOpM :
-    (tightLenSpec
-        (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-        (CryptoGames.AEAD.Costed.slotOtccaIface (Pt := Pt) C clampedProtoSignalCodec ℓ encT 1)
-        swOpT (fun s => slotSwSampLSharp (Pt := Pt) C encT s + 6) (fun _ => 110 + 6)).CompLe
-      (macroLenSpec
-        (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-        (CryptoGames.AEAD.Costed.slotOtccaIface (Pt := Pt) C clampedProtoSignalCodec ℓ encT 1)
-        (fun o => swOpM o + 6) (fun s => slotSwSampLSharp (Pt := Pt) C encT s + 6)
-        (fun _ => 110 + 6)) :=
-  tightLenSpec_compLe_macroLenSpec (fun o => by
-    rcases o with o | o | o <;> cases o <;> (dsimp only [swOpT, swOpM]; omega))
+private def slotSwSampWS : (swSrcIface (ℓ := ℓ) (Pt := Pt) C encT).smp.Samp → ℕ
+  | .inl () => 34000
+  | .inr _ => 0
 
-private theorem slotSaltEncC_capsS (qSim : ℕ) :
-    let c := CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC (Γ := [])
-      (Pt := Pt) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 false qSim
-    qfCompLen swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110) c ≤ 13900 ∧
-    compOpW swOpWS c + compSQWeight (slotSwSampWS C encT) (fun _ => 0) c ≤ 100000 := by
-  have hTM := swOpT_compLe_swOpM (ℓ := ℓ) (Pt := Pt) C encT
-  refine ⟨?_, ?_⟩
-  · rw [qfCompLen_eq_ast
-      (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-      swOpQ swOpT swOpM (slotSwSampLSharp C encT) _]; auto_ast
-  · rw [compOpW_eq_ast
-      (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-      swOpWS, compSQWeight_eq_ast
-      (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-      (slotSwSampWS C encT) _]; auto_ast
-
-private theorem slotSaltDecC_capsS (nf : Bool) (qSim : ℕ) :
-    let c := CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
-      (Pt := Pt) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 nf false qSim
-    qfCompLen swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110) c ≤ 11500 ∧
-    compOpW swOpWS c + compSQWeight (slotSwSampWS C encT) (fun _ => 0) c ≤ 100000 := by
-  have hTM := swOpT_compLe_swOpM (ℓ := ℓ) (Pt := Pt) C encT
-  cases nf <;> refine ⟨?_, ?_⟩ <;> first
-    | (rw [qfCompLen_eq_ast
-        (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-        swOpQ swOpT swOpM (slotSwSampLSharp C encT) _]; auto_ast)
-    | (rw [compOpW_eq_ast
-        (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-        swOpWS, compSQWeight_eq_ast
-        (O := CryptoGames.AEAD.Costed.saltWireOps C clampedProtoSignalCodec ℓ encT defaultIdOf 1)
-        (slotSwSampWS C encT) _]; auto_ast)
+private theorem slotSaltEncDec_capsS (nf : Bool) (qSim : ℕ) :
+    let cE := slotSaltEncC (Γ := []) (Pt := Pt) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 false qSim
+    let cD := slotSaltDecC (Γ := []) (Pt := Pt) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 nf false qSim
+    (qfCompLen swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110) cE ≤ 13900 ∧
+      compOpW swOpWS cE + compSQWeight (slotSwSampWS C encT) (fun _ => 0) cE ≤ 100000) ∧
+    (qfCompLen swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110) cD ≤ 11500 ∧
+      compOpW swOpWS cD + compSQWeight (slotSwSampWS C encT) (fun _ => 0) cD ≤ 100000) := by
+  let Isw := swSrcIface (ℓ := ℓ) (Pt := Pt) C encT
+  let sL := slotSwSampLSharp (ℓ := ℓ) (Pt := Pt) C encT
+  let sW := slotSwSampWS (ℓ := ℓ) (Pt := Pt) C encT
+  let spT := tightLenSpec (O := swSrcOps (ℓ := ℓ) C encT) Isw swOpT (fun s => sL s + 6) (fun _ => 110 + 6)
+  let spM := macroLenSpec (O := swSrcOps (ℓ := ℓ) C encT) Isw (fun o => swOpM o + 6) (fun s => sL s + 6)
+    (fun _ => 110 + 6)
+  have hTM : spT.CompLe spM := tightLenSpec_compLe_macroLenSpec fun o => by
+    dsimp only [swOpT]
+    split_ifs
+    all_goals omega
+  have hAst := fun {Γ t bL bW} (c : Comp (swSrcOps (ℓ := ℓ) C encT) Isw Γ t)
+      (hL : astCompQF (fun o => !swOpQ o) spT spM c ≤ bL)
+      (hW : astCompM (opWSpec Isw swOpWS) c + astCompM (sqWeightSpec Isw sW (fun _ => 0)) c ≤ bW) => by
+    rw [← qfCompLen_eq_ast (O := swSrcOps (ℓ := ℓ) C encT) swOpQ swOpT swOpM sL _] at hL
+    rw [← compOpW_eq_ast (O := swSrcOps (ℓ := ℓ) C encT) swOpWS,
+      ← compSQWeight_eq_ast (O := swSrcOps (ℓ := ℓ) C encT) sW _] at hW
+    exact And.intro hL hW
+  refine ⟨hAst _ (by auto_ast) (by auto_ast), ?_⟩
+  cases nf
+  all_goals exact hAst _ (by auto_ast) (by auto_ast)
 
 end SlotSaltBodies
 
-/-! ## §4. Sharp Router Macro Bounds (`routerQueryMacroExt_liftLen_sharp_val`, `routerQueryMacroExt_opW_and_ops`) -/
+/-! ## §4. Sharp Router Macro Bounds & Exported Multi-FS Tight/Sharp Transfers -/
 
-section RouterMacroBounds
+section Fig8Base
 
-variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
-  {lam : Pt}
+variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+  {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
+
+local notation "hdrI" => withAtomicSmp (fsaeadHeaderIface ℓ Pt)
+local notation "midE" => TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
+local notation "f8T" => f8Tbl (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (lam := lam) (W := FsG Pt ℓ)
+local notation "f8PT" => ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)
+local notation "peF" => TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
+local notation "fsT" => fsTbl ℓ Pt peF C encT
+local notation "slotI" => slotOtccaTargetIface ℓ Pt
+local notation "coinI" => coinOnlyBaseIface ℓ Pt
+local notation "F8O" => F8ExtOps ℓ Pt C Dh encPt encT lam
+local notation "F8L" => f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (lam := lam)
+local notation "F8W" => f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (lam := lam)
+local notation "f8HmacOp" => fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+  (encPt := encPt) (encT := encT) (lam := lam)
+local notation "lFsE" => liftFsExprExt ℓ Pt C Dh encPt encT lam
+
+private theorem astExprM_liftFsExprExt {ι : Type} {T : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) T} (sp : AstCostSpec (atomicSig ℓ Pt) F8O I) :
+    ∀ {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t),
+      astExprM sp (liftFsExprExt ℓ Pt C Dh encPt encT lam e) =
+        astExprM (mapStructSpec I sp (fun o => sp.cOp (fsToF8ExtOp o)) sp.cSample sp.cQuery) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+    rcases o with o | (_ | _)
+    all_goals
+      dsimp only [liftFsExprExt, astExprM, fsToF8ExtOp, mapStructSpec]
+      erw [ih]
+      rfl
+  | _ =>
+    dsimp only [liftFsExprExt, astExprM]
+    simp only [*]
+    rfl
+
+private theorem astCompM_liftFsSlotCompExt (sp : AstCostSpec (atomicSig ℓ Pt) F8O slotI) :
+    ∀ {Γ t} (c : Comp (FsExtOps ℓ Pt C encT) slotI Γ t),
+      astCompM sp (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam c) =
+        astCompM (mapStructSpec slotI sp
+          (fun o => sp.cOp (fsToF8ExtOp o)) sp.cSample sp.cQuery) c := by
+  intro _ _ c
+  induction c with
+  | _ =>
+    dsimp only [liftFsSlotCompExt, astCompM]
+    simp only [astExprM_liftFsExprExt, *]
+    rfl
+
+private theorem exprOps_liftFsExprExt :
+    ∀ {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t),
+      ExprOps fsSmallHmacOpExt e → ExprOps f8HmacOp (lFsE e) := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact fun _ => trivial
+  | op o _ ih =>
+    intro h
+    rcases o with (_ | (⟨⟩ | s)) | (_ | _)
+    · exact ⟨rfl, ih h.2⟩
+    · exact ⟨rfl, ih h.2⟩
+    · refine ⟨?_, ih h.2⟩
+      cases s with
+      | hmacSha256Op _ => exact decide_eq_true h.1
+      | _ => rfl
+    all_goals exact ⟨trivial, ih h.2⟩
+  | _ =>
+    intro h
+    simp only [liftFsExprExt, ExprOps] at h ⊢
+    tauto
+
+private theorem liftBaseSampExt_bounds [SampleableType Pt]
+    (s : (coinI).smp.Samp) {Γ} (e : Expr F8O Γ .unit) :
+    liftCompLen hdrI midE (dynOpQTbl f8T) f8PT (dynOpLen F8L) 200
+        (dynTagQL hdrI midE f8T f8PT (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)))
+        (liftBaseSampExt ℓ Pt C Dh encPt encT lam s e) =
+      liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) e + 200 +
+        (if qFree (dynOpQTbl f8T) e = true then 0 else 12) ∧
+    compOpW (dynOpW F8W) (liftBaseSampExt ℓ Pt C Dh encPt encT lam s e) = exprOpW (dynOpW F8W) e ∧
+    (ExprOps f8HmacOp e → CompOps f8HmacOp (liftBaseSampExt ℓ Pt C Dh encPt encT lam s e)) := by
+  rcases s with _ | _ | (_ | _)
+  all_goals
+    exact ⟨by
+        dsimp only [liftBaseSampExt, liftCompLen, ptStbl, Option.isSome]
+        simp only [Bool.false_eq_true, ↓reduceDIte]
+        rfl,
+      rfl, fun h => h⟩
+
+private theorem exprOps_elimDynExpr_smallHmac :
+    ∀ {Γ t} (e : Expr F8O Γ t), ExprOps f8HmacOp e →
+      ExprOps (fun o => fig8SmallHmacOpB (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (lam := lam) o = true)
+        (elimDynExpr (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) e) := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact fun _ => trivial
+  | op o _ ih =>
+    intro h
+    rcases o with _ | (isB | odd)
+    · exact ⟨h.1, ih h.2⟩
+    · cases isB
+      all_goals exact ⟨ih h.2, trivial⟩
+    · cases odd
+      all_goals exact ⟨ih h.2, ⟨rfl, ⟨rfl, trivial⟩, ⟨rfl, trivial⟩⟩⟩
+  | _ =>
+    intro h
+    simp only [elimDynExpr, ExprOps] at h ⊢
+    tauto
+
+private theorem compOps_elimDynComp_smallHmac {ι : Type} {T : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) T} :
+    ∀ {Γ t} (c : Comp F8O I Γ t), CompOps f8HmacOp c →
+      CompOps (fun o => fig8SmallHmacOpB (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (lam := lam) o = true)
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) c) := by
+  intro _ _ c
+  have hE := fun {Γ' t'} (e : Expr F8O Γ' t') => exprOps_elimDynExpr_smallHmac e
+  induction c with
+  | _ =>
+    intro h
+    simp only [elimDynComp, CompOps] at h ⊢
+    tauto
+
+private theorem qFree_liftStaticE_f8 :
+    ∀ {Γ t} (e : Expr (F8Ops ℓ Pt C Dh encPt encT lam) Γ t),
+      qFree (dynOpQTbl f8T) (liftStaticE e) = qFree f8T e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ ih =>
+    dsimp only [liftStaticE, qFree, dynOpQTbl]
+    rw [Option.isSome_map, ih]
+  | _ => simp only [liftStaticE, qFree, *]
+
+private theorem liftExprLen_liftStaticE_f8 :
+    ∀ {Γ t} (e : Expr (F8Ops ℓ Pt C Dh encPt encT lam) Γ t),
+      liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) (liftStaticE e) =
+        liftExprLen f8T F8L (f8OpQL (W := FsG Pt ℓ)) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_liftStaticE_f8]
+    split_ifs
+    · exact tightExprLen_liftStaticE F8L _
+    · have hmap : (dynOpQTbl f8T (.inl o)).isSome = (f8T o).isSome := Option.isSome_map
+      dsimp only [liftStaticE]
+      by_cases hs : (f8T o).isSome = true
+      · simp only [hs, hmap.trans hs, ↓reduceDIte, dynOpQL, ih]
+      · have hf := Bool.eq_false_iff.mpr hs
+        simp only [hf, hmap.trans hf, Bool.false_eq_true, ↓reduceDIte, dynOpLen, ih]
+  | _ =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_liftStaticE_f8]
+    split_ifs
+    · exact tightExprLen_liftStaticE F8L _
+    · dsimp only [liftStaticE]
+      simp only [*]
+
+private theorem liftCompLen_liftStaticC_f8 {ι : Type} {T : OracleSpec.{0, 0} ι}
+    (I : Iface (atomicSig ℓ Pt) T) (E : TEmbed T (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (qL : (withOpQ I E f8T (fun _ => none)).Tag → ℕ)
+    (hqOp : ∀ g, qL (.inl g) = f8OpQL (W := FsG Pt ℓ) g) :
+    ∀ {Γ t} (c : Comp (F8Ops ℓ Pt C Dh encPt encT lam) I Γ t),
+      liftCompLen I E (dynOpQTbl f8T) (fun _ => none) (dynOpLen F8L) 200
+          (dynTagQL I E f8T (fun _ => none) qL) (liftStaticC c) =
+        liftCompLen I E f8T (fun _ => none) F8L 200 qL c := by
+  have h1 : (fun g => dynTagQL I E f8T (fun _ => none) qL (.inl g)) =
+      dynOpQL f8T (f8OpQL (W := FsG Pt ℓ)) := funext fun ⟨o, h⟩ => by
+    cases o with
+    | inl o => exact hqOp _
+    | inr _ => exact nomatch h
+  have h2 : (fun g => qL (.inl g)) = f8OpQL (W := FsG Pt ℓ) := funext hqOp
+  intro _ _ c
+  induction c with
+  | _ =>
+    dsimp only [liftStaticC, liftCompLen]
+    try rw [h1, h2]
+    simp only [qFree_liftStaticE_f8, liftExprLen_liftStaticE_f8, dynTagQL, *]
+
+private theorem qFree_liftFsExprExt :
+    ∀ {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t),
+      qFree (dynOpQTbl f8T) (lFsE e) = qFree (dynOpQTbl fsT) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+    rcases o with (_ | (⟨⟩ | _)) | (_ | _)
+    all_goals
+      dsimp only [liftFsExprExt, qFree]
+      erw [ih]
+      rfl
+  | _ => simp only [liftFsExprExt, qFree, *]
+
+private theorem fsToF8_spec_eq (sp₁ : AstCostSpec (atomicSig ℓ Pt) F8O coinI)
+    (sp₂ : AstCostSpec (atomicSig ℓ Pt) (FsExtOps ℓ Pt C encT) coinI)
+    (h : mapStructSpec coinI sp₁ (fun o => sp₁.cOp (fsToF8ExtOp o)) sp₁.cSample sp₁.cQuery = sp₂)
+    {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t) : astExprM sp₁ (lFsE e) = astExprM sp₂ e :=
+  (astExprM_liftFsExprExt sp₁ e).trans (congrArg (fun s => astExprM s e) h)
+
+private theorem tightExprLen_liftFsExprExt {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t) :
+    tightExprLen (dynOpLen F8L) (lFsE e) = tightExprLen (dynOpLen fsOpLenS) e :=
+  (tightExprLen_eq_ast coinI _ (fun _ => 0) Empty.elim _).trans <|
+    (fsToF8_spec_eq _ _ (by
+      dsimp only [mapStructSpec, tightLenSpec]
+      congr 1
+      funext o
+      rcases o with (_ | (⟨⟩ | _)) | (_ | _)
+      all_goals rfl) e).trans (tightExprLen_eq_ast coinI _ (fun _ => 0) Empty.elim e).symm
+
+private theorem liftExprLen_liftFsExprExt :
+    ∀ {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t),
+      liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) (lFsE e) =
+        liftExprLen (dynOpQTbl fsT) (dynOpLen fsOpLenS) (dynOpQL fsT fsOpQLS) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | _ =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_liftFsExprExt]
+    split_ifs with h
+    · exact tightExprLen_liftFsExprExt _
+    · clear h
+      first
+      | (rename_i o _ ih
+         rcases o with (_ | (⟨⟩ | _)) | (_ | _)
+         all_goals
+           dsimp only [liftFsExprExt, dynOpQTbl, f8Tbl, fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none',
+             ptEncTbl, symTbl, Option.map, Option.isSome, dynOpLen, f8OpL, fsOpLenS, dynOpQL, f8OpQL, fsOpQLS]
+           simp only [Bool.false_eq_true, ↓reduceDIte]
+           erw [ih]
+           rfl)
+      | (dsimp only [liftFsExprExt]
+         simp only [*])
+
+private theorem exprOpW_liftFsExprExt {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t) :
+    exprOpW (dynOpW F8W) (lFsE e) = exprOpW (dynOpW (fsOpWS ℓ)) e :=
+  (exprOpW_eq_ast coinI _ _).trans <|
+    (fsToF8_spec_eq _ _ (by
+      dsimp only [mapStructSpec, opWSpec]
+      congr 1
+      funext o
+      rcases o with (_ | (⟨⟩ | _)) | (_ | _)
+      all_goals rfl) e).trans (exprOpW_eq_ast coinI _ e).symm
+
+private def constTagQL {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
+    (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
+    (opQL : {o : O.Op // (tbl o).isSome = true} → ℕ) (qVal : ℕ) :
+    (withOpQ I E tbl (fun _ => none)).Tag → ℕ
+  | .inl g₁ => opQL g₁
+  | .inr (.inl s) => nomatch s.2
+  | .inr (.inr _) => qVal
+
+private theorem compQWeight_compilePureAuxComp_fsMulti [SampleableType Pt]
+    (idOf : Party → IdentityKey) (qep qR B0 : ℕ) (w : FSHdrTag → ℕ) {Γ t}
+    (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) _ Γ t) :
+    compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w
+        (compilePureAuxComp
+          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))) c) =
+      compQWeight w c := by
+  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
+  erw [compQWeight_compilePureAuxComp (M := M)]
+  rw [show (fun s => compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w (M.sampMacro s)) = fun _ => 0 from
+      funext fun s => by
+        cases s
+        all_goals rfl,
+    show (fun g => compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) w (M.queryMacro g)) = w from
+      funext fun g => by
+        cases g
+        all_goals rfl]
+  exact compSQWeight_eq_qWeight (fun _ => rfl) c
+
+section RouterAndTransfers
+
+variable [SampleableType Pt] {K : MlKem} {decT : PublicKey → Option Pt}
 
 /-- Sharp per-tag lifted-length cap for `routerQueryMacroExt` (at `sL = 200`, `chalLen = 1100`). -/
 @[expose] def routerQLenCap : FSHdrTag → ℕ
@@ -1944,1457 +1522,885 @@ private def slotPhantomTEmbed :
     TEmbed (IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
         LibsignalCiphertextWithSalt32)
       (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)) where
-  emb | .inl t => .inl t | .inr _ => .inl 0
-  cast | .inl _, a => a | .inr (.inl _), _ => none | .inr (.inr _), _ => none
+  emb
+    | .inl t => .inl t
+    | .inr _ => .inl 0
+  cast
+    | .inl _, a => a
+    | .inr (.inl _), _ => none
+    | .inr (.inr _), _ => none
 
 private def multiFsPhantomTEmbed :
     TEmbed (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ))
       (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)) where
-  emb | .inl t => .inl t | .inr ⟨_, q⟩ => .inr (.inr q)
-  cast | .inl _, a => a | .inr ⟨_, _⟩, a => a
+  emb
+    | .inl t => .inl t
+    | .inr ⟨_, q⟩ => .inr (.inr q)
+  cast
+    | .inl _, a => a
+    | .inr ⟨_, _⟩, a => a
 
-private abbrev f8LiftL (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Γ t) : ℕ :=
-  liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-    (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-    (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-    (dynOpLen f8OpL) 200
-    (dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-      (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen)) c
-
-private abbrev f8OpWExt {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) I Γ t) : ℕ :=
-  compOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam))) c
-
-private abbrev f8HmacExt {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) I Γ t) : Prop :=
-  CompOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)) c
-
-private abbrev rFSig :=
-  FSig (BitVec 256) (BitVec 256) (Header Pt × LibsignalMsgPublicPart)
-    (Plain ℓ) CryptoVerification.LibsignalSession.LCt
-
-private abbrev rHOps :=
-  HOps (lAeadR C clampedProtoSignalCodec ℓ encT defaultIdOf) (lChainPRG C.F)
-
-private abbrev rIprg :=
-  (CryptoGames.PRG.Costed.prgIface (rFSig (ℓ := ℓ) (Pt := Pt))).withSamp
-    (CryptoGames.OTCCA.Costed.idealSamplers (.prod .nat (.base .ad)) (.base .ct)
-      (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-
-private abbrev rImul :=
-  CryptoGames.OTCCA.Costed.otccaIface (S := rFSig (ℓ := ℓ) (Pt := Pt))
-    (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-    (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-
-private abbrev rIprgU := (rIprg (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).withSamp FSU
-private abbrev rImulU := (rImul (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).withSamp FSU
-
-private def rSLP : (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl (.inl e) => nomatch e | .inl (.inr ()) => 4200 | .inr _ => 220
-
-private def rSWP : (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl (.inl e) => nomatch e | .inl (.inr ()) => 34000 | .inr _ => 0
-
-private def rSLM : (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl () => 4200 | .inr _ => 220
-
-private def rSWM : (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl () => 34000 | .inr _ => 0
-
-private def rSSCM : (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl () => 10 | .inr _ => 2
-
-private def rSLCM : (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).smp.Samp → ℕ
-  | .inl () => 1 | .inr _ => 0
-
-private def rQWSlot (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] (C : Crypto) (encT : Pt → PublicKey) :
-    (rImul (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)).Tag → ℕ
-  | .enc => slotOtccaLenSharp .enc | .dec => slotOtccaLenSharp .dec
-
-private abbrev rIdealP {Δ} (a : Expr (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-    Δ (.prod .nat (.base .ad))) :
-    Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Δ (.base .ct) :=
-  Comp.sample (I := rIprgU) (Sum.inl (Sum.inr ())) a
-
-private abbrev rIdealM {Δ} (a : Expr (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-    Δ (.prod .nat (.base .ad))) :
-    Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Δ (.base .ct) :=
-  Comp.sample (I := rImulU) (Sum.inl ()) a
-
-private abbrev rEncM {Δ} (iam : Expr (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-    Δ (.prod (.prod .nat (.base .ad)) (.base .msg))) :
-    Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Δ (.base .ct) :=
-  .bind (Comp.query (I := rImulU) CryptoGames.OTCCA.Costed.OtccaTag.enc iam)
-    (.caseOpt (.var .zero) (rIdealM (.fst (exprWk1 iam))) (.ret (.var .zero)))
-
-private abbrev rDecM {Δ} (iae : Expr (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-    Δ (.prod (.prod .nat (.base .ad)) (.base .ct))) :
-    Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Δ (.opt (.base .msg)) :=
-  Comp.query (I := rImulU) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
-
-private abbrev rQLCoin :
-    (withOpQ (coinOnlyBaseIface ℓ Pt) (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ))
-      (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-      (fun _ => none)).Tag → ℕ
-  | .inl g₁ =>
-    dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT) fsOpQLS g₁
-  | .inr (.inl s) => nomatch s.2
-  | .inr (.inr g₀) => nomatch g₀
-
-private abbrev rQL100 :
-    (withOpQ (slotOtccaTargetIface ℓ Pt) (slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt))
-      (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-      (fun _ => none)).Tag → ℕ
-  | .inl g₁ =>
-    dynOpQL (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT) fsOpQLS g₁
-  | .inr (.inl s) => nomatch s.2
-  | .inr (.inr _) => 100
-
-local notation "rF8L" => f8LiftL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-  (encPt := encPt) (encT := encT) (lam := lam)
-local notation "rF8W" => f8OpWExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-  (encPt := encPt) (encT := encT) (lam := lam)
-local notation "rF8H" => f8HmacExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-  (encPt := encPt) (encT := encT) (lam := lam)
-local notation "rHT" => HT (BitVec 256) (BitVec 256) (Header Pt × LibsignalMsgPublicPart)
-  (Plain ℓ) CryptoVerification.LibsignalSession.LCt
+local notation "Eslot" => slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
+local notation "E1M" => multiFsPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
+local notation "f8QL" => dynTagQL hdrI midE f8T f8PT
+  (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100))
+local notation "f8PureL" => pureOpLiftFig8 ℓ Pt C Dh encPt encT lam
+local notation "LCt" => LibsignalCiphertextWithSalt32
 local notation "rAe" => lAeadR C clampedProtoSignalCodec ℓ encT defaultIdOf
 local notation "rG" => lChainPRG C.F
+local notation "rFSig" => FSig (BitVec 256) (BitVec 256) (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LCt
+local notation "rHT" => HT (BitVec 256) (BitVec 256) (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LCt
+local notation "rHO" => HOps rAe rG
+
+local notation "rIprg" => Iface.withSamp (prgIface rFSig)
+  (idealSamplers (S := rFSig) (Ty.prod Ty.nat (Ty.base FSort.ad))
+    (Ty.base FSort.ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+local notation "rImul" => otccaIface (S := rFSig)
+  (Ty.prod Ty.nat (Ty.base FSort.ad))
+  (Ty.base FSort.msg) (Ty.base FSort.ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1
+local notation "rIpU" => Iface.withSamp rIprg FSU
+local notation "rImU" => Iface.withSamp rImul FSU
+
+private abbrev F8HdrComp := Comp F8O hdrI
+
+private abbrev f8LiftL {Γ t}
+    (c : F8HdrComp (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (lam := lam) Γ t) : ℕ :=
+  liftCompLen hdrI midE (dynOpQTbl f8T) f8PT (dynOpLen F8L) 200 f8QL c
+
+private abbrev f8OpWExt {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} {Γ t}
+    (c : Comp F8O I Γ t) : ℕ :=
+  compOpW (dynOpW F8W) c
+
+private abbrev f8HmacExt {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} {Γ t}
+    (c : Comp F8O I Γ t) : Prop :=
+  CompOps f8HmacOp c
+
+private def rCostP : HybCost rIpU where
+  sL
+    | .inl (.inr ()) => 4200
+    | _ => 220
+  sW
+    | .inl (.inr ()) => 34000
+    | _ => 0
+  sSC _ := 1
+  qL _ := 0
+  qW _ := 0
+  qQ _ := 0
+  qSC _ := 1
+
+private def rCostM : HybCost rImU where
+  sL
+    | .inl () => 4200
+    | .inr _ => 220
+  sW
+    | .inl () => 34000
+    | .inr _ => 0
+  sSC
+    | .inl () => 10
+    | .inr _ => 2
+  qL _ := 110
+  qW _ := 0
+  qQ
+    | .enc => slotOtccaLenSharp .enc
+    | .dec => slotOtccaLenSharp .dec
+  qSC _ := 2
+
+private def rSLCM : (rImU).smp.Samp → ℕ
+  | .inl () => 1
+  | .inr _ => 0
+
+local notation "rCP" => rCostP (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+local notation "rCM" => rCostM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+local notation "rSLM" => rSLCM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+
+private abbrev rIdealP {Δ} (e : Expr rHO Δ (.prod .nat (.base .ad))) :=
+  Comp.sample (O := rHO) (I := rIpU) (.inl (.inr ())) e
+
+private abbrev rIdealM {Δ} (e : Expr rHO Δ (.prod .nat (.base .ad))) :=
+  Comp.sample (O := rHO) (I := rImU) (.inl ()) e
+
+private abbrev rEncM {Δ} (e : Expr rHO Δ (.prod (.prod .nat (.base .ad)) (.base .msg))) :=
+  Comp.bind (Comp.query (O := rHO) (I := rImU) .enc e)
+    (.caseOpt (.var .zero) (rIdealM (.fst (exprWk1 e))) (.ret (.var .zero)))
+
+private abbrev rDecM {Δ} (e : Expr rHO Δ (.prod (.prod .nat (.base .ad)) (.base .ct))) :=
+  Comp.query (O := rHO) (I := rImU) .dec e
+
+local notation "rQLCoin" =>
+  constTagQL coinI (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ)) (dynOpQTbl fsT) (dynOpQL fsT fsOpQLS) 0
+local notation "rQL100" => constTagQL slotI Eslot (dynOpQTbl fsT) (dynOpQL fsT fsOpQLS) 100
+local notation "rQL50" => constTagQL slotI Eslot (dynOpQTbl fsT) (dynOpQL fsT fsOpQLS) 50
+
+private abbrev RouterCap {Γ t} (lCap wCap : ℕ)
+    (c : F8HdrComp (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (lam := lam) Γ t) : Prop :=
+  f8LiftL c ≤ lCap ∧ f8OpWExt c ≤ wCap ∧ f8HmacExt c
 
 omit [SampleableType Pt] in
-private theorem liftStatic_liftFs_eq {Δ t} (e : Expr (atomicFsOps ℓ Pt C encT) Δ t) :
+private theorem liftStatic_liftFs_eq {Δ t} (e : Expr (FsOps ℓ Pt C encT) Δ t) :
     liftStaticE (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e) =
       liftFsExprExt ℓ Pt C Dh encPt encT lam (liftStaticE e) := by
   induction e with
   | op o _ ih =>
-    rcases o with _ | (_ | _) <;>
-      (dsimp only [liftStaticE, liftFsExpr, liftFsExprExt]; exact congrArg (Expr.op _) ih)
+    rcases o with _ | (_ | _)
+    all_goals
+      dsimp only [liftStaticE, liftFsExpr, liftFsExprExt]
+      exact congrArg (Expr.op _) ih
   | _ => simp only [liftStaticE, liftFsExpr, liftFsExprExt, *]
 
 omit [SampleableType Pt] in
+private theorem smallEnv_of_varOrFst {Γ Δ : List (Ty (atomicSig ℓ Pt))}
+    (env : ∀ ⦃u⦄, Var Γ u → Expr F8O Δ u)
+    (h : ∀ ⦃u⦄ (v : Var Γ u),
+      (∃ w, env v = .var w) ∨ (∃ b, ∃ w : Var Δ (.prod u b), env v = .fst (.var w))) :
+    SmallEnvMap (dynOpQTbl f8T) (dynOpLen F8L) (dynOpW F8W) env ∧
+      ∀ {u} (v : Var Γ u), ExprOps f8HmacOp (env v) := by
+  refine ⟨fun _ v => ?_, fun v => ?_⟩
+  all_goals
+    rcases h v with ⟨_, heq⟩ | ⟨_, _, heq⟩
+    all_goals
+      rw [heq]
+      first
+      | exact ⟨rfl, Nat.le_of_ble_eq_true rfl, rfl, rfl⟩
+      | trivial
+
+omit [SampleableType Pt] in
 private theorem smallEnv_swapFst2 (qTy : rHT) :
-    SmallEnvMap (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL)
-      (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)))
-      (envSwapFst2 (S := atomicSig ℓ Pt)
-        (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (a := mapTy hybBaseTy qTy) (b := hybSessStTy ℓ Pt) (r := .tbl (saltSlotStAtomTy ℓ Pt))) := by
-  intro _ v; cases v with
-  | zero =>
-    exact ⟨rfl, by change tightExprLen _ (.var .zero) ≤ 15; dsimp only [tightExprLen]; omega,
-      rfl, rfl⟩
-  | succ w => cases w with
-    | zero =>
-      exact ⟨rfl, by change tightExprLen _ (.fst (.var (.succ .zero))) ≤ 15
-                     dsimp only [tightExprLen]; omega, rfl, rfl⟩
-    | succ w' => exact nomatch w'
+    SmallEnvMap (dynOpQTbl f8T) (dynOpLen F8L) (dynOpW F8W)
+      (envSwapFst2 (S := atomicSig ℓ Pt) (O := F8O)
+        (a := mapTy hybBaseTy qTy) (b := hybSessStTy ℓ Pt) (r := .tbl (saltSlotStAtomTy ℓ Pt))) ∧
+    ∀ {u} (v : Var [mapTy hybBaseTy qTy, hybSessStTy ℓ Pt] u),
+      ExprOps f8HmacOp (envSwapFst2 (S := atomicSig ℓ Pt) (O := F8O)
+        (a := mapTy hybBaseTy qTy) (b := hybSessStTy ℓ Pt) (r := .tbl (saltSlotStAtomTy ℓ Pt)) v) :=
+  smallEnv_of_varOrFst _ fun _ v => by
+    rcases v with _ | (_ | w')
+    · exact Or.inl ⟨_, rfl⟩
+    · exact Or.inr ⟨_, _, rfl⟩
+    · exact nomatch w'
 
-omit [Zero Pt] [SampleableType Pt] in
-private theorem slotSw_samp_liftLen :
-    let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-    let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
-    let qLS := noQuerySlotQL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) Eslot
-    (∀ s, liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-        (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 qLS
-        ((slotSwMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤
-      slotSwSampLSharp C encT s) ∧
-    (∀ g, liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-        (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 qLS
-        ((slotSwMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) ≤ 110) := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
-  let qLS := noQuerySlotQL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) Eslot
-  refine ⟨fun s => ?_, fun g => ?_⟩
-  · rcases s with ⟨⟩ | s
-    · exact qf_sampleIdeal pe _ Eslot qLS (fun _ => rfl)
-        (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit)
-        (fun b => by cases b <;> (change 4 + 200 + 0 ≤ 220; decide))
-    · rcases s with _ | _ | b
-      · change 4 + 200 + 0 ≤ 220; decide
-      · change 4 + 200 + 0 ≤ 220; decide
-      · cases b
-        · exact qf_sampleMsgKey pe _ Eslot qLS (fun _ => rfl)
-            (fun b' => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b') .unit)
-            (fun b' => by cases b' <;> (change 4 + 200 + 0 ≤ 220; decide))
-        · change 4 + 200 + 0 ≤ 220; decide
-  · cases g <;> (
-      dsimp only [slotSwMacroBundleExt, slotSwMacroBundle, liftStaticC, liftStaticE,
-        liftCompLen, qLS, noQuerySlotQL, liftExprLen, qFree, tightExprLen]
-      simp only [↓reduceIte]; omega)
+private structure FsCompHom {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+    (I₁ : Iface (atomicSig ℓ Pt) T₁) (I₂ : Iface (atomicSig ℓ Pt) T₂)
+    (f : ∀ {Γ t}, Comp (FsExtOps ℓ Pt C encT) I₁ Γ t → Comp F8O I₂ Γ t) : Prop where
+  ret : ∀ {Γ t} (e : Expr _ Γ t), f (.ret e) = .ret (lFsE e) := by exact fun _ => rfl
+  bind : ∀ {Γ a b} (c₁ : Comp _ _ Γ a) (c₂ : Comp _ _ (a :: Γ) b),
+    f (.bind c₁ c₂) = .bind (f c₁) (f c₂) := by exact fun _ _ => rfl
+  ite : ∀ {Γ t} b (c₁ c₂ : Comp _ _ Γ t),
+    f (.ite b c₁ c₂) = .ite (lFsE b) (f c₁) (f c₂) := by exact fun _ _ _ => rfl
+  caseOpt : ∀ {Γ a t} (o : Expr _ Γ (.opt a)) (c₁ : Comp _ _ Γ t) c₂,
+    f (.caseOpt o c₁ c₂) = .caseOpt (lFsE o) (f c₁) (f c₂) := by exact fun _ _ _ => rfl
+  caseSum : ∀ {Γ a b t} (s : Expr _ Γ (.sum a b)) (c₁ : Comp _ _ (a :: Γ) t) c₂,
+    f (.caseSum s c₁ c₂) = .caseSum (lFsE s) (f c₁) (f c₂) := by exact fun _ _ _ => rfl
+  iter : ∀ {Γ t} n (e : Expr _ Γ t) body,
+    f (.iter n e body) = .iter n (lFsE e) (f body) := by exact fun _ _ _ => rfl
+  findM : ∀ {Γ a} n (l : Expr _ Γ (.list a)) p,
+    f (.findM n l p) = .findM n (lFsE l) (f p) := by exact fun _ _ _ => rfl
+  anyM : ∀ {Γ a} n (l : Expr _ Γ (.list a)) p,
+    f (.anyM n l p) = .anyM n (lFsE l) (f p) := by exact fun _ _ _ => rfl
+  mapM : ∀ {Γ a b} n (l : Expr _ Γ (.list a)) (m : Comp _ _ (a :: Γ) b),
+    f (.mapM n l m) = .mapM n (lFsE l) (f m) := by exact fun _ _ _ => rfl
+  consumeFirstM : ∀ {Γ a} n (l : Expr _ Γ (.list a)) p (m : Expr _ (a :: Γ) a),
+    f (.consumeFirstM n l p m) = .consumeFirstM n (lFsE l) (f p) (lFsE m) := by exact fun _ _ _ _ => rfl
+  foldM : ∀ {Γ a b} n (l : Expr _ Γ (.list a)) (z : Expr _ Γ b) step,
+    f (.foldM n l z step) = .foldM n (lFsE l) (lFsE z) (f step) := by exact fun _ _ _ _ => rfl
 
-private theorem slotOtcca_step_liftLen (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    {Γ t} (c : Comp _ _ Γ t) (B : ℕ)
-    (hB : qfCompLen swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110) c ≤ B) :
-    rF8L chalLen (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none
-      (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) c)) ≤ B := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
-  let qLS := noQuerySlotQL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) Eslot
-  obtain ⟨hSmp, hQry⟩ := slotSw_samp_liftLen (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  exact (liftCompLen_liftNoQuerySlotCompExt_le Eslot 200 chalLen _).trans
-    ((liftCompLen_compilePureComp_le_qf (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) Eslot
-      (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 qLS
-      swOpQ swOpT swOpM (slotSwSampLSharp C encT) (fun _ => 110)
-      (fun o hq => (swOpMacroExt_qf pe o).1 hq) (fun o hq => (swOpMacroExt_qf pe o).2.1 hq)
-      (fun o => (swOpMacroExt_qf pe o).2.2) hSmp hQry c).trans hB)
+private abbrev FsLiftBound {ι₁ ι₂ : Type} {T₁ : OracleSpec.{0, 0} ι₁} {T₂ : OracleSpec.{0, 0} ι₂}
+    {I₁ : Iface (atomicSig ℓ Pt) T₁} {I₂ : Iface (atomicSig ℓ Pt) T₂}
+    (E₁ : TEmbed T₁ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (E₂ : TEmbed T₂ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (stbl₂ : SampQTbl I₂ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (qL₁ : (withOpQ I₁ E₁ (dynOpQTbl fsT) (fun _ => none)).Tag → ℕ)
+    (qL₂ : (withOpQ I₂ E₂ (dynOpQTbl f8T) stbl₂).Tag → ℕ)
+    {Γ t} (c : Comp (FsExtOps ℓ Pt C encT) I₁ Γ t) (fc : Comp F8O I₂ Γ t) : Prop :=
+  liftCompLen I₂ E₂ (dynOpQTbl f8T) stbl₂ (dynOpLen F8L) 200 qL₂ fc ≤
+    liftCompLen I₁ E₁ (dynOpQTbl fsT) (fun _ => none) (dynOpLen fsOpLenS) 200 qL₁ c ∧
+  compOpW (dynOpW F8W) fc ≤ compOpW (dynOpW (fsOpWS ℓ)) c ∧
+  (CompOps fsSmallHmacOpExt c → CompOps f8HmacOp fc)
 
-private theorem slotOtccaImplExt_liftLen_sharp (stage : Bool) (qSim : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
+private theorem liftBaseSampStep_le {ι₁ : Type} {T₁ : OracleSpec.{0, 0} ι₁}
+    (I₁ : Iface (atomicSig ℓ Pt) T₁) (E₁ : TEmbed T₁ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (qL₁ : (withOpQ { I₁ with smp := (coinI).smp } E₁ (dynOpQTbl fsT) (fun _ => none)).Tag → ℕ)
+    (hq₁ : (fun g => qL₁ (.inl g)) = dynOpQL fsT fsOpQLS)
+    (s : (coinI).smp.Samp) {Γ} (e : Expr (FsExtOps ℓ Pt C encT) Γ ((coinI).smp.sDom s)) :
+    FsLiftBound (I₁ := { I₁ with smp := (coinI).smp }) E₁ midE f8PT qL₁ f8QL
+      (Comp.sample (I := { I₁ with smp := (coinI).smp }) s e)
+      (liftBaseSampExt ℓ Pt C Dh encPt encT lam s (lFsE e)) := by
+  obtain ⟨h1, h2, h3⟩ := liftBaseSampExt_bounds s (lFsE e)
+  refine ⟨?_, (h2.trans (exprOpW_liftFsExprExt e)).le, fun h => h3 (exprOps_liftFsExprExt e h)⟩
+  dsimp only [liftCompLen]
+  rw [dite_eq_right_iff.mpr fun h => Bool.noConfusion h]
+  rw [hq₁, h1, qFree_liftFsExprExt, liftExprLen_liftFsExprExt]
+
+omit [SampleableType Pt] in
+private theorem liftFsPureComp_bounds {S₁ : Sig} {O₁ : Ops S₁} {ι₁ ι₂ : Type}
+    {T₁ : OracleSpec.{0, 0} ι₁} {T₂ : OracleSpec.{0, 0} ι₂}
+    {I₀ : Iface S₁ T₁} {I₁ : Iface (atomicSig ℓ Pt) T₁} {I₂ : Iface (atomicSig ℓ Pt) T₂}
+    {E₁ : TEmbed T₁ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ))}
+    {E₂ : TEmbed T₂ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ))}
+    {stbl₂ : SampQTbl I₂ (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ))}
+    {qL₁ : (withOpQ I₁ E₁ (dynOpQTbl fsT) (fun _ => none)).Tag → ℕ}
+    {qL₂ : (withOpQ I₂ E₂ (dynOpQTbl f8T) stbl₂).Tag → ℕ}
+    (hq₁ : (fun g => qL₁ (.inl g)) = dynOpQL fsT fsOpQLS)
+    (hq₂ : (fun g => qL₂ (.inl g)) = dynOpQL f8T (f8OpQL (W := FsG Pt ℓ)))
+    (f : ∀ {Γ t}, Comp (FsExtOps ℓ Pt C encT) I₁ Γ t → Comp F8O I₂ Γ t) (hHom : FsCompHom I₁ I₂ f)
+    (hS : ∀ {Γ} (s : I₁.smp.Samp) (e : Expr _ Γ (I₁.smp.sDom s)),
+      FsLiftBound E₁ E₂ stbl₂ qL₁ qL₂ (.sample s e) (f (.sample s e)))
+    (hQ : ∀ {Γ} (g : I₁.Tag) (e : Expr _ Γ (I₁.dom g)),
+      FsLiftBound E₁ E₂ stbl₂ qL₁ qL₂ (.query g e) (f (.query g e)))
+    (M : PureMacroBundle O₁ (FsExtOps ℓ Pt C encT) I₀ I₁)
+    (qOp : O₁.Op → Bool) (tOpL mOpL opW₁ : O₁.Op → ℕ) (sL sW : I₀.smp.Samp → ℕ) (qL qW : I₀.Tag → ℕ)
+    (hOp : ∀ o, FsExprCap peF (qOp o) (tOpL o) (mOpL o) (opW₁ o) (M.opMacro o))
+    (hSmp : ∀ s, FsSampCap peF I₁ E₁ qL₁ (sL s) (sW s) (M.sampMacro s))
+    (hQry : ∀ g, liftCompLen I₁ E₁ (dynOpQTbl fsT) (fun _ => none) (dynOpLen fsOpLenS) 200 qL₁ (M.queryMacro g) ≤ qL g ∧
+      compOpW (dynOpW (fsOpWS ℓ)) (M.queryMacro g) ≤ qW g ∧ CompOps fsSmallHmacOpExt (M.queryMacro g))
+    {Γ t} {bL bW : ℕ} (c : Comp O₁ I₀ Γ t)
+    (hL : qfCompLen qOp tOpL mOpL sL qL c ≤ bL) (hW : compOpW opW₁ c + compSQWeight sW qW c ≤ bW) :
+    liftCompLen I₂ E₂ (dynOpQTbl f8T) stbl₂ (dynOpLen F8L) 200 qL₂ (f (compilePureComp M c)) ≤ bL ∧
+    compOpW (dynOpW F8W) (f (compilePureComp M c)) ≤ bW ∧ CompOps f8HmacOp (f (compilePureComp M c)) := by
+  have hLift : ∀ {Γ' t'} (d : Comp (FsExtOps ℓ Pt C encT) I₁ Γ' t'), FsLiftBound E₁ E₂ stbl₂ qL₁ qL₂ d (f d) := by
+    have hE := fun {Γ' t'} (e : Expr (FsExtOps ℓ Pt C encT) Γ' t') =>
+      exprOps_liftFsExprExt (Dh := Dh) (encPt := encPt) (lam := lam) e
+    intro _ _ d
+    induction d with
+    | sample s e => exact hS s e
+    | query g e => exact hQ g e
+    | ret e =>
+      rw [hHom.ret]
+      exact ⟨by
+          dsimp only [liftCompLen]
+          rw [hq₂, hq₁, liftExprLen_liftFsExprExt],
+        (exprOpW_liftFsExprExt e).le, hE e⟩
+    | bind _ _ i1 i2 =>
+      rw [hHom.bind]
+      exact ⟨Nat.add_le_add_right (Nat.add_le_add i1.1 i2.1) 6, Nat.add_le_add i1.2.1 i2.2.1,
+        fun ⟨h1, h2⟩ => ⟨i1.2.2 h1, i2.2.2 h2⟩⟩
+    | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+      first
+      | rw [hHom.ite]
+      | rw [hHom.caseOpt]
+      | rw [hHom.caseSum]
+      exact ⟨by
+          dsimp only [liftCompLen]
+          rw [hq₂, hq₁]
+          simp only [qFree_liftFsExprExt, liftExprLen_liftFsExprExt]
+          gcongr
+          all_goals
+            first
+            | exact i1.1
+            | exact i2.1,
+        by
+          simp only [compOpW, exprOpW_liftFsExprExt]
+          exact Nat.add_le_add (Nat.add_le_add_left i1.2.1 _) i2.2.1,
+        fun ⟨he, h1, h2⟩ => ⟨hE _ he, i1.2.2 h1, i2.2.2 h2⟩⟩
+    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      first
+      | rw [hHom.iter]
+      | rw [hHom.findM]
+      | rw [hHom.anyM]
+      | rw [hHom.mapM]
+      | rw [hHom.consumeFirstM]
+      | rw [hHom.foldM]
+      exact ⟨by
+          dsimp only [liftCompLen]
+          rw [hq₂, hq₁]
+          simp only [qFree_liftFsExprExt, liftExprLen_liftFsExprExt]
+          gcongr
+          exact ih.1,
+        by
+          simp only [compOpW, exprOpW_liftFsExprExt]
+          gcongr
+          exact ih.2.1,
+        fun h => by
+          dsimp only [CompOps] at h ⊢
+          first
+          | exact ⟨hE _ h.1, ih.2.2 h.2⟩
+          | exact ⟨hE _ h.1, ih.2.2 h.2.1, hE _ h.2.2⟩
+          | exact ⟨hE _ h.1, hE _ h.2.1, ih.2.2 h.2.2⟩⟩
+  obtain ⟨hFL, hFW, hFH⟩ := hLift (compilePureComp M c)
+  exact ⟨hFL.trans ((liftCompLen_compilePureComp_le_qf M E₁ (dynOpQTbl fsT) (fun _ => none)
+      (dynOpLen fsOpLenS) 200 qL₁ qOp tOpL mOpL sL qL (fun o hq => (hOp o).1 hq)
+      (fun o hq => (hOp o).2.1 hq) (fun o => hq₁.symm ▸ (hOp o).2.2.1)
+      (fun s => (hSmp s).1) (fun g => (hQry g).1) c).trans hL),
+    hFW.trans ((compOpW_compilePureComp_le M (dynOpW (fsOpWS ℓ)) opW₁ sW qW
+      (fun o => (hOp o).2.2.2.1) (fun s => (hSmp s).2.1) (fun g => (hQry g).2.1) c).trans hW),
+    hFH (compOps_compilePureComp M (fun o => (hOp o).2.2.2.2) (fun s => (hSmp s).2.2) (fun g => (hQry g).2.2) c)⟩
+
+private theorem slotOtccaImplExt_bounds (hℓ : ℓ < 10 ^ 6) (stage : Bool) (qSim : ℕ) :
     ∀ g : OTCCATag,
-      rF8L chalLen (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g) ≤
-        slotOtccaLenSharp g := fun g => by
+      RouterCap (slotOtccaLenSharp g) 105000 (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g) := by
+  have hED := slotSaltEncDec_capsS (ℓ := ℓ) (Pt := Pt) C encT stage qSim
+  have hStep := fun {Γ t} (c : Comp _ _ Γ t) {B : ℕ} hB hW =>
+    liftFsPureComp_bounds (I₁ := slotI) (I₂ := hdrI) (E₁ := Eslot) (E₂ := midE) (stbl₂ := f8PT)
+      (qL₁ := rQL50) (qL₂ := f8QL) rfl rfl (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none) {}
+      (fun s e => liftBaseSampStep_le slotI Eslot rQL50 rfl s e)
+      (fun g _ => by
+        cases g
+        all_goals
+          refine ⟨?_, Nat.zero_le _, fun _ => trivial⟩
+          dsimp only [liftNoQuerySlotCompExt, liftCompLen, liftExprLen, qFree, tightExprLen,
+            constTagQL, Expr.renameM]
+          simp only [↓reduceIte]
+          omega)
+      (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) swOpQ swOpT swOpM swOpWS (slotSwSampLSharp C encT)
+      (slotSwSampWS C encT) (fun _ => 110) (fun _ => 0)
+      (fsOpMacrosExt_bounds (C := C) (encT := encT) peF hℓ).2
+      (fun s => by
+        rcases s with ⟨⟩ | (_ | _ | (_ | _))
+        · exact sampleIdeal_bounds peF slotI Eslot rQL50 (fun _ => rfl) (fun b => ⟨.base b, rfl, rfl, rfl⟩)
+        case inr.base.false =>
+          exact sampleMsgKey_bounds peF slotI Eslot rQL50 (fun _ => rfl) (fun b => ⟨.base b, rfl, rfl, rfl⟩)
+        all_goals exact (baseSampExt_bounds peF slotI Eslot rQL50 _ rfl).1)
+      (fun g => by
+        cases g
+        all_goals exact ⟨Nat.le_of_ble_eq_true rfl, le_rfl, compOps_liftStaticC (fun _ h => h) _ trivial⟩)
+      (bL := B) (bW := 100000) c hB hW
+  have hWrap : ∀ {Γ₀ : List (Ty (atomicSig ℓ Pt))} {a b r : Ty (atomicSig ℓ Pt)} {B cap : ℕ}
+      (step : Comp F8O hdrI Γ₀ (.prod r (saltSlotStAtomTy ℓ Pt)))
+      (ren : ∀ ⦃u⦄, Var Γ₀ u → Var [saltSlotStAtomTy ℓ Pt, .prod (.prod .nat a) b, .tbl (saltSlotStAtomTy ℓ Pt)] u),
+      RouterCap B 100000 step → B + 300 ≤ cap →
+      RouterCap cap 105000
+        (.bind (.ret (.tget (.var (.succ .zero)) (.fst (.fst (.var .zero)))))
+          (.bind (step.renameM ren)
+            (.ret (.pair (.fst (.var .zero))
+              (.tset (.var (.succ (.succ (.succ .zero))))
+                (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero))))))) := by
+    rintro Γ₀ a b r B cap step ren ⟨hL, hW, hH⟩ hB
+    exact ⟨by
+        dsimp only [f8LiftL, liftCompLen] at hL ⊢
+        rw [liftCompLen_renameM]
+        simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+        omega,
+      by
+        dsimp only [f8OpWExt, compOpW, exprOpW] at hW ⊢
+        rw [compOpW_renameM]
+        omega,
+      by
+        dsimp only [f8HmacExt, CompOps, ExprOps] at hH ⊢
+        simp only [compOps_renameM, hH, and_self]⟩
+  intro g
   cases g with
-  | enc =>
-    have hL1 := slotOtcca_step_liftLen (Dh := Dh) (encPt := encPt) (lam := lam) chalLen _ 13900
-      (slotSaltEncC_capsS (ℓ := ℓ) (Pt := Pt) C encT qSim).1
-    dsimp only [f8LiftL, slotOtccaImplExt, slotOtccaLenSharp, liftCompLen] at hL1 ⊢
-    erw [liftCompLen_renameM]
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega
-  | dec =>
-    have hL1 := slotOtcca_step_liftLen (Dh := Dh) (encPt := encPt) (lam := lam) chalLen _ 11500
-      (slotSaltDecC_capsS (ℓ := ℓ) (Pt := Pt) C encT stage qSim).1
-    dsimp only [f8LiftL, slotOtccaImplExt, slotOtccaLenSharp, liftCompLen] at hL1 ⊢
-    erw [liftCompLen_renameM]
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega
-
-private theorem slotOtccaImplExt_opW_ops (hℓ : ℓ < 10 ^ 6) (stage : Bool) (qSim : ℕ) :
-    ∀ g : OTCCATag,
-      rF8W (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g) ≤ 105000 ∧
-      rF8H (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g) := by
-  have hId := opW_ops_sampleIdeal (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) hℓ
-    (I := slotOtccaTargetIface ℓ Pt)
-    (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit)
-    (fun b => by cases b <;> rfl) (fun b => by cases b <;> rfl)
-  have hMK := opW_ops_sampleMsgKey (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-    (I := slotOtccaTargetIface ℓ Pt) (Γ := [.unit])
-    (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit)
-    (fun b => by cases b <;> rfl) (fun b => by cases b <;> trivial)
-  have hSmp : ∀ s,
-      compOpW (dynOpW (fsOpWS ℓ)) ((slotSwMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤
-        slotSwSampWS C encT s ∧
-      CompOps fsSmallHmacOpExt ((slotSwMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) := by
-    intro s; rcases s with ⟨⟩ | s
-    · exact ⟨(le_of_eq (compOpW_liftStaticC (dynOpW (fsOpWS ℓ)) _)).trans hId.1,
-        compOps_liftStaticC (fun _ h => h) _ hId.2⟩
-    · rcases s with _ | _ | b
-      · exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩
-      · exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩
-      · cases b
-        · exact ⟨(le_of_eq (compOpW_liftStaticC (dynOpW (fsOpWS ℓ)) _)).trans hMK.1.le,
-            compOps_liftStaticC (fun _ h => h) _ hMK.2⟩
-        · exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩
-  have hStep : ∀ {Γ t} (c : Comp _ _ Γ t),
-      compOpW swOpWS c + compSQWeight (slotSwSampWS C encT) (fun _ => 0) c ≤ 100000 →
-      rF8W (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none
-        (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) c)) ≤ 100000 ∧
-      rF8H (liftNoQuerySlotCompExt ℓ Pt C Dh encPt encT lam .none .none
-        (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) c)) := fun c hW =>
-    ⟨(compOpW_liftNoQuerySlotCompExt_le _).trans
-      ((compOpW_compilePureComp_le (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
-        (dynOpW (fsOpWS ℓ)) swOpWS (slotSwSampWS C encT) (fun _ => 0)
-        (fun o => (swOpMacroExt_opW_ops hℓ o).1) (fun s => (hSmp s).1)
-        (fun g => by cases g <;> rfl) c).trans hW),
-     compOps_liftNoQuerySlotCompExt _ (compOps_compilePureComp
-       (slotSwMacroBundleExt (Pt := Pt) ℓ C encT) fsSmallHmacOpExt
-       (fun o => (swOpMacroExt_opW_ops hℓ o).2) (fun s => (hSmp s).2)
-       (fun g => by cases g <;> exact compOps_liftStaticC (fun _ h => h) _ trivial) c)⟩
-  intro g; cases g with
-  | enc =>
-    obtain ⟨hW, hH⟩ := hStep _ (slotSaltEncC_capsS (ℓ := ℓ) (Pt := Pt) C encT qSim).2
-    refine ⟨by dsimp only [f8OpWExt, slotOtccaImplExt, compOpW, exprOpW] at hW ⊢
-               erw [compOpW_renameM]; omega,
-      ⟨⟨trivial, trivial⟩, (compOps_renameM _ _).2 hH, trivial, trivial, trivial, trivial⟩⟩
-  | dec =>
-    obtain ⟨hW, hH⟩ := hStep _ (slotSaltDecC_capsS (ℓ := ℓ) (Pt := Pt) C encT stage qSim).2
-    refine ⟨by dsimp only [f8OpWExt, slotOtccaImplExt, compOpW, exprOpW] at hW ⊢
-               erw [compOpW_renameM]; omega,
-      ⟨⟨trivial, trivial⟩, (compOps_renameM _ _).2 hH, trivial, trivial, trivial, trivial⟩⟩
+  | enc => exact hWrap _ _ (hStep _ hED.1.1 hED.1.2) (by decide)
+  | dec => exact hWrap _ _ (hStep _ hED.2.1 hED.2.2) (by decide)
 
 omit [Zero Pt] [SampleableType Pt] in
 private theorem routerQueryMacroExt_common_steps :
-    let Ip := rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-    let Im := rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-    let qws := rQWSlot ℓ Pt C encT
-    IdealSpec (I := Ip) rAe rG rSLP rSWP (fun _ => 1) (fun _ => 0) (fun _ => 0) (fun _ => 0)
-      (fun _ => 1) rIdealP ∧
-    EncSpec (I := Ip) rAe rG rSLP rSWP (fun _ => 1) (fun _ => 0) (fun _ => 0) (fun _ => 0)
-      (fun _ => 1) (some (fun x => rIdealP (.fst x))) ∧
-    DecSpec (I := Ip) rAe rG rSLP rSWP (fun _ => 1) (fun _ => 0) (fun _ => 0) (fun _ => 0)
-      (fun _ => 1) (some (fun _ => .ret .none)) ∧
-    IdealSpec (I := Im) rAe rG rSLM rSWM rSSCM (fun _ => 110) (fun _ => 0) qws (fun _ => 2)
-      rIdealM ∧
-    EncSpec (I := Im) rAe rG rSLM rSWM rSSCM (fun _ => 110) (fun _ => 0) qws (fun _ => 2)
-      (some rEncM) ∧
-    DecSpec (I := Im) rAe rG rSLM rSWM rSSCM (fun _ => 110) (fun _ => 0) qws (fun _ => 2)
-      (some rDecM) := by
-  have hFstQf : ∀ {Δ a b}
-      (x : Expr (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Δ (.prod a b)),
-      qfExprLen hybOpQ hybOpT hybOpM (.fst x) ≤ qfExprLen hybOpQ hybOpT hybOpM x + 21 := by
-    intro _ _ _ x
+    IdealSpec rAe rG rCP rIdealP ∧
+    EncSpec rAe rG rCP (some (fun x => rIdealP (.fst x))) ∧
+    DecSpec rAe rG rCP (some (fun _ => Comp.ret (I := rIpU) .none)) ∧
+    IdealSpec rAe rG rCM rIdealM ∧
+    EncSpec rAe rG rCM (some rEncM) ∧
+    DecSpec rAe rG rCM (some rDecM) := by
+  have hFstQf : ∀ {Δ a b} (x : Expr rHO Δ (.prod a b)),
+      qfExprLen hybOpQ hybOpT hybOpM (.fst x) ≤ qfExprLen hybOpQ hybOpT hybOpM x + 21 := fun x => by
     change (if exprQFree hybOpQ x = true then tightExprLen hybOpT x + 9
       else qfExprLen hybOpQ hybOpT hybOpM x + 21) ≤ _
     split_ifs with hq
-    · rw [qfExprLen_of_qFree_eq hybOpQ hybOpT hybOpM x hq]; omega
+    · rw [qfExprLen_eq_tight_of_qFree hybOpQ hybOpT hybOpM x hq]
+      omega
     · omega
-  refine ⟨fun e => ⟨by change qfExprLen _ _ _ e + 4200 + 6 ≤ _; omega,
-      by change exprOpW _ e + 34000 ≤ _; exact le_rfl, le_rfl, by show 1 + 1 ≤ 11; decide,
-      le_rfl, Nat.le_add_right _ _⟩, ?_, ?_,
-    fun e => ⟨by change qfExprLen _ _ _ e + 4200 + 6 ≤ _; omega,
-      by change exprOpW _ e + 34000 ≤ _; exact le_rfl, le_rfl, by show 1 + 10 ≤ 11; decide,
-      le_rfl, Nat.le_add_right _ _⟩, ?_, ?_⟩
-  · intro _ h _ e; cases h; have := hFstQf e
-    exact ⟨by change qfExprLen _ _ _ (.fst e) + 4200 + 6 ≤ _; omega,
-      by change exprOpW _ e + 34000 ≤ _; omega, Nat.zero_le _, by show 1 + 1 ≤ 17; decide,
-      le_rfl, by show exprVarCount e + exprOpW _ e ≤ _; omega⟩
-  · intro _ h _ _; cases h
-    exact ⟨by show 4 ≤ _ + 150; omega, Nat.zero_le _, Nat.zero_le _,
-      by show 1 + 0 ≤ 5; decide, le_rfl, Nat.zero_le _⟩
-  · intro _ h Δ e; cases h
-    let ρ : ∀ ⦃u⦄, Var Δ u → Var (.opt (.base CryptoGames.FSAEAD.Costed.FSort.ct) :: Δ) u :=
-      fun _ v => .succ v
-    have hR := qfExprLen_renameM hybOpQ hybOpT hybOpM ρ e
-    have hFst := (hFstQf (Expr.renameM ρ e)).trans (by rw [hR])
-    have hRV := exprVarCount_renameM ρ e
-    have hRO := exprOpW_renameM hybOpVarS ρ e
-    have hRW := exprOpW_renameM hybOpWS ρ e
-    refine ⟨?_, ?_, by show 14400 + (0 + 0) ≤ 14400; omega, by show 5 + 12 ≤ 17; decide,
-      le_rfl, ?_⟩
-    · dsimp only [qfCompLen, exprWk1]
-      exact (by omega : (qfExprLen hybOpQ hybOpT hybOpM e + 110 + 6) +
-        (6 + (qfExprLen hybOpQ hybOpT hybOpM (Expr.renameM ρ e).fst + 4200 + 6) + 6 + 21) + 6 ≤
-        2 * qfExprLen hybOpQ hybOpT hybOpM e + 4550)
-    · dsimp only [compOpW, exprOpW, compSQWeight, exprWk1]
-      exact (by rw [hRW]; omega :
-        exprOpW hybOpWS e + (0 + exprOpW hybOpWS (Expr.renameM ρ e) + 0) + (0 + (34000 + 0)) ≤
-        2 * exprOpW hybOpWS e + 34000)
-    · dsimp only [compVarCount, exprVarCount, compOpW, exprOpW, exprWk1]
-      exact (by rw [hRV, hRO]; omega :
-        (exprVarCount e + (1 + exprVarCount (Expr.renameM ρ e) + 1)) +
-        (exprOpW hybOpVarS e + (0 + exprOpW hybOpVarS (Expr.renameM ρ e) + 0)) ≤
-        2 * (exprVarCount e + exprOpW hybOpVarS e) + 30)
-  · intro _ h _ e; cases h
-    exact ⟨by change qfExprLen _ _ _ e + 110 + 6 ≤ _; omega, by change exprOpW _ e + 0 ≤ _; omega,
-      by show 12000 ≤ 12000; exact le_rfl, by show 1 + 2 ≤ 5; decide, le_rfl, Nat.le_add_right _ _⟩
+  refine ⟨fun e => ⟨(Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left (by decide : 4200 + 6 ≤ 4250) _),
+      le_rfl, le_rfl, (by decide : 1 + 1 ≤ 11), le_rfl, Nat.le_add_right _ _⟩,
+    fun _ h _ e => Option.some.inj h ▸ ⟨by
+        have := hFstQf e
+        change qfExprLen _ _ _ (.fst e) + 4200 + 6 ≤ _
+        omega,
+      Nat.add_le_add_right (Nat.le_mul_of_pos_left _ (by decide)) _, Nat.zero_le _,
+      Nat.le_of_ble_eq_true rfl, le_rfl, (Nat.le_mul_of_pos_left _ (by decide)).trans (Nat.le_add_right _ _)⟩,
+    fun _ h _ _ => Option.some.inj h ▸ ⟨Nat.le_add_left _ _, Nat.zero_le _, Nat.zero_le _,
+      Nat.le_of_ble_eq_true rfl, le_rfl, Nat.zero_le _⟩,
+    fun e => ⟨(Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left (by decide : 4200 + 6 ≤ 4250) _),
+      le_rfl, le_rfl, le_rfl, le_rfl, Nat.le_add_right _ _⟩,
+    fun _ h Δ e => Option.some.inj h ▸ by
+      let eW : Expr rHO (.opt (Ty.base (S := rFSig) .ct) :: Δ) _ := exprWk1 e
+      have hFst := (hFstQf eW).trans
+        (Nat.add_le_add_right (qfExprLen_renameM hybOpQ hybOpT hybOpM (fun ⦃_⦄ v => v.succ) e).le 21)
+      refine ⟨by
+          change qfExprLen _ _ _ e + 110 + 6 + (6 + (qfExprLen _ _ _ (.fst eW) + 4200 + 6) + 6 + 21) + 6 ≤ _
+          omega,
+        by
+          change exprOpW hybOpWS e + (0 + exprOpW hybOpWS eW + 0) + (0 + (34000 + 0)) ≤ _
+          dsimp only [eW, exprWk1]
+          rw [exprOpW_renameM hybOpWS (fun ⦃_⦄ v => v.succ) e]
+          omega,
+        Nat.le_of_ble_eq_true rfl, Nat.le_of_ble_eq_true rfl, le_rfl, by
+          change exprVarCount e + (1 + exprVarCount eW + 1) +
+            (exprOpW hybOpVarS e + (0 + exprOpW hybOpVarS eW + 0)) ≤ _
+          dsimp only [eW, exprWk1]
+          rw [exprVarCount_renameM (fun ⦃_⦄ v => v.succ) e, exprOpW_renameM hybOpVarS (fun ⦃_⦄ v => v.succ) e]
+          omega⟩,
+    fun _ h _ e => Option.some.inj h ▸ ⟨Nat.add_le_add_left (by decide : 110 + 6 ≤ 150) _,
+      Nat.le_of_eq (Nat.add_zero _), le_rfl, Nat.le_of_ble_eq_true rfl, le_rfl, Nat.le_add_right _ _⟩⟩
 
 private theorem router_wrapL {S' : Sig} {O' : Ops S'} {ι' : Type} {T' : OracleSpec ι'}
     {I' : Iface S' T'} {a b t : Ty S'} (qOp : O'.Op → Bool) (tOpL mOpL : O'.Op → ℕ)
     (sL : I'.smp.Samp → ℕ) (qL : I'.Tag → ℕ) (c : Comp O' I' [.prod a b, a, b] t) :
     qfCompLen qOp tOpL mOpL sL qL (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) c) ≤
       qfCompLen qOp tOpL mOpL sL qL c + 50 := by
-  dsimp only [qfCompLen]; simp only [qfExprLen, exprQFree, tightExprLen, Bool.and_true, ↓reduceIte]
-  omega
-
-private theorem router_wrap1L {S' : Sig} {O' : Ops S'} {ι' : Type} {T' : OracleSpec ι'}
-    {I' : Iface S' T'} {a b t : Ty S'} (qOp : O'.Op → Bool) (tOpL mOpL : O'.Op → ℕ)
-    (sL : I'.smp.Samp → ℕ) (qL : I'.Tag → ℕ) (c : Comp O' I' [b, a, b] t) :
-    qfCompLen qOp tOpL mOpL sL qL (.bind (.ret (.var (.succ .zero))) c) ≤
-      qfCompLen qOp tOpL mOpL sL qL c + 20 := by
-  dsimp only [qfCompLen]; simp only [qfExprLen, exprQFree, tightExprLen, ↓reduceIte]
+  dsimp only [qfCompLen]
+  simp only [qfExprLen, exprQFree, tightExprLen, Bool.and_true, ↓reduceIte]
   omega
 
 omit [Zero Pt] [SampleableType Pt] in
-private theorem router_prgSmpL :
-    ∀ s, liftCompLen (coinOnlyBaseIface ℓ Pt) (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ))
-        (dynOpQTbl (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) C encT))
-        (fun _ => none) (dynOpLen fsOpLenS) 200
-        (rQLCoin (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        ((prgZeroMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤
-      rSLP (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) s := by
-  intro s; rcases s with (e | ⟨⟩) | s
-  · exact nomatch e
-  · exact qf_sampleIdeal (TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) _ _ rQLCoin (fun _ => rfl)
-      (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt) (.base b) .unit)
-      (fun b => by cases b <;> (change 4 + 200 + 0 ≤ 220; decide))
-  · rcases s with _ | _ | b <;>
-      first | (change 4 + 200 + 0 ≤ 220; decide) | (cases b <;> (change 4 + 200 + 0 ≤ 220; decide))
-
-omit [Zero Pt] [SampleableType Pt] in
-private theorem router_multiSmpL :
-    let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-    let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
+private theorem router_multiSmp_bounds :
     ∀ s,
-      liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot (dynOpQTbl (fsTbl ℓ Pt pe C encT))
-          (fun _ => none) (dynOpLen fsOpLenS) 200
-          (rQL100 (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-          ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤ rSLM s ∧
-      compQWeight slotOtccaLenSharp ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) = 0 ∧
-      compSmallCtrlNodes ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) + 1 ≤ rSSCM s ∧
-      compLoopCtrlNodes ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) = rSLCM s ∧
-      compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤ 2 * rSSCM s := by
-  intro pe Eslot s; rcases s with u | s
+      let sm := (multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s
+      FsSampCap peF slotI Eslot rQL100 ((rCM).sL s) ((rCM).sW s) sm ∧
+      astCompM (qWeightSpec slotI slotOtccaLenSharp) sm = 0 ∧
+      1 + 1 + astCompM (smallCtrlSpec _ _ slotI) sm ≤ 1 + (rCM).sSC s ∧
+      astCompM (loopCtrlSpec _ _ slotI) sm = rSLM s ∧
+      astCompM (varCountSpec _ _ slotI) sm ≤ 2 * (rCM).sSC s := fun s => by
+  dsimp only
+  rw [← compQWeight_eq_ast, ← compSmallCtrlNodes_eq_ast, ← compLoopCtrlNodes_eq_ast, ← compVarCount_eq_ast]
+  rcases s with u | (_ | _ | (_ | _))
   · cases u
-    refine ⟨qf_sampleIdeal pe _ Eslot rQL100 (fun _ => rfl)
-        (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit)
-        (fun b => by cases b <;> (change 4 + 200 + 0 ≤ 220; decide)),
-      rfl, by dsimp only [multiMacroBundleExt, multiMacroBundle]; erw [compSmallCtrlNodes_liftStaticC]
-              dsimp only [sampleIdealComp, sampleU64Comp, compSmallCtrlNodes, rSSCM]; omega,
-      rfl, ?_⟩
-    change compVarCount (liftStaticC (sampleIdealComp ℓ Pt C encT
-      (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit))) ≤ 2 * 10
-    rw [compVarCount_liftStaticC]
-    dsimp only [sampleIdealComp, sampleU64Comp, saltOfSlotAdExpr, lHeaderExpr, pkLitExpr,
-      signalEncodeSerOnlyExpr, idKeyLitExpr, exprWkTop1, opPure, opSym, opPtEncPk]
-    simp only [compVarCount, exprVarCount, exprVarCount_renameM]; omega
-  · have hBase : ∀ {Γ} (s0 : (slotOtccaTargetIface ℓ Pt).smp.Samp),
-        let c : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) Γ _ :=
-          Comp.sample (I := slotOtccaTargetIface ℓ Pt) s0 .unit
-        liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot (dynOpQTbl (fsTbl ℓ Pt pe C encT))
-            (fun _ => none) (dynOpLen fsOpLenS) 200 rQL100 (liftStaticC c) ≤ 220 ∧
-        compQWeight slotOtccaLenSharp (liftStaticC c) = 0 ∧
-        compSmallCtrlNodes (liftStaticC c) + 1 ≤ 2 ∧
-        compLoopCtrlNodes (liftStaticC c) = 0 ∧ compVarCount (liftStaticC c) ≤ 4 := fun _ =>
-      ⟨by dsimp only [liftStaticC, liftStaticE, liftCompLen, Option.isSome]
-          simp only [Bool.false_eq_true, ↓reduceDIte, liftExprLen, qFree, tightExprLen, ↓reduceIte]
-          omega,
-       rfl, by dsimp only [liftStaticC, compSmallCtrlNodes]; omega, rfl,
-       by dsimp only [liftStaticC, liftStaticE, compVarCount, exprVarCount]; omega⟩
-    rcases s with _ | _ | b <;> first | exact hBase _ | (cases b <;> exact hBase _)
+    refine ⟨sampleIdeal_bounds (C := C) (encT := encT) peF slotI Eslot rQL100 (fun _ => rfl)
+        (fun b => ⟨.base b, rfl, rfl, rfl⟩),
+      rfl, ?_, rfl, ?_⟩
+    · dsimp only [multiMacroBundleExt, multiMacroBundle, rCostM]
+      erw [compSmallCtrlNodes_liftStaticC]
+      dsimp only [sampleIdealComp, sampleU64Comp, compSmallCtrlNodes]
+      omega
+    · dsimp only [multiMacroBundleExt, multiMacroBundle, rCostM]
+      erw [compVarCount_liftStaticC]
+      dsimp only [sampleIdealComp, sampleU64Comp, saltOfSlotAdExpr, lHeaderExpr, pkLitExpr,
+        signalEncodeSerOnlyExpr, idKeyLitExpr, exprWkTop1, opPure, opSym, opPtEncPk]
+      simp only [compVarCount, exprVarCount]
+      erw [exprVarCount_renameM]
+      dsimp only [exprVarCount]
+      omega
+  all_goals
+    exact ⟨(baseSampExt_bounds (C := C) (encT := encT) peF slotI Eslot rQL100 _ rfl).1,
+      rfl, Nat.le_of_ble_eq_true rfl, rfl, Nat.le_of_ble_eq_true rfl⟩
 
 omit [Zero Pt] [SampleableType Pt] in
-private theorem router_multiQryL :
-    let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-    let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
+private theorem router_multiQry_bounds :
     ∀ g,
-      liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot (dynOpQTbl (fsTbl ℓ Pt pe C encT))
-          (fun _ => none) (dynOpLen fsOpLenS) 200
-          (rQL100 (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-          ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) ≤ 110 ∧
-      compQWeight slotOtccaLenSharp ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) =
-        rQWSlot ℓ Pt C encT g ∧
-      compSmallCtrlNodes ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) + 1 = 2 ∧
-      compLoopCtrlNodes ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) = 0 ∧
-      compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g) = 1 := fun g => by
-  cases g <;> exact ⟨by
-      dsimp only [multiMacroBundleExt, multiMacroBundle, liftStaticC, liftStaticE,
-        liftCompLen, rQL100, liftExprLen, qFree, tightExprLen]; simp only [↓reduceIte]; omega,
-    rfl, by dsimp only [multiMacroBundleExt, multiMacroBundle, liftStaticC, compSmallCtrlNodes],
-    rfl, by dsimp only [multiMacroBundleExt, multiMacroBundle, liftStaticC, liftStaticE,
-      compVarCount, exprVarCount]⟩
+      let qm := (multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g
+      liftCompLen slotI Eslot (dynOpQTbl fsT) (fun _ => none) (dynOpLen fsOpLenS) 200 rQL100 qm ≤ 110 ∧
+      compOpW (dynOpW (fsOpWS ℓ)) qm = 0 ∧
+      CompOps fsSmallHmacOpExt qm ∧
+      astCompM (qWeightSpec slotI slotOtccaLenSharp) qm = (rCM).qQ g ∧
+      1 + 1 + astCompM (smallCtrlSpec _ _ slotI) qm ≤ 1 + 2 ∧
+      astCompM (loopCtrlSpec _ _ slotI) qm = 0 ∧
+      astCompM (varCountSpec _ _ slotI) qm ≤ 4 := fun g => by
+  dsimp only
+  rw [← compQWeight_eq_ast, ← compSmallCtrlNodes_eq_ast, ← compLoopCtrlNodes_eq_ast, ← compVarCount_eq_ast]
+  cases g
+  all_goals exact ⟨Nat.le_of_ble_eq_true rfl, rfl, trivial, rfl, Nat.le_of_ble_eq_true rfl, rfl,
+    Nat.le_of_ble_eq_true rfl⟩
 
-omit [Zero Pt] [SampleableType Pt] in
-private theorem router_sqVar_le {O' : Ops _} {Γ t}
-    (c : Comp O' (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Γ t) :
-    compSQWeight (fun s => compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s))
-      (fun g' => compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g')) c ≤
-    2 * compSQWeight rSSCM (fun _ => 2) c := by
-  induction c with
-  | ret _ => exact Nat.zero_le _
-  | sample s _ =>
-    have := (router_multiSmpL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) s).2.2.2.2
-    simp only [compSQWeight]; omega
-  | query g' _ =>
-    have := (router_multiQryL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) g').2.2.2.2
-    simp only [compSQWeight]; omega
-  | _ => dsimp only [compSQWeight]; omega
+private theorem router_real_bounds (hℓ : ℓ < 10 ^ 6) {Γ t} {L0 W0 : ℕ} (src : Comp rHO rIpU Γ t)
+    (hL0 : qfCompLen hybOpQ hybOpT hybOpM (rCP).sL (fun _ => 0) src ≤ L0)
+    (hW0 : compOpW hybOpWS src + compSQWeight (rCP).sW (fun _ => 0) src ≤ W0) :
+    RouterCap L0 W0 (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
+      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) src)) :=
+  liftFsPureComp_bounds (I₁ := coinI) (I₂ := hdrI)
+    (E₁ := coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ)) (E₂ := midE) (stbl₂ := f8PT)
+    (qL₁ := rQLCoin) (qL₂ := f8QL) rfl rfl (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam) {}
+    (fun s e => liftBaseSampStep_le coinI (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ)) rQLCoin rfl s e)
+    (fun g _ => nomatch g) (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT)
+    hybOpQ hybOpT hybOpM hybOpWS (rCP).sL (rCP).sW (fun _ => 0) (fun _ => 0)
+    (fun o => (fsOpMacrosExt_bounds (C := C) (encT := encT) peF hℓ).1 o |>.1)
+    (fun s => by
+      rcases s with (e | ⟨⟩) | (_ | _ | (_ | _))
+      · exact nomatch e
+      · exact sampleIdeal_bounds peF coinI _ rQLCoin (fun _ => rfl) (fun b => ⟨.base b, rfl, rfl, rfl⟩)
+      all_goals exact (baseSampExt_bounds peF coinI _ rQLCoin _ rfl).1)
+    (fun g => nomatch g) src hL0 hW0
 
-omit [Zero Pt] [SampleableType Pt] in
-private theorem compQWeight_rQWSlot_div {Γ t}
-    (c : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Γ t) :
-    12000 * compQWeight (I := rImulU) (fun _ => 1) c ≤
-      compQWeight (I := rImulU) (rQWSlot ℓ Pt C encT) c := by
-  induction c with
-  | query g _ => cases g <;> (dsimp only [compQWeight, rQWSlot, slotOtccaLenSharp]; omega)
-  | _ => dsimp only [compQWeight]; omega
+private theorem router_wrap_real_bounds (hℓ : ℓ < 10 ^ 6) {qTy rTy : rHT} {L0 W0 : ℕ}
+    (body : Comp rHO rIpU [.prod qTy stTy, qTy, stTy] (.prod rTy stTy))
+    (hL0 : qfCompLen hybOpQ hybOpT hybOpM (rCP).sL (fun _ => 0) body ≤ L0)
+    (hW0 : compOpW hybOpWS body + compSQWeight (rCP).sW (fun _ => 0) body ≤ W0) :
+    RouterCap (L0 + 50) W0 (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
+      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT)
+        (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))) :=
+  router_real_bounds (Dh := Dh) (encPt := encPt) (lam := lam) hℓ _
+    ((router_wrapL _ _ _ _ _ body).trans (Nat.add_le_add_right hL0 50))
+    (by simpa only [compOpW, exprOpW, compSQWeight, Nat.zero_add] using hW0)
 
-private theorem router_realLiftL (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) {Γ t} {L0 : ℕ}
-    (src : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Γ t)
-    (hL0 : qfCompLen hybOpQ hybOpT hybOpM rSLP (fun _ => 0) src ≤ L0) :
-    rF8L chalLen (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
-      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) src)) ≤ L0 := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  dsimp only [f8LiftL]; rw [liftCompLen_liftFsCoinCompExt]
-  exact (le_of_eq (congrArg (fun f =>
-      liftCompLen (coinOnlyBaseIface ℓ Pt) (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ))
-        (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 f _)
-    (funext fun g => by
-      rcases g with _ | (s | g₀)
-      · rfl
-      · exact nomatch s.2
-      · exact nomatch g₀))).trans
-    ((liftCompLen_compilePureComp_le_qf (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT)
-      (coinEmb (sessPrimSpec ℓ Pt + FsG Pt ℓ))
-      (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 rQLCoin
-      hybOpQ hybOpT hybOpM rSLP (fun _ => 0)
-      (fun o hq => (hybOpMacroExt_qf pe o).1 hq) (fun o hq => (hybOpMacroExt_qf pe o).2.1 hq)
-      (fun o => (hybOpMacroExt_qf pe o).2.2.1) router_prgSmpL (fun g => nomatch g) src).trans hL0)
-
-private theorem router_slotLiftL (stage : Bool) (qSim : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) {qTy rTy : rHT} {L0 QL0 SC0 LC0 V0 : ℕ}
-    (src : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) [qTy, stTy] (.prod rTy stTy))
-    (hL0 : qfCompLen hybOpQ hybOpT hybOpM rSLM (fun _ => 110) src ≤ L0)
-    (hQ0 : compQWeight (I := rImulU) (rQWSlot ℓ Pt C encT) src ≤ QL0)
-    (hSC0 : compSmallCtrlNodes src + compSQWeight rSSCM (fun _ => 2) src ≤ SC0)
-    (hLC0 : compLoopCtrlNodes src + compSQWeight rSLCM (fun _ => 0) src ≤ LC0)
-    (hV0 : compVarCount src + compOpW hybOpVarS src +
-      compSQWeight (fun s => compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s))
-        (fun g => compVarCount ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g)) src ≤ V0) :
-    rF8L chalLen (liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)) ≤
-      L0 + QL0 + 9 * V0 + 105 * SC0 + 915 * LC0 + 300 := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  let Eslot := slotPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
-  let cMid := liftFsSlotCompExt ℓ Pt C Dh encPt encT lam
-    (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)
-  have hSmp := router_multiSmpL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hQry := router_multiQryL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hSubL := liftCompLen_substQueryComp_sharp
-    (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-    Eslot (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (dynOpQTbl (f8Tbl (W := FsG Pt ℓ)))
-    (fun _ => none) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt)) (fun _ => rfl)
-    (dynOpLen f8OpL) (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam))) 200
-    (fun | .inl g₁ => dynOpQL (f8Tbl (W := FsG Pt ℓ)) (f8OpQL (W := FsG Pt ℓ)) g₁
-         | .inr (.inl s) => nomatch s.2 | .inr (.inr _) => 100)
-    (dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (f8Tbl (W := FsG Pt ℓ)) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen))
-    (fun _ => rfl) (fun s {_} e => liftBaseSampExt ℓ Pt C Dh encPt encT lam s e)
-    (fun s _ e => by
-      rcases s with _ | _ | b
-      · dsimp only [liftBaseSampExt, liftCompLen, ptStbl, Option.isSome]
-        simp only [Bool.false_eq_true, ↓reduceDIte]; omega
-      · dsimp only [liftBaseSampExt, liftCompLen, ptStbl, Option.isSome]
-        simp only [Bool.false_eq_true, ↓reduceDIte]; omega
-      · cases b <;> (
-          dsimp only [liftBaseSampExt, liftCompLen, ptStbl, Option.isSome]
-          simp only [Bool.false_eq_true, ↓reduceDIte]; omega))
-    (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim) slotOtccaLenSharp
-    (slotOtccaImplExt_liftLen_sharp stage qSim chalLen) 15 le_rfl (smallEnv_swapFst2 qTy)
-    (by rw [liftExprLen_of_qFree _ _ _
-          (Expr.snd (Expr.var (Γ := [mapTy hybBaseTy qTy, slotSessStTy ℓ Pt]) (.succ .zero))) rfl]
-        dsimp only [tightExprLen]; omega) cMid
-  have hMidL : liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-      (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (fun _ => none) (dynOpLen f8OpL) 200
-      (fun | .inl g₁ => dynOpQL (f8Tbl (W := FsG Pt ℓ)) (f8OpQL (W := FsG Pt ℓ)) g₁
-           | .inr (.inl s) => nomatch s.2 | .inr (.inr _) => 100) cMid ≤ L0 := by
-    dsimp only [cMid]
-    have hL1 := liftCompLen_liftFsSlotCompExt (ℓ := ℓ) (Pt := Pt) (W := FsG Pt ℓ)
-      (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) Eslot 200 (fun _ => 100)
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)
-    refine (le_of_eq ((congrArg (fun f => liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-        (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (fun _ => none) (dynOpLen f8OpL) 200 f _)
-      (funext fun g => by rcases g with _ | s | _ <;> first | rfl | exact nomatch s.2)).trans hL1)).trans ?_
-    exact (le_of_eq (congrArg (fun f => liftCompLen (slotOtccaTargetIface ℓ Pt) Eslot
-        (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 f _)
-      (funext fun g => by rcases g with _ | s | _ <;> first | rfl | exact nomatch s.2))).trans
-      ((liftCompLen_compilePureComp_le_qf (multiMacroBundleExt (Pt := Pt) ℓ C encT) Eslot
-        (dynOpQTbl (fsTbl ℓ Pt pe C encT)) (fun _ => none) (dynOpLen fsOpLenS) 200 rQL100
-        hybOpQ hybOpT hybOpM rSLM (fun _ => 110)
-        (fun o hq => (hybOpMacroExt_qf pe o).1 hq) (fun o hq => (hybOpMacroExt_qf pe o).2.1 hq)
-        (fun o => (hybOpMacroExt_qf pe o).2.2.1)
-        (fun s => (hSmp s).1) (fun g => (hQry g).1) src).trans hL0)
-  have hMidQ : compQWeight slotOtccaLenSharp cMid ≤ QL0 := by
-    dsimp only [cMid]; rw [compQWeight_liftFsSlotCompExt, compQWeight_compilePureComp]
-    rw [congrArg (fun f => compSQWeight f _ src) (funext fun s => (hSmp s).2.1),
-        congrArg (fun f => compSQWeight _ f src) (funext fun g => (hQry g).2.1)]
-    exact (compSQWeight_eq_qWeight (I := rImulU) (fun _ => rfl) src).trans_le hQ0
-  have hMidSC : compSmallCtrlNodes cMid ≤ SC0 := by
-    dsimp only [cMid]; rw [compSmallCtrlNodes_liftFsSlotCompExt, compSmallCtrlNodes_compilePureComp]
-    exact (Nat.add_le_add_left (compSQWeight_mono (fun s => (hSmp s).2.2.1)
-      (fun g => le_of_eq (hQry g).2.2.1) src) _).trans hSC0
-  have hMidLC : compLoopCtrlNodes cMid ≤ LC0 := by
-    dsimp only [cMid]; rw [compLoopCtrlNodes_liftFsSlotCompExt, compLoopCtrlNodes_compilePureComp]
-    rw [congrArg (fun f => compSQWeight f _ src) (funext fun s => (hSmp s).2.2.2.1),
-        congrArg (fun f => compSQWeight _ f src) (funext fun g => (hQry g).2.2.2.1)]
-    exact hLC0
-  have hMidV : compVarCount cMid ≤ V0 := by
-    dsimp only [cMid]; rw [compVarCount_liftFsSlotCompExt, compVarCount_compilePureComp]
-    exact (Nat.add_le_add_right (Nat.add_le_add_left
-      (TightAdviceCore.compOpW_mono (fun o => (hybOpMacroExt_qf pe o).2.2.2.2.1) src) _) _).trans hV0
-  have hSubLBound := hSubL.trans (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-    hMidL hMidQ) (Nat.mul_le_mul_left 9 hMidV)) (Nat.mul_le_mul_left 105 hMidSC))
-    (Nat.mul_le_mul_left 915 hMidLC))
-  dsimp only [cMid] at hSubLBound; dsimp only [f8LiftL, liftSlotHybStepExt, liftCompLen]
-  simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
-  refine (Nat.add_le_add_right (Nat.add_le_add_right hSubLBound _) _).trans ?_; omega
-
-private theorem router_wrap_slotLiftL (stage : Bool) (qSim : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) {qTy rTy : rHT} {L0 W0 Q0 SC0 LC0 SQ0 V0 : ℕ}
-    (body : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      [.prod qTy stTy, qTy, stTy] (.prod rTy stTy))
-    (hB : HybCap rAe rG rSLM rSWM rSSCM (fun _ => 110) (fun _ => 0) (rQWSlot ℓ Pt C encT)
-      (fun _ => 2) L0 W0 Q0 SC0 LC0 V0 body)
-    (hSQ : compSQWeight rSLCM (fun _ => 0) body ≤ SQ0) :
-    rF8L chalLen (liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT)
-        (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))) ≤
-      (L0 + 50) + Q0 + 9 * ((V0 + 2) + 2 * SC0) + 105 * (SC0 + 2) + 915 * (LC0 + SQ0) + 300 := by
-  obtain ⟨hl, _, hq, hsc, hlc, hv⟩ := hB
-  refine router_slotLiftL stage qSim chalLen _
+private theorem router_wrap_slot_bounds (hℓ : ℓ < 10 ^ 6) (stage : Bool) (qSim : ℕ)
+    {qTy rTy : rHT} {L0 W0 Q0 QL0 SC0 LC0 SQ0 V0 : ℕ}
+    (body : Comp rHO rImU [.prod qTy stTy, qTy, stTy] (.prod rTy stTy))
+    (hB : HybCap rAe rG rCM L0 W0 QL0 SC0 LC0 V0 body)
+    (hQ1Cap : QL0 < 12000 * (Q0 + 1)) (hSQ : compSQWeight rSLM (fun _ => 0) body ≤ SQ0) :
+    RouterCap ((L0 + 50) + QL0 + 9 * ((V0 + 2) + 2 * SC0) + 105 * (SC0 + 2) + 915 * (LC0 + SQ0) + 300)
+      (W0 + 105000 * Q0)
+      (liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
+        (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT)
+          (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))) := by
+  obtain ⟨hl, hw, hq, hsc, hlc, hv⟩ := hB
+  let src := Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body
+  let M := multiMacroBundleExt (Pt := Pt) ℓ C encT
+  let cMid := liftFsSlotCompExt ℓ Pt C Dh encPt encT lam (compilePureComp M src)
+  let qMidF8 := constTagQL slotI Eslot (dynOpQTbl f8T) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) 100
+  let sImpl := slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim
+  let mS : ∀ (s : (slotI).smp.Samp) {Δ}, Expr F8O Δ .unit → Comp F8O hdrI Δ _ :=
+    fun s {_} e => liftBaseSampExt ℓ Pt C Dh encPt encT lam s e
+  have hHyb := (fsOpMacrosExt_bounds (C := C) (encT := encT) peF hℓ).1
+  have hSmp := router_multiSmp_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+  have hQry := router_multiQry_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
+  have hSlot := slotOtccaImplExt_bounds (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hℓ stage qSim
+  have hLeaf : ∀ {Γ t} (e : Expr (FsExtOps ℓ Pt C encT) Γ t) (k : ℕ),
+      liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) (lFsE e) + k +
+        (if qFree (dynOpQTbl f8T) (lFsE e) = true then 0 else 12) ≤
+      liftExprLen (dynOpQTbl fsT) (dynOpLen fsOpLenS) (dynOpQL fsT fsOpQLS) e + k +
+        (if qFree (dynOpQTbl fsT) e = true then 0 else 12) := fun e _ => by
+    rw [qFree_liftFsExprExt, liftExprLen_liftFsExprExt]
+  obtain ⟨hMidL, hMidW, hMidH⟩ := liftFsPureComp_bounds (I₁ := slotI) (I₂ := slotI) (E₁ := Eslot) (E₂ := Eslot)
+    (stbl₂ := fun _ => none) (qL₁ := rQL100) (qL₂ := qMidF8) rfl rfl
+    (liftFsSlotCompExt ℓ Pt C Dh encPt encT lam) {}
+    (fun _ e => ⟨hLeaf e 200, (exprOpW_liftFsExprExt e).le, exprOps_liftFsExprExt e⟩)
+    (fun _ e => ⟨hLeaf e 100, (exprOpW_liftFsExprExt e).le, exprOps_liftFsExprExt e⟩)
+    M hybOpQ hybOpT hybOpM hybOpWS (rCM).sL (rCM).sW (fun _ => 110) (fun _ => 0)
+    (fun o => (hHyb o).1) (fun s => (hSmp s).1) (fun g => ⟨(hQry g).1, (hQry g).2.1.le, (hQry g).2.2.1⟩) src
     ((router_wrapL _ _ _ _ _ body).trans (Nat.add_le_add_right hl 50))
-    ((Nat.zero_add _).le.trans hq) ?_ ?_ ?_
-  · dsimp only [compSmallCtrlNodes, compSQWeight]; omega
-  · dsimp only [compLoopCtrlNodes, compSQWeight]; omega
-  · have h1 : compVarCount (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body) +
-        compOpW hybOpVarS (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body) ≤
-        V0 + 2 := by dsimp only [compVarCount, exprVarCount, compOpW, exprOpW]; omega
-    have h2 := router_sqVar_le (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-      (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body)
-    have h3 : compSQWeight rSSCM (fun _ => 2)
-        (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body) ≤ SC0 := by
-      dsimp only [compSQWeight]; omega
+    (by
+      change (0 + compOpW hybOpWS body) + (0 + compSQWeight (rCM).sW (rCM).qW body) ≤ W0
+      omega)
+  let liftSp := fun (sp : AstCostSpec (atomicSig ℓ Pt) F8O slotI) =>
+    mapStructSpec slotI sp (fun o => sp.cOp (fsToF8ExtOp o)) sp.cSample sp.cQuery
+  have hMidAst := fun (sp : AstCostSpec (atomicSig ℓ Pt) F8O slotI)
+      {fOp : (rHO).Op → ℕ} {fS : (rImU).smp.Samp → ℕ} {fQ : (rImU).Tag → ℕ}
+      (hOp : ∀ o, sp.cLetE + astExprM (liftSp sp) (M.opMacro o) ≤ fOp o)
+      (hS : ∀ s, sp.cBind + sp.cRet + astCompM (liftSp sp) (M.sampMacro s) ≤ fS s)
+      (hQ : ∀ g, sp.cBind + sp.cRet + astCompM (liftSp sp) (M.queryMacro g) ≤ fQ g) =>
+    (astCompM_liftFsSlotCompExt sp _).trans_le (astCompM_compilePureComp_le M _ hOp hS hQ src)
+  have hMidQ : compQWeight slotOtccaLenSharp cMid ≤ QL0 := by
+    have hLe := hMidAst (qWeightSpec slotI slotOtccaLenSharp) (fOp := fun _ => 0) (fS := fun _ => 0) (fQ := (rCM).qQ)
+      (fun o => (Nat.zero_add _).le.trans (astExprM_qWeightSpec_zero (I := slotI) slotOtccaLenSharp _))
+      (fun s => (Nat.zero_add _).le.trans (hSmp s).2.1.le) (fun g => (Nat.zero_add _).le.trans (hQry g).2.2.2.1.le)
+    change astCompM (qWeightSpec slotI slotOtccaLenSharp) cMid ≤
+      astCompM (qWeightSpec (O := rHO) rImU (rCM).qQ) src at hLe
+    rw [← compQWeight_eq_ast, ← compQWeight_eq_ast] at hLe
+    exact hLe.trans (by simpa only [src, compQWeight, Nat.zero_add] using hq)
+  have hMidSC : compSmallCtrlNodes cMid ≤ SC0 + 2 := by
+    have hLe := hMidAst (smallCtrlSpec _ F8O slotI) (fOp := fun _ => 0) (fS := fun s => 1 + (rCM).sSC s)
+      (fQ := fun _ => 1 + 2) (fun o => (Nat.zero_add _).le.trans (astExprM_smallCtrlSpec_zero (I := slotI) _))
+      (fun s => (hSmp s).2.2.1) (fun g => (hQry g).2.2.2.2.1)
+    change astCompM (smallCtrlSpec _ F8O slotI) cMid ≤
+      astCompM (addSpec (smallCtrlSpec _ rHO rImU) (sqWeightSpec (O := rHO) rImU (rCM).sSC (rCM).qSC)) src at hLe
+    rw [← astCompM_addSpec, ← compSmallCtrlNodes_eq_ast, ← compSmallCtrlNodes_eq_ast, ← compSQWeight_eq_ast] at hLe
+    dsimp only [cMid, src, compSmallCtrlNodes, compSQWeight] at hLe ⊢
     omega
+  have hMidLC : compLoopCtrlNodes cMid ≤ LC0 + SQ0 := by
+    have hLe := hMidAst (loopCtrlSpec _ F8O slotI) (fOp := fun _ => 0) (fS := fun s => 0 + rSLM s)
+      (fQ := fun _ => 0 + 0) (fun o => (Nat.zero_add _).le.trans (astExprM_loopCtrlSpec_zero (I := slotI) _))
+      (fun s => (Nat.zero_add _).le.trans ((hSmp s).2.2.2.1.trans (Nat.zero_add _).symm).le)
+      (fun g => (Nat.zero_add _).le.trans (hQry g).2.2.2.2.2.1.le)
+    change astCompM (loopCtrlSpec _ F8O slotI) cMid ≤
+      astCompM (addSpec (loopCtrlSpec _ rHO rImU) (sqWeightSpec (O := rHO) rImU rSLM (fun _ => 0))) src at hLe
+    rw [← astCompM_addSpec, ← compLoopCtrlNodes_eq_ast, ← compLoopCtrlNodes_eq_ast, ← compSQWeight_eq_ast] at hLe
+    dsimp only [cMid, src, compLoopCtrlNodes, compSQWeight] at hLe ⊢
+    omega
+  have hMidV : compVarCount cMid ≤ (V0 + 2) + 2 * SC0 := by
+    have hLe := hMidAst (varCountSpec _ F8O slotI) (fOp := fun o => 0 + hybOpVarS o + 0)
+      (fS := fun s => 0 + 0 + 2 * (rCM).sSC s) (fQ := fun _ => 0 + 0 + 2 * 2)
+      (fun o => Nat.add_le_add_right (Nat.add_le_add_left ((exprVarCount_eq_ast slotI _).symm ▸ (hHyb o).2) 0) 0)
+      (fun s => Nat.add_le_add_left (hSmp s).2.2.2.2 (0 + 0))
+      (fun g => Nat.add_le_add_left (hQry g).2.2.2.2.2.2 (0 + 0))
+    change astCompM (varCountSpec _ F8O slotI) cMid ≤ astCompM (addSpec (addSpec (varCountSpec _ rHO rImU)
+      (opWSpec (O := rHO) rImU hybOpVarS))
+      (sqWeightSpec (O := rHO) rImU (fun s => 2 * (rCM).sSC s) (fun _ => 2 * 2))) src at hLe
+    rw [← astCompM_addSpec, ← astCompM_addSpec, ← compVarCount_eq_ast, ← compVarCount_eq_ast,
+      ← compOpW_eq_ast (O := rHO) (I := rImU) hybOpVarS, ← compSQWeight_eq_ast] at hLe
+    have := compSQWeight_scale_mono (s₁ := fun s => 2 * (rCM).sSC s) (s₂ := (rCM).sSC)
+      (q₁ := fun _ => 2 * 2) (q₂ := (rCM).qSC) 2 (fun _ => le_rfl) (fun _ => le_rfl) body
+    dsimp only [cMid, src, compVarCount, exprVarCount, compOpW, exprOpW, compSQWeight] at hLe ⊢
+    omega
+  change RouterCap _ _ (.bind (substQueryComp (I₁ := slotI) (I₂ := hdrI) mS sImpl
+      (envSwapFst2 (S := atomicSig ℓ Pt) (O := F8O) (a := mapTy hybBaseTy qTy) (b := hybSessStTy ℓ Pt)
+        (r := .tbl (saltSlotStAtomTy ℓ Pt))) (.snd (.var (.succ .zero))) cMid)
+      (.ret (.pair (.fst (.fst (.var .zero))) (.pair (.snd (.fst (.var .zero))) (.snd (.var .zero))))))
+  refine ⟨?_, ?_,
+    ⟨compOps_substQueryComp (I₁ := slotI) (I₂ := fsaeadHeaderIface ℓ Pt) (mapSamp := mS)
+      (fun s _ e he => (liftBaseSampExt_bounds s e).2.2 he) (fun g => (hSlot g).2.2)
+      (.snd (.var (.succ .zero))) (fun _ v => (smallEnv_swapFst2 qTy).2 v) trivial cMid hMidH,
+      ⟨trivial, ⟨trivial, trivial⟩⟩⟩⟩
+  · have hSubL := liftCompLen_substQueryComp_sharp
+        (I₁ := slotI) (I₂ := hdrI) Eslot midE (dynOpQTbl f8T) (fun _ => none) f8PT (fun _ => rfl)
+        (dynOpLen F8L) (dynOpW F8W) 200 qMidF8 f8QL (fun _ => rfl) mS
+        (fun s _ e => (liftBaseSampExt_bounds s e).1.le) sImpl slotOtccaLenSharp (fun g => (hSlot g).1)
+        15 le_rfl (smallEnv_swapFst2 qTy).1 (rExpr := .snd (.var (.succ .zero))) (Nat.le_of_ble_eq_true rfl) cMid
+    have hSubL' : f8LiftL (substQueryComp (I₁ := slotI) (I₂ := hdrI) mS sImpl
+          (envSwapFst2 (S := atomicSig ℓ Pt) (O := F8O) (a := mapTy hybBaseTy qTy) (b := hybSessStTy ℓ Pt)
+            (r := .tbl (saltSlotStAtomTy ℓ Pt))) (.snd (.var (.succ .zero))) cMid) ≤
+        (L0 + 50) + QL0 + 9 * ((V0 + 2) + 2 * SC0) + 105 * (SC0 + 2) + 915 * (LC0 + SQ0) :=
+      hSubL.trans (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hMidL hMidQ)
+        (Nat.mul_le_mul_left 9 hMidV)) (Nat.mul_le_mul_left 105 hMidSC)) (Nat.mul_le_mul_left 915 hMidLC))
+    dsimp only [f8LiftL, liftCompLen] at hSubL' ⊢
+    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+    exact (Nat.add_le_add_right (Nat.add_le_add_right hSubL' _) 6).trans (by omega)
+  · have hDiv := compQWeight_lin_mono (q₁ := fun _ => 1) (q₂ := slotOtccaLenSharp) 12000 1
+      (fun g => by
+        cases g
+        all_goals decide) cMid
+    have hScl := compQWeight_lin_mono (q₁ := fun g => compOpW (dynOpW F8W) (sImpl g))
+      (q₂ := fun _ => 1) 1 105000 (fun g => by simpa only [Nat.one_mul, Nat.mul_one] using (hSlot g).2.1) cMid
+    have hQLe : compQWeight (fun g => compOpW (dynOpW F8W) (sImpl g)) cMid ≤ 105000 * Q0 :=
+      (Nat.one_mul _).symm.le.trans (hScl.trans (Nat.mul_le_mul_left 105000 (by omega)))
+    have hSubW := compOpW_substQueryComp_le (I₁ := slotI) (I₂ := hdrI) (dynOpQTbl f8T) (dynOpLen F8L)
+      (dynOpW F8W) mS (fun s _ e => (liftBaseSampExt_bounds s e).2.1.le)
+      sImpl 0 (smallEnv_swapFst2 qTy).1 (rExpr := .snd (.var (.succ .zero))) le_rfl cMid
+    dsimp only [f8OpWExt, compOpW, exprOpW]
+    rw [Nat.add_zero]
+    exact hSubW.trans ((Nat.add_le_add (Nat.add_le_add hMidW hQLe) (Nat.mul_zero _).le).trans (Nat.add_zero _).le)
 
-private theorem router_initL (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    rF8L chalLen (initRealSessCompExt ℓ Pt C Dh encPt encT lam) ≤ 700 ∧
-    rF8L chalLen (initSlotSessCompExt ℓ Pt C Dh encPt encT lam) ≤ 700 :=
-  ⟨by dsimp only [f8LiftL, initRealSessCompExt, initHybSessStExprExt, initHSE, compilePureExpr,
-        liftFsExprExt, liftCompLen, ptStbl, Option.isSome]
-      simp only [Bool.false_eq_true, ↓reduceDIte, liftExprLen, qFree, tightExprLen,
-        Bool.and_true, ↓reduceIte]; omega,
-   by dsimp only [f8LiftL, initSlotSessCompExt, initHybSessStExprExt, emptySaltSlotAtomExpr,
-        liftStaticE, initHSE, compilePureExpr, liftFsExprExt, liftCompLen, ptStbl, Option.isSome]
-      simp only [Bool.false_eq_true, ↓reduceDIte, liftExprLen, qFree, tightExprLen,
-        Bool.and_true, ↓reduceIte]; omega⟩
+private theorem router_init_bounds :
+    RouterCap 700 0 (initRealSessCompExt ℓ Pt C Dh encPt encT lam) ∧
+    RouterCap 700 0 (initSlotSessCompExt ℓ Pt C Dh encPt encT lam) := by
+  constructor
+  all_goals
+    refine ⟨by
+        dsimp only [f8LiftL, initRealSessCompExt, initSlotSessCompExt, initHybSessStExprExt,
+          emptySaltSlotAtomExpr, liftStaticE, initHSE, compilePureExpr, liftFsExprExt, liftCompLen,
+          ptStbl, Option.isSome]
+        simp only [Bool.false_eq_true, ↓reduceDIte, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+        omega,
+      le_rfl, by
+        dsimp only [f8HmacExt, initRealSessCompExt, initSlotSessCompExt, initHybSessStExprExt,
+          emptySaltSlotAtomExpr, liftStaticE, initHSE, compilePureExpr, liftFsExprExt, CompOps, ExprOps]
+        repeat' constructor⟩
 
 omit [SampleableType Pt] in
-private theorem router_pubL {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFsOps ℓ Pt C encT) Γ wireSaltCtT)
-    (hqc : exprQFree fsQOp cV = true) (hhc : ExprOps fsSmallHmacOp cV)
-    (htc : tightExprLen fsOpLenS cV ≤ 50) :
-    liftExprLen (dynOpQTbl (f8Tbl (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)))
-      (dynOpLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)))
-      (dynOpQL (f8Tbl (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (lam := lam))
-        (f8OpQL (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (lam := lam)))
-      (liftStaticE (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam)
-        (lPubOfExpr ℓ Pt C encT cV))) ≤ 1450 := by
-  rw [liftStatic_liftFs_eq, liftExprLen_liftFsExprExt,
-      liftExprLen_fsExt_eq_qf, qfExprLen_liftStaticE_fs]
-  obtain ⟨hqp, htp, _, _⟩ := rMacro_lPubOf (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) cV hqc hhc
-  unfold qfExprLen; simp only [hqp, ↓reduceIte]; omega
+private theorem router_pub_bounds {a b : Ty (atomicSig ℓ Pt)} {Γ : List (Ty (atomicSig ℓ Pt))} :
+    let e := liftStaticE (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam)
+      (lPubOfExpr ℓ Pt C encT (Γ := .prod a (.prod b wireSaltCtT) :: Γ) (.snd (.snd (.var .zero)))))
+    liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) e ≤ 1450 ∧
+    exprOpW (dynOpW F8W) e ≤ 7200 ∧ ExprOps f8HmacOp e :=
+  ⟨by
+      rw [liftStatic_liftFs_eq, liftExprLen_liftFsExprExt, liftExprLen_of_qFree _ _ _ _ rfl,
+        tightExprLen_liftStaticE]
+      dsimp only [lPubOfExpr, opPure, tightExprLen, fsOpLenS, pureOpLenTight, isCompMFTbl0Op]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      omega,
+    by
+      rw [liftStatic_liftFs_eq, exprOpW_liftFsExprExt, exprOpW_liftStaticE]
+      dsimp only [lPubOfExpr, opPure, exprOpW, fsOpWS, pureOpWTight]
+      omega,
+    by
+      rw [liftStatic_liftFs_eq]
+      exact exprOps_liftFsExprExt _ (exprOps_liftStaticE (fun _ h => h) _ (by
+        dsimp only [lPubOfExpr, opPure, ExprOps]
+        repeat' constructor))⟩
 
-private theorem router_mapL (qTag : FSAEADTag) (sTy : Ty (atomicSig ℓ Pt)) :
-    let Γm : List (Ty (atomicSig ℓ Pt)) :=
-      [.opt (fsRrT PlainT), .prod (.opt (fsRrT PlainT)) sTy, .prod fig8PubAdT lctT, sTy,
-        .opt sTy, lpubT, (fsaeadHeaderIface ℓ Pt).dom qTag, .prod .bool (.opt sTy)]
-    let e := liftStaticE (mapRrWithPubExpr ℓ Pt C Dh encPt encT lam (Γ := Γm) (.var .zero)
-      (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))
-    tightExprLen (dynOpLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam))) e ≤ 400 ∧
-    qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam))) e = true :=
-  ⟨by rw [tightExprLen_liftStaticE_f8]
-      simp only [mapRrWithPubExpr, exprWk1, tightExprLen, tightExprLen_renameM]; omega,
-   by rw [qFree_liftStaticE_f8]
-      simp only [mapRrWithPubExpr, exprWk1, qFree, qFree_renameM, Bool.and_self]⟩
+omit [SampleableType Pt] in
+private theorem router_map_bounds {Γ : List (Ty (atomicSig ℓ Pt))}
+    (v1 : Var Γ (.opt (fsRrT PlainT))) (v2 : Var Γ lpubT) :
+    let e := liftStaticE (mapRrWithPubExpr ℓ Pt C Dh encPt encT lam (.var v1) (.var v2))
+    tightExprLen (dynOpLen F8L) e ≤ 400 ∧ qFree (dynOpQTbl f8T) e = true ∧
+    exprOpW (dynOpW F8W) e = 0 ∧ ExprOps f8HmacOp e :=
+  ⟨by
+      rw [tightExprLen_liftStaticE F8L]
+      simp only [mapRrWithPubExpr, exprWk1, tightExprLen, tightExprLen_renameM]
+      omega,
+    by
+      rw [qFree_liftStaticE_f8]
+      simp only [mapRrWithPubExpr, exprWk1, qFree, qFree_renameM, Bool.and_self],
+    (exprOpW_eq_ast coinI _ _).trans (astExprM_liftStaticE _ _),
+    exprOps_liftStaticE (fun _ h => h) _ (by
+      dsimp only [mapRrWithPubExpr, exprWk1, ExprOps]
+      repeat' constructor)⟩
 
-private theorem router_dispatch_L (stage : Bool) (j : ℕ) (g : FSHdrTag)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    (rStep : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt))]
-      (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (.prod .bool (.opt (hybSessStTy ℓ Pt)))))
-    (sStep : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt))]
-      (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (.prod .bool (.opt (slotSessStTy ℓ Pt)))))
-    {renR : ∀ ⦃u⦄, Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt))] u →
-        Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt)),
-          .prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt] u}
-    {renS : ∀ ⦃u⦄, Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt))] u →
-        Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt)),
-          .prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt] u}
-    {lR lS : ℕ} (hChG : chalLen (toFsTag g) ≤ 1100)
-    (hR : rF8L chalLen rStep ≤ lR) (hS : rF8L chalLen sStep ≤ lS) :
-    let runRealBranch :
-        Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          [.prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt]
-          (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
+private theorem router_dispatch_bounds (stage : Bool) (j : ℕ) (g : FSHdrTag)
+    (rStep : F8HdrComp [(hdrI).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt))]
+      (.prod ((hdrI).cod (toFsTag g)) (.prod .bool (.opt (hybSessStTy ℓ Pt)))))
+    (sStep : F8HdrComp [(hdrI).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt))]
+      (.prod ((hdrI).cod (toFsTag g)) (.prod .bool (.opt (slotSessStTy ℓ Pt)))))
+    {renR renS} {lR lS wR wS lCap wCap : ℕ}
+    (hR : RouterCap lR wR rStep) (hS : RouterCap lS wS sStep)
+    (hLCap : lR + lS + 1731 ≤ lCap) (hWCap : wR + wS ≤ wCap) :
+    let runRealBranch : F8HdrComp [.prod .nat ((hdrI).dom (toFsTag g)), routerStTy ℓ Pt]
+        (.prod ((hdrI).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
       .bind (.ret (.tget (.fst (.var (.succ .zero))) (.fst (.var .zero))))
-        (.bind (.ret (.snd (.var (.succ .zero))))
-          (.bind (rStep.renameM renR)
-            (.ret (.pair (.fst (.var .zero))
-              (.pair (.tset (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero)))
-                (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
-    let runSlotBranch :
-        Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          [.prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt]
-          (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
+        (.bind (.ret (.snd (.var (.succ .zero)))) (.bind (rStep.renameM renR)
+          (.ret (.pair (.fst (.var .zero)) (.pair (.tset (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
+            (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero)))
+            (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
+    let runSlotBranch : F8HdrComp [.prod .nat ((hdrI).dom (toFsTag g)), routerStTy ℓ Pt]
+        (.prod ((hdrI).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
       .bind (.ret (.tget (.snd (.var (.succ .zero))) (.fst (.var .zero))))
-        (.bind (.ret (.snd (.var (.succ .zero))))
-          (.bind (sStep.renameM renS)
-            (.ret (.pair (.fst (.var .zero))
-              (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.tset (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
-                  (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero))))))))
-    rF8L chalLen
+        (.bind (.ret (.snd (.var (.succ .zero)))) (.bind (sStep.renameM renS)
+          (.ret (.pair (.fst (.var .zero)) (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
+            (.tset (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
+              (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero))))))))
+    RouterCap lCap wCap
       (.ite (.eqN (.fst (.var .zero)) (.nat j))
-        (.bind (Comp.query (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-            (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (toFsTag g) (.snd (.var .zero)))
+        (.bind (Comp.query (O := F8O) (I := hdrI) (toFsTag g) (.snd (.var .zero)))
           (.ret (.pair (.var .zero) (.var (.succ (.succ .zero))))))
         (.ite (.lt (.fst (.var .zero)) (.nat j))
           (if stage then runRealBranch else runSlotBranch)
-          (if stage then runSlotBranch else runRealBranch))) ≤ lR + lS + 1731 := by
+          (if stage then runSlotBranch else runRealBranch))) := by
   intro runRealBranch runSlotBranch
-  have hQChal : dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam))
-      (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (f8WithChalLen (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) (fsaeadHeaderIface ℓ Pt) chalLen)
-      (.inr (.inr (toFsTag g))) = chalLen (toFsTag g) := rfl
-  cases stage <;> (
-    dsimp only [f8LiftL, runRealBranch, runSlotBranch] at hR hS ⊢
-    simp only [Bool.false_eq_true, ↓reduceIte, liftCompLen, liftCompLen_renameM,
-      hQChal, liftExprLen, qFree, tightExprLen, Bool.and_true]
-    clear * - hChG hR hS; omega)
+  obtain ⟨hRL, hRW, hRH⟩ := hR
+  obtain ⟨hSL, hSW, hSH⟩ := hS
+  have hQChal : f8QL (.inr (.inr (toFsTag g))) = 1100 := rfl
+  cases stage
+  all_goals
+    refine ⟨by
+        dsimp only [f8LiftL, runRealBranch, runSlotBranch] at hRL hSL ⊢
+        simp only [Bool.false_eq_true, ↓reduceIte, liftCompLen, liftCompLen_renameM,
+          hQChal, liftExprLen, qFree, tightExprLen, Bool.and_true]
+        clear * - hRL hSL hLCap
+        omega,
+      by
+        dsimp only [f8OpWExt, runRealBranch, runSlotBranch] at hRW hSW ⊢
+        simp only [Bool.false_eq_true, ↓reduceIte, compOpW, compOpW_renameM, exprOpW]
+        clear * - hRW hSW hWCap
+        omega,
+      by
+        dsimp only [f8HmacExt, runRealBranch, runSlotBranch] at hRH hSH ⊢
+        simp only [Bool.false_eq_true, ↓reduceIte, CompOps, ExprOps, compOps_renameM, hRH, hSH, and_self]⟩
 
-private theorem runLazyPubSessExt_trChCsCr_L {sTy : Ty (atomicSig ℓ Pt)}
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    (mkInit : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [] sTy)
-    (trS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT PlainT, sTy] (.prod (.opt lctT) sTy))
-    (chS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT (.prod PlainT PlainT), sTy] (.prod (.opt lctT) sTy))
-    (csS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt fsSendStT) sTy))
-    (crS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt (.prod fsSendStT fsRecvStT)) sTy))
-    (dlS ijS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT lctT, sTy] (.prod (.opt (fsRrT PlainT)) sTy))
-    {lI lT : ℕ} (hI : rF8L chalLen mkInit ≤ lI) :
-    (rF8L chalLen trS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .tr) ≤ lI + lT + 270) ∧
-    (rF8L chalLen chS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ch) ≤ lI + lT + 340) ∧
-    (rF8L chalLen csS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cs) ≤ lI + lT + 270) ∧
-    (rF8L chalLen crS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cr) ≤ lI + lT + 340) := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> (
-    intro hT
-    dsimp only [f8LiftL, runLazyPubSessExt, ensureSessInitExt] at hI hT ⊢
-    simp only [liftCompLen, liftCompLen_renameM, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
-    clear * - hI hT; omega)
+private theorem runLazyPubSessExt_bounds {sTy : Ty (atomicSig ℓ Pt)}
+    (mkInit : F8HdrComp [] sTy)
+    (trS : F8HdrComp [.prod fig8PubAdT PlainT, sTy] (.prod (.opt lctT) sTy))
+    (chS : F8HdrComp [.prod fig8PubAdT (.prod PlainT PlainT), sTy] (.prod (.opt lctT) sTy))
+    (csS : F8HdrComp [.unit, sTy] (.prod (.opt fsSendStT) sTy))
+    (crS : F8HdrComp [.unit, sTy] (.prod (.opt (.prod fsSendStT fsRecvStT)) sTy))
+    (dlS ijS : F8HdrComp [.prod fig8PubAdT lctT, sTy] (.prod (.opt (fsRrT PlainT)) sTy))
+    {lI : ℕ} (hI : RouterCap lI 0 mkInit) :
+    let run := runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS
+    ((∀ {lT wT}, RouterCap lT wT trS → RouterCap (lI + lT + 270) wT (run .tr)) ∧
+      (∀ {lT wT}, RouterCap lT wT chS → RouterCap (lI + lT + 340) wT (run .ch)) ∧
+      (∀ {lT wT}, RouterCap lT wT csS → RouterCap (lI + lT + 270) wT (run .cs)) ∧
+      (∀ {lT wT}, RouterCap lT wT crS → RouterCap (lI + lT + 340) wT (run .cr))) ∧
+    ((∀ {lT wT}, RouterCap lT wT dlS → RouterCap (lI + lT + 2250) (wT + 7200) (run .dl)) ∧
+      (∀ {lT wT}, RouterCap lT wT ijS → RouterCap (lI + lT + 2250) (wT + 7200) (run .ij))) := by
+  obtain ⟨hIL, hIW, hIH⟩ := hI
+  obtain ⟨hPL, hPW, hPH⟩ := router_pub_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (lam := lam) (Γ := [.prod .bool (.opt sTy)])
+  obtain ⟨hML, hMQ, hMW, hMH⟩ := router_map_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (lam := lam)
+    (Γ := [.opt (fsRrT PlainT), .prod (.opt (fsRrT PlainT)) sTy, .prod fig8PubAdT lctT, sTy,
+      .opt sTy, lpubT, (fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)])
+    .zero (.succ (.succ (.succ (.succ (.succ .zero)))))
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
+  all_goals
+    rintro _ _ ⟨hTL, hTW, hTH⟩
+    refine ⟨by
+        dsimp only [f8LiftL, runLazyPubSessExt, ensureSessInitExt] at hIL hTL ⊢
+        simp only [liftCompLen, liftCompLen_renameM]
+        rw [show (fun g => f8QL (.inl g)) = dynOpQL f8T (f8OpQL (W := FsG Pt ℓ)) from rfl]
+        simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, hMQ, ↓reduceIte]
+        try split_ifs
+        all_goals
+          clear * - hIL hTL hPL hML
+          omega,
+      by
+        dsimp only [f8OpWExt, runLazyPubSessExt, ensureSessInitExt] at hIW hTW ⊢
+        simp only [compOpW, compOpW_renameM, exprOpW, hMW]
+        clear * - hIW hTW hPW
+        omega,
+      by
+        dsimp only [f8HmacExt, runLazyPubSessExt, ensureSessInitExt] at hIH hTH ⊢
+        simp only [CompOps, ExprOps, compOps_renameM, hIH, hTH, hPH, hMH, and_self]⟩
 
-private theorem runLazyPubSessExt_dlIj_L {sTy : Ty (atomicSig ℓ Pt)}
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    (mkInit : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [] sTy)
-    (trS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT PlainT, sTy] (.prod (.opt lctT) sTy))
-    (chS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT (.prod PlainT PlainT), sTy] (.prod (.opt lctT) sTy))
-    (csS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt fsSendStT) sTy))
-    (crS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt (.prod fsSendStT fsRecvStT)) sTy))
-    (dlS ijS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT lctT, sTy] (.prod (.opt (fsRrT PlainT)) sTy))
-    {lI lT : ℕ} (hI : rF8L chalLen mkInit ≤ lI) :
-    (rF8L chalLen dlS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .dl) ≤ lI + lT + 2250) ∧
-    (rF8L chalLen ijS ≤ lT →
-      rF8L chalLen (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ij) ≤ lI + lT + 2250) := by
-  have hqP : ∀ b : Bool, (if b = true then 21 else 33) ≤ 33 := fun b => by cases b <;> simp
-  refine ⟨?_, ?_⟩
-  · intro hT
-    have hP := router_pubL (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)])
-      (.snd (.snd (.var .zero))) rfl trivial (by dsimp only [tightExprLen]; omega)
-    have hM := router_mapL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) .dl sTy
-    dsimp only [f8LiftL, runLazyPubSessExt, ensureSessInitExt] at hI hT ⊢
-    simp only [liftCompLen, liftCompLen_renameM, dynTagQL_f8WithChalLen_inl]
-    have hM1 := hM.1; have hM2 := hM.2
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, hM2, ↓reduceIte]
-    have := hqP (qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (liftStaticE (liftFsExpr (Dh := Dh)
-      (encPt := encPt) (lam := lam) (lPubOfExpr ℓ Pt C encT
-        (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)])
-        (.snd (.snd (.var .zero)))))))
-    clear * - hI hT hP hM1 this; omega
-  · intro hT
-    have hP := router_pubL (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (Γ := [(fsaeadHeaderIface ℓ Pt).dom .ij, .prod .bool (.opt sTy)])
-      (.snd (.snd (.var .zero))) rfl trivial (by dsimp only [tightExprLen]; omega)
-    have hM := router_mapL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) .ij sTy
-    dsimp only [f8LiftL, runLazyPubSessExt, ensureSessInitExt] at hI hT ⊢
-    simp only [liftCompLen, liftCompLen_renameM, dynTagQL_f8WithChalLen_inl]
-    have hM1 := hM.1; have hM2 := hM.2
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, hM2, ↓reduceIte]
-    have := hqP (qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (liftStaticE (liftFsExpr (Dh := Dh)
-      (encPt := encPt) (lam := lam) (lPubOfExpr ℓ Pt C encT
-        (Γ := [(fsaeadHeaderIface ℓ Pt).dom .ij, .prod .bool (.opt sTy)])
-        (.snd (.snd (.var .zero)))))))
-    clear * - hI hT hP hM1 this; omega
-
-private theorem router_liftLen_trCh (stage la : Bool) (j qR : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (hCh : ∀ g, chalLen g ≤ 1100) :
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .tr) ≤
-      routerQLenCapSharpVal .tr ∧
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ch) ≤
-      routerQLenCapSharpVal .ch := by
-  let N := authHopCutoff maxForwardJumps qR la; let qSim := 2 * qR + 4
-  let jPosR := if stage then N else 0; let mSlotR := if stage then N else 0
-  obtain ⟨hInitR, hInitS⟩ := router_initL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen
-  obtain ⟨hIdP, hSpecP, _, hIdM, hSpecM, _⟩ :=
-    routerQueryMacroExt_common_steps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hR := rHyb_trCh_caps rAe rG (I₀ := rIprg) (sL := rSLP) (sW := rSWP) (sSC := fun _ => 1)
-    (qL := fun _ => 0) (qW := fun _ => 0) (qQ := fun _ => 0) (qSC := fun _ => 1)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => by omega) maxForwardJumps jPosR mSlotR _ hIdP _ hSpecP
-  have hS := rHyb_trCh_caps rAe rG (I₀ := rImul) (sL := rSLM) (sW := rSWM) (sSC := rSSCM)
-    (qL := fun _ => 110) (qW := fun _ => 0) (qQ := rQWSlot ℓ Pt C encT) (qSC := fun _ => 2)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => le_rfl) maxForwardJumps N N _ hIdM _ hSpecM
-  have hSQ := compSQWeight_trCh_le rAe rG (I₀ := rImul) (sW := rSLCM) (fun _ => rfl)
-    maxForwardJumps N N rIdealM rEncM (fun _ => rfl) (fun _ => rfl)
-  constructor
-  · have hRL : rF8L chalLen (realTrStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) ≤ 27000 + 50 :=
-      router_realLiftL chalLen _ ((router_wrapL _ _ _ _ _ _).trans (Nat.add_le_add_right
-        (hR [.prod (.base .ad) (.base .msg), stTy]).1.1 50))
-    have hSL : rF8L chalLen (slotTrStepExt ℓ Pt C Dh encPt encT lam stage qSim N) ≤
-        (27000 + 50) + 14400 + 9 * ((320 + 2) + 2 * 85) + 105 * (85 + 2) + 915 * (2 + 3) + 300 :=
-      router_wrap_slotLiftL stage qSim chalLen _ (hS [.prod (.base .ad) (.base .msg), stTy]).1
-        (hSQ [.prod (.base .ad) (.base .msg), stTy]).1
-    exact (router_dispatch_L stage j .tr chalLen _ _ (hCh .tr)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitR).1 hRL)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitS).1 hSL)).trans (by decide)
-  · have hRL : rF8L chalLen (realChStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) ≤ 27500 + 50 :=
-      router_realLiftL chalLen _ ((router_wrapL _ _ _ _ _ _).trans (Nat.add_le_add_right
-        (hR [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2.1 50))
-    have hSL : rF8L chalLen (slotChStepExt ℓ Pt C Dh encPt encT lam stage qSim N) ≤
-        (27500 + 50) + 14400 + 9 * ((320 + 2) + 2 * 90) + 105 * (90 + 2) + 915 * (2 + 3) + 300 :=
-      router_wrap_slotLiftL stage qSim chalLen _
-        (hS [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2
-        (hSQ [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2
-    exact (router_dispatch_L stage j .ch chalLen _ _ (hCh .ch)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitR).2.1 hRL)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitS).2.1 hSL)).trans (by decide)
-
-private theorem router_liftLen_csCr (stage la : Bool) (j qR : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (hCh : ∀ g, chalLen g ≤ 1100) :
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cs) ≤
-      routerQLenCapSharpVal .cs ∧
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cr) ≤
-      routerQLenCapSharpVal .cr := by
+private theorem routerQueryMacroExt_bounds (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qR : ℕ) (g : FSHdrTag) :
+    RouterCap (routerQLenCapSharpVal g) (routerQOpWCap g)
+      (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g) := by
+  let N := authHopCutoff maxForwardJumps qR la
   let qSim := 2 * qR + 4
-  obtain ⟨hInitR, hInitS⟩ := router_initL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen
-  constructor
-  · have hlR := (rHyb_corruptSender_caps rAe rG
-      (I₀ := rIprg (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (sL := rSLP) (sW := rSWP) (qL := fun _ => 0) (qW := fun _ => 0)
-      (fun _ => le_rfl) (fun _ => rfl) qSim la [.unit, stTy]).1
-    have hRL : rF8L chalLen (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la) ≤ 6500 + 20 :=
-      router_realLiftL chalLen _ ((router_wrap1L _ _ _ _ _ _).trans (Nat.add_le_add_right hlR 20))
-    have hSL : rF8L chalLen (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la) ≤ 6500 + 20 + 200 := by
-      dsimp only [f8LiftL, slotCsStepExt] at hRL ⊢
-      simp only [liftCompLen, liftCompLen_renameM, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
-      clear * - hRL; omega
-    exact (router_dispatch_L stage j .cs chalLen _ _ (hCh .cs)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitR).2.2.1 hRL)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitS).2.2.1 hSL)).trans (by decide)
-  · have hRL : rF8L chalLen (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam)) ≤ 100 := by
-      dsimp only [f8LiftL, realCrStep, liftStaticC, liftStaticE]
-      simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; decide
-    have hSL : rF8L chalLen (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam)) ≤ 100 := by
-      dsimp only [f8LiftL, slotCrStep, liftStaticC, liftStaticE]
-      simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; decide
-    exact (router_dispatch_L stage j .cr chalLen _ _ (hCh .cr)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitR).2.2.2 hRL)
-      ((runLazyPubSessExt_trChCsCr_L chalLen _ _ _ _ _ _ _ hInitS).2.2.2 hSL)).trans (by decide)
-
-private theorem router_liftLen_dlIj (stage la : Bool) (j qR : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (hCh : ∀ g, chalLen g ≤ 1100) :
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .dl) ≤
-      routerQLenCapSharpVal .dl ∧
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ij) ≤
-      routerQLenCapSharpVal .ij := by
-  let N := authHopCutoff maxForwardJumps qR la; let qSim := 2 * qR + 4
-  let jPosR := if stage then N else 0; let mSlotR := if stage then N else 0
-  obtain ⟨hInitR, hInitS⟩ := router_initL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen
-  obtain ⟨_, _, hDecP, _, _, hDecM⟩ :=
+  let jPosR := if stage then N else 0
+  obtain ⟨hInitR, hInitS⟩ := router_init_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (lam := lam)
+  obtain ⟨hIdP, hSpecP, hDecP, hIdM, hSpecM, hDecM⟩ :=
     routerQueryMacroExt_common_steps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hR := rHyb_dlIj_caps rAe rG (I₀ := rIprg) (sL := rSLP) (sW := rSWP) (sSC := fun _ => 1)
-    (qL := fun _ => 0) (qW := fun _ => 0) (qQ := fun _ => 0) (qSC := fun _ => 1)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => by omega) maxForwardJumps qSim jPosR mSlotR la _ hDecP
-  have hS := rHyb_dlIj_caps rAe rG (I₀ := rImul) (sL := rSLM) (sW := rSWM) (sSC := rSSCM)
-    (qL := fun _ => 110) (qW := fun _ => 0) (qQ := rQWSlot ℓ Pt C encT) (qSC := fun _ => 2)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => le_rfl) maxForwardJumps qSim N N la _ hDecM
-  have hSQ := compSQWeight_dlIj_zero rAe rG (I₀ := rImul) (sW := rSLCM) (fun _ => rfl)
-    maxForwardJumps qSim N N la rDecM (fun _ => rfl)
-  constructor
-  · have hRL : rF8L chalLen (realDlStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) ≤
-        34300 + 50 :=
-      router_realLiftL chalLen _ ((router_wrapL _ _ _ _ _ _).trans (Nat.add_le_add_right
-        (hR [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1.1 50))
-    have hSL : rF8L chalLen (slotDlStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) ≤
-        (34300 + 50) + 24000 + 9 * ((660 + 2) + 2 * 105) + 105 * (105 + 2) + 915 * (4 + 0) + 300 :=
-      router_wrap_slotLiftL stage qSim chalLen _
-        (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1
-        (le_of_eq (hSQ [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1)
-    exact (router_dispatch_L stage j .dl chalLen _ _ (hCh .dl)
-      ((runLazyPubSessExt_dlIj_L chalLen _ _ _ _ _ _ _ hInitR).1 hRL)
-      ((runLazyPubSessExt_dlIj_L chalLen _ _ _ _ _ _ _ hInitS).1 hSL)).trans (by decide)
-  · have hRL : rF8L chalLen (realIjStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) ≤
-        32800 + 50 :=
-      router_realLiftL chalLen _ ((router_wrapL _ _ _ _ _ _).trans (Nat.add_le_add_right
-        (hR [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2.1 50))
-    have hSL : rF8L chalLen (slotIjStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) ≤
-        (32800 + 50) + 24000 + 9 * ((650 + 2) + 2 * 105) + 105 * (105 + 2) + 915 * (4 + 0) + 300 :=
-      router_wrap_slotLiftL stage qSim chalLen _
-        (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2
-        (le_of_eq (hSQ [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2)
-    exact (router_dispatch_L stage j .ij chalLen _ _ (hCh .ij)
-      ((runLazyPubSessExt_dlIj_L chalLen _ _ _ _ _ _ _ hInitR).2 hRL)
-      ((runLazyPubSessExt_dlIj_L chalLen _ _ _ _ _ _ _ hInitS).2 hSL)).trans (by decide)
-
-private theorem routerQueryMacroExt_liftLen_sharp_val (stage la : Bool) (j qR : ℕ)
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) (hCh : ∀ g, chalLen g ≤ 1100) (g : FSHdrTag) :
-    rF8L chalLen (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g) ≤
-      routerQLenCapSharpVal g := by
+  have hUP : UnifSampOK rCP := ⟨fun _ => le_rfl, fun _ => rfl, fun _ => Nat.le_of_ble_eq_true rfl⟩
+  have hUM : UnifSampOK rCM := ⟨fun _ => le_rfl, fun _ => rfl, fun _ => le_rfl⟩
+  have hTrR := rHyb_trCh_caps rAe rG hUP maxForwardJumps jPosR jPosR _ hIdP _ hSpecP
+  have hTrS := rHyb_trCh_caps rAe rG hUM maxForwardJumps N N _ hIdM _ hSpecM
+  have hDlR := rHyb_dlIj_caps rAe rG hUP maxForwardJumps qSim jPosR jPosR la _ hDecP
+  have hDlS := rHyb_dlIj_caps rAe rG hUM maxForwardJumps qSim N N la _ hDecM
+  let mkRun := fun {sTy mkInit trS chS csS crS dlS ijS} (hI : RouterCap 700 0 mkInit) =>
+    runLazyPubSessExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+      (sTy := sTy) mkInit trS chS csS crS dlS ijS hI
   cases g with
-  | tr => exact (router_liftLen_trCh stage la j qR chalLen hCh).1
-  | ch => exact (router_liftLen_trCh stage la j qR chalLen hCh).2
-  | cs => exact (router_liftLen_csCr stage la j qR chalLen hCh).1
-  | cr => exact (router_liftLen_csCr stage la j qR chalLen hCh).2
-  | dl => exact (router_liftLen_dlIj stage la j qR chalLen hCh).1
-  | ij => exact (router_liftLen_dlIj stage la j qR chalLen hCh).2
-
-private theorem router_realWO (hℓ : ℓ < 10 ^ 6) {Γ t} {W0 : ℕ}
-    (src : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) Γ t)
-    (hW : compOpW hybOpWS src + compSQWeight rSWP (fun _ => 0) src ≤ W0) :
-    rF8W (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
-      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) src)) ≤ W0 ∧
-    rF8H (liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
-      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) src)) := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  have hId := opW_ops_sampleIdeal (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) hℓ
-    (I := coinOnlyBaseIface ℓ Pt)
-    (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt) (.base b) .unit)
-    (fun b => by cases b <;> rfl) (fun b => by cases b <;> rfl)
-  have hSmp : ∀ s, compOpW (dynOpW (fsOpWS ℓ))
-        ((prgZeroMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤ rSWP s ∧
-      CompOps fsSmallHmacOpExt ((prgZeroMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) := by
-    intro s; rcases s with (e | ⟨⟩) | s
-    · exact nomatch e
-    · exact ⟨(le_of_eq (compOpW_liftStaticC (dynOpW (fsOpWS ℓ)) _)).trans hId.1,
-        compOps_liftStaticC (fun _ h => h) _ hId.2⟩
-    · rcases s with _ | _ | b <;>
-        first | exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩
-              | (cases b <;> exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩)
-  exact ⟨(le_of_eq (compOpW_liftFsCoinCompExt _)).trans ((compOpW_compilePureComp_le
-      (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT) (dynOpW (fsOpWS ℓ)) hybOpWS rSWP (fun _ => 0)
-      (fun o => (hybOpMacroExt_qf pe o).2.2.2.1) (fun s => (hSmp s).1) (fun g => nomatch g) src).trans hW),
-    compOps_liftFsCoinCompExt _ (compOps_compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT)
-      fsSmallHmacOpExt (fun o => (hybOpMacroExt_qf pe o).2.2.2.2.2) (fun s => (hSmp s).2)
-      (fun g => nomatch g) src)⟩
-
-private theorem router_slotWO (hℓ : ℓ < 10 ^ 6) (stage : Bool) (qSim : ℕ)
-    {qTy rTy : rHT} {W0 Q0 : ℕ}
-    (src : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) [qTy, stTy] (.prod rTy stTy))
-    (hW0 : compOpW hybOpWS src + compSQWeight rSWM (fun _ => 0) src ≤ W0)
-    (hQ0 : compQWeight (I := rImulU) (rQWSlot ℓ Pt C encT) src ≤ 12000 * Q0 + 11999) :
-    rF8W (liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)) ≤ W0 + 105000 * Q0 ∧
-    rF8H (liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)) := by
-  let pe := TEmbed.primL (sessPrimSpec ℓ Pt) (FsG Pt ℓ)
-  let cMid := liftFsSlotCompExt ℓ Pt C Dh encPt encT lam
-    (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT) src)
-  have hId := opW_ops_sampleIdeal (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) hℓ
-    (I := slotOtccaTargetIface ℓ Pt)
-    (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (.base b) .unit)
-    (fun b => by cases b <;> rfl) (fun b => by cases b <;> rfl)
-  have hSmp : ∀ s, compOpW (dynOpW (fsOpWS ℓ))
-        ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) ≤ rSWM s ∧
-      CompOps fsSmallHmacOpExt ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s) := by
-    intro s; rcases s with ⟨⟩ | s
-    · exact ⟨(le_of_eq (compOpW_liftStaticC (dynOpW (fsOpWS ℓ)) _)).trans hId.1,
-        compOps_liftStaticC (fun _ h => h) _ hId.2⟩
-    · rcases s with _ | _ | b <;>
-        first | exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩
-              | (cases b <;> exact ⟨Nat.zero_le _, compOps_liftStaticC (fun _ h => h) _ trivial⟩)
-  have hSlot := slotOtccaImplExt_opW_ops (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) hℓ stage qSim
-  have hQ1 : compQWeight (I := rImulU) (fun _ => 1) src ≤ Q0 := by
-    have := compQWeight_rQWSlot_div src; omega
-  have hSubW := compOpW_substQueryComp_le
-    (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-    (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL) (dynOpW f8OpW)
-    (fun s {_} e => liftBaseSampExt ℓ Pt C Dh encPt encT lam s e)
-    (fun s _ _ => by rcases s with _ | _ | b <;> first | exact le_rfl | (cases b <;> exact le_rfl))
-    (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim) 0 (smallEnv_swapFst2 qTy)
-    (rExpr := Expr.snd (Expr.var (Γ := [mapTy hybBaseTy qTy, slotSessStTy ℓ Pt]) (.succ .zero)))
-    le_rfl cMid
-  have hMidW : compOpW (dynOpW f8OpW) cMid ≤ W0 := (le_of_eq (compOpW_liftFsSlotCompExt _)).trans
-    ((compOpW_compilePureComp_le (multiMacroBundleExt (Pt := Pt) ℓ C encT)
-      (dynOpW (fsOpWS ℓ)) hybOpWS rSWM (fun _ => 0)
-      (fun o => (hybOpMacroExt_qf pe o).2.2.2.1) (fun s => (hSmp s).1)
-      (fun g => by cases g <;> rfl) src).trans hW0)
-  have hMidQ : compQWeight (fun g => compOpW (dynOpW f8OpW)
-      (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g)) cMid ≤ 105000 * Q0 := by
-    have hle : ∀ {Γ' t'} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (slotOtccaTargetIface ℓ Pt) Γ' t'),
-        compQWeight (fun g => compOpW (dynOpW f8OpW)
-          (slotOtccaImplExt ℓ Pt C Dh encPt encT lam stage qSim g)) c ≤
-        105000 * compQWeight (fun _ => 1) c := by
-      intro _ _ c; induction c with
-      | ret _ | sample _ _ => exact Nat.zero_le _
-      | query g _ => have := (hSlot g).1; dsimp only [compQWeight]; omega
-      | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
-        dsimp only [compQWeight]; rw [Nat.mul_add]; exact Nat.add_le_add i1 i2
-      | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-      | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
-    have hq : compQWeight (fun _ => 1) cMid = compQWeight (I := rImulU) (fun _ => 1) src := by
-      dsimp only [cMid]; rw [compQWeight_liftFsSlotCompExt, compQWeight_compilePureComp]
-      have hS : (fun s => compQWeight (fun _ => 1)
-          ((multiMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro s)) = fun _ => (0 : ℕ) :=
-        funext fun s => by
-          rcases s with ⟨⟩ | s <;>
-            first | rfl | (rcases s with _ | _ | b <;> first | rfl | (cases b <;> rfl))
-      have hQ : (fun g => compQWeight (fun _ => 1)
-          ((multiMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro g)) = fun _ => (1 : ℕ) :=
-        funext fun g => by cases g <;> rfl
-      rw [hS, hQ]; exact compSQWeight_eq_qWeight (fun _ => rfl) src
-    exact (hle cMid).trans (by rw [hq]; exact Nat.mul_le_mul_left 105000 hQ1)
-  refine ⟨?_, ?_⟩
-  · dsimp only [f8OpWExt, liftSlotHybStepExt, compOpW, exprOpW]
-    simp only [Nat.add_zero, Nat.mul_zero] at hSubW ⊢
-    exact hSubW.trans (Nat.add_le_add hMidW hMidQ)
-  · refine ⟨compOps_substQueryComp (I₁ := slotOtccaTargetIface ℓ Pt)
-      (I₂ := fsaeadHeaderIface ℓ Pt)
-      (mapSamp := fun s _ e => liftBaseSampExt ℓ Pt C Dh encPt encT lam s e)
-      (fun s _ _ he => by rcases s with _ | _ | b <;> first | exact he | (cases b <;> exact he))
-      (fun g => (hSlot g).2)
-      (Expr.snd (Expr.var (Γ := [mapTy hybBaseTy qTy, slotSessStTy ℓ Pt]) (.succ .zero)))
-      (fun _ v => by
-        cases v with
-        | zero => trivial
-        | succ w => cases w with | zero => trivial | succ w' => exact nomatch w')
-      (by dsimp only [ExprOps]) cMid (compOps_liftFsSlotCompExt _ (compOps_compilePureComp
-        (multiMacroBundleExt (Pt := Pt) ℓ C encT) fsSmallHmacOpExt
-        (fun o => (hybOpMacroExt_qf pe o).2.2.2.2.2) (fun s => (hSmp s).2)
-        (fun g => by cases g <;> exact compOps_liftStaticC (fun _ h => h) _ trivial) src)),
-      by dsimp only [CompOps, ExprOps]; repeat' constructor⟩
-
-private theorem router_initWO :
-    rF8W (initRealSessCompExt ℓ Pt C Dh encPt encT lam) = 0 ∧
-    rF8H (initRealSessCompExt ℓ Pt C Dh encPt encT lam) ∧
-    rF8W (initSlotSessCompExt ℓ Pt C Dh encPt encT lam) = 0 ∧
-    rF8H (initSlotSessCompExt ℓ Pt C Dh encPt encT lam) :=
-  ⟨rfl, by dsimp only [f8HmacExt, initRealSessCompExt, initHybSessStExprExt, initHSE,
-      compilePureExpr, liftFsExprExt, CompOps, ExprOps]; repeat' constructor,
-   rfl, by dsimp only [f8HmacExt, initSlotSessCompExt, initHybSessStExprExt, emptySaltSlotAtomExpr,
-      liftStaticE, initHSE, compilePureExpr, liftFsExprExt, CompOps, ExprOps]; repeat' constructor⟩
-
-omit [SampleableType Pt] in
-private theorem router_pubWO {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFsOps ℓ Pt C encT) Γ wireSaltCtT)
-    (hqc : exprQFree fsQOp cV = true) (hhc : ExprOps fsSmallHmacOp cV)
-    (hwc : exprOpW (fsOpWS ℓ) cV = 0) :
-    exprOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)))
-      (liftStaticE (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam)
-        (lPubOfExpr ℓ Pt C encT cV))) ≤ 7200 ∧
-    ExprOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam))
-      (liftStaticE (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam)
-        (lPubOfExpr ℓ Pt C encT cV))) := by
-  obtain ⟨_, _, hwP, hhP⟩ := rMacro_lPubOf (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) cV hqc hhc
-  exact ⟨by rw [liftStatic_liftFs_eq, exprOpW_liftFsExprExt, exprOpW_liftStaticE]
-            exact hwP.trans (by omega),
-    by rw [liftStatic_liftFs_eq]
-       exact exprOps_liftFsExprExt _ (exprOps_liftStaticE (fun _ h => h) _ hhP)⟩
-
-private theorem router_mapWO (qTag : FSAEADTag) (sTy : Ty (atomicSig ℓ Pt)) :
-    let Γm : List (Ty (atomicSig ℓ Pt)) :=
-      [.opt (fsRrT PlainT), .prod (.opt (fsRrT PlainT)) sTy, .prod fig8PubAdT lctT, sTy,
-        .opt sTy, lpubT, (fsaeadHeaderIface ℓ Pt).dom qTag, .prod .bool (.opt sTy)]
-    let e := liftStaticE (mapRrWithPubExpr ℓ Pt C Dh encPt encT lam (Γ := Γm) (.var .zero)
-      (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))
-    exprOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam))) e = 0 ∧
-    ExprOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam)) e :=
-  ⟨by rw [exprOpW_liftStaticE]; rfl,
-   exprOps_liftStaticE (fun _ h => h) _
-     (by dsimp only [mapRrWithPubExpr, exprWk1, ExprOps]; repeat' constructor)⟩
-
-private theorem router_dispatch_WO (stage : Bool) (j : ℕ) (g : FSHdrTag)
-    (rStep : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt))]
-      (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (.prod .bool (.opt (hybSessStTy ℓ Pt)))))
-    (sStep : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt))]
-      (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (.prod .bool (.opt (slotSessStTy ℓ Pt)))))
-    {renR : ∀ ⦃u⦄, Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt))] u →
-        Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (hybSessStTy ℓ Pt)),
-          .prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt] u}
-    {renS : ∀ ⦃u⦄, Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt))] u →
-        Var [(withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g), .prod .bool (.opt (slotSessStTy ℓ Pt)),
-          .prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt] u}
-    {wR wS cap : ℕ}
-    (hR : rF8W rStep ≤ wR ∧ rF8H rStep) (hS : rF8W sStep ≤ wS ∧ rF8H sStep)
-    (hCap : wR + wS ≤ cap) :
-    let runRealBranch :
-        Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          [.prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt]
-          (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
-      .bind (.ret (.tget (.fst (.var (.succ .zero))) (.fst (.var .zero))))
-        (.bind (.ret (.snd (.var (.succ .zero))))
-          (.bind (rStep.renameM renR)
-            (.ret (.pair (.fst (.var .zero))
-              (.pair (.tset (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero)))
-                (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
-    let runSlotBranch :
-        Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          [.prod .nat ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).dom (toFsTag g)), routerStTy ℓ Pt]
-          (.prod ((withAtomicSmp (fsaeadHeaderIface ℓ Pt)).cod (toFsTag g)) (routerStTy ℓ Pt)) :=
-      .bind (.ret (.tget (.snd (.var (.succ .zero))) (.fst (.var .zero))))
-        (.bind (.ret (.snd (.var (.succ .zero))))
-          (.bind (sStep.renameM renS)
-            (.ret (.pair (.fst (.var .zero))
-              (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-                (.tset (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
-                  (.fst (.var (.succ (.succ (.succ .zero))))) (.snd (.var .zero))))))))
-    let c := Comp.ite (.eqN (.fst (.var .zero)) (.nat j))
-      (.bind (Comp.query (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (toFsTag g) (.snd (.var .zero)))
-        (.ret (.pair (.var .zero) (.var (.succ (.succ .zero))))))
-      (.ite (.lt (.fst (.var .zero)) (.nat j))
-        (if stage then runRealBranch else runSlotBranch)
-        (if stage then runSlotBranch else runRealBranch))
-    rF8W c ≤ cap ∧ rF8H c := by
-  intro runRealBranch runSlotBranch c
-  have hRW := hR.1; have hRH := hR.2; have hSW := hS.1; have hSH := hS.2
-  refine ⟨by cases stage <;> (
-      dsimp only [c, f8OpWExt, runRealBranch, runSlotBranch] at hRW hSW ⊢
-      simp only [Bool.false_eq_true, ↓reduceIte, compOpW, compOpW_renameM, exprOpW]
-      clear * - hRW hSW hCap; omega),
-    by cases stage <;> (
-      dsimp only [c, f8HmacExt, runRealBranch, runSlotBranch] at hRH hSH ⊢
-      simp only [Bool.false_eq_true, ↓reduceIte, CompOps, ExprOps, compOps_renameM,
-        hRH, hSH, and_self])⟩
-
-private theorem runLazyPubSessExt_trChCsCr_WO {sTy : Ty (atomicSig ℓ Pt)}
-    (mkInit : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [] sTy)
-    (trS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT PlainT, sTy] (.prod (.opt lctT) sTy))
-    (chS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT (.prod PlainT PlainT), sTy] (.prod (.opt lctT) sTy))
-    (csS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt fsSendStT) sTy))
-    (crS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt (.prod fsSendStT fsRecvStT)) sTy))
-    (dlS ijS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT lctT, sTy] (.prod (.opt (fsRrT PlainT)) sTy))
-    {wT : ℕ} (hIW : rF8W mkInit = 0) (hIH : rF8H mkInit) :
-    (rF8W trS ≤ wT → rF8H trS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .tr) ≤ wT ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .tr)) ∧
-    (rF8W chS ≤ wT → rF8H chS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ch) ≤ wT ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ch)) ∧
-    (rF8W csS ≤ wT → rF8H csS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cs) ≤ wT ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cs)) ∧
-    (rF8W crS ≤ wT → rF8H crS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cr) ≤ wT ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .cr)) := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> (
-    intro hTW hTH
-    refine ⟨by dsimp only [f8OpWExt, runLazyPubSessExt, ensureSessInitExt] at hIW hTW ⊢
-               simp only [compOpW, compOpW_renameM, exprOpW]; clear * - hIW hTW; omega,
-            by dsimp only [f8HmacExt, runLazyPubSessExt, ensureSessInitExt] at hIH hTH ⊢
-               simp only [CompOps, ExprOps, compOps_renameM, hIH, hTH, and_self]⟩)
-
-private theorem runLazyPubSessExt_dlIj_WO {sTy : Ty (atomicSig ℓ Pt)}
-    (mkInit : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [] sTy)
-    (trS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT PlainT, sTy] (.prod (.opt lctT) sTy))
-    (chS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT (.prod PlainT PlainT), sTy] (.prod (.opt lctT) sTy))
-    (csS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt fsSendStT) sTy))
-    (crS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.unit, sTy] (.prod (.opt (.prod fsSendStT fsRecvStT)) sTy))
-    (dlS ijS : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [.prod fig8PubAdT lctT, sTy] (.prod (.opt (fsRrT PlainT)) sTy))
-    {wT : ℕ} (hIW : rF8W mkInit = 0) (hIH : rF8H mkInit) :
-    (rF8W dlS ≤ wT → rF8H dlS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .dl) ≤ wT + 7200 ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .dl)) ∧
-    (rF8W ijS ≤ wT → rF8H ijS →
-      rF8W (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ij) ≤ wT + 7200 ∧
-      rF8H (runLazyPubSessExt ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS .ij)) := by
-  refine ⟨?_, ?_⟩
-  · intro hTW hTH
-    have hP := router_pubWO (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)])
-      (.snd (.snd (.var .zero))) rfl trivial rfl
-    have hM := router_mapWO (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) .dl sTy
-    refine ⟨by dsimp only [f8OpWExt, runLazyPubSessExt, ensureSessInitExt] at hIW hTW ⊢
-               simp only [compOpW, compOpW_renameM, exprOpW, hM.1]
-               have := hP.1; clear * - hIW hTW this; omega,
-            by dsimp only [f8HmacExt, runLazyPubSessExt, ensureSessInitExt] at hIH hTH ⊢
-               simp only [CompOps, ExprOps, compOps_renameM, hIH, hTH, hP.2, hM.2, and_self]⟩
-  · intro hTW hTH
-    have hP := router_pubWO (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (Γ := [(fsaeadHeaderIface ℓ Pt).dom .ij, .prod .bool (.opt sTy)])
-      (.snd (.snd (.var .zero))) rfl trivial rfl
-    have hM := router_mapWO (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam) .ij sTy
-    refine ⟨by dsimp only [f8OpWExt, runLazyPubSessExt, ensureSessInitExt] at hIW hTW ⊢
-               simp only [compOpW, compOpW_renameM, exprOpW, hM.1]
-               have := hP.1; clear * - hIW hTW this; omega,
-            by dsimp only [f8HmacExt, runLazyPubSessExt, ensureSessInitExt] at hIH hTH ⊢
-               simp only [CompOps, ExprOps, compOps_renameM, hIH, hTH, hP.2, hM.2, and_self]⟩
-
-private theorem router_wrap_realWO (hℓ : ℓ < 10 ^ 6) {qTy rTy : rHT} {W0 : ℕ}
-    (body : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rIprgU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      [.prod qTy stTy, qTy, stTy] (.prod rTy stTy))
-    (hW0 : compOpW hybOpWS body + compSQWeight rSWP (fun _ => 0) body ≤ W0) :
-    let c := liftFsCoinCompExt ℓ Pt C Dh encPt encT lam
-      (compilePureComp (prgZeroMacroBundleExt (Pt := Pt) ℓ C encT)
-        (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))
-    rF8W c ≤ W0 ∧ rF8H c :=
-  router_realWO (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hℓ _
-    (by dsimp only [compOpW, exprOpW, compSQWeight]; omega)
-
-private theorem router_wrap_slotWO (hℓ : ℓ < 10 ^ 6) (stage : Bool) (qSim : ℕ)
-    {qTy rTy : rHT} {W0 Q0 : ℕ}
-    (body : Comp (rHOps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (rImulU (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      [.prod qTy stTy, qTy, stTy] (.prod rTy stTy))
-    (hW0 : compOpW hybOpWS body + compSQWeight rSWM (fun _ => 0) body ≤ W0)
-    (hQ0 : compQWeight (I := rImulU) (rQWSlot ℓ Pt C encT) body < 12000 * (Q0 + 1)) :
-    let c := liftSlotHybStepExt ℓ Pt C Dh encPt encT lam stage qSim
-      (compilePureComp (multiMacroBundleExt (Pt := Pt) ℓ C encT)
-        (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))
-    rF8W c ≤ W0 + 105000 * Q0 ∧ rF8H c :=
-  router_slotWO (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hℓ stage qSim _
-    (by dsimp only [compOpW, exprOpW, compSQWeight]; omega)
-    (by have := compQWeight_rQWSlot_div body; dsimp only [compQWeight]; omega)
-
-private theorem router_opW_trCh (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qR : ℕ) :
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .tr) ≤ routerQOpWCap .tr ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .tr)) ∧
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ch) ≤ routerQOpWCap .ch ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ch)) := by
-  let N := authHopCutoff maxForwardJumps qR la; let qSim := 2 * qR + 4
-  let jPosR := if stage then N else 0; let mSlotR := if stage then N else 0
-  obtain ⟨hInitRW, hInitR, hInitSW, hInitS⟩ := router_initWO (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  obtain ⟨hIdP, hSpecP, _, hIdM, hSpecM, _⟩ :=
-    routerQueryMacroExt_common_steps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hR := rHyb_trCh_caps rAe rG (I₀ := rIprg) (sL := rSLP) (sW := rSWP) (sSC := fun _ => 1)
-    (qL := fun _ => 0) (qW := fun _ => 0) (qQ := fun _ => 0) (qSC := fun _ => 1)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => by omega) maxForwardJumps jPosR mSlotR _ hIdP _ hSpecP
-  have hS := rHyb_trCh_caps rAe rG (I₀ := rImul) (sL := rSLM) (sW := rSWM) (sSC := rSSCM)
-    (qL := fun _ => 110) (qW := fun _ => 0) (qQ := rQWSlot ℓ Pt C encT) (qSC := fun _ => 2)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => le_rfl) maxForwardJumps N N _ hIdM _ hSpecM
-  constructor
-  · have ⟨hRW, hRH⟩ : rF8W (realTrStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) ≤ 155000 ∧
-        rF8H (realTrStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) := by
-      dsimp only [realTrStepExt]
-      exact router_wrap_realWO hℓ _ (hR [.prod (.base .ad) (.base .msg), stTy]).1.2.1
-    have ⟨hSW, hSH⟩ :
-        rF8W (slotTrStepExt ℓ Pt C Dh encPt encT lam stage qSim N) ≤ 155000 + 105000 * 1 ∧
-        rF8H (slotTrStepExt ℓ Pt C Dh encPt encT lam stage qSim N) := by
-      dsimp only [slotTrStepExt]
-      exact router_wrap_slotWO hℓ stage qSim _ (hS [.prod (.base .ad) (.base .msg), stTy]).1.2.1
-        (Nat.lt_of_le_of_lt (hS [.prod (.base .ad) (.base .msg), stTy]).1.2.2.1 (by decide))
-    exact router_dispatch_WO stage j .tr _ _
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitRW hInitR).1 hRW hRH)
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitSW hInitS).1 hSW hSH) (by decide)
-  · have ⟨hRW, hRH⟩ : rF8W (realChStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) ≤ 150000 ∧
-        rF8H (realChStepExt ℓ Pt C Dh encPt encT lam jPosR mSlotR) := by
-      dsimp only [realChStepExt]
-      exact router_wrap_realWO hℓ _
-        (hR [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2.2.1
-    have ⟨hSW, hSH⟩ :
-        rF8W (slotChStepExt ℓ Pt C Dh encPt encT lam stage qSim N) ≤ 150000 + 105000 * 1 ∧
-        rF8H (slotChStepExt ℓ Pt C Dh encPt encT lam stage qSim N) := by
-      dsimp only [slotChStepExt]
-      exact router_wrap_slotWO hℓ stage qSim _
-        (hS [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2.2.1
-        (Nat.lt_of_le_of_lt
-          (hS [.prod (.base .ad) (.prod (.base .msg) (.base .msg)), stTy]).2.2.2.1 (by decide))
-    exact router_dispatch_WO stage j .ch _ _
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitRW hInitR).2.1 hRW hRH)
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitSW hInitS).2.1 hSW hSH) (by decide)
-
-private theorem router_opW_csCr (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qR : ℕ) :
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cs) ≤ routerQOpWCap .cs ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cs)) ∧
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cr) ≤ routerQOpWCap .cr ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .cr)) := by
-  let qSim := 2 * qR + 4
-  obtain ⟨hInitRW, hInitR, hInitSW, hInitS⟩ := router_initWO (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  constructor
-  · have hwR := (rHyb_corruptSender_caps rAe rG
-      (I₀ := rIprg (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-      (sL := rSLP) (sW := rSWP) (qL := fun _ => 0) (qW := fun _ => 0)
-      (fun _ => le_rfl) (fun _ => rfl) qSim la [.unit, stTy]).2
-    have ⟨hRW, hRH⟩ : rF8W (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la) ≤ 20000 ∧
-        rF8H (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la) := by
+  | tr | ch =>
+    first
+    | exact router_dispatch_bounds stage j .tr _ _
+        ((mkRun hInitR).1.1 (router_wrap_real_bounds hℓ _ (hTrR _).1.1 (hTrR _).1.2.1))
+        ((mkRun hInitS).1.1 (router_wrap_slot_bounds hℓ stage qSim _ (hTrS _).1 (Q0 := 1) (SQ0 := 3) (by decide)
+          (Nat.le_of_ble_eq_true rfl))) (by decide) (by decide)
+    | exact router_dispatch_bounds stage j .ch _ _
+        ((mkRun hInitR).1.2.1 (router_wrap_real_bounds hℓ _ (hTrR _).2.1 (hTrR _).2.2.1))
+        ((mkRun hInitS).1.2.1 (router_wrap_slot_bounds hℓ stage qSim _ (hTrS _).2 (Q0 := 1) (SQ0 := 3) (by decide)
+          (Nat.le_of_ble_eq_true rfl))) (by decide) (by decide)
+  | cs =>
+    have hCS := rHyb_corruptSender_caps rAe rG (I₀ := rIprg) hUP qSim la [.unit, stTy]
+    obtain ⟨hRL, hRW, hRH⟩ : RouterCap 6520 20000 (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la) := by
       dsimp only [realCsStepExt]
-      exact router_realWO (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hℓ _
-        (by dsimp only [compOpW, exprOpW, compSQWeight]; simp only [Nat.zero_add]; exact hwR)
-    have hSW : rF8W (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la) ≤ 20000 := by
-      dsimp only [f8OpWExt, slotCsStepExt] at hRW ⊢
-      simp only [compOpW, compOpW_renameM, exprOpW]; clear * - hRW; omega
-    have hSH : rF8H (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la) := by
-      dsimp only [f8HmacExt, slotCsStepExt] at hRH ⊢
-      simp only [CompOps, ExprOps, compOps_renameM, hRH, and_self]
-    exact router_dispatch_WO stage j .cs _ _
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitRW hInitR).2.2.1 hRW hRH)
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitSW hInitS).2.2.1 hSW hSH) (by decide)
-  · have hRW : rF8W (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam)) ≤ 0 := by
-      dsimp only [f8OpWExt, realCrStep, liftStaticC, liftStaticE, compOpW, exprOpW]; decide
-    have hRH : rF8H (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam)) := by
-      dsimp only [f8HmacExt, realCrStep, liftStaticC, liftStaticE, CompOps, ExprOps]; repeat' constructor
-    have hSW : rF8W (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam)) ≤ 0 := by
-      dsimp only [f8OpWExt, slotCrStep, liftStaticC, liftStaticE, compOpW, exprOpW]; decide
-    have hSH : rF8H (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam)) := by
-      dsimp only [f8HmacExt, slotCrStep, liftStaticC, liftStaticE, CompOps, ExprOps]; repeat' constructor
-    exact router_dispatch_WO stage j .cr _ _
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitRW hInitR).2.2.2 hRW hRH)
-      ((runLazyPubSessExt_trChCsCr_WO _ _ _ _ _ _ _ hInitSW hInitS).2.2.2 hSW hSH) (by decide)
+      generalize corruptSenderBody (I₀ := rIprg) (Γ := [.unit, stTy]) rAe rG 1 1 qSim la = csb at hCS ⊢
+      exact router_real_bounds hℓ _
+        (by
+          dsimp only [rCostP, qfCompLen, qfExprLen, exprQFree, tightExprLen] at hCS ⊢
+          simp only [↓reduceIte]
+          omega)
+        (by
+          dsimp only [rCostP, compOpW, exprOpW, compSQWeight] at hCS ⊢
+          omega)
+    exact router_dispatch_bounds stage j .cs _ _ ((mkRun hInitR).1.2.2.1 ⟨hRL, hRW, hRH⟩)
+      ((mkRun hInitS).1.2.2.1 (⟨by
+          dsimp only [f8LiftL, slotCsStepExt] at hRL ⊢
+          simp only [liftCompLen, liftCompLen_renameM, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+          omega,
+        by
+          dsimp only [f8OpWExt, slotCsStepExt] at hRW ⊢
+          simp only [compOpW, compOpW_renameM, exprOpW]
+          omega,
+        by
+          dsimp only [f8HmacExt, slotCsStepExt] at hRH ⊢
+          simp only [CompOps, ExprOps, compOps_renameM, hRH, and_self]⟩ :
+        RouterCap 6720 20000 (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la))) (by decide) (by decide)
+  | cr =>
+    have hCr : RouterCap 100 0 (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam)) ∧
+        RouterCap 100 0 (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam)) := by
+      constructor
+      all_goals
+        exact ⟨Nat.le_of_ble_eq_true rfl, le_rfl, by
+          dsimp only [f8HmacExt, realCrStep, slotCrStep, liftStaticC, liftStaticE, CompOps, ExprOps]
+          repeat' constructor⟩
+    exact router_dispatch_bounds stage j .cr _ _
+      ((mkRun hInitR).1.2.2.2 hCr.1) ((mkRun hInitS).1.2.2.2 hCr.2) (by decide) (by decide)
+  | dl | ij =>
+    first
+    | exact router_dispatch_bounds stage j .dl _ _
+        ((mkRun hInitR).2.1 (router_wrap_real_bounds hℓ _ (hDlR _).1.1 (hDlR _).1.2.1))
+        ((mkRun hInitS).2.1 (router_wrap_slot_bounds hℓ stage qSim _ (hDlS _).1 (Q0 := 2) (by decide)
+          (le_of_eq (by dsimp only [deliverBody, receiveBody, prependNewSkippedBody, genUpToC,
+            genUpToBody, genStepKcBody, decIdxBody, callC, compSQWeight, rSLCM])))) (by decide) (by decide)
+    | exact router_dispatch_bounds stage j .ij _ _
+        ((mkRun hInitR).2.2 (router_wrap_real_bounds hℓ _ (hDlR _).2.1 (hDlR _).2.2.1))
+        ((mkRun hInitS).2.2 (router_wrap_slot_bounds hℓ stage qSim _ (hDlS _).2 (Q0 := 2) (by decide)
+          (le_of_eq (by dsimp only [injectBody, receiveBody, prependNewSkippedBody, genUpToC,
+            genUpToBody, genStepKcBody, decIdxBody, callC, compSQWeight, rSLCM])))) (by decide) (by decide)
 
-private theorem router_opW_dlIj (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qR : ℕ) :
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .dl) ≤ routerQOpWCap .dl ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .dl)) ∧
-    (rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ij) ≤ routerQOpWCap .ij ∧
-      rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR .ij)) := by
-  let N := authHopCutoff maxForwardJumps qR la; let qSim := 2 * qR + 4
-  let jPosR := if stage then N else 0; let mSlotR := if stage then N else 0
-  obtain ⟨hInitRW, hInitR, hInitSW, hInitS⟩ := router_initWO (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  obtain ⟨_, _, hDecP, _, _, hDecM⟩ :=
-    routerQueryMacroExt_common_steps (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)
-  have hR := rHyb_dlIj_caps rAe rG (I₀ := rIprg) (sL := rSLP) (sW := rSWP) (sSC := fun _ => 1)
-    (qL := fun _ => 0) (qW := fun _ => 0) (qQ := fun _ => 0) (qSC := fun _ => 1)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => by omega) maxForwardJumps qSim jPosR mSlotR la _ hDecP
-  have hS := rHyb_dlIj_caps rAe rG (I₀ := rImul) (sL := rSLM) (sW := rSWM) (sSC := rSSCM)
-    (qL := fun _ => 110) (qW := fun _ => 0) (qQ := rQWSlot ℓ Pt C encT) (qSC := fun _ => 2)
-    (fun _ => le_rfl) (fun _ => rfl) (fun _ => le_rfl) maxForwardJumps qSim N N la _ hDecM
-  constructor
-  · have ⟨hRW, hRH⟩ :
-        rF8W (realDlStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) ≤ 90000 ∧
-        rF8H (realDlStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) := by
-      dsimp only [realDlStepExt]
-      exact router_wrap_realWO hℓ _ (hR [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1.2.1
-    have ⟨hSW, hSH⟩ :
-        rF8W (slotDlStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) ≤ 90000 + 105000 * 2 ∧
-        rF8H (slotDlStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) := by
-      dsimp only [slotDlStepExt]
-      exact router_wrap_slotWO hℓ stage qSim _
-        (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1.2.1
-        (Nat.lt_of_le_of_lt
-          (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).1.2.2.1 (by decide))
-    exact router_dispatch_WO stage j .dl _ _
-      ((runLazyPubSessExt_dlIj_WO _ _ _ _ _ _ _ hInitRW hInitR).1 hRW hRH)
-      ((runLazyPubSessExt_dlIj_WO _ _ _ _ _ _ _ hInitSW hInitS).1 hSW hSH) (by decide)
-  · have ⟨hRW, hRH⟩ :
-        rF8W (realIjStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) ≤ 90000 ∧
-        rF8H (realIjStepExt ℓ Pt C Dh encPt encT lam qSim jPosR mSlotR la) := by
-      dsimp only [realIjStepExt]
-      exact router_wrap_realWO hℓ _ (hR [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2.2.1
-    have ⟨hSW, hSH⟩ :
-        rF8W (slotIjStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) ≤ 90000 + 105000 * 2 ∧
-        rF8H (slotIjStepExt ℓ Pt C Dh encPt encT lam stage qSim N la) := by
-      dsimp only [slotIjStepExt]
-      exact router_wrap_slotWO hℓ stage qSim _
-        (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2.2.1
-        (Nat.lt_of_le_of_lt
-          (hS [.prod (.base .ad) (.prod .nat (.base .ct)), stTy]).2.2.2.1 (by decide))
-    exact router_dispatch_WO stage j .ij _ _
-      ((runLazyPubSessExt_dlIj_WO _ _ _ _ _ _ _ hInitRW hInitR).2 hRW hRH)
-      ((runLazyPubSessExt_dlIj_WO _ _ _ _ _ _ _ hInitSW hInitS).2 hSW hSH) (by decide)
+local notation "sessFsL" =>
+  liftCompLen hdrI midE (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam) f8PT
+    sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100))
 
-private theorem routerQueryMacroExt_opW_and_ops (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qR : ℕ)
-    (g : FSHdrTag) :
-    rF8W (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g) ≤ routerQOpWCap g ∧
-    rF8H (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g) := by
-  cases g with
-  | tr => exact (router_opW_trCh hℓ stage la j qR).1
-  | ch => exact (router_opW_trCh hℓ stage la j qR).2
-  | cs => exact (router_opW_csCr hℓ stage la j qR).1
-  | cr => exact (router_opW_csCr hℓ stage la j qR).2
-  | dl => exact (router_opW_dlIj hℓ stage la j qR).1
-  | ij => exact (router_opW_dlIj hℓ stage la j qR).2
-
-end RouterMacroBounds
-
-/-! ## §5. Exported Multi-FS Tight & Sharp Transfers -/
-
-section MultiFsTransfers
-
-variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+local notation "DDHSt" => CryptoGames.CKA.DDH.State (BitVec 256) Pt
+local notation "RSend" => RatchetSenderState (BitVec 256)
+local notation "RRecv" => RatchetReceiverState (BitVec 256) (BitVec 256)
+local notation "MsgAd" => LibsignalMsgPublicPart × Plain ℓ
+local notation "CtPair" => ℕ × LibsignalCiphertextWithSalt32
+local notation "SigCKA" =>
+  ckaSig (BitVec 256) DDHSt (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    RSend RRecv MsgAd CtPair
 
 local notation "multiFsAdIface" =>
-  fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+  fsaeadMultiHeaderAdIface (BitVec 256) DDHSt (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    RSend RRecv MsgAd CtPair ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
 
 local notation "multiFsPrngCodec" =>
-  prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+  prngSMCodec (BitVec 256) DDHSt (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256) RSend RRecv MsgAd CtPair
 
 local notation "multiFsPrngCodecDF" =>
-  prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+  prngSMCodecDF (BitVec 256) DDHSt (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256) RSend RRecv MsgAd CtPair
 
 local notation "sessFsLSum(" RS ")" =>
-  liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam)
-      (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) (CostedReduction.init RS) +
-    liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam)
-      (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) (CostedReduction.handle RS) +
-    liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam)
-      (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) (CostedReduction.finish RS)
+  sessFsL (CostedReduction.init RS) + sessFsL (CostedReduction.handle RS) + sessFsL (CostedReduction.finish RS)
 
 local notation "sessOpWSum(" RS ")" =>
   compOpW (sessOpWTight ℓ) (CostedReduction.init RS) +
@@ -3432,301 +2438,286 @@ structure MultiFsSrcBounds {κ : Type} {G : OracleSpec κ} {CG : GameCodec _ G}
   loopCtrl :
     compLoopCtrlNodes R₀.init + compLoopCtrlNodes R₀.handle + compLoopCtrlNodes R₀.finish ≤ LC
 
-private abbrev sessFsL {Γ t}
-    (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Γ t) : ℕ :=
-  liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-    (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-    (sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam)
-    (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-    sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) c
-
-private abbrev f8FsStaticL (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) {Γ t}
-    (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Γ t) : ℕ :=
-  liftCompLen (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-    (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-    (f8Tbl (W := FsG Pt ℓ)) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-    f8OpL 75 (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen) c
-
-private theorem bind4_le {a b c d x y B : ℕ} (hx : x ≤ y)
-    (h : a + (b + (c + (y + d))) ≤ B) : a + (b + (c + (x + d))) ≤ B := by omega
-
-private theorem bind4_k_le {a b c d k x y B : ℕ} (hx : x ≤ y)
-    (h : a + (b + (c + (y + d + k) + k) + k) + k ≤ B) :
-    a + (b + (c + (x + d + k) + k) + k) + k ≤ B := by omega
-
-private theorem liftCompLen_elimDynComp_f8 (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) (fsaeadHeaderIface ℓ Pt) Γ t) :
-    f8FsStaticL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      chalLen (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) c) ≤
-      f8LiftL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-        chalLen c :=
-  (liftCompLen_elimDynComp_le (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-    (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-    (f8Tbl (W := FsG Pt ℓ)) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-    f8OpL 75 (f8WithChalLen (fsaeadHeaderIface ℓ Pt) chalLen)
-    (fun _ => by dsimp only [pureOpLiftFig8, qFree]; exact Bool.true_and _)
-    (fun _ => by
-      dsimp only [pureOpLiftFig8, tightExprLen]
-      exact Nat.add_le_add_left (by dsimp only [f8OpL, pureOpLenTight, isCompMFTbl0Op]; decide) _)
-    (fun _ => by
-      dsimp only [pureOpLiftFig8, tightExprLen]
-      exact Nat.add_le_add_left (by dsimp only [f8OpL, pureOpLenTight, isCompMFTbl0Op]; decide) _) c).trans
-    (liftCompLen_mono _ _ _ _ (fun _ => le_rfl) (by decide : 75 ≤ 200) (fun _ => le_rfl) c)
-
-private theorem compOpW_elimDynComp_f8 {Γ t}
-    (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) (fsaeadHeaderIface ℓ Pt) Γ t) :
-    compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
-      (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) c) ≤
-      f8OpWExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) c :=
-  compOpW_elimDynComp_le (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) f8OpW
-    (fun _ => by
-      dsimp only [pureOpLiftFig8, exprOpW]; rw [Nat.add_comm]
-      exact Nat.add_le_add_left (by dsimp only [f8OpW, pureOpWTight, AtomicPureOp.cost]; decide) _)
-    (fun _ => by
-      dsimp only [pureOpLiftFig8, exprOpW]; rw [Nat.add_comm]
-      exact Nat.add_le_add_left (by dsimp only [f8OpW, pureOpWTight, AtomicPureOp.cost]; decide) _) c
-
-private theorem compLeafNodes_compilePureAuxComp_fsMulti_le (qep qR B0 : ℕ)
-    {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t) :
-    compLeafNodes (compilePureAuxComp
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))) c) ≤
-      compSmallCtrlNodes c + compLoopCtrlNodes c + 1 := by
-  rw [compLeafNodes_compilePureAuxComp]
-  have hsq : ∀ {Γ' t'} (c' : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ' t'),
-      compSQWeight
-        (fun s => compLeafNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).sampMacro s))
-        (fun g => compLeafNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).queryMacro g)) c' ≤
-      compLeafNodes c' := by
-    intro _ _ c'; induction c' with
-    | ret _ => exact Nat.zero_le _
-    | sample s _ =>
-      cases s <;> (dsimp only [fsMultiPureAuxBundle, fsMultiSampMacro, compSQWeight, compLeafNodes]; omega)
-    | query g _ => cases g <;> (dsimp only [fsMultiPureAuxBundle, compSQWeight, compLeafNodes]; omega)
-    | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
-      exact Nat.add_le_add i1 i2
-    | iter _ _ _ i1 | findM _ _ _ i1 | anyM _ _ _ i1 | mapM _ _ _ i1
-    | consumeFirstM _ _ _ _ i1 | foldM _ _ _ _ i1 => exact i1
-  have := hsq c; have := two_mul_compLeafNodes_le c; omega
-
-private theorem compSmallCtrlNodes_compilePureAuxComp_fsMulti_sharp (qep qR B0 : ℕ)
-    {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t) :
-    compSmallCtrlNodes (compilePureAuxComp
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))) c) ≤
-      compSmallCtrlNodes c + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) c := by
-  rw [compSmallCtrlNodes_compilePureAuxComp]
-  have hsq : ∀ {Γ' t'} (c' : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ' t'),
-      compSQWeight
-        (fun s => compSmallCtrlNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).sampMacro s) + 1)
-        (fun g => compSmallCtrlNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).queryMacro g) + 1) c' ≤
-      2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) c' := by
-    intro _ _ c'; induction c' with
-    | ret _ => exact Nat.zero_le _
-    | sample s _ =>
-      cases s <;>
-        (dsimp only [fsMultiPureAuxBundle, fsMultiSampMacro, compSQWeight, compSmallCtrlNodes]; omega)
-    | query g _ =>
-      cases g <;> (dsimp only [fsMultiPureAuxBundle, compSQWeight, compSmallCtrlNodes]; omega)
-    | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
-      dsimp only [compSQWeight]; rw [Nat.mul_add]; exact Nat.add_le_add i1 i2
-    | iter _ _ _ i1 | findM _ _ _ i1 | anyM _ _ _ i1 | mapM _ _ _ i1
-    | consumeFirstM _ _ _ _ i1 | foldM _ _ _ _ i1 => exact i1
-  have := hsq c; omega
-
-private theorem compLoopCtrlNodes_compilePureAuxComp_fsMulti (qep qR B0 : ℕ)
-    {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t) :
-    compLoopCtrlNodes (compilePureAuxComp
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))) c) =
-      compLoopCtrlNodes c := by
-  rw [compLoopCtrlNodes_compilePureAuxComp]
-  have hsq : ∀ {Γ' t'} (c' : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ' t'),
-      compSQWeight
-        (fun s => compLoopCtrlNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).sampMacro s))
-        (fun g => compLoopCtrlNodes
-          ((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).queryMacro g)) c' = 0 := by
-    intro _ _ c'; induction c' with
-    | ret _ => rfl | sample s _ => cases s <;> rfl | query g _ => cases g <;> rfl
-    | _ => simp only [compSQWeight, *]
-  rw [hsq c, Nat.add_zero]
-
-private theorem liftCompLen_elimDynRed_f8 {κ : Type} {G : OracleSpec κ}
+private theorem elimDynRed_sessFs_bounds {κ : Type} {G : OracleSpec κ}
     {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (chalLen : (fsaeadHeaderIface ℓ Pt).Tag → ℕ)
-    (R : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) G Cd rIn aIn aOut out) :
-    let E := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R
-    f8FsStaticL chalLen E.init + f8FsStaticL chalLen E.handle + f8FsStaticL chalLen E.finish ≤
-      f8LiftL chalLen R.init + f8LiftL chalLen R.handle + f8LiftL chalLen R.finish + 400 := by
-  have hI := liftCompLen_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen R.init
-  have hH := liftCompLen_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen R.handle
-  have hF := liftCompLen_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) chalLen R.finish
-  dsimp only [f8FsStaticL, f8LiftL, elimDynRed, liftCompLen,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hI hH hF ⊢
-  rw [liftCompLen_renameM, liftCompLen_renameM, liftCompLen_renameM]
-  simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega
+    (R : CostedReduction F8O hdrI G Cd rIn aIn aOut out) :
+    let E := elimDynRed f8PureL R
+    let RS := fig8ToSessOps K decT E
+    sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤
+      f8LiftL R.init + f8LiftL R.handle + f8LiftL R.finish + 400 ∧
+    sessOpWSum(RS) ≤ f8OpWExt R.init + f8OpWExt R.handle + f8OpWExt R.finish ∧
+    (f8HmacExt R.init → f8HmacExt R.handle → f8HmacExt R.finish → fig8SmallHmac(E)) := by
+  have hElL := fun {Γ t} (c : Comp F8O hdrI Γ t) =>
+    (liftCompLen_elimDynComp_le f8PureL hdrI midE f8T f8PT F8L 75
+      (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)) (fun _ => Bool.true_and _)
+      (fun _ => Nat.add_le_add_left (Nat.le_of_ble_eq_true rfl : F8L (.inl (.inl .idKeySerialize)) ≤ 94) _)
+      (fun _ => Nat.add_le_add_left (Nat.le_of_ble_eq_true rfl : F8L (.inl (.inl (.bytesCat 33 33))) ≤ 94) _) c).trans
+      (liftCompLen_mono _ _ _ _ (fun _ => le_rfl) (by decide : 75 ≤ 200) (fun _ => le_rfl) c)
+  have hElW := fun {Γ t} (c : Comp F8O hdrI Γ t) =>
+    compOpW_elimDynComp_le f8PureL F8W
+      (fun _ => (Nat.add_comm _ _).le.trans
+        (Nat.add_le_add_left (Nat.le_of_ble_eq_true rfl : F8W (.inl (.inl .idKeySerialize)) ≤ 88) _))
+      (fun _ => (Nat.add_comm _ _).le.trans
+        (Nat.add_le_add_left (Nat.le_of_ble_eq_true rfl : F8W (.inl (.inl (.bytesCat 33 33))) ≤ 156) _)) c
+  refine ⟨?_, ?_, fun hI hH hF =>
+    ⟨⟨trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.init hI),
+        ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
+     ⟨trivial, trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.handle hH),
+        ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
+     ⟨trivial, trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.finish hF)⟩⟩⟩
+  · have := hElL R.init
+    have := hElL R.handle
+    have := hElL R.finish
+    dsimp only [fig8ToSessOps, inlOpsRed]
+    simp only [liftCompLen_fig8ToSessOps (W := FsG Pt ℓ) (K := K) (decT := decT) (fsaeadHeaderIface ℓ Pt)]
+    dsimp only [f8LiftL, elimDynRed, liftCompLen, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at *
+    simp only [liftCompLen_renameM, liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+    omega
+  · have := hElW R.init
+    have := hElW R.handle
+    have := hElW R.finish
+    dsimp only [fig8ToSessOps, inlOpsRed]
+    simp only [compOpW_inlOpsC]
+    rw [show (fun o => sessOpWTight (K := K) (decT := decT) ℓ (.inl (.inl o))) = F8W from funext fun o => by
+        rcases o with (p | (_ | _)) | _
+        all_goals rfl]
+    dsimp only [f8OpWExt, elimDynRed, compOpW, exprOpW, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at *
+    simp only [compOpW_renameM]
+    omega
 
-private theorem compOpW_elimDynRed_f8 {κ : Type} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (fsaeadHeaderIface ℓ Pt) G Cd rIn aIn aOut out) :
-    let E := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R
-    compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
-        E.init +
-      compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
-        E.handle +
-      compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
-        E.finish ≤
-      f8OpWExt R.init + f8OpWExt R.handle + f8OpWExt R.finish := by
-  have hI := compOpW_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) R.init
-  have hH := compOpW_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) R.handle
-  have hF := compOpW_elimDynComp_f8 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) R.finish
-  dsimp only [f8OpWExt, elimDynRed, compOpW, exprOpW, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hI hH hF ⊢
-  rw [compOpW_renameM, compOpW_renameM, compOpW_renameM]; omega
+private structure F8PureExprCap {Γ t} (bL bV : ℕ) (e : Expr F8O Γ t) : Prop where
+  len : tightExprLen (dynOpLen F8L) e ≤ bL
+  opW : exprOpW (dynOpW F8W) e = 0
+  varC : exprVarCount e ≤ bV
+  qf : qFree (dynOpQTbl f8T) e = true
+  ops : ExprOps f8HmacOp e
 
-private theorem fig8ToSessOps_liftLen_eq {κ : Type} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) G Cd rIn aIn aOut out) :
-    let RS := fig8ToSessOps K decT R
-    sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish =
-      f8FsStaticL (fun _ => 1100) R.init + f8FsStaticL (fun _ => 1100) R.handle +
-        f8FsStaticL (fun _ => 1100) R.finish := by
-  dsimp only [sessFsL, f8FsStaticL, fig8ToSessOps, inlOpsRed]
-  rw [liftCompLen_fig8ToSessOps (W := FsG Pt ℓ) (K := K) (decT := decT) (fsaeadHeaderIface ℓ Pt) (fun _ => 1100),
-      liftCompLen_fig8ToSessOps (W := FsG Pt ℓ) (K := K) (decT := decT) (fsaeadHeaderIface ℓ Pt) (fun _ => 1100),
-      liftCompLen_fig8ToSessOps (W := FsG Pt ℓ) (K := K) (decT := decT) (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)]
-
-private theorem fig8ToSessOps_opW_eq {κ : Type} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (fsaeadHeaderIface ℓ Pt) G Cd rIn aIn aOut out) :
-    let RS := fig8ToSessOps K decT R
-    sessOpWSum(RS) =
-      compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)) R.init +
-      compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)) R.handle +
-      compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)) R.finish := by
-  dsimp only [fig8ToSessOps, inlOpsRed]
-  rw [compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC]
-  have hopW : (fun o => sessOpWTight (K := K) (decT := decT) ℓ (.inl (.inl o))) =
-      f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) := by
-    funext o; rcases o with (p | (_ | _)) | _ <;> rfl
-  rw [hopW]
-
-private theorem redOps_elimDynRed_smallHmac {κ : Type} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (fsaeadHeaderIface ℓ Pt) G Cd rIn aIn aOut out)
-    (hI : f8HmacExt R.init) (hH : f8HmacExt R.handle) (hF : f8HmacExt R.finish) :
-    fig8SmallHmac(elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R) :=
-  ⟨⟨trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.init hI),
-      by dsimp only [CompOps, ExprOps]; repeat' constructor⟩,
-   ⟨trivial, trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.handle hH),
-      by dsimp only [CompOps, ExprOps]; repeat' constructor⟩,
-   ⟨trivial, trivial, trivial, (compOps_renameM _ _).2 (compOps_elimDynComp_smallHmac R.finish hF)⟩⟩
+omit [SampleableType Pt] in
+private theorem f8PureExprCap_liftStatic {Γ t} {bL bV : ℕ}
+    (e : Expr (F8Ops ℓ Pt C Dh encPt encT lam) Γ t)
+    (hL : tightExprLen F8L e ≤ bL) (hW : exprOpW F8W e = 0)
+    (hV : exprVarCount e ≤ bV) (hF : qFree f8T e = true)
+    (hO : ExprOps (fun o => fig8SmallHmacOpB (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (lam := lam) o = true) e) :
+    F8PureExprCap bL bV (liftStaticE e) :=
+  ⟨(tightExprLen_liftStaticE F8L e).le.trans hL, (exprOpW_liftStaticE F8W e).trans hW,
+   by
+     rw [exprVarCount_eq_ast coinI, astExprM_liftStaticE]
+     erw [← exprVarCount_eq_ast coinI]
+     exact hV,
+   (qFree_liftStaticE_f8 e).trans hF, exprOps_liftStaticE (fun _ h => h) e hO⟩
 
 private structure AdapterBounds {S₁ : Sig} {fSort : S₁.Base → Ty (atomicSig ℓ Pt)}
     {κ : Type} {G : OracleSpec κ} {C₁ : GameCodec S₁ G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
-    (A : PureAuxAdapters fSort (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
+    (A : PureAuxAdapters fSort F8O
       C₁ C₂ (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) : Prop where
   splitIn_eq : A.splitIn = fig8SplitInExt ℓ Pt C Dh encPt encT lam
   adaptAIn_eq : A.adaptAIn = .unit
   adaptAOut_eq : A.adaptAOut = .var .zero
   adaptOut_eq : A.adaptOut = .var .zero
-  qL : tightExprLen (dynOpLen f8OpL) A.adaptQ ≤ 700
-  rL : tightExprLen (dynOpLen f8OpL) A.adaptR ≤ 3000
-  qW : exprOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam))) A.adaptQ = 0
-  rW : exprOpW (dynOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam))) A.adaptR = 0
-  qV : exprVarCount A.adaptQ ≤ 40
-  rV : exprVarCount A.adaptR ≤ 100
-  qF : qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) A.adaptQ = true
-  rF : qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) A.adaptR = true
-  qOps : ExprOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)) A.adaptQ
-  rOps : ExprOps (fig8SmallHmacOpExt (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)) A.adaptR
-
-local macro "close_adapter_bounds" ad:ident "," qf:ident "," rf:ident : tactic =>
-  `(tactic| (
-    exact ⟨rfl, rfl, rfl, rfl,
-      by dsimp only [$ad:ident]; rw [tightExprLen_liftStaticE_f8]
-         dsimp only [$qf:ident, fig8AdaptQ, tightExprLen]; omega,
-      by dsimp only [$ad:ident]; rw [tightExprLen_liftStaticE_f8]
-         dsimp only [$rf:ident, fig8AdaptR, tightExprLen]; omega,
-      by dsimp only [$ad:ident]; rw [exprOpW_liftStaticE]
-         dsimp only [$qf:ident, fig8AdaptQ, exprOpW, dynOpW],
-      by dsimp only [$ad:ident]; rw [exprOpW_liftStaticE]
-         dsimp only [$rf:ident, fig8AdaptR, exprOpW, dynOpW],
-      by dsimp only [$ad:ident]; rw [exprVarCount_liftStaticE]
-         dsimp only [$qf:ident, fig8AdaptQ, exprVarCount]; omega,
-      by dsimp only [$ad:ident]; rw [exprVarCount_liftStaticE]
-         dsimp only [$rf:ident, fig8AdaptR, exprVarCount]; omega,
-      by dsimp only [$ad:ident]; rw [qFree_liftStaticE_f8]; rfl,
-      by dsimp only [$ad:ident]; rw [qFree_liftStaticE_f8]; rfl,
-      by dsimp only [$ad:ident]
-         exact exprOps_liftStaticE (fun _ h => h) _
-           (by dsimp only [$qf:ident, fig8AdaptQ, ExprOps]; repeat' constructor),
-      by dsimp only [$ad:ident]
-         exact exprOps_liftStaticE (fun _ h => h) _
-           (by dsimp only [$rf:ident, fig8AdaptR, ExprOps]; repeat' constructor)⟩))
+  qCap : F8PureExprCap 700 40 A.adaptQ
+  rCap : F8PureExprCap 3000 100 A.adaptR
 
 omit [SampleableType Pt] in
-private theorem ckaToFig8AdaptersExt_bounds :
+private theorem ckaAdaptersExt_bounds :
     AdapterBounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (lam := lam) (ckaToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) := by
-  close_adapter_bounds ckaToFig8AdaptersExt, fig8AdaptQ, fig8AdaptR
-
-omit [SampleableType Pt] in
-private theorem ckaDFToFig8AdaptersExt_bounds :
+      (lam := lam) (ckaToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ∧
     AdapterBounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
       (lam := lam) (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) := by
-  close_adapter_bounds ckaDFToFig8AdaptersExt, fig8AdaptQDF, fig8AdaptRDF
+  constructor
+  all_goals
+    refine ⟨rfl, rfl, rfl, rfl,
+      f8PureExprCap_liftStatic _ ?_ ?_ ?_ ?_ ?_,
+      f8PureExprCap_liftStatic _ ?_ ?_ ?_ ?_ ?_⟩
+    all_goals
+      dsimp only [fig8AdaptQ, fig8AdaptQDF, fig8AdaptR, fig8AdaptRDF]
+      first
+      | dsimp only [tightExprLen]
+        omega
+      | simp only [exprOpW]
+      | dsimp only [exprVarCount]
+        omega
+      | simp only [qFree, Bool.and_self]
+      | dsimp only [ExprOps]
+        repeat' constructor
 
-private theorem elimDynRed_multiFs_core {κ : Type} {G : OracleSpec κ} {C₁ : GameCodec _ G}
-    {C₂ : GameCodec (atomicSig ℓ Pt) G}
+private structure PhaseB where
+  L : ℕ
+  QL : ℕ
+  V : ℕ
+  Lf : ℕ
+  SC : ℕ
+  LC : ℕ
+  W : ℕ
+  QW : ℕ
+
+private structure PhaseLiftCap {ι : Type} {T : OracleSpec.{0, 0} ι}
+    {I : Iface (atomicSig ℓ Pt) T} (E : TEmbed T (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (stbl : SampQTbl I (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (qL : (withOpQ I E (dynOpQTbl f8T) stbl).Tag → ℕ)
+    (qCap qWCap : I.Tag → ℕ) {Γ t} (c : Comp F8O I Γ t) (B : PhaseB) : Prop where
+  len : liftCompLen I E (dynOpQTbl f8T) stbl (dynOpLen F8L) 200 qL c ≤ B.L
+  qLen : compQWeight qCap c = B.QL
+  varC : compVarCount c ≤ B.V
+  leaf : compLeafNodes c ≤ B.Lf
+  smallC : compSmallCtrlNodes c ≤ B.SC
+  loopC : compLoopCtrlNodes c = B.LC
+  opW : f8OpWExt c ≤ B.W
+  qOpW : compQWeight qWCap c = B.QW
+  hmac : f8HmacExt c
+
+omit [SampleableType Pt] in
+private theorem compilePureAuxRedLift_phaseCaps
+    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {I : Iface (atomicSig ℓ Pt) T}
+    (E : TEmbed T (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (stbl : SampQTbl I (unifSpec + (sessPrimSpec ℓ Pt + FsG Pt ℓ)))
+    (qL : (withOpQ I E (dynOpQTbl f8T) stbl).Tag → ℕ)
+    (hqInl : ∀ g, qL (.inl g) = dynOpQL f8T (f8OpQL (W := FsG Pt ℓ)) g)
+    (qCap qWCap : I.Tag → ℕ) {G : OracleSpec κ} {C₁ : GameCodec SigCKA G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
+    (A : PureAuxAdapters (S₁ := SigCKA) (fSortCKA ℓ Pt) F8O
+      C₁ C₂ (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
+    (hA : AdapterBounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (lam := lam) A)
+    (σ₀ : Ty SigCKA) (cI cH cF : Comp (F8Ops ℓ Pt C Dh encPt encT lam) I _ _) {BI BH BF : PhaseB}
+    (hI : PhaseLiftCap E stbl qL qCap qWCap (liftStaticC cI) BI)
+    (hH : PhaseLiftCap E stbl qL qCap qWCap (liftStaticC cH) BH)
+    (hF : PhaseLiftCap E stbl qL qCap qWCap (liftStaticC cF) BF) :
+    let Cmid := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt) A σ₀ cI cH cF
+    PhaseLiftCap E stbl qL qCap qWCap Cmid.init
+        ⟨BI.L + 300, BI.QL, BI.V + 10, BI.Lf + 6, BI.SC + 10, BI.LC, BI.W, BI.QW⟩ ∧
+    PhaseLiftCap E stbl qL qCap qWCap Cmid.handle
+        ⟨BH.L + 4000, BH.QL, BH.V + 150, BH.Lf + 6, BH.SC + 10, BH.LC, BH.W, BH.QW⟩ ∧
+    PhaseLiftCap E stbl qL qCap qWCap Cmid.finish
+        ⟨BF.L + 200, BF.QL, BF.V + 20, BF.Lf + 6, BF.SC + 10, BF.LC, BF.W, BF.QW⟩ := by
+  have hfn : (fun g => qL (.inl g)) = dynOpQL f8T (f8OpQL (W := FsG Pt ℓ)) := funext hqInl
+  have hBind4 : ∀ {Γ Δ a b cTy d u} (e1 : Expr F8O Γ a) (e2 : Expr F8O (a :: Γ) b) (e3 : Expr F8O (b :: a :: Γ) cTy)
+      (ρ : ∀ ⦃x⦄, Var Δ x → Var (cTy :: b :: a :: Γ) x) (body : Comp F8O I Δ d)
+      (e4 : Expr F8O (d :: cTy :: b :: a :: Γ) u) {l1 l2 l3 l4 v1 v2 v3 v4 dL dV : ℕ} {B : PhaseB},
+      F8PureExprCap l1 v1 e1 → F8PureExprCap l2 v2 e2 → F8PureExprCap l3 v3 e3 → F8PureExprCap l4 v4 e4 →
+      PhaseLiftCap E stbl qL qCap qWCap body B → l1 + l2 + l3 + l4 + 24 ≤ dL → v1 + v2 + v3 + v4 ≤ dV →
+      PhaseLiftCap E stbl qL qCap qWCap
+        (.bind (.ret e1) (.bind (.ret e2) (.bind (.ret e3) (.bind (body.renameM ρ) (.ret e4)))))
+        ⟨B.L + dL, B.QL, B.V + dV, B.Lf + 6, B.SC + 10, B.LC, B.W, B.QW⟩ := by
+    rintro _ _ _ _ _ _ _ e1 e2 e3 ρ body e4 _ _ _ _ _ _ _ _ _ _ _
+      ⟨hl1, hw1, hv1, hq1, ho1⟩ ⟨hl2, hw2, hv2, hq2, ho2⟩ ⟨hl3, hw3, hv3, hq3, ho3⟩ ⟨hl4, hw4, hv4, hq4, ho4⟩
+      ⟨hbl, hbql, hbv, hblf, hbsc, hblc, hbw, hbqw, hbh⟩ hdL hdV
+    refine ⟨by
+        dsimp only [liftCompLen]
+        rw [liftCompLen_renameM, hfn, liftExprLen_of_qFree _ _ _ _ hq1, liftExprLen_of_qFree _ _ _ _ hq2,
+          liftExprLen_of_qFree _ _ _ _ hq3, liftExprLen_of_qFree _ _ _ _ hq4]
+        omega,
+      ?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨ho1, ho2, ho3, (compOps_renameM _ _).2 hbh, ho4⟩⟩
+    all_goals
+      simp only [f8OpWExt, compOpW, compOpW_renameM, hw1, hw2, hw3, hw4, compQWeight, compQWeight_renameM,
+        compVarCount, compVarCount_renameM, compLeafNodes, compLeafNodes_renameM, compSmallCtrlNodes,
+        compSmallCtrlNodes_renameM, compLoopCtrlNodes, compLoopCtrlNodes_renameM] at hbw ⊢
+      omega
+  let hVar := fun {Γ : List (Ty (atomicSig ℓ Pt))} {t} (v : Var Γ t) =>
+    (⟨Nat.le_of_ble_eq_true rfl, rfl, le_rfl, rfl, trivial⟩ : F8PureExprCap 20 1 (.var (O := F8O) v))
+  let hFst := fun {Γ : List (Ty (atomicSig ℓ Pt))} {a b} (v : Var Γ (.prod a b)) =>
+    (⟨Nat.le_of_ble_eq_true rfl, rfl, le_rfl, rfl, trivial⟩ : F8PureExprCap 20 1 (.fst (.var (O := F8O) v)))
+  let hSnd := fun {Γ : List (Ty (atomicSig ℓ Pt))} {a b} (v : Var Γ (.prod a b)) =>
+    (⟨Nat.le_of_ble_eq_true rfl, rfl, le_rfl, rfl, trivial⟩ : F8PureExprCap 20 1 (.snd (.var (O := F8O) v)))
+  have hRen := fun {Γ Δ t bL bV} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {e : Expr F8O Γ t} (h : F8PureExprCap bL bV e) =>
+    (⟨(tightExprLen_renameM _ ρ e).le.trans h.len, (exprOpW_renameM _ ρ e).trans h.opW,
+      (exprVarCount_renameM ρ e).le.trans h.varC, (qFree_renameM _ ρ e).trans h.qf,
+      (exprOps_renameM e ρ).2 h.ops⟩ : F8PureExprCap bL bV (e.renameM ρ))
+  let hLet := fun {Γ a b l1 l2 v1 v2} {e1 : Expr F8O Γ a} {e2 : Expr F8O (a :: Γ) b}
+      (h1 : F8PureExprCap l1 v1 e1) (h2 : F8PureExprCap l2 v2 e2) =>
+    (⟨Nat.add_le_add_right (Nat.add_le_add h1.len h2.len) 6, by simp only [exprOpW, h1.opW, h2.opW, Nat.add_zero],
+      Nat.add_le_add h1.varC h2.varC, by simp only [qFree, h1.qf, h2.qf, Bool.and_self], ⟨h1.ops, h2.ops⟩⟩ :
+      F8PureExprCap (l1 + l2 + 6) (v1 + v2) (.letE e1 e2))
+  let hPair := fun {Γ a b l1 l2 v1 v2} {e1 : Expr F8O Γ a} {e2 : Expr F8O Γ b}
+      (h1 : F8PureExprCap l1 v1 e1) (h2 : F8PureExprCap l2 v2 e2) =>
+    (⟨Nat.add_le_add_right (Nat.add_le_add h1.len h2.len) 18, by simp only [exprOpW, h1.opW, h2.opW, Nat.add_zero],
+      Nat.add_le_add h1.varC h2.varC, by simp only [qFree, h1.qf, h2.qf, Bool.and_self], ⟨h1.ops, h2.ops⟩⟩ :
+      F8PureExprCap (l1 + l2 + 18) (v1 + v2) (.pair e1 e2))
+  refine ⟨?_, ?_, ?_⟩
+  · dsimp only [compilePureAuxRedLift, Comp.wkTop2, Expr.wkTop1]
+    rw [hA.splitIn_eq, hA.adaptAIn_eq]
+    have hSp : F8PureExprCap 100 2 (fig8SplitInExt ℓ Pt C Dh encPt encT lam) :=
+      ⟨Nat.le_of_ble_eq_true rfl, rfl, Nat.le_of_ble_eq_true rfl, rfl, by
+        dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, ExprOps]
+        repeat' constructor⟩
+    exact hBind4 _ _ _ _ _ _ hSp (hSnd .zero) (hFst (.succ .zero))
+      (hPair (hLet (hFst .zero) (hRen _ (⟨Nat.le_of_ble_eq_true rfl, rfl, Nat.zero_le 1, rfl, trivial⟩ :
+        F8PureExprCap 4 1 (Expr.unit (O := F8O) (Γ := [.unit])))))
+        (hPair (hSnd .zero) (hVar (.succ (.succ .zero))))) hI (by decide) (by decide)
+  · dsimp only [compilePureAuxRedLift, Comp.wkTop3, Expr.wkTop1, callAdaptR]
+    exact hBind4 _ _ _ _ _ _ (hSnd .zero) (hLet (hVar (.succ (.succ .zero))) (hRen _ hA.qCap))
+      (hFst (.succ (.succ .zero)))
+      (hPair (hLet (hFst .zero) (hRen _ hA.rCap)) (hPair (hSnd .zero) (hVar (.succ (.succ (.succ .zero))))))
+      hH (by decide) (by decide)
+  · dsimp only [compilePureAuxRedLift, Comp.wkTop3, Expr.wkTop1]
+    rw [hA.adaptAOut_eq, hA.adaptOut_eq]
+    exact hBind4 _ _ _ _ _ _ (hSnd .zero) (hLet (hVar (.succ (.succ .zero))) (hRen _ (hVar .zero)))
+      (hFst (.succ (.succ .zero))) (hLet (hVar .zero) (hRen _ (hVar .zero))) hF (by decide) (by decide)
+
+private theorem elimDynRed_fb_none {κ : Type} {G : OracleSpec κ} {a b : Ty (atomicSig ℓ Pt)}
+    {C₂ : GameCodec (atomicSig ℓ Pt) G} (hR : C₂.R = .sum (.opt a) b)
+    (R_src : CostedReduction F8O hdrI G C₂ .unit .unit .bool .bool)
+    (hEq : R_src = ⟨.unit, .ret (.pair .unit .unit),
+      hR ▸ .ret (.pair (.inl .none) .unit), .ret (.bool false)⟩) :
+    let R := elimDynRed f8PureL R_src
+    let RS := fig8ToSessOps K decT R
+    sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤ 1000 ∧
+    sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) := by
+  subst hEq
+  cases C₂ with
+  | mk Q_ R_ cQ cR cC =>
+    dsimp only at hR
+    subst hR
+    obtain ⟨hL, hW, hH⟩ := elimDynRed_sessFs_bounds (K := K) (decT := decT)
+      ({ σ := .unit
+         init := .ret (.pair .unit .unit)
+         handle := .ret (.pair (.inl .none) .unit)
+         finish := .ret (.bool false) } :
+        CostedReduction F8O hdrI G ⟨Q_, .sum (.opt a) b, cQ, cR, cC⟩ .unit .unit .bool .bool)
+    refine ⟨hL.trans ?_, Nat.eq_zero_of_le_zero hW, hH ?_ ?_ trivial⟩
+    · dsimp only [f8LiftL, liftCompLen]
+      simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+      omega
+    all_goals
+      dsimp only [f8HmacExt, CompOps, ExprOps]
+      repeat' constructor
+
+private abbrev redSum {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι} {I : Iface S T}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
+    (f : ∀ {Γ t}, Comp O I Γ t → ℕ) (R : CostedReduction O I G Cd rIn aIn aOut out) : ℕ :=
+  f R.init + f R.handle + f R.finish
+
+private theorem elimDynRed_multiFs_guarded {κ : Type} {G : OracleSpec κ} {C₁ : GameCodec _ G}
+    {a b : Ty (atomicSig ℓ Pt)} {C₂ : GameCodec (atomicSig ℓ Pt) G} (hR : C₂.R = .sum (.opt a) b)
     (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (j qep qR B0 L W QL QW V SC SQ LC : ℕ)
-    (A : PureAuxAdapters (fSortCKA ℓ Pt) (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
+    (A : PureAuxAdapters (fSortCKA ℓ Pt) F8O
       C₁ C₂ (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
     (hA : AdapterBounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
       (lam := lam) A)
     (qCap : FSHdrTag → ℕ) (hqCap : ∀ g, routerQLenCapSharpVal g ≤ qCap g)
     (R₀ : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0)
       multiFsAdIface G C₁ .unit .unit .bool .bool)
-    (hQF : qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.init +
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.handle +
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.finish ≤ L)
-    (hW : compOpW ckaOpW R₀.init + compOpW ckaOpW R₀.handle + compOpW ckaOpW R₀.finish ≤ W)
-    (hQL : compQWeight qCap R₀.init + compQWeight qCap R₀.handle + compQWeight qCap R₀.finish ≤ QL)
-    (hQW : compQWeight routerQOpWCap R₀.init + compQWeight routerQOpWCap R₀.handle +
-      compQWeight routerQOpWCap R₀.finish ≤ QW)
-    (hV : (compVarCount R₀.init + compOpW ckaVarC R₀.init + compQWeight (fun _ : FSHdrTag => 1) R₀.init) +
-      (compVarCount R₀.handle + compOpW ckaVarC R₀.handle + compQWeight (fun _ : FSHdrTag => 1) R₀.handle) +
-      (compVarCount R₀.finish + compOpW ckaVarC R₀.finish + compQWeight (fun _ : FSHdrTag => 1) R₀.finish) ≤ V)
-    (hLC : compLoopCtrlNodes R₀.init + compLoopCtrlNodes R₀.handle + compLoopCtrlNodes R₀.finish ≤ LC) :
-    let M₀ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))
-    let Cmid := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt) A R₀.σ
-      (compilePureAuxComp M₀ R₀.init) (compilePureAuxComp M₀ R₀.handle) (compilePureAuxComp M₀ R₀.finish)
-    let Rraw := substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-      (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam))
-      (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-      (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) Cmid
-    let R := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) Rraw
+    (R_src : CostedReduction F8O hdrI G C₂ .unit .unit .bool .bool)
+    (hPos : (ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0) →
+      let M₀ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))
+      R_src = substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := hdrI)
+        (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam))
+        (fun s {_} e => Comp.sample (I := hdrI) s e)
+        (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR)
+        (compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt) A R₀.σ
+          (compilePureAuxComp M₀ R₀.init) (compilePureAuxComp M₀ R₀.handle)
+          (compilePureAuxComp M₀ R₀.finish)))
+    (hNeg : ¬(ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0) →
+      R_src = ⟨.unit, .ret (.pair .unit .unit),
+        hR ▸ .ret (.pair (.inl .none) .unit), .ret (.bool false)⟩)
+    (hQF : redSum (qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115)) R₀ ≤ L)
+    (hW : redSum (compOpW ckaOpW) R₀ ≤ W)
+    (hQL : redSum (compQWeight qCap) R₀ ≤ QL)
+    (hQW : redSum (compQWeight routerQOpWCap) R₀ ≤ QW)
+    (hV : redSum (fun c => compVarCount c + compOpW ckaVarC c + compQWeight (fun _ : FSHdrTag => 1) c) R₀ ≤ V)
+    (hLC : redSum compLoopCtrlNodes R₀ ≤ LC) :
+    let R := elimDynRed f8PureL R_src
     let RS := fig8ToSessOps K decT R
-    ((compSmallCtrlNodes R₀.init + compSmallCtrlNodes R₀.handle + compSmallCtrlNodes R₀.finish ≤ SC →
+    ((redSum compSmallCtrlNodes R₀ ≤ SC →
       sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤
         L + QL + 9 * V + 215 * SC + 1180 * LC + 12000) ∧
      (2 * compSmallCtrlNodes R₀.init + compSmallCtrlNodes R₀.handle + compSmallCtrlNodes R₀.finish ≤ SC →
@@ -3736,384 +2727,188 @@ private theorem elimDynRed_multiFs_core {κ : Type} {G : OracleSpec κ} {C₁ : 
       sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤
         L + QL + 9 * V + 105 * SC + 210 * SQ + 1000 * LC + 15000)) ∧
     sessOpWSum(RS) ≤ W + QW ∧ fig8SmallHmac(R) := by
-  intro M₀ Cmid Rraw R RS
-  have hRtrL : ∀ g, f8LiftL (fun _ => 1100)
-      (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g) ≤ qCap g := fun g =>
-    (routerQueryMacroExt_liftLen_sharp_val stage la j qR (fun _ => 1100) (fun _ => le_rfl) g).trans (hqCap g)
-  have hRtrWO := routerQueryMacroExt_opW_and_ops (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) hℓ stage la j qR
-  let E1 := multiFsPhantomTEmbed (ℓ := ℓ) (Pt := Pt)
-  let qL1 : (withOpQ (fsaeadMultiAtomicIface ℓ Pt qep qR B0) E1
-      (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := FsG Pt ℓ) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)) (fun _ => none)).Tag → ℕ
-    | .inl g₁ => f8OpQL (W := FsG Pt ℓ) g₁ | .inr (.inl s) => nomatch s.2 | .inr (.inr _) => 100
-  let Lmid {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (fsaeadMultiAtomicIface ℓ Pt qep qR B0) Γ t) : ℕ :=
-    liftCompLen (fsaeadMultiAtomicIface ℓ Pt qep qR B0) E1 (dynOpQTbl (f8Tbl (W := FsG Pt ℓ)))
-      (fun _ => none) (dynOpLen f8OpL) 200
-      (dynTagQL (fsaeadMultiAtomicIface ℓ Pt qep qR B0) E1 (f8Tbl (W := FsG Pt ℓ)) (fun _ => none) qL1) c
-  have hBase : ∀ {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t),
-      let c' := liftStaticC (compilePureAuxComp M₀ c)
-      Lmid c' ≤ qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) c ∧
-      compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap c' = compQWeight qCap c ∧
-      compVarCount c' ≤ compVarCount c + compOpW ckaVarC c + compQWeight (fun _ : FSHdrTag => 1) c ∧
-      compLeafNodes c' ≤ compSmallCtrlNodes c + compLoopCtrlNodes c + 1 ∧
-      compSmallCtrlNodes c' ≤
-        compSmallCtrlNodes c + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) c ∧
-      compLoopCtrlNodes c' = compLoopCtrlNodes c := fun c => by
-    refine ⟨(le_of_eq (liftCompLen_liftStaticC_f8 _ E1 (fun _ => none) 200 qL1 (fun _ => rfl) _)).trans
-        (liftCompLen_compilePureAuxComp_le_qf M₀ _ _ _ _ _ _ ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115)
-          (fun o hq => ckaOpMacro_qFree (W := FsG Pt ℓ) defaultIdOf B0 o hq)
-          (fun o hq => ckaOpMacro_tightLen defaultIdOf B0 o hq)
-          (fun o => ckaOpMacro_liftLen (W := FsG Pt ℓ) defaultIdOf B0 o)
-          (fun s => by
-            cases s <;> (
-              dsimp only [M₀, fsMultiPureAuxBundle, fsMultiSampMacro, liftCompLen,
-                liftExprLen, qFree, tightExprLen, Option.isSome]
-              simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; omega))
-          (fun g => by
-            cases g <;> (dsimp only [M₀, fsMultiPureAuxBundle, liftCompLen, liftExprLen,
-              qFree, tightExprLen, qL1]; simp only [↓reduceIte]; omega)) c),
-      (compQWeight_liftStaticC (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap _).trans
-        (compQWeight_compilePureAuxComp_fsMulti defaultIdOf qep qR B0 qCap c), ?_,
-      (le_of_eq (compLeafNodes_liftStaticC _)).trans (compLeafNodes_compilePureAuxComp_fsMulti_le qep qR B0 c),
-      (le_of_eq (compSmallCtrlNodes_liftStaticC _)).trans
-        (compSmallCtrlNodes_compilePureAuxComp_fsMulti_sharp qep qR B0 c),
-      (compLoopCtrlNodes_liftStaticC _).trans (compLoopCtrlNodes_compilePureAuxComp_fsMulti qep qR B0 c)⟩
-    rw [compVarCount_liftStaticC, compVarCount_compilePureAuxComp]
-    have h1 := TightAdviceCore.compOpW_mono (ckaOpMacro_varCount (ℓ := ℓ) (Pt := Pt) (C := C)
-      (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) defaultIdOf B0) c
-    have h2 : compSQWeight (fun s => compVarCount (M₀.sampMacro s))
-        (fun g => compVarCount (M₀.queryMacro g)) c = compQWeight (fun _ : FSHdrTag => 1) c := by
-      have hS : (fun s => compVarCount (M₀.sampMacro s)) = fun _ => (0 : ℕ) :=
-        funext fun s => by cases s <;> rfl
-      have hQ : (fun g => compVarCount (M₀.queryMacro g)) = fun _ => (1 : ℕ) :=
-        funext fun g => by cases g <;> rfl
-      rw [hS, hQ]; exact compSQWeight_eq_qWeight (fun _ => rfl) c
-    dsimp only [M₀, fsMultiPureAuxBundle] at *; rw [h2]; omega
-  have hMapSampL : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).smp.Samp) {Δ}
-      (e : Expr (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) Δ _),
-      f8LiftL (fun _ => 1100) (Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e) ≤
-      liftExprLen (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL)
-        (fun g => dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-          (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-          (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)) (.inl g)) e + 200 +
-        (if qFree (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) e = true then 0 else 12) := by
-    intro s _ e; dsimp only [f8LiftL, liftCompLen]
-    by_cases hst : (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) s).isSome = true
-    · simp only [hst, ↓reduceDIte, dynTagQL, f8WithChalLen]; omega
-    · simp only [Bool.eq_false_iff.mpr hst, Bool.false_eq_true, ↓reduceDIte]; omega
-  have hInitRE : liftExprLen (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL)
-      (fun g => dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-        (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-        (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-        (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)) (.inl g))
-      (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit]))) ≤ 100 := by
-    change liftExprLen _ _ (dynOpQL (f8Tbl (W := FsG Pt ℓ)) (f8OpQL (W := FsG Pt ℓ))) _ ≤ 100
-    rw [liftExprLen_liftStaticE_f8, liftExprLen_of_qFree _ _ _ _ rfl]
-    dsimp only [initRouterStExpr, tightExprLen]; omega
-  have hSndRE : ∀ (b : Ty (atomicSig ℓ Pt)),
-      liftExprLen (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL)
-        (fun g => dynTagQL (withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) (f8Tbl (W := FsG Pt ℓ))
-          (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-          (f8WithChalLen (fsaeadHeaderIface ℓ Pt) (fun _ => 1100)) (.inl g))
-        (Expr.snd (Expr.var (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (Γ := [.prod Cmid.σ (routerStTy ℓ Pt), b]) .zero)) ≤ 15 := fun b => by
-    simp only [liftExprLen, qFree, tightExprLen, ↓reduceIte]; omega
-  have hEnvI : SmallEnvMap (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL) (dynOpW f8OpW)
-      (envId1 (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) (a := .unit)) := by
-    intro _ v; cases v with
-    | zero => exact ⟨rfl, by simp only [envId1, tightExprLen]; omega, rfl, rfl⟩
-    | succ w => exact nomatch w
-  have hEnvFst : ∀ {b : Ty (atomicSig ℓ Pt)},
-      SmallEnvMap (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (dynOpLen f8OpL) (dynOpW f8OpW)
-        (envFst2 (O := dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-          (a := Cmid.σ) (b := b) (r := routerStTy ℓ Pt)) := by
-    intro _ _ v; cases v with
-    | zero => exact ⟨rfl, by simp only [envFst2, tightExprLen]; omega, rfl, rfl⟩
-    | succ w => cases w with
-      | zero => exact ⟨rfl, by simp only [envFst2, tightExprLen]; omega, rfl, rfl⟩
-      | succ w' => exact nomatch w'
-  have hSubU := fun {Γ Δ t} (env : _) (rE : _) (hr : _) (hE : _) (c : _) =>
-    liftCompLen_substQueryComp_ultra E1 (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (fun _ => none) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (fun _ => rfl) (dynOpLen f8OpL) (dynOpW f8OpW) 200 (dynTagQL _ E1 _ (fun _ => none) qL1)
-      (dynTagQL _ _ _ _ (f8WithChalLen _ (fun _ => 1100))) (fun _ => rfl)
-      (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e) hMapSampL
-      (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) qCap hRtrL
-      100 (by decide) (Γ := Γ) (Δ := Δ) (t := t) (envMap := env) (rExpr := rE) hE hr c
-  have hSubS := fun {Γ Δ t} (env : _) (rE : _) (K : ℕ) (hK : _) (hr : _) (hE : _) (c : _) =>
-    liftCompLen_substQueryComp_sharp E1 (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ))
-      (dynOpQTbl (f8Tbl (W := FsG Pt ℓ))) (fun _ => none) (ptStbl ℓ Pt (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt))
-      (fun _ => rfl) (dynOpLen f8OpL) (dynOpW f8OpW) 200 (dynTagQL _ E1 _ (fun _ => none) qL1)
-      (dynTagQL _ _ _ _ (f8WithChalLen _ (fun _ => 1100))) (fun _ => rfl)
-      (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e) hMapSampL
-      (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) qCap hRtrL
-      K hK (Γ := Γ) (Δ := Δ) (t := t) (envMap := env) (rExpr := rE) hE hr c
-  have hCmidI : Lmid Cmid.init ≤
-        qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.init + 400 ∧
-      compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap Cmid.init = compQWeight qCap R₀.init ∧
-      compVarCount Cmid.init ≤
-        compVarCount R₀.init + compOpW ckaVarC R₀.init + compQWeight (fun _ : FSHdrTag => 1) R₀.init + 10 ∧
-      compLeafNodes Cmid.init ≤ compSmallCtrlNodes R₀.init + compLoopCtrlNodes R₀.init + 6 ∧
-      compSmallCtrlNodes Cmid.init ≤
-        compSmallCtrlNodes R₀.init + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.init + 10 ∧
-      compLoopCtrlNodes Cmid.init = compLoopCtrlNodes R₀.init := by
-    obtain ⟨hL, hQW', hV', hLf, hSC, hLC'⟩ := hBase R₀.init
-    dsimp only [Lmid] at hL
-    dsimp only [Lmid, Cmid, compilePureAuxRedLift, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR,
-      liftCompLen, compQWeight, compVarCount, compLeafNodes, compSmallCtrlNodes, compLoopCtrlNodes]
-    rw [hA.splitIn_eq, hA.adaptAIn_eq]
-    refine ⟨?_, ?_, ?_, by rw [compLeafNodes_renameM]; exact bind4_le hLf (by omega),
-      by rw [compSmallCtrlNodes_renameM]; exact bind4_k_le hSC (by omega),
-      by rw [compLoopCtrlNodes_renameM]; simp only [Nat.zero_add, Nat.add_zero]; exact hLC'⟩
-    · rw [liftCompLen_renameM]; dsimp only [Expr.renameM, fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE]
-      simp only [liftExprLen, qFree, dynOpQTbl, tightExprLen, dynOpLen, Option.isSome,
-        Bool.not_false, Bool.and_true, ↓reduceIte]; exact bind4_k_le hL (by omega)
-    · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap]
-      simp only [Nat.zero_add, Nat.add_zero]; exact hQW'
-    · rw [compVarCount_renameM]; dsimp only [Expr.renameM, fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE]
-      simp only [exprVarCount]; exact bind4_le hV' (by omega)
-  have hCmidH : Lmid Cmid.handle ≤
-        qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.handle + 4000 ∧
-      compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap Cmid.handle = compQWeight qCap R₀.handle ∧
-      compVarCount Cmid.handle ≤
-        compVarCount R₀.handle + compOpW ckaVarC R₀.handle + compQWeight (fun _ : FSHdrTag => 1) R₀.handle + 150 ∧
-      compLeafNodes Cmid.handle ≤ compSmallCtrlNodes R₀.handle + compLoopCtrlNodes R₀.handle + 6 ∧
-      compSmallCtrlNodes Cmid.handle ≤
-        compSmallCtrlNodes R₀.handle + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.handle + 10 ∧
-      compLoopCtrlNodes Cmid.handle = compLoopCtrlNodes R₀.handle := by
-    obtain ⟨hL, hQW', hV', hLf, hSC, hLC'⟩ := hBase R₀.handle
-    have hQLA := hA.qL; have hRLA := hA.rL; have hQVA := hA.qV; have hRVA := hA.rV
-    have hQFA := hA.qF; have hRFA := hA.rF
-    dsimp only [Lmid] at hL
-    dsimp only [Lmid, Cmid, compilePureAuxRedLift, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR,
-      liftCompLen, compQWeight, compVarCount, compLeafNodes, compSmallCtrlNodes, compLoopCtrlNodes]
-    refine ⟨?_, ?_, ?_, by rw [compLeafNodes_renameM]; exact bind4_le hLf (by omega),
-      by rw [compSmallCtrlNodes_renameM]; exact bind4_k_le hSC (by omega),
-      by rw [compLoopCtrlNodes_renameM]; simp only [Nat.zero_add, Nat.add_zero]; exact hLC'⟩
-    · rw [liftCompLen_renameM]; simp only [liftExprLen, qFree, tightExprLen]
-      rw [qFree_renameM, qFree_renameM, hQFA, hRFA, tightExprLen_renameM, tightExprLen_renameM]
-      simp only [Bool.and_true, ↓reduceIte]; exact bind4_k_le hL (by omega)
-    · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap]
-      simp only [Nat.zero_add, Nat.add_zero]; exact hQW'
-    · rw [compVarCount_renameM]; simp only [exprVarCount]
-      rw [exprVarCount_renameM, exprVarCount_renameM]; exact bind4_le hV' (by omega)
-  have hCmidF : Lmid Cmid.finish ≤
-        qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) R₀.finish + 400 ∧
-      compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap Cmid.finish = compQWeight qCap R₀.finish ∧
-      compVarCount Cmid.finish ≤
-        compVarCount R₀.finish + compOpW ckaVarC R₀.finish + compQWeight (fun _ : FSHdrTag => 1) R₀.finish + 20 ∧
-      compLeafNodes Cmid.finish ≤ compSmallCtrlNodes R₀.finish + compLoopCtrlNodes R₀.finish + 6 ∧
-      compSmallCtrlNodes Cmid.finish ≤
-        compSmallCtrlNodes R₀.finish + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.finish + 10 ∧
-      compLoopCtrlNodes Cmid.finish = compLoopCtrlNodes R₀.finish := by
-    obtain ⟨hL, hQW', hV', hLf, hSC, hLC'⟩ := hBase R₀.finish
-    dsimp only [Lmid] at hL
-    dsimp only [Lmid, Cmid, compilePureAuxRedLift, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR,
-      liftCompLen, compQWeight, compVarCount, compLeafNodes, compSmallCtrlNodes, compLoopCtrlNodes]
-    rw [hA.adaptAOut_eq, hA.adaptOut_eq]
-    refine ⟨?_, ?_, ?_, by rw [compLeafNodes_renameM]; exact bind4_le hLf (by omega),
-      by rw [compSmallCtrlNodes_renameM]; exact bind4_k_le hSC (by omega),
-      by rw [compLoopCtrlNodes_renameM]; simp only [Nat.zero_add, Nat.add_zero]; exact hLC'⟩
-    · rw [liftCompLen_renameM]; dsimp only [Expr.renameM]
-      simp only [liftExprLen, qFree, tightExprLen, Bool.true_and, ↓reduceIte]
-      exact bind4_k_le hL (by omega)
-    · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) qCap]
-      simp only [Nat.zero_add, Nat.add_zero]; exact hQW'
-    · rw [compVarCount_renameM]; dsimp only [Expr.renameM]; simp only [exprVarCount]
-      exact bind4_le hV' (by omega)
-  refine ⟨⟨fun hSC => ?_, fun hSC hSQ => ?_⟩, ?_, ?_⟩
-  · rw [fig8ToSessOps_liftLen_eq]; refine (liftCompLen_elimDynRed_f8 (fun _ => 1100) Rraw).trans ?_
-    have hSubI := hSubU _ _ hInitRE hEnvI Cmid.init
-    have hSubH := hSubU _ _ ((hSndRE C₂.Q).trans (by decide)) hEnvFst Cmid.handle
-    have hSubF := hSubU _ _ ((hSndRE .bool).trans (by decide)) hEnvFst Cmid.finish
-    have hSQI : compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.init ≤
-        compSmallCtrlNodes R₀.init := compSQWeight_le_smallCtrl R₀.init
-    have hSQH : compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.handle ≤
-        compSmallCtrlNodes R₀.handle := compSQWeight_le_smallCtrl R₀.handle
-    have hSQF : compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) R₀.finish ≤
-        compSmallCtrlNodes R₀.finish := compSQWeight_le_smallCtrl R₀.finish
-    dsimp only [Lmid] at hCmidI hCmidH hCmidF
-    have hComb := fun {a b c a' b' c' d e f g : ℕ}
-        (h1 : a ≤ a') (h2 : b ≤ b') (h3 : c ≤ c')
-        (h : (a' + d + 6) + (b' + e + 6) + (c' + f + 6) + 400 ≤ g) =>
-      (by omega : (a + d + 6) + (b + e + 6) + (c + f + 6) + 400 ≤ g)
-    dsimp only [f8LiftL, Rraw, substQueryRed, liftCompLen]
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
-    refine hComb hSubI hSubH hSubF ?_
-    have hU := fun {l q v lf sc lc l' q' v' lf' sc' lc' : ℕ}
-        (hl : l ≤ l') (hq : q = q') (hv : v ≤ v') (hlf : lf ≤ lf') (hsc : sc ≤ sc') (hlc : lc = lc') =>
-      (by omega : l + q + 9 * v + (78 + 100) * lf + 12 * sc + (900 + 100) * lc ≤
-        l' + q' + 9 * v' + 178 * lf' + 12 * sc' + 1000 * lc')
-    have hCI := hU hCmidI.1 hCmidI.2.1 hCmidI.2.2.1 hCmidI.2.2.2.1 hCmidI.2.2.2.2.1 hCmidI.2.2.2.2.2
-    have hCH := hU hCmidH.1 hCmidH.2.1 hCmidH.2.2.1 hCmidH.2.2.2.1 hCmidH.2.2.2.2.1 hCmidH.2.2.2.2.2
-    have hCF := hU hCmidF.1 hCmidF.2.1 hCmidF.2.2.1 hCmidF.2.2.2.1 hCmidF.2.2.2.2.1 hCmidF.2.2.2.2.2
-    exact hComb hCI hCH hCF (by omega)
-  · rw [fig8ToSessOps_liftLen_eq]; refine (liftCompLen_elimDynRed_f8 (fun _ => 1100) Rraw).trans ?_
-    have hSubI := hSubS _ _ 100 (by decide) hInitRE hEnvI Cmid.init
-    have hSubH := hSubS _ _ 15 le_rfl (hSndRE C₂.Q) hEnvFst Cmid.handle
-    have hSubF := hSubS _ _ 15 le_rfl (hSndRE .bool) hEnvFst Cmid.finish
-    dsimp only [Lmid] at hCmidI hCmidH hCmidF
-    have hComb := fun {a b c a' b' c' d e f g : ℕ}
-        (h1 : a ≤ a') (h2 : b ≤ b') (h3 : c ≤ c')
-        (h : (a' + d + 6) + (b' + e + 6) + (c' + f + 6) + 400 ≤ g) =>
-      (by omega : (a + d + 6) + (b + e + 6) + (c + f + 6) + 400 ≤ g)
-    dsimp only [f8LiftL, Rraw, substQueryRed, liftCompLen]
-    simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
-    refine hComb hSubI hSubH hSubF ?_
-    have hS := fun {K l q v sc lc l' q' v' sc' lc' : ℕ}
-        (hl : l ≤ l') (hq : q = q') (hv : v ≤ v') (hsc : sc ≤ sc') (hlc : lc = lc') =>
-      Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hl (le_of_eq hq))
-        (Nat.mul_le_mul_left 9 hv)) (Nat.mul_le_mul_left (90 + K) hsc))
-        (le_of_eq (congrArg ((900 + K) * ·) hlc))
-    have hCI := hS (K := 100) hCmidI.1 hCmidI.2.1 hCmidI.2.2.1 hCmidI.2.2.2.2.1 hCmidI.2.2.2.2.2
-    have hCH := hS (K := 15) hCmidH.1 hCmidH.2.1 hCmidH.2.2.1 hCmidH.2.2.2.2.1 hCmidH.2.2.2.2.2
-    have hCF := hS (K := 15) hCmidF.1 hCmidF.2.1 hCmidF.2.2.1 hCmidF.2.2.2.2.1 hCmidF.2.2.2.2.2
-    exact hComb hCI hCH hCF (by omega)
-  · rw [fig8ToSessOps_opW_eq]; refine (compOpW_elimDynRed_f8 Rraw).trans ?_
-    have hSubW := fun {Γ Δ t} (env : _) (rE : _) (hE : _) (hr : _) (c : _) =>
-      compOpW_substQueryComp_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-        (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (dynOpQTbl (f8Tbl (W := FsG Pt ℓ)))
-        (dynOpLen f8OpL) (dynOpW f8OpW) (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-        (fun _ _ _ => le_rfl) (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) 0
-        (envMap := env) (rExpr := rE) hE hr (Γ := Γ) (Δ := Δ) (t := t) c
-    have hSubI := hSubW _ (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam)) hEnvI
-      (by rw [exprOpW_liftStaticE]; rfl) Cmid.init
-    have hSubH := hSubW _ (Expr.snd (.var (Γ := [.prod Cmid.σ (routerStTy ℓ Pt), C₂.Q]) .zero))
-      hEnvFst le_rfl Cmid.handle
-    have hSubF := hSubW _ (Expr.snd (.var (Γ := [.prod Cmid.σ (routerStTy ℓ Pt), .bool]) .zero))
-      hEnvFst le_rfl Cmid.finish
-    have hQMono : ∀ {Γ t} (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (fsaeadMultiAtomicIface ℓ Pt qep qR B0) Γ t),
-        compQWeight (fun g => compOpW (dynOpW f8OpW)
-          (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR g)) c ≤
-        compQWeight routerQOpWCap c := by
-      intro _ _ c; induction c with
-      | query g _ => exact (hRtrWO g).1
-      | _ => dsimp only [compQWeight]; omega
-    have hQFW : ∀ {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t),
-        f8OpWExt (liftStaticC (compilePureAuxComp M₀ c)) ≤ compOpW ckaOpW c := fun c =>
-      (le_of_eq (compOpW_liftStaticC (dynOpW f8OpW) _)).trans
-        (compOpW_compilePureAuxComp_le M₀ f8OpW ckaOpW (ckaOpMacro_opW hℓ defaultIdOf B0)
-          (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl) c)
-    have hCmidW : f8OpWExt Cmid.init ≤ compOpW ckaOpW R₀.init ∧
-        f8OpWExt Cmid.handle ≤ compOpW ckaOpW R₀.handle ∧
-        f8OpWExt Cmid.finish ≤ compOpW ckaOpW R₀.finish ∧
-        compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap Cmid.init =
-          compQWeight routerQOpWCap R₀.init ∧
-        compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap Cmid.handle =
-          compQWeight routerQOpWCap R₀.handle ∧
-        compQWeight (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap Cmid.finish =
-          compQWeight routerQOpWCap R₀.finish := by
-      have hWI := hQFW R₀.init; have hWH := hQFW R₀.handle; have hWF := hQFW R₀.finish
-      have hQOf := fun {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t) =>
-        (compQWeight_liftStaticC (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap _).trans
-          (compQWeight_compilePureAuxComp_fsMulti defaultIdOf qep qR B0 routerQOpWCap c)
-      have hQI := hQOf R₀.init; have hQH := hQOf R₀.handle; have hQF' := hQOf R₀.finish
-      dsimp only [f8OpWExt, Cmid, compilePureAuxRedLift, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-        callAdaptR, compOpW, exprOpW, compQWeight] at hWI hWH hWF ⊢
-      rw [hA.splitIn_eq, hA.adaptAIn_eq, hA.adaptAOut_eq, hA.adaptOut_eq]
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [compOpW_renameM, exprOpW_renameM]
-        dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, exprOpW, dynOpW]
-        exact bind4_le hWI (by omega)
-      · rw [compOpW_renameM, exprOpW_renameM, exprOpW_renameM, hA.qW, hA.rW]
-        exact bind4_le hWH (by omega)
-      · rw [compOpW_renameM, exprOpW_renameM, exprOpW_renameM]; dsimp only [exprOpW]
-        exact bind4_le hWF (by omega)
-      · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap]
-        simp only [Nat.zero_add, Nat.add_zero]; exact hQI
-      · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap]
-        simp only [Nat.zero_add, Nat.add_zero]; exact hQH
-      · rw [TightAdviceMacro.compQWeight_renameM (I := fsaeadMultiAtomicIface ℓ Pt qep qR B0) routerQOpWCap]
-        simp only [Nat.zero_add, Nat.add_zero]; exact hQF'
-    have hQI := hQMono Cmid.init; have hQH := hQMono Cmid.handle; have hQF' := hQMono Cmid.finish
-    dsimp only [f8OpWExt, Rraw, substQueryRed, compOpW, exprOpW] at hCmidW ⊢
-    simp only [Nat.mul_zero, Nat.add_zero] at hSubI hSubH hSubF ⊢
-    have hAdd3 := fun {a b c a' b' c' B : ℕ} (h1 : a ≤ a') (h2 : b ≤ b') (h3 : c ≤ c')
-        (h : a' + b' + c' ≤ B) => (by omega : a + b + c ≤ B)
-    exact hAdd3 hSubI hSubH hSubF
-      (hAdd3 (Nat.add_le_add hCmidW.1 hQI) (Nat.add_le_add hCmidW.2.1 hQH)
-        (Nat.add_le_add hCmidW.2.2.1 hQF') (by omega))
-  · have hCmidOps : ∀ {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) _ Γ t),
-        f8HmacExt (liftStaticC (compilePureAuxComp M₀ c)) := fun c =>
-      compOps_liftStaticC (fun _ h => h) _
-        (compOps_compilePureAuxComp M₀ (P := fun o => fig8SmallHmacOpB o = true)
-          (exprOps_ckaOpMacro_smallHmac defaultIdOf B0)
-          (fun s => by cases s <;> trivial) (fun g => by cases g <;> trivial) c)
-    have hSubO := fun {Γ Δ t} (env : _) (rE : _) (hE : _) (hr : _) (c : _) (hc : _) =>
-      compOps_substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-        (I₂ := fsaeadHeaderIface ℓ Pt)
-        (mapSamp := fun s _ e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-        (fun _ _ _ he => by dsimp only [CompOps]; exact he) (fun g => (hRtrWO g).2)
-        (envMap := env) (rExpr := rE) hE hr (Γ := Γ) (Δ := Δ) (t := t) c hc
-    refine redOps_elimDynRed_smallHmac Rraw ?_ ?_ ?_
-    · dsimp only [f8HmacExt, Rraw, substQueryRed]
-      exact ⟨hSubO _ _ (fun _ v => by cases v with | zero => trivial | succ w => exact nomatch w)
-        (by dsimp only [initRouterStExpr, liftStaticE, ExprOps]; repeat' constructor) Cmid.init
-        ⟨by rw [hA.splitIn_eq]; dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, ExprOps]; trivial,
-         trivial, trivial, (compOps_renameM _ _).2 (hCmidOps _),
-         by rw [hA.adaptAIn_eq]; dsimp only [Expr.wkTop1, Expr.renameM, CompOps, ExprOps]; repeat' constructor⟩,
-        by dsimp only [CompOps, ExprOps]; repeat' constructor⟩
-    · dsimp only [f8HmacExt, Rraw, substQueryRed]
-      exact ⟨hSubO _ _ (fun _ v => by
-          cases v with
-          | zero => trivial
-          | succ w => cases w with | zero => trivial | succ w' => exact nomatch w')
-        (by dsimp only [ExprOps]) Cmid.handle
-        ⟨trivial, ⟨trivial, (exprOps_renameM _ _).2 hA.qOps⟩,
-         trivial, (compOps_renameM _ _).2 (hCmidOps _),
-         ⟨⟨trivial, (exprOps_renameM _ _).2 hA.rOps⟩,
-          by dsimp only [CompOps, ExprOps]; repeat' constructor⟩⟩,
-        by dsimp only [CompOps, ExprOps]; repeat' constructor⟩
-    · dsimp only [f8HmacExt, Rraw, substQueryRed]
-      exact ⟨hSubO _ _ (fun _ v => by
-          cases v with
-          | zero => trivial
-          | succ w => cases w with | zero => trivial | succ w' => exact nomatch w')
-        (by dsimp only [ExprOps]) Cmid.finish
-        ⟨trivial, by rw [hA.adaptAOut_eq]; dsimp only [Expr.wkTop1, Expr.renameM, CompOps, ExprOps]; repeat' constructor,
-         trivial, (compOps_renameM _ _).2 (hCmidOps _),
-         by rw [hA.adaptOut_eq]; dsimp only [Expr.wkTop1, Expr.renameM, CompOps, ExprOps]; repeat' constructor⟩,
-        by dsimp only [CompOps, ExprOps]⟩
-
-private theorem elimDynRed_fb_tight {κ : Type} {G : OracleSpec κ} {C₂ : GameCodec (atomicSig ℓ Pt) G}
-    (R_fb : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (fsaeadHeaderIface ℓ Pt) G C₂ .unit .unit .bool .bool)
-    (hL : f8LiftL (fun _ => 1100) R_fb.init + f8LiftL (fun _ => 1100) R_fb.handle +
-      f8LiftL (fun _ => 1100) R_fb.finish ≤ 600)
-    (hW : f8OpWExt R_fb.init + f8OpWExt R_fb.handle + f8OpWExt R_fb.finish = 0)
-    (hO : f8HmacExt R_fb.init ∧ f8HmacExt R_fb.handle ∧ f8HmacExt R_fb.finish) :
-    let R := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_fb
-    let RS := fig8ToSessOps K decT R
-    sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤ 1000 ∧
-    sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) := by
-  refine ⟨?_, ?_, redOps_elimDynRed_smallHmac R_fb hO.1 hO.2.1 hO.2.2⟩
-  · rw [fig8ToSessOps_liftLen_eq]; exact (liftCompLen_elimDynRed_f8 (fun _ => 1100) R_fb).trans (by omega)
-  · rw [fig8ToSessOps_opW_eq]; exact Nat.eq_zero_of_le_zero ((compOpW_elimDynRed_f8 R_fb).trans hW.le)
-
-private theorem elimDynRed_fb_none {κ : Type} {G : OracleSpec κ} {a b : Ty (atomicSig ℓ Pt)}
-    {C₂ : GameCodec (atomicSig ℓ Pt) G} (hR : C₂.R = .sum (.opt a) b) :
-    let R_fb : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-      (fsaeadHeaderIface ℓ Pt) G C₂ .unit .unit .bool .bool :=
-      { σ := .unit, init := .ret (.pair .unit .unit),
-        handle := hR ▸ .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
-    let R := elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_fb
-    let RS := fig8ToSessOps K decT R
-    sessFsL RS.init + sessFsL RS.handle + sessFsL RS.finish ≤ 1000 ∧
-    sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) := by
-  cases C₂ with
-  | mk Q_ R_ cQ cR =>
-    dsimp only at hR; subst hR
-    exact elimDynRed_fb_tight (K := K) (decT := decT) _
-      (by dsimp only [f8LiftL, liftCompLen]
-          simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega)
-      rfl ⟨by dsimp only [f8HmacExt, CompOps, ExprOps]; repeat' constructor,
-           by dsimp only [f8HmacExt, CompOps, ExprOps]; repeat' constructor,
-           by dsimp only [f8HmacExt, CompOps, ExprOps]⟩
+  by_cases hG : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0
+  · intro R RS
+    dsimp only [R, RS]
+    rw [hPos hG]
+    let M₀ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))
+    let I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0
+    let Cmid := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt) A R₀.σ
+      (compilePureAuxComp M₀ R₀.init) (compilePureAuxComp M₀ R₀.handle) (compilePureAuxComp M₀ R₀.finish)
+    let rtr := routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR
+    let mapSmp : ∀ (s : I₁.smp.Samp) {Δ}, Expr F8O Δ _ → Comp F8O hdrI Δ _ :=
+      fun s {_} e => Comp.sample (I := hdrI) s e
+    let Rraw := substQueryRed (I₁ := I₁) (I₂ := hdrI)
+      (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam)) mapSmp rtr Cmid
+    have hRtr := routerQueryMacroExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (lam := lam) hℓ stage la j qR
+    let qL1 := constTagQL I₁ E1M f8T (f8OpQL (W := FsG Pt ℓ)) 100
+    let qL1D := dynTagQL I₁ E1M f8T (fun _ => none) qL1
+    have hM0s : ∀ s, liftCompLen I₁ E1M f8T (fun _ => none) F8L 200 qL1 (M₀.sampMacro s) ≤ 210 ∧
+        compOpW F8W (M₀.sampMacro s) = 0 ∧ CompOps (fun o => fig8SmallHmacOpB o = true) (M₀.sampMacro s) ∧
+        compVarCount (M₀.sampMacro s) = 0 ∧ compLeafNodes (M₀.sampMacro s) ≤ 1 ∧
+        compSmallCtrlNodes (M₀.sampMacro s) ≤ 1 ∧ compLoopCtrlNodes (M₀.sampMacro s) = 0 := fun s => by
+      cases s
+      all_goals exact ⟨Nat.le_of_ble_eq_true rfl, rfl, trivial, rfl, le_rfl, le_rfl, rfl⟩
+    have hM0q : ∀ g, liftCompLen I₁ E1M f8T (fun _ => none) F8L 200 qL1 (M₀.queryMacro g) ≤ 115 ∧
+        compOpW F8W (M₀.queryMacro g) = 0 ∧ CompOps (fun o => fig8SmallHmacOpB o = true) (M₀.queryMacro g) ∧
+        compVarCount (M₀.queryMacro g) = 1 ∧ compLeafNodes (M₀.queryMacro g) ≤ 1 ∧
+        compSmallCtrlNodes (M₀.queryMacro g) ≤ 1 ∧ compLoopCtrlNodes (M₀.queryMacro g) = 0 := fun g => by
+      cases g
+      all_goals exact ⟨Nat.le_of_ble_eq_true rfl, rfl, trivial, rfl, le_rfl, le_rfl, rfl⟩
+    have hBase : ∀ {Γ t} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) multiFsAdIface Γ t),
+        PhaseLiftCap E1M (fun _ => none) qL1D qCap routerQOpWCap (liftStaticC (compilePureAuxComp M₀ c))
+          ⟨qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ : CKASamp => 210) (fun _ : FSHdrTag => 115) c,
+           compQWeight qCap c,
+           compVarCount c + compOpW ckaVarC c + compQWeight (fun _ : FSHdrTag => 1) c,
+           compSmallCtrlNodes c + compLoopCtrlNodes c + 1,
+           compSmallCtrlNodes c + 2 * compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) c,
+           compLoopCtrlNodes c, compOpW ckaOpW c, compQWeight routerQOpWCap c⟩ := fun c =>
+      ⟨(le_of_eq (liftCompLen_liftStaticC_f8 _ E1M qL1 (fun _ => rfl) _)).trans
+          (liftCompLen_compilePureAuxComp_le_qf M₀ _ _ _ _ _ _ ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115)
+            (ckaOpMacro_qFree (W := FsG Pt ℓ) defaultIdOf B0) (ckaOpMacro_tightLen defaultIdOf B0)
+            (ckaOpMacro_liftLen (W := FsG Pt ℓ) defaultIdOf B0) (fun s => (hM0s s).1) (fun g => (hM0q g).1) c),
+        (compQWeight_liftStaticC (I := I₁) qCap _).trans
+          (compQWeight_compilePureAuxComp_fsMulti defaultIdOf qep qR B0 qCap c),
+        by
+          rw [compVarCount_liftStaticC, compVarCount_compilePureAuxComp,
+            show (fun s => compVarCount (M₀.sampMacro s)) = fun _ => 0 from funext fun s => (hM0s s).2.2.2.1,
+            show (fun g => compVarCount (M₀.queryMacro g)) = fun _ => 1 from funext fun g => (hM0q g).2.2.2.1,
+            compSQWeight_eq_qWeight (I := multiFsAdIface) (qW := fun _ => 1) (fun _ => rfl) c]
+          have h1 := compOpW_mono (ckaOpMacro_varCount (ℓ := ℓ) (Pt := Pt) (C := C)
+            (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) defaultIdOf B0) c
+          dsimp only [M₀, fsMultiPureAuxBundle] at h1 ⊢
+          omega,
+        by
+          rw [compLeafNodes_liftStaticC, compLeafNodes_compilePureAuxComp]
+          have h1 := (compSQWeight_scale_mono (s₂ := fun _ => 1) (q₂ := fun _ => 1) 1
+            (fun s => (hM0s s).2.2.2.2.1.trans (Nat.one_mul 1).symm.le)
+            (fun g => (hM0q g).2.2.2.2.1.trans (Nat.one_mul 1).symm.le) c).trans
+            ((Nat.one_mul _).le.trans (compSQWeight_one_le_leaf_small c).1)
+          have h2 := two_mul_compLeafNodes_le c
+          dsimp only at h1 ⊢
+          omega,
+        by
+          rw [compSmallCtrlNodes_liftStaticC, compSmallCtrlNodes_compilePureAuxComp]
+          exact Nat.add_le_add_left (compSQWeight_scale_mono (s₂ := fun _ : CKASamp => 1)
+            (q₂ := fun _ : FSHdrTag => 1) 2 (fun s => Nat.add_le_add_right (hM0s s).2.2.2.2.2.1 1)
+            (fun g => Nat.add_le_add_right (hM0q g).2.2.2.2.2.1 1) c) _,
+        by
+          rw [compLoopCtrlNodes_liftStaticC, compLoopCtrlNodes_compilePureAuxComp]
+          exact Nat.add_eq_left.mpr (Nat.eq_zero_of_le_zero <|
+            (compSQWeight_scale_mono (s₂ := fun _ => 1) (q₂ := fun _ => 1) 0
+              (fun s => (hM0s s).2.2.2.2.2.2.le) (fun g => (hM0q g).2.2.2.2.2.2.le) c).trans (Nat.zero_mul _).le),
+        (compOpW_liftStaticC (I := I₁) F8W _).le.trans
+          (compOpW_compilePureAuxComp_le M₀ F8W ckaOpW (ckaOpMacro_opW hℓ defaultIdOf B0)
+            (fun s => (hM0s s).2.1) (fun g => (hM0q g).2.1) c),
+        (compQWeight_liftStaticC (I := I₁) routerQOpWCap _).trans
+          (compQWeight_compilePureAuxComp_fsMulti defaultIdOf qep qR B0 routerQOpWCap c),
+        compOps_liftStaticC (fun _ h => h) _
+          (compOps_compilePureAuxComp M₀ (P := fun o => fig8SmallHmacOpB o = true)
+            (exprOps_ckaOpMacro_smallHmac defaultIdOf B0)
+            (fun s => (hM0s s).2.2.1) (fun g => (hM0q g).2.2.1) c)⟩
+    obtain ⟨hCmidI, hCmidH, hCmidF⟩ := compilePureAuxRedLift_phaseCaps E1M (fun _ => none) qL1D
+      (fun ⟨o, h⟩ => by
+        cases o with
+        | inl _ => rfl
+        | inr _ => exact nomatch h)
+      qCap routerQOpWCap A hA R₀.σ _ _ _ (hBase R₀.init) (hBase R₀.handle) (hBase R₀.finish)
+    let rI : Expr F8O [.unit] (routerStTy ℓ Pt) :=
+      liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+    let rH : Expr F8O [.prod Cmid.σ (routerStTy ℓ Pt), C₂.Q] (routerStTy ℓ Pt) := .snd (.var .zero)
+    let rF : Expr F8O [.prod Cmid.σ (routerStTy ℓ Pt), .bool] (routerStTy ℓ Pt) := .snd (.var .zero)
+    have hMapSampL : ∀ (s : I₁.smp.Samp) {Δ} (e : Expr F8O Δ _),
+        f8LiftL (mapSmp s e) ≤ liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (fun g => f8QL (.inl g)) e +
+          200 + (if qFree (dynOpQTbl f8T) e = true then 0 else 12) := fun s _ e => by
+      dsimp only [f8LiftL, mapSmp, liftCompLen]
+      split_ifs
+      all_goals
+        dsimp only [dynTagQL, f8WithChalLen]
+        omega
+    have hInitRE : liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (fun g => f8QL (.inl g)) rI ≤ 100 := by
+      change liftExprLen _ _ (dynOpQL f8T (f8OpQL (W := FsG Pt ℓ))) _ ≤ 100
+      rw [liftExprLen_liftStaticE_f8, liftExprLen_of_qFree _ _ _ _ rfl]
+      exact Nat.le_of_ble_eq_true rfl
+    have hEnvI := smallEnv_of_varOrFst (envId1 (O := F8O) (a := .unit)) fun _ v =>
+      match v with
+      | .zero => Or.inl ⟨_, rfl⟩
+    have hEnvFst := fun {b : Ty (atomicSig ℓ Pt)} =>
+      smallEnv_of_varOrFst (envFst2 (O := F8O) (a := Cmid.σ) (b := b) (r := routerStTy ℓ Pt)) fun _ v =>
+        match v with
+        | .zero => Or.inr ⟨_, _, rfl⟩
+        | .succ .zero => Or.inl ⟨_, rfl⟩
+    obtain ⟨hElimL, hElimW, hElimH⟩ := elimDynRed_sessFs_bounds (K := K) (decT := decT) Rraw
+    have hRtrL : ∀ g, f8LiftL (rtr g) ≤ qCap g := fun g => (hRtr g).1.trans (hqCap g)
+    have hLenWrap : ∀ {bI bH bF B : ℕ},
+        f8LiftL (substQueryComp (I₁ := I₁) (I₂ := hdrI) mapSmp rtr envId1 rI Cmid.init) ≤ bI →
+        f8LiftL (substQueryComp (I₁ := I₁) (I₂ := hdrI) mapSmp rtr envFst2 rH Cmid.handle) ≤ bH →
+        f8LiftL (substQueryComp (I₁ := I₁) (I₂ := hdrI) mapSmp rtr envFst2 rF Cmid.finish) ≤ bF →
+        bI + bH + bF + 650 ≤ B → sessFsLSum(fig8ToSessOps K decT (elimDynRed f8PureL Rraw)) ≤ B :=
+      fun hI hH hF hB => hElimL.trans <| by
+        dsimp only [f8LiftL, Rraw, substQueryRed, liftCompLen, rI, rH, rF] at hI hH hF ⊢
+        simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]
+        omega
+    have hSubPhase : ∀ {Γ Δ t} (env : ∀ ⦃u⦄, Var Γ u → Expr F8O Δ u) (rE : Expr F8O Δ (routerStTy ℓ Pt))
+        (K : ℕ), 15 ≤ K → K ≤ 100 →
+        liftExprLen (dynOpQTbl f8T) (dynOpLen F8L) (fun g => f8QL (.inl g)) rE ≤ K →
+        exprOpW (dynOpW F8W) rE ≤ 0 → ExprOps f8HmacOp rE →
+        (SmallEnvMap (dynOpQTbl f8T) (dynOpLen F8L) (dynOpW F8W) env ∧
+          ∀ {u} (v : Var Γ u), ExprOps f8HmacOp (env v)) →
+        ∀ {B : PhaseB} (c : Comp F8O I₁ Γ t), PhaseLiftCap E1M (fun _ => none) qL1D qCap routerQOpWCap c B →
+        let sub := substQueryComp (I₁ := I₁) (I₂ := hdrI) mapSmp rtr env rE c
+        f8LiftL sub ≤ B.L + B.QL + 9 * B.V + 178 * B.Lf + 12 * B.SC + 1000 * B.LC ∧
+        f8LiftL sub ≤ B.L + B.QL + 9 * B.V + (90 + K) * B.SC + (900 + K) * B.LC ∧
+        f8OpWExt sub ≤ B.W + B.QW ∧ f8HmacExt sub :=
+      fun {Γ Δ t} env rE K hK hK100 hrL hrW hrO hEnv {B} c hc =>
+      ⟨(liftCompLen_substQueryComp_ultra E1M midE (dynOpQTbl f8T) (fun _ => none) f8PT (fun _ => rfl)
+            (dynOpLen F8L) (dynOpW F8W) 200 qL1D f8QL (fun _ => rfl) mapSmp hMapSampL rtr qCap hRtrL
+            100 (by decide) (envMap := env) (rExpr := rE) hEnv.1 (hrL.trans hK100) c).trans (by
+            obtain ⟨h1, h2, h3, h4, h5, h6, _, _, _⟩ := hc
+            omega),
+        (liftCompLen_substQueryComp_sharp E1M midE (dynOpQTbl f8T) (fun _ => none) f8PT (fun _ => rfl)
+            (dynOpLen F8L) (dynOpW F8W) 200 qL1D f8QL (fun _ => rfl) mapSmp hMapSampL rtr qCap hRtrL
+            K hK (envMap := env) (rExpr := rE) hEnv.1 hrL c).trans
+          (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hc.len (le_of_eq hc.qLen))
+            (Nat.mul_le_mul_left 9 hc.varC)) (Nat.mul_le_mul_left (90 + K) hc.smallC))
+            (le_of_eq (congrArg ((900 + K) * ·) hc.loopC))),
+        by
+          dsimp only [f8OpWExt]
+          have hSub := compOpW_substQueryComp_le (I₁ := I₁) (I₂ := hdrI)
+            (dynOpQTbl f8T) (dynOpLen F8L) (dynOpW F8W) mapSmp (fun _ _ _ => le_rfl) rtr 0 hEnv.1 hrW c
+          have hQ : compQWeight (fun g => compOpW (dynOpW F8W) (rtr g)) c ≤ B.QW := by
+            have h1 := compQWeight_lin_mono 1 1 (fun g => by simpa only [Nat.one_mul] using (hRtr g).2.1) c
+            simpa only [Nat.one_mul, hc.qOpW] using h1
+          exact hSub.trans ((Nat.add_le_add (Nat.add_le_add hc.opW hQ) (Nat.mul_zero _).le).trans (Nat.add_zero _).le),
+        compOps_substQueryComp (I₁ := I₁) (I₂ := hdrI) (mapSamp := mapSmp) (fun _ _ _ he => he)
+          (fun g => (hRtr g).2.2) (envMap := env) (rExpr := rE) (fun _ v => hEnv.2 v) hrO c hc.hmac⟩
+    have hSub2 := fun {b t} {B : PhaseB} (c : Comp F8O I₁ [Cmid.σ, b] t)
+        (hc : PhaseLiftCap E1M (fun _ => none) qL1D qCap routerQOpWCap c B) =>
+      hSubPhase (envFst2 (a := Cmid.σ) (b := b) (r := routerStTy ℓ Pt)) (.snd (.var .zero)) 15 le_rfl (by decide)
+        (Nat.le_of_ble_eq_true rfl) le_rfl trivial hEnvFst c hc
+    obtain ⟨hUI, hSI, hWI, hOI⟩ := hSubPhase envId1 rI 100 (by decide) le_rfl hInitRE
+      (exprOpW_liftStaticE F8W _).le (by
+        dsimp only [rI, initRouterStExpr, liftStaticE, ExprOps]
+        repeat' constructor) hEnvI Cmid.init hCmidI
+    obtain ⟨hUH, hSH, hWH, hOH⟩ := hSub2 Cmid.handle hCmidH
+    obtain ⟨hUF, hSF, hWF, hOF⟩ := hSub2 Cmid.finish hCmidF
+    dsimp only [redSum] at hQF hW hQL hQW hV hLC
+    dsimp only at hUI hUH hUF hSI hSH hSF hWI hWH hWF
+    refine ⟨⟨fun hSC => ?_, fun hSC hSQ => hLenWrap hSI hSH hSF (by omega)⟩,
+      hElimW.trans <| by
+        dsimp only [f8OpWExt, Rraw, substQueryRed, compOpW, exprOpW, rI, rH, rF] at hWI hWH hWF ⊢
+        omega,
+      hElimH ⟨hOI, ⟨trivial, ⟨trivial, trivial⟩⟩⟩ ⟨hOH, ⟨trivial, ⟨trivial, trivial⟩⟩⟩ ⟨hOF, trivial⟩⟩
+    have hsq : ∀ {O : Ops SigCKA} {Γ t} (c : Comp O multiFsAdIface Γ t),
+        compSQWeight (fun _ : CKASamp => 1) (fun _ : FSHdrTag => 1) c ≤ compSmallCtrlNodes c :=
+      fun c => (compSQWeight_one_le_leaf_small c).2
+    have := hsq R₀.init
+    have := hsq R₀.handle
+    have := hsq R₀.finish
+    dsimp only [redSum] at hSC
+    exact hLenWrap hUI hUH hUF (by omega)
+  · obtain ⟨hL, hW', hO⟩ := elimDynRed_fb_none (K := K) (decT := decT) hR R_src (hNeg hG)
+    exact ⟨⟨fun _ => hL.trans (by omega), fun _ _ => hL.trans (by omega)⟩,
+      hW'.le.trans (Nat.zero_le _), hO⟩
 
 /-- Generic tight transfer for `elimDynRed LiftF (compileFsMultiAtomicExt ...)` (`redFSAuth`). -/
 theorem elimDynRed_compileFsMultiAtomicExt_tight_le (hℓ : ℓ < 10 ^ 6)
@@ -4127,34 +2922,21 @@ theorem elimDynRed_compileFsMultiAtomicExt_tight_le (hℓ : ℓ < 10 ^ 6)
     let RS := fig8ToSessOps K decT R
     sessFsLSum(RS) ≤ L + QL + 9 * V + 215 * SC + 1180 * LC + 12000 ∧
     sessOpWSum(RS) ≤ W + QW ∧ fig8SmallHmac(R) := by
-  have _ := hqep; have _ := hB0; intro R RS
-  by_cases hG : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0
-  · let M₀ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))
-    let Cmid := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt)
-      (ckaToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) R₀.σ
-      (compilePureAuxComp M₀ R₀.init) (compilePureAuxComp M₀ R₀.handle) (compilePureAuxComp M₀ R₀.finish)
-    have hDef : compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀ =
-        substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-          (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam))
-          (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-          (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) Cmid := by
-      dsimp only [compileFsMultiAtomicExt]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    obtain ⟨⟨hLc, _⟩, hW, hO⟩ := elimDynRed_multiFs_core (K := K) (decT := decT) hℓ stage la j qep qR B0
-      L W QL QW V SC 0 LC (ckaToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ckaToFig8AdaptersExt_bounds
-      routerQLenCap (fun g => by cases g <;> decide) R₀ hB.qfLen hB.opW hB.qLen hB.qOpW hB.varC hB.loopCtrl
-    exact ⟨hLc hB.smallCtrl, hW, hO⟩
-  · let R_fb : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (fsaeadHeaderIface ℓ Pt) (Fig8G Pt ℓ) (fig8SmCodec ℓ Pt) .unit .unit .bool .bool :=
-      { σ := .unit, init := .ret (.pair .unit .unit),
-        handle := .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
-    have hDef : compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀ = R_fb := by
-      dsimp only [compileFsMultiAtomicExt]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    obtain ⟨hL, hW, hO⟩ := elimDynRed_fb_none (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (C₂ := fig8SmCodec ℓ Pt) rfl
-    exact ⟨hL.trans (by omega), hW.le.trans (Nat.zero_le _), hO⟩
+  have _ := hqep
+  have _ := hB0
+  obtain ⟨⟨hLc, _⟩, hW, hO⟩ := elimDynRed_multiFs_guarded (K := K) (decT := decT)
+    (C₂ := fig8SmCodec ℓ Pt) rfl hℓ stage la j qep qR B0 L W QL QW V SC 0 LC
+    (ckaToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ckaAdaptersExt_bounds.1
+    routerQLenCap (fun g => by
+      cases g
+      all_goals decide) R₀
+    (compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀)
+    (fun hG => by
+      simp only [compileFsMultiAtomicExt, hG, and_self, ↓reduceIte]
+      rfl)
+    (fun hG => by simp only [compileFsMultiAtomicExt, hG, ↓reduceIte])
+    hB.qfLen hB.opW hB.qLen hB.qOpW hB.varC hB.loopCtrl
+  exact ⟨hLc hB.smallCtrl, hW, hO⟩
 
 /-- Unconditional sharp `qFree`-aware DF transfer core. -/
 theorem elimDynRed_compileFsMultiDFAtomicExt_sharp_core (hℓ : ℓ < 10 ^ 6) (stage la : Bool)
@@ -4182,34 +2964,17 @@ theorem elimDynRed_compileFsMultiDFAtomicExt_sharp_core (hℓ : ℓ < 10 ^ 6) (s
     let RS := fig8ToSessOps K decT R
     sessFsLSum(RS) ≤ L + QL + 9 * V + 105 * SC + 210 * SQ + 1000 * LC + 15000 ∧
     sessOpWSum(RS) ≤ W + QW ∧ fig8SmallHmac(R) := by
-  intro R RS
-  by_cases hG : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0
-  · let M₀ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))
-    let Cmid := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (fSortCKA ℓ Pt)
-      (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) R₀.σ
-      (compilePureAuxComp M₀ R₀.init) (compilePureAuxComp M₀ R₀.handle) (compilePureAuxComp M₀ R₀.finish)
-    have hDef : compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀ =
-        substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-          (I₂ := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-          (liftStaticE (initRouterStExpr ℓ Pt C Dh encPt encT lam))
-          (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-          (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR) Cmid := by
-      dsimp only [compileFsMultiDFAtomicExt]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    obtain ⟨⟨_, hLs⟩, hW', hO⟩ := elimDynRed_multiFs_core (K := K) (decT := decT) hℓ stage la j qep qR B0
-      L W QL QW V SC SQ LC (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ckaDFToFig8AdaptersExt_bounds
-      routerQLenCapSharpVal (fun _ => le_rfl) R₀ hQF hW hQL hQW hV hLC
-    exact ⟨hLs hSC hSQ, hW', hO⟩
-  · let R_fb : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (fsaeadHeaderIface ℓ Pt) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-      { σ := .unit, init := .ret (.pair .unit .unit),
-        handle := .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
-    have hDef : compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀ = R_fb := by
-      dsimp only [compileFsMultiDFAtomicExt]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    obtain ⟨hL, hW', hO⟩ := elimDynRed_fb_none (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (C₂ := fig8SmCodecDF ℓ Pt) rfl
-    exact ⟨hL.trans (by omega), hW'.le.trans (Nat.zero_le _), hO⟩
+  obtain ⟨⟨_, hLs⟩, hW', hO⟩ := elimDynRed_multiFs_guarded (K := K) (decT := decT)
+    (C₂ := fig8SmCodecDF ℓ Pt) rfl hℓ stage la j qep qR B0 L W QL QW V SC SQ LC
+    (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ckaAdaptersExt_bounds.2
+    routerQLenCapSharpVal (fun _ => le_rfl) R₀
+    (compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀)
+    (fun hG => by
+      simp only [compileFsMultiDFAtomicExt, hG, and_self, ↓reduceIte]
+      rfl)
+    (fun hG => by simp only [compileFsMultiDFAtomicExt, hG, ↓reduceIte])
+    hQF hW hQL hQW hV hLC
+  exact ⟨hLs hSC hSQ, hW', hO⟩
 
 /-- Tight bound for `elimDynRed LiftF dummyFsStage2AtomicProgExt` (fallback branch). -/
 theorem elimDynRed_dummyFsStage2AtomicProgExt_tight_le :
@@ -4219,66 +2984,56 @@ theorem elimDynRed_dummyFsStage2AtomicProgExt_tight_le :
     sessFsLSum(RS) ≤ 6000 ∧ sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) := by
   intro R RS
   by_cases hG : ℓ < 10 ^ 6
-  · let R_pos := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (I₂ := fsaeadHeaderIface ℓ Pt)
-      (C₁ := multiFsPrngCodecDF)
-      (fSortCKA ℓ Pt) (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) .unit (.ret (.pair .unit .unit))
-      (.caseSum (.var (.succ .zero)) (.caseSum (.var .zero) (.caseSum (.var .zero)
+  · let cH : Comp (F8Ops ℓ Pt C Dh encPt encT lam) hdrI
+        (mapCtx (S₁ := SigCKA) (fSortCKA ℓ Pt) (.prod IdKey IdKey) [.unit, (multiFsPrngCodecDF).Q])
+        (mapTy (S₁ := SigCKA) (fSortCKA ℓ Pt) (.prod (multiFsPrngCodecDF).R .unit)) :=
+      .caseSum (.var (.succ .zero)) (.caseSum (.var .zero) (.caseSum (.var .zero)
         (.caseSum (.var .zero) (.caseSum (.var .zero)
           (.ret (.pair (.inl (.inl (.inl (.inl (.inl .none))))) .unit))
           (.ret (.pair (.inl (.inl (.inl (.inl (.inr .none))))) .unit)))
         (.ret (.pair (.inl (.inl (.inl (.inr .none)))) .unit)))
         (.ret (.pair (.inl (.inl (.inr .none))) .unit)))
         (.ret (.pair (.inl (.inr .none)) .unit)))
-        (.ret (.pair (.inr .none) .unit))) (.ret (.bool false))
-    have hDef : dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam = R_pos := by
-      dsimp only [dummyFsStage2AtomicProgExt, guardRed]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    have hA := ckaDFToFig8AdaptersExt_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (lam := lam)
-    have hQL := hA.qL; have hRL := hA.rL; have hQFQ := hA.qF; have hQFR := hA.rF
-    have hQW := hA.qW; have hRW := hA.rW
-    dsimp only [ckaDFToFig8AdaptersExt] at hQL hRL hQFQ hQFR hQW hRW
-    refine ⟨?_, ?_, ?_⟩
-    · rw [fig8ToSessOps_liftLen_eq]; refine (liftCompLen_elimDynRed_f8 (fun _ => 1100) R_pos).trans ?_
-      dsimp only [f8LiftL, R_pos, compilePureAuxRedLift, ckaDFToFig8AdaptersExt, Comp.wkTop2,
-        Comp.wkTop3, Expr.wkTop1, callAdaptR, liftStaticC, liftCompLen]
-      rw [liftCompLen_renameM, liftCompLen_renameM, liftCompLen_renameM]
-      dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, dynOpQTbl, dynOpLen]
-      simp only [liftCompLen, liftExprLen, qFree, tightExprLen]
-      rw [qFree_renameM, qFree_renameM, qFree_renameM, qFree_renameM, qFree_renameM, hQFQ, hQFR,
-        tightExprLen_renameM, tightExprLen_renameM, tightExprLen_renameM, tightExprLen_renameM,
-        tightExprLen_renameM]
-      simp only [liftExprLen, qFree, dynOpQTbl, tightExprLen, dynOpLen, liftStaticE, Option.isSome,
-        Bool.not_false, Bool.and_true, ↓reduceIte]; omega
-    · rw [fig8ToSessOps_opW_eq]
-      refine Nat.eq_zero_of_le_zero ((compOpW_elimDynRed_f8 R_pos).trans ?_)
-      dsimp only [f8OpWExt, R_pos, compilePureAuxRedLift, ckaDFToFig8AdaptersExt, Comp.wkTop2,
-        Comp.wkTop3, Expr.wkTop1, callAdaptR, liftStaticC]
-      simp only [compOpW, exprOpW, compOpW_renameM, exprOpW_renameM, hQW, hRW]
-      dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, liftStaticE, exprOpW, dynOpW]; omega
-    · refine redOps_elimDynRed_smallHmac R_pos ?_ ?_ ?_
-      · exact ⟨by dsimp only [fig8SplitInExt, dynPartyIdKeyE, dynIdKeyE, ExprOps]; trivial,
-          trivial, trivial, (compOps_renameM _ _).2
-            (by dsimp only [liftStaticC, liftStaticE, CompOps, ExprOps]; repeat' constructor),
-          by dsimp only [CompOps, ExprOps]; repeat' constructor⟩
-      · exact ⟨trivial, ⟨trivial, (exprOps_renameM _ _).2 hA.qOps⟩,
-          trivial, (compOps_renameM _ _).2
-            (by dsimp only [liftStaticC, liftStaticE, CompOps, ExprOps]; repeat' constructor),
-          ⟨⟨trivial, (exprOps_renameM _ _).2 hA.rOps⟩,
-            by dsimp only [CompOps, ExprOps]; repeat' constructor⟩⟩
-      · exact ⟨trivial, by dsimp only [ckaDFToFig8AdaptersExt, Expr.wkTop1, CompOps, ExprOps]; repeat' constructor,
-          trivial, (compOps_renameM _ _).2
-            (by dsimp only [liftStaticC, liftStaticE, CompOps, ExprOps]),
-          by dsimp only [ckaDFToFig8AdaptersExt, Expr.wkTop1, CompOps, ExprOps]; repeat' constructor⟩
-  · let R_fb : CostedReduction (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam))
-        (fsaeadHeaderIface ℓ Pt) (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool :=
-      { σ := .unit, init := .ret (.pair .unit .unit),
-        handle := .ret (.pair (.inl .none) .unit), finish := .ret (.bool false) }
-    have hDef : dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam = R_fb := by
-      dsimp only [dummyFsStage2AtomicProgExt, guardRed]; split_ifs; rfl
-    dsimp only [R, RS]; rw [hDef]
-    obtain ⟨hL, hW, hO⟩ := elimDynRed_fb_none (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (C₂ := fig8SmCodecDF ℓ Pt) rfl
+        (.ret (.pair (.inr .none) .unit))
+    let R_pos := compilePureAuxRedLift ℓ Pt C Dh encPt encT lam (I₂ := hdrI) (C₁ := multiFsPrngCodecDF)
+      (fSortCKA ℓ Pt) (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) .unit (.ret (.pair .unit .unit)) cH
+      (.ret (.bool false))
+    dsimp only [R, RS]
+    rw [show dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam = R_pos from by
+      dsimp only [dummyFsStage2AtomicProgExt, guardRed, R_pos, ckaDFToFig8AdaptersExt, cH]
+      simp only [hG, ↓reduceIte]
+      rfl]
+    have mkCap := fun {Γ t L V Lf SC} (c : Comp (F8Ops ℓ Pt C Dh encPt encT lam) hdrI Γ t)
+        (hL : f8LiftL (liftStaticC c) ≤ L) (hV : compVarCount c ≤ V) (hLf : compLeafNodes c ≤ Lf)
+        (hSC : compSmallCtrlNodes c ≤ SC) (hLC : compLoopCtrlNodes c = 0) (hW : compOpW F8W c = 0)
+        (hQ : compQWeight (fun _ => 0) (liftStaticC c) = 0) (hH : f8HmacExt (liftStaticC c)) =>
+      (⟨hL, hQ, (compVarCount_liftStaticC c).le.trans hV, (compLeafNodes_liftStaticC c).le.trans hLf,
+        (compSmallCtrlNodes_liftStaticC c).le.trans hSC, (compLoopCtrlNodes_liftStaticC c).trans hLC,
+        (compOpW_liftStaticC F8W c).le.trans hW.le, hQ, hH⟩ :
+        PhaseLiftCap midE f8PT f8QL (fun _ => 0) (fun _ => 0) (liftStaticC c) ⟨L, 0, V, Lf, SC, 0, 0, 0⟩)
+    obtain ⟨hCI, hCH, hCF⟩ := compilePureAuxRedLift_phaseCaps midE f8PT f8QL (fun _ => rfl) (fun _ => 0) (fun _ => 0)
+      (ckaDFToFig8AdaptersExt ℓ Pt C Dh encPt encT lam) ckaAdaptersExt_bounds.2 .unit
+      (.ret (.pair .unit .unit)) cH (.ret (.bool false))
+      (BI := ⟨30, 0, 0, 1, 1, 0, 0, 0⟩) (BH := ⟨800, 0, 10, 10, 20, 0, 0, 0⟩) (BF := ⟨10, 0, 0, 1, 1, 0, 0, 0⟩)
+      (mkCap _ (Nat.le_of_ble_eq_true rfl) le_rfl le_rfl le_rfl rfl rfl rfl ⟨trivial, trivial⟩)
+      (mkCap cH (by
+          dsimp only [f8LiftL, cH, liftStaticC, liftStaticE, liftCompLen, liftExprLen, qFree, tightExprLen]
+          simp only [Bool.and_true, ↓reduceIte]
+          omega)
+        (Nat.le_of_ble_eq_true rfl) (Nat.le_of_ble_eq_true rfl) (Nat.le_of_ble_eq_true rfl) rfl rfl rfl (by
+          dsimp only [f8HmacExt, liftStaticC, liftStaticE, cH, CompOps, ExprOps]
+          repeat' constructor))
+      (mkCap _ (Nat.le_of_ble_eq_true rfl) le_rfl le_rfl le_rfl rfl rfl rfl trivial)
+    obtain ⟨hL, hW, hH⟩ := elimDynRed_sessFs_bounds (K := K) (decT := decT) R_pos
+    exact ⟨hL.trans ((Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hCI.len hCH.len) hCF.len) 400).trans
+        (by decide)),
+      Nat.eq_zero_of_le_zero (hW.trans (Nat.add_le_add (Nat.add_le_add hCI.opW hCH.opW) hCF.opW)),
+      hH hCI.hmac hCH.hmac hCF.hmac⟩
+  · have hNeg : dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam =
+        ⟨.unit, .ret (.pair .unit .unit), .ret (.pair (.inl .none) .unit), .ret (.bool false)⟩ := by
+      dsimp only [dummyFsStage2AtomicProgExt, guardRed, dummyRed]
+      simp only [hG, ↓reduceIte, Expr.wkClosed, Expr.renameM]
+    obtain ⟨hL, hW, hO⟩ := elimDynRed_fb_none (K := K) (decT := decT) (C₂ := fig8SmCodecDF ℓ Pt) rfl _ hNeg
     exact ⟨hL.trans (by omega), hW, hO⟩
 
 /-- Tight bound for `elimDynRed LiftF (liftStaticRed (dummyFig8SmRed ...))`. -/
@@ -4287,13 +3042,7 @@ theorem elimDynRed_liftStaticRed_dummyFig8SmRed_tight_le :
       (liftStaticRed (dummyFig8SmRed ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))
     let RS := fig8ToSessOps K decT R
     sessFsLSum(RS) ≤ 1000 ∧ sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) :=
-  elimDynRed_fb_tight (K := K) (decT := decT) _
-    (by dsimp only [f8LiftL, liftStaticRed, dummyFig8SmRed, liftStaticC, liftStaticE, liftCompLen]
-        simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega)
-    rfl ⟨by dsimp only [f8HmacExt, liftStaticRed, dummyFig8SmRed, liftStaticC, liftStaticE,
-              CompOps, ExprOps]; repeat' constructor,
-         by dsimp only [f8HmacExt, liftStaticRed, dummyFig8SmRed, liftStaticC, liftStaticE,
-              CompOps, ExprOps]; repeat' constructor, trivial⟩
+  elimDynRed_fb_none (K := K) (decT := decT) (C₂ := fig8SmCodec ℓ Pt) rfl _ rfl
 
 /-- Tight bound for `elimDynRed LiftF (liftStaticRed (dummyFig8SmDFRed ...))`. -/
 theorem elimDynRed_liftStaticRed_dummyFig8SmDFRed_tight_le :
@@ -4301,14 +3050,10 @@ theorem elimDynRed_liftStaticRed_dummyFig8SmDFRed_tight_le :
       (liftStaticRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))
     let RS := fig8ToSessOps K decT R
     sessFsLSum(RS) ≤ 1000 ∧ sessOpWSum(RS) = 0 ∧ fig8SmallHmac(R) :=
-  elimDynRed_fb_tight (K := K) (decT := decT) _
-    (by dsimp only [f8LiftL, liftStaticRed, dummyFig8SmDFRed, liftStaticC, liftStaticE, liftCompLen]
-        simp only [liftExprLen, qFree, tightExprLen, Bool.and_true, ↓reduceIte]; omega)
-    rfl ⟨by dsimp only [f8HmacExt, liftStaticRed, dummyFig8SmDFRed, liftStaticC, liftStaticE,
-              CompOps, ExprOps]; repeat' constructor,
-         by dsimp only [f8HmacExt, liftStaticRed, dummyFig8SmDFRed, liftStaticC, liftStaticE,
-              CompOps, ExprOps]; repeat' constructor, trivial⟩
+  elimDynRed_fb_none (K := K) (decT := decT) (C₂ := fig8SmCodecDF ℓ Pt) rfl _ rfl
 
-end MultiFsTransfers
+end RouterAndTransfers
+
+end Fig8Base
 
 end Computational.Proofs.WordRAM.Session.TightAdviceRouterMacros

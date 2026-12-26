@@ -20,7 +20,7 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.LibsignalAead
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Proofs of the wire hop (`lRandSaltBias_le` and `lWireRed_queries`)
@@ -435,7 +435,7 @@ local notation "WSpec" => LibsignalWireOracleSpec ℓ
 local notation "OTAdv" => OTCCAAdversary (ADType Pt) (Plain ℓ) CtType
 
 @[expose] def wRedImpl (j : ℕ) : QueryImpl (QSpecS Pt ℓ) (StateT WRedSt (OracleComp WSpec)) :=
-  fun q => let _ := (C, codec); match q with
+  QueryImpl.mk fun q => let _ := (C, codec); match q with
   | .inl n => StateT.lift (query (spec := WSpec) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).2.2.2 then return none
@@ -462,7 +462,8 @@ theorem lWireRed_eq (j : ℕ) (B : OTAdv) :
           (liftM ($ᵗ Bool : ProbComp Bool) : OracleComp WSpec Bool)
         else pure b') := rfl
 
-@[expose] def saltImpl (b : Bool) : QueryImpl (QSpecS Pt ℓ) (StateT (SaltSt Pt) ProbComp)
+@[expose] def saltImpl (b : Bool) : QueryImpl (QSpecS Pt ℓ) (StateT (SaltSt Pt) ProbComp) :=
+  QueryImpl.mk fun
   | .inl n => EtMProof.coin n
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).chal.isSome then return none
@@ -486,7 +487,8 @@ theorem lWireRed_eq (j : ℕ) (B : OTAdv) :
   Prod.fst <$> saltFull C codec ℓ encT idOf b B
 
 /-- Variant of `saltImpl` returning `none` on all decryptions at non-challenge salts. -/
-@[expose] def saltImplNF (b : Bool) : QueryImpl (QSpecS Pt ℓ) (StateT (SaltSt Pt) ProbComp)
+@[expose] def saltImplNF (b : Bool) : QueryImpl (QSpecS Pt ℓ) (StateT (SaltSt Pt) ProbComp) :=
+  QueryImpl.mk fun
   | .inl n => EtMProof.coin n
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).chal.isSome then return none
@@ -508,7 +510,8 @@ theorem lWireRed_eq (j : ℕ) (B : OTAdv) :
   Prod.fst <$> saltFullNF C codec ℓ encT idOf b B
 
 @[expose] def lSaltRedImpl (b : Bool) :
-    QueryImpl (QSpecS Pt ℓ) (StateT (Option (ADType Pt × CtType)) (OracleComp PRFSpec)) := fun q =>
+    QueryImpl (QSpecS Pt ℓ) (StateT (Option (ADType Pt × CtType)) (OracleComp PRFSpec)) :=
+  QueryImpl.mk fun q =>
   let ae := lAeadK C codec ℓ encT idOf
   match q with
   | .inl n => StateT.lift (query (spec := PRFSpec) (.inl n))
@@ -538,13 +541,24 @@ theorem lSaltRed_simulateQ_eq (b : Bool) (key : BitVec 256)
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp [lSaltRedImpl, saltImpl, prfImpl, EtMProof.coin]; exact bind_congr fun u => ih u st
+    · have h1 : lSaltRedImpl C codec ℓ encT idOf b (.inl n) =
+          StateT.lift (query (spec := PRFSpec) (.inl n)) := rfl
+      have h2 : saltImpl C codec ℓ encT idOf b (.inl n) = EtMProof.coin n := rfl
+      have h3 : prfImpl C.F (.inl n) = EtMProof.coin n := by simp [prfImpl, EtMProof.coin]
+      simp [h1, h2, h3, EtMProof.coin]; exact bind_congr fun u => ih u st
     · by_cases hc : st.chal.isSome = true
-      · simp [lSaltRedImpl, saltImpl, hc, ih none st]
+      · have h1 : (lSaltRedImpl C codec ℓ encT idOf b (.inr (.inl ⟨a, m⟩))).run st.chal =
+            pure (none, st.chal) := by simp [lSaltRedImpl, hc]
+        have h2 : (saltImpl C codec ℓ encT idOf b (.inr (.inl ⟨a, m⟩))).run st =
+            pure (none, st) := by simp [saltImpl, hc]
+        simp [h1, h2, ih none st]
       · have hev := prfImpl_evalQuery C.F a.2.2.salt { key, b := true, table := st.table } rfl
         wsim_simp [lSaltRedImpl, saltImpl, sKeyOf, hc, hev]
         cases hlk : st.table.lookup a.2.2.salt <;> cases b <;>
-          simp [StateT.run_monadLift, simulateQ_prfImpl_liftM]
+          simp only [StateT.run_monadLift, simulateQ_prfImpl_liftM, StateT.run_bind,
+            StateT.run_pure, StateT.run_lift, StateT.run_set, StateT.run_modify,
+            simulateQ_bind, simulateQ_pure, pure_bind, bind_assoc,
+            bind_map_left, Bool.false_eq_true, ↓reduceIte]
         · exact bind_congr fun mk => ih _ ⟨some (a, (lAeadK C codec ℓ encT idOf).enc mk
             ((a.1, a.2.1), a.2.2) m), (a.2.2.salt, mk) :: st.table,
             (stepSlot st.salts a.2.2.salt).2, some (stepSlot st.salts a.2.2.salt).1⟩
@@ -556,7 +570,11 @@ theorem lSaltRed_simulateQ_eq (b : Bool) (key : BitVec 256)
         · exact bind_congr fun e' => ih (some e') ⟨some (a, e'), st.table,
             (stepSlot st.salts a.2.2.salt).2, some (stepSlot st.salts a.2.2.salt).1⟩
     · by_cases hs : e.2 ≠ a.2.2.salt
-      · simp [lSaltRedImpl, saltImpl, hs, ih none st]
+      · have h1 : (lSaltRedImpl C codec ℓ encT idOf b (.inr (.inr ⟨a, e⟩))).run st.chal =
+            pure (none, st.chal) := by simp [lSaltRedImpl, hs]
+        have h2 : (saltImpl C codec ℓ encT idOf b (.inr (.inr ⟨a, e⟩))).run st =
+            pure (none, st) := by simp [saltImpl, hs]
+        simp [h1, h2, ih none st]
       · simp only [ne_eq, Decidable.not_not] at hs
         by_cases hbc : (b || (st.chal == some (a, e))) = true
         · wsim_simp [lSaltRedImpl, saltImpl, hs, hbc]
@@ -568,7 +586,8 @@ theorem lSaltRed_simulateQ_eq (b : Bool) (key : BitVec 256)
             simp only [pure_bind]
             exact ih _ ⟨st.chal, st.table, (stepSlot st.salts a.2.2.salt).2, st.chalSlot⟩
           | none =>
-            simp; exact bind_congr fun mk =>
+            simp only [bind_map_left]
+            exact bind_congr fun mk =>
               ih _ ⟨st.chal, (a.2.2.salt, mk) :: st.table, (stepSlot st.salts a.2.2.salt).2, st.chalSlot⟩
 
 @[expose] def wireBranch (b : Bool) (j : ℕ) (B : OTAdv) : ProbComp Bool := do
@@ -588,7 +607,8 @@ theorem wireOtccaAdvantage_eq_boolDist (j : ℕ) (B : OTAdv) :
 
 /-! ## Ideal world (`b = true`) -/
 
-private def wIdealImpl (j : ℕ) : QueryImpl (QSpecS Pt ℓ) (StateT WRedSt ProbComp) := fun q =>
+private def wIdealImpl (j : ℕ) : QueryImpl (QSpecS Pt ℓ) (StateT WRedSt ProbComp) :=
+  QueryImpl.mk fun q =>
   let _ := idOf; match q with
   | .inl n => EtMProof.coin n
   | .inr (.inl ⟨a, _⟩) => do
@@ -613,7 +633,11 @@ private theorem wRedImpl_ideal_eq (j : ℕ) {α : Type} (oa : OracleComp (QSpecS
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp [wRedImpl, wIdealImpl, wImpl, EtMProof.coin]
+    · have h1 : wRedImpl C codec ℓ encT idOf j (.inl n) =
+          StateT.lift (query (spec := WSpec) (.inl n)) := rfl
+      have h2 : wIdealImpl C codec ℓ encT idOf j (.inl n) = EtMProof.coin n := rfl
+      have h3 : wImpl C codec ℓ (.inl n) = EtMProof.coin n := by simp [wImpl, EtMProof.coin]
+      simp [h1, h2, h3, EtMProof.coin]
       exact bind_congr fun u => ih u st wst hwb hchal
     · cases heq : st.2.2.2
       · by_cases hnj : (stepSlot st.1 a.2.2.salt).1 ≠ j
@@ -698,7 +722,8 @@ theorem evalDist_wireBranch_true_zero (B : OTAdv) :
 
 @[expose] def wRealStep (j : ℕ)
     (getK : StateT (WRealH × Option DerivedMessageKeys) ProbComp DerivedMessageKeys) :
-    QueryImpl (QSpecS Pt ℓ) (StateT (WRealH × Option DerivedMessageKeys) ProbComp)
+    QueryImpl (QSpecS Pt ℓ) (StateT (WRealH × Option DerivedMessageKeys) ProbComp) :=
+  QueryImpl.mk fun
   | .inl n => onH (EtMProof.coin n)
   | .inr (.inl ⟨a, m⟩) => do
     let ⟨st, wc⟩ ← onH get
@@ -753,7 +778,11 @@ private theorem wRedImpl_real_eq (j : ℕ) {α : Type} (oa : OracleComp (QSpecS 
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp [wRedImpl, wRealStep, wImpl, onH, EtMProof.coin]
+    · have h1 : wRedImpl C codec ℓ encT idOf j (.inl n) =
+          StateT.lift (query (spec := WSpec) (.inl n)) := rfl
+      have h2 : wRealStep C codec ℓ encT idOf j readSlotKey (.inl n) = onH (EtMProof.coin n) := rfl
+      have h3 : wImpl C codec ℓ (.inl n) = EtMProof.coin n := by simp [wImpl, EtMProof.coin]
+      simp [h1, h2, h3, onH, EtMProof.coin]
       exact bind_congr fun u => ih u st key wchal hchal
     · cases heq : st.2.2.2
       · by_cases hnj : (stepSlot st.1 a.2.2.salt).1 ≠ j

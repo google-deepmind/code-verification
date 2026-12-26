@@ -11,7 +11,11 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookSync
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
+import ProofLib.Arm64.ABI.V2.FnSpecAt
+import ProofLib.Arm64.Object.PlacementTransport
+import VerifiedLibraries.RustStd.Proofs.Fmt.StrDisplay
+import LibsignalBinary.Proofs.Runtime.PanicHook.FmtPad
 
 /-!
 # Core `Formatter` & `Display::fmt` Leaf Proofs (`Cli.LinkPanicHookFmt1`)
@@ -67,23 +71,6 @@ open LibsignalBinary.Proofs.Cli.LinkPanicHookBase (
 
 attribute [local simp]
   fmtWriteStrSpec_frameX16 fmtWriteStrSpec_frameX30
-
-@[local simp]
-private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
-
-@[local simp]
-private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold AtomSep.Pure.readSlice leBytes64; rfl
-
-@[local simp]
-private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
-    word64OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = a := by simp
-
-@[local simp]
-private theorem word64OfBytesLE_leBytes64_pair_8 (a b : BitVec 64) :
-    word64OfBytesLE (leBytes64 a ++ leBytes64 b) 8 = b := by simp
 
 /-! ## 1. `ptsTo` Length Bound & Indirect / Tail-Call Execution Helpers -/
 
@@ -271,16 +258,12 @@ theorem intro_pure_in_tail_pre {φ : Prop} {SB Pre R P : SepProp}
 
 #derive_abi_frames formatterPadUnpaddedSpec
 
-private theorem flags_pad_mask_zero {flags : BitVec 32} (hf : flags &&& 0x18000000#32 = 0#32) :
-    (BitVec.zeroExtend 64 flags &&& 0x1800000018000000#64).truncate 32 = 0#32 := by
-  have htr : (BitVec.zeroExtend 64 flags &&& 0x1800000018000000#64).truncate 32 =
-      flags &&& 0x18000000#32 := by
-    rw [BitVec.zeroExtend_eq_setWidth, BitVec.truncate_eq_setWidth, BitVec.setWidth_and,
-      BitVec.setWidth_setWidth_of_le _ (by decide)]
-    rfl
-  rw [htr, hf]
+private theorem atomVeneers_of_ph {pl : LinkPlacement} {ctx : SepProp}
+    (hplPh : PanicHookPlacement pl) (atom : CodeAtom) :
+    ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl :=
+  Entails.trans (by sep_cancel : ctx ⊢ emp)
+    (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hplPh.no_veneers atom.id))
 
-set_option maxRecDepth 8000 in
 theorem formatter_pad_unpadded_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {σ : Type}
     (vt : FmtWriteVtable onExit ctx σ)
@@ -290,60 +273,17 @@ theorem formatter_pad_unpadded_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit
       (pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad")
       ctx (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s) := by
-  let cap := Nat.max 80 vt.stackNeed
-  have hcode : ctx ⊢ CodeAtomLoaded rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom pl :=
-    Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
-  have hvt_align := vt.slot_align
-  rw [hplEx.sym_fmt_pad]; apply AbiCallOk.of_exact_stack; intro rb hsp
-  change Reaches onExit _ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ _) _
-  dsimp only [formatterPadUnpaddedSpec, formatterBytes]
-  apply Reaches.mono_pre
-    (P' := ⌜rb.x0 = fmtPtr ∧ rb.x1 = strPtr ∧ rb.x2 = BitVec.ofNat 64 bs.length ∧
-      fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧ strPtr.toNat + bs.length ≤ 2 ^ 64 ∧
-      flags &&& 0x18000000#32 = 0#32⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
-        ptsTo fmtPtr fdq (leBytes64 dataPtr ++ (leBytes64 vt.vtablePtr ++
-          (leBytes32 flags ++ (leBytes16 width ++ leBytes16 prec)))) ∗
-        ptsTo strPtr sdq bs ∗ vt.recv dataPtr s false)) (by sep_perm)
-  apply Reaches.pure_left; rintro ⟨hx0, hx1, hx2, hfmt_align, hfmt_bnd, hstr_bnd, hflags⟩
-  subst hx0
-  have hfmt16_align : (rb.x0 + 16#64).toNat % 4 = 0 := by
-    have hadd : (rb.x0 + 16#64).toNat = rb.x0.toNat + 16 := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-    omega
-  have hcap80 : 80 ≤ cap := Nat.le_max_left 80 vt.stackNeed
-  have hcap_vt : vt.stackNeed ≤ cap := Nat.le_max_right 80 vt.stackNeed
-  apply Reaches.with_ctx_ptsTo_discarded vt.hvtable_slot
-  sym_stack_alloc 80
-  sym_steps 10
-  sym_branch hbeq
-  · -- Taken (`+0x244`): unpadded fast path restores frame and tail-calls `vt.writeStrFn`
-    sym_step
-    simp only [readSlice_zero_leBytes64_pair_append, word64OfBytesLE_leBytes64_pair_0, word64OfBytesLE_leBytes64_pair_8]
-    sym_steps 8
-    simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_leBytes64_pair_0, word64OfBytesLE_leBytes64_pair_8]
-    sym_stack_free
-    have hfront : ∀ (SB C Regs Tail : SepProp), (SB ∗ C ∗ Regs ∗ Tail) = (C ∗ Regs ∗ SB ∗ Tail) := by
-      intro SB C Regs Tail
-      rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm SB C, AtomSep.sepConj_assoc,
-        ← AtomSep.sepConj_assoc (P := SB), AtomSep.sepConj_comm SB Regs, AtomSep.sepConj_assoc]
-    rw [hfront]
-    refine step_atom_jump_br
-      (atom := rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom) (pl := pl) (off := 0x268)
-      (rn := .gpr 3#5) (entry := vt.writeStrFn)
-      (R := ptsTo rb.x0 fdq (leBytes64 dataPtr ++ (leBytes64 vt.vtablePtr ++
-          (leBytes32 flags ++ (leBytes16 width ++ leBytes16 prec)))) ∗
-        ptsTo (vt.vtablePtr + 0x18#64) .discarded (leBytes64 vt.writeStrFn))
-      (rb0 := rb) (cap := cap)
-      ?_ ?_ hcode (by decide) (by decide) (by decide) (by decide) (by decide)
-      ?_ ?_ hcap_vt (vt.hwrite_str dataPtr strPtr sdq bs s) ?_ ?_ ?_
-    · dsimp only [fmtWriteStrSpec]
-      exact intro_pure_in_tail_pre ⟨rfl, hx1, hx2, hstr_bnd⟩ (by sep_cancel)
-    · intro _ _; dsimp only [fmtWriteStrSpec]; sep_cancel
-    all_goals first | rfl | exact hsp | exact {}
-  · exfalso
-    have hz := flags_pad_mask_zero hflags
-    rw [hz] at hbeq; cases hbeq
+  let idMap : AtomSep.ObjLink.AtomId → AtomSep.ObjLink.AtomId :=
+    fun _ => rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom.id
+  let pl' := AtomSep.ObjLink.pullPlacement0 pl idMap id
+  have hcode : ctx ⊢ CodeAtomLoaded
+      VerifiedLibraries.RustStd.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom pl' :=
+    Entails.trans (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
+      (AtomSep.ObjLink.CodeAtomLoaded.retag0 (idMap := idMap) (symMap := id)
+        rfl (by decide) (by decide +kernel) (by decide) (by decide))
+  rw [hplEx.sym_fmt_pad]
+  exact VerifiedLibraries.RustStd.formatter_pad_unpadded_atom_ok onExit pl' ctx vt
+    fmtPtr dataPtr fdq flags width prec strPtr sdq bs s hcode
 
 /-! ## 3. `<str>`, `<&str>`, `<StaticStrPayload>`, `<FormatStringPayload>`, & `<&dyn PanicPayload>` `Display::fmt` -/
 
@@ -376,28 +316,14 @@ theorem str_display_fmt_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hctxEx : ctx ⊢ PanicHookExtraCtx pl) :
     AbiCallOk onExit
       (pl.symAddr "_RNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmt")
-      ctx (strDisplayFmtSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s) := by
-  have hcode : ctx ⊢ CodeAtomLoaded rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom pl :=
-    Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
-  have hpad := formatter_pad_unpadded_sym_ok vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s hplEx hctxEx
-  have hven := hplPh.no_veneers rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom.id 0x10
-  rw [hplEx.sym_str_display]; apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [strDisplayFmtSpec]
-  apply Reaches.mono_pre
-    (P' := ⌜rb.x0 = strPtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧ rb.x2 = fmtPtr ∧
-      fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧ strPtr.toNat + bs.length ≤ 2 ^ 64 ∧
-      flags &&& 0x18000000#32 = 0#32⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (Nat.max 80 vt.stackNeed) ∗
-        ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
-        ptsTo strPtr sdq bs ∗ vt.recv dataPtr s false)) (by sep_perm)
-  apply Reaches.pure_left; rintro ⟨hx0, hx1, hx2, hfmt_align, hfmt_bnd, hstr_bnd, hflags⟩
-  sym_steps 4
-  sym_jump
-  refine exec_abi_tail_jump (rb0 := rb) (R := emp) ?_ ?_ hsp (Nat.le_refl _) hpad ?_ ?_ ?_
-  · dsimp only [formatterPadUnpaddedSpec]
-    exact intro_pure_in_tail_pre ⟨hx2, hx0, hx1, hfmt_align, hfmt_bnd, hstr_bnd, hflags⟩ (by sep_perm)
-  · intro _ _; dsimp only [formatterPadUnpaddedSpec]; rw [AtomSep.sepConj_emp]; exact Entails.rfl
-  all_goals first | rfl | exact {}
+      ctx (strDisplayFmtSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s) :=
+  LibsignalBinary.Proofs.Runtime.PanicHook.FmtPad.str_display_fmt_sym_ok vt
+    strPtr sdq bs fmtPtr dataPtr fdq flags width prec s
+    hplEx.sym_str_display hplEx.sym_fmt_pad
+    (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
+    (atomVeneers_of_ph hplPh _)
+    (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
+    (atomVeneers_of_ph hplPh _)
 
 /-- `PanicHook` copy of `<&str as Display>::fmt` (used by `Location::Display::fmt` & `with_current_name`). -/
 theorem ref_str_display_ph_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -416,28 +342,15 @@ theorem ref_str_display_ph_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         (ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
           ptsTo strPtr sdq bs)
         bs refPtr fmtPtr dataPtr s) := by
-  have hcode : ctx ⊢ CodeAtomLoaded rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsiKaSbYLw9fL_3stdAtom pl :=
-    Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk0; sep_cancel)
-  have hsd := str_display_fmt_sym_ok vt fmtPtr dataPtr .full defaultFmtFlags 0#16 0#16 strPtr sdq bs s hplPh hplEx hctxEx
-  have hven := hplPh.no_veneers rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsiKaSbYLw9fL_3stdAtom.id 0x10
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [fmtArgSpec]
-  apply Reaches.mono_pre
-    (P' := ⌜rb.x0 = refPtr ∧ rb.x1 = fmtPtr⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (Nat.max 80 vt.stackNeed) ∗
-        ptsTo refPtr rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
-        ptsTo strPtr sdq bs ∗
-        ptsTo fmtPtr .full (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16) ∗
-        vt.recv dataPtr s false)) (by sep_perm)
-  apply Reaches.pure_left; rintro ⟨hx0, hx1⟩; subst hx0
-  sym_steps 4
-  sym_jump
-  refine exec_abi_tail_jump (rb0 := rb)
-    (R := ptsTo rb.x0 rdq (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)))
-    ?_ ?_ hsp (Nat.le_refl _) hsd ?_ ?_ ?_
-  · dsimp only [strDisplayFmtSpec]
-    exact intro_pure_in_tail_pre ⟨rfl, rfl, hx1, hfmt_align, hfmt_bnd, hstr_bnd, by decide⟩ (by sep_perm)
-  · intro _ _; dsimp only [strDisplayFmtSpec]; sep_perm
-  all_goals first | rfl | exact {}
+  have _ := And.intro href_align (And.intro href_bnd (And.intro hfmt_align hfmt_bnd))
+  exact LibsignalBinary.Proofs.Runtime.PanicHook.FmtPad.ref_str_display_ph_atom_ok vt
+    refPtr strPtr fmtPtr dataPtr rdq sdq bs s hstr_bnd
+    (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
+    (atomVeneers_of_ph hplPh _)
+    (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
+    (atomVeneers_of_ph hplPh _)
+    (Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk0; sep_cancel))
+    (atomVeneers_of_ph hplPh _)
+    hplEx.sym_fmt_pad hplEx.sym_str_display
 
 end LibsignalBinary.Proofs.Cli.LinkPanicHookFmt1

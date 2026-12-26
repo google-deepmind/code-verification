@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -664,7 +664,7 @@ private theorem chain_opt_ck_at_a8 {onExit : ProcessOutcome → Prop} {pl : Link
     · exfalso
       exact bv64_not_le_add (a := body.length) (b := rem.length) (by omega)
         (by simpa [List.length_append] using hbhs_sub)
-    try simp only [List.length_append]
+    simp only [List.length_append]
     rw [bv64_sub_add_ofNat (a := body.length) (b := rem.length) (by omega)]; sym_bind_regs r368
     have hbody_eq : body ++ rem =
         encodeProto3U32 0x08#8 ck.index ++ (encodeProto3Bytes 0x12#8 ck.key ++ rem) := by
@@ -1273,7 +1273,7 @@ private theorem chain_step_one_mk_at_a8 {onExit : ProcessOutcome → Prop} {pl :
     rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : body.length + rem.length < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : body.length < 2 ^ 64)] at hlt; omega
-  try simp only [List.length_append]
+  simp only [List.length_append]
   rw [bv64_sub_add_ofNat (a := body.length) (b := rem.length) (by omega)]; sym_bind_regs r244
   have h244 : ChainRegs19_24 r r244 := ⟨hx19.symm, hx20.symm, hx21.symm, hx22.symm, hx23.symm, hx24.symm⟩
   have hpair8 := (LibsignalBinary.Proofs.Cli.HandshakeBase.ptsToU64_pair_eq (e.sp0 + 8#64) 0#64 1#64).symm
@@ -1645,7 +1645,7 @@ theorem handshake_chain_merge_fresh_ok {onExit : ProcessOutcome → Prop} {pl : 
   · exfalso
     exact bv64_not_le_add (a := body.length) (b := rest.length) (by omega)
       (by simpa [List.length_append] using hbhs_sub)
-  try simp only [List.length_append]
+  simp only [List.length_append]
   rw [bv64_sub_add_ofNat (a := body.length) (b := rest.length) (by omega)]; sym_steps to 0xa8; sym_bind_regs rA8; rw [← hblk]
   have hpack_c0 := pack_cursor hbpp hsl hbody_bd
   rw [List.length_append] at hpack_c0; sep_rw [hpack_c0]

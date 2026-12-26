@@ -46,7 +46,7 @@ Delegates `.initPrin u` to `pqxdhKeyIndImpl1KeyReal` and all other queries to
 `pqxdhKeyIndImpl true S P`, which uses one shared lazy `HkdfRO` cache (`evalHkdfOrRo true`) across
 `.roQuery`, `initiate*`, and `accept*` and disables `.revealDhSecrets`. -/
 def pqxdhKeyIndImpl1KeyRo (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => pqxdhKeyIndImpl1KeyReal S P (.initPrin u)
   | q => pqxdhKeyIndImpl true S P q
@@ -57,7 +57,8 @@ ensuring consistency between `.roQuery`, handshake KDF calls, and `primSpec.hkdf
 `useRo = false`, it evaluates concrete `P.hkdfDerive96` without mutating `st.roCache`. All other
 `primSpec` queries delegate to `primImpl P`. -/
 def primImplSharedHkdf (useRo : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl primSpec (StateT (KeyIndState S) ProbComp)
+    QueryImpl primSpec (StateT (KeyIndState S) ProbComp) where
+  toFun
   | .hkdfDerive96 ikm => do
     let st ← get
     let (dk, roCache') ← liftM (evalHkdfOrRo useRo P st.roCache ikm)

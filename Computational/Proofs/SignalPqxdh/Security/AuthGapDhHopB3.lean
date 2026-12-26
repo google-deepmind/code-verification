@@ -126,7 +126,7 @@ theorem runAuthHybridSendKosk_g3_commutes_base (S : Setup) (P : Primitives)
 @[expose] def freezeImpl {ι : Type} {spec : OracleSpec.{0, 0} ι} {St : Type}
     (hasWon : St → Bool) (defResp : ∀ q : ι, spec.Range q)
     (impl : QueryImpl spec (StateT St ProbComp)) :
-    QueryImpl spec (StateT St ProbComp) := fun q => do
+    QueryImpl spec (StateT St ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   if hasWon st then return defResp q else impl q
 @[expose] def pqxdhAuthWithProvFrozenImpl (S : Setup) (P : Primitives) (provFn : ProvFnType) :
@@ -138,9 +138,9 @@ theorem pqxdhAuthHybridKoskImpl_g3_commutes_base (S : Setup) (P : Primitives)
       (pqxdhAuthWithProvFrozenImpl S P (checkBundleProvenanceExact P) q)
       (pqxdhAuthHybridKoskImpl .g3 true true S P q) := by
   by_cases hWonT : hst.base.hasWonAuth = true
-  · cases q <;>
-      simp [CommutesProj, pqxdhAuthWithProvFrozenImpl, freezeImpl, pqxdhAuthHybridKoskImpl,
-        StateT.run_bind, StateT.run_get, pure_bind, hWonT, Prod.map]
+  · simp only [CommutesProj, pqxdhAuthWithProvFrozenImpl, freezeImpl, pqxdhAuthHybridKoskImpl,
+      QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind, hWonT, Bool.true_and,
+      ↓reduceIte, StateT.run_pure, map_pure, Prod.map_apply, id_eq]
   · have hWon : hst.base.hasWonAuth = false := Bool.eq_false_iff.mpr hWonT
     have hL : ((pqxdhAuthWithProvFrozenImpl S P (checkBundleProvenanceExact P) q).run hst.base) =
         (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) q).run hst.base := by
@@ -378,7 +378,8 @@ theorem clearHybridWon_eq_self {S : Setup} (h : AuthHybridState S)
     (hWon : h.base.hasWonAuth = false) : clearHybridWon h = h := by
   cases h; rename_i base _ _ _; cases base; simp [clearHybridWon] at hWon ⊢; exact hWon
 @[expose] def pqxdhAuthHybridKoskUnfrozenImpl (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) where
+  toFun
   | .sendOPK u i bundle m0 m1 => do
     if bundle.opkB?.isNone then return .noneResp
     runAuthHybridSendKosk .g3 true S P (.sendOPK u i) u bundle m0 m1
@@ -698,7 +699,7 @@ theorem simulateQ_freezeImpl_mem_support_of_true
       exact ih u st hWon x hx
     | inr gq =>
       rw [simulateQ_run_query_inr, MonadAttach.mem_support_bind] at hx; rcases hx with ⟨y, hy, hx⟩
-      simp only [freezeImpl, StateT.run_bind, StateT.run_get, pure_bind, hWon, ↓reduceIte,
+      simp only [freezeImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind, hWon, ↓reduceIte,
         StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
       subst hy; exact ih (defResp gq) st hWon x hx
 theorem simulateQ_mem_support_of_sticky {ι : Type} {spec : OracleSpec.{0, 0} ι} {St α : Type}
@@ -838,11 +839,10 @@ theorem pqxdhAuthImpl_recvOPK_pres_hasWonAuth (S : Setup) (P : Primitives)
   unfold pqxdhAuthImpl; dsimp only
   repeat (first
     | with_reducible apply PreservesAt.pure
-    | (rw [pure_bind])
     | with_reducible apply PreservesAt.get_bind
     | (with_reducible apply PreservesAt.liftM_bind; intro _)
     | ((with_reducible apply PreservesAt.set_bind); simp [hWon])
-    | (split; try dsimp only))
+    | split)
 theorem pqxdhAuthImpl_recvNoOPK_pres_hasWonAuth (S : Setup) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
     (st : AuthState S) (hWon : st.hasWonAuth = true) :
@@ -850,11 +850,10 @@ theorem pqxdhAuthImpl_recvNoOPK_pres_hasWonAuth (S : Setup) (P : Primitives)
   unfold pqxdhAuthImpl; dsimp only
   repeat (first
     | with_reducible apply PreservesAt.pure
-    | (rw [pure_bind])
     | with_reducible apply PreservesAt.get_bind
     | (with_reducible apply PreservesAt.liftM_bind; intro _)
     | ((with_reducible apply PreservesAt.set_bind); simp [hWon])
-    | (split; try dsimp only))
+    | split)
 theorem pqxdhAuthWithProvImpl_hasWonAuth_sticky (S : Setup) (P : Primitives) (provFn : ProvFnType)
     (q : AuthQuery S) (st : AuthState S) (hWon : st.hasWonAuth = true) :
     ∀ x ∈ support ((pqxdhAuthWithProvImpl S P provFn q).run st), x.2.hasWonAuth = true := by

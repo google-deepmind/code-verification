@@ -1108,18 +1108,18 @@ private theorem defaultHrmModelOps_encEval (pops : CliProtocolModelOps)
       ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops := rfl
 
 private theorem cliRunDom_send_of (hops : CliHrmModelOps)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (tree : Arm64.FsTree)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (inp tape : List (BitVec 8))
-    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead entries [] []
+    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead tree [] []
       LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes)
-    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? entries [] = some (lName, lDev))
-    (hdom : hops.encDom entries inp rName rDev lName lDev [] [] [] tape)
+    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? tree.entries [] = some (lName, lDev))
+    (hdom : hops.encDom tree inp rName rDev lName lDev [] [] [] tape)
     (hlen : ∀ cm c1 c2 c3,
-      hops.encEval entries inp rName rDev lName lDev [] [] [] tape = .ok (cm, c1, c2, c3) →
+      hops.encEval tree.entries inp rName rDev lName lDev [] [] [] tape = .ok (cm, c1, c2, c3) →
       cmSerializedLen cm ≤ inp.length + 65536) :
-    cliRunDom hops entries (.send rName rDev) {} inp tape := by
+    cliRunDom hops tree (.send rName rDev) {} inp tape := by
   unfold cliRunDom
   refine ⟨hdvr, ?_⟩
   dsimp only
@@ -1179,7 +1179,7 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
       (hrmStackMax natBug16ProtocolOps sops)
     let fs0 := initFsState (cliProcessInputs natBug16SendInp)
     let cmd := Cmd.send (partyAddress .B)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
       bug01SendSeed.toList bug01Plaintext ∧
     cliExecEval (cliRunEval hops) cmd fs0 bug01SendSeed.toList bug01Plaintext ≠
       pqxdhExpectedOutcome realPEParams natBug16SendInp
@@ -1284,12 +1284,17 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
   set rDev := BitVec.ofNat 8 (partyAddress .B).device
   set lName := bytesOfString (partyAddress .A).name
   set lDev := BitVec.ofNat 8 (partyAddress .A).device
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
+      (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
+        (partyAddress .A) (partyAddress .B) synStA1 cmd []
+        bug01SendSeed.toList bug01Plaintext))).tree := by
+    dsimp only [fs0, natBug16SendInp, cmd]
+    rw [← pqSendInputsFor_partyAddress]; rfl
   have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
       (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
         (partyAddress .A) (partyAddress .B) synStA1 cmd []
-        bug01SendSeed.toList bug01Plaintext))).entries := by
-    dsimp only [fs0, natBug16SendInp, cmd]
-    rw [← pqSendInputsFor_partyAddress]; rfl
+        bug01SendSeed.toList bug01Plaintext))).entries :=
+    congrArg Arm64.FsTree.entries hfs0_tree_eq
   have hres_own' : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? fs0.entries [] =
       some (lName, lDev) := by rw [hfs0_eq]; exact hres_own
   have hpeer' : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalPeerIdentity fs0.entries [] rName =
@@ -1312,21 +1317,21 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
       (bytesOfString (addrOfParty (partyAddress .A) (partyAddress .B) Q).name).length ≤ 8180 := by
     cases Q <;> decide
   have hdom_enc : ratchetEncDom realCrypto.F realPqxdhPrims.K natBug16ProtocolOps sops
-      fs0.entries bug01Plaintext rName rDev lName lDev [] [] [] bug01SendSeed.toList := by
+      fs0.tree bug01Plaintext rName rDev lName lDev [] [] [] bug01SendSeed.toList := by
     refine ⟨hp_len .B, hp_len .A,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
       by decide, by decide, fun bs hg hne => by
-        rw [hdb]; rw [hfs0_eq] at hg
+        rw [hdb]; rw [hfs0_tree_eq] at hg
         exact sessDeserBounded_pqInputsFor (cmd := cmd) (extra := []) (coins := bug01SendSeed.toList)
           (stdin := bug01Plaintext) hlaws hpair hdom (by intro _ h; cases h)
           (by intro _ h; cases h) hg hne, ?_⟩
     intro prev curr hls
-    rw [hdec, hload'] at hls
+    rw [hdec, show fs0.tree.entries = fs0.entries from rfl, hload'] at hls
     simp only [Option.some.injEq, Prod.mk.injEq] at hls
     rcases hls with ⟨rfl, rfl⟩
     refine ⟨rfl, fun sd hsd => ?_⟩
@@ -1383,9 +1388,9 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
            injection hbs with hbs'; subst hbs'
            simp [synKyberCt0Vec.toList_length]⟩
   have hfull_dom : ratchetEncFullDom realCrypto.F realPqxdhPrims.K natBug16ProtocolOps sops
-      fs0.entries bug01Plaintext rName rDev lName lDev [] [] [] bug01SendSeed.toList := by
+      fs0.tree bug01Plaintext rName rDev lName lDev [] [] [] bug01SendSeed.toList := by
     refine ⟨hdom_enc, fun prev sd otr hls hotr' => ?_⟩
-    rw [hdec, hload'] at hls
+    rw [hdec, show fs0.tree.entries = fs0.entries from rfl, hload'] at hls
     simp only [Option.some.injEq, Prod.mk.injEq] at hls
     rcases hls with ⟨_, rfl⟩
     rw [hotr_eq] at hotr'; injection hotr' with hotr''; subst hotr''
@@ -1588,10 +1593,10 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
         CryptoVerification.E2E.encodeRecordUnderExtras (fun _ => synXA)
           { synGA with session := sA1 })]
       hres_own' (henc_eval_eq.symm ▸ henc_val)
-  have hrun_dom : cliRunDom hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd bug01Plaintext) bug01SendSeed.toList :=
-    cliRunDom_send_of hops fs0.entries rName rDev lName lDev bug01Plaintext bug01SendSeed.toList
-      (by rw [hfs0_eq]; exact hdvr.1 [] nofun) hres_own'
+    cliRunDom_send_of hops fs0.tree rName rDev lName lDev bug01Plaintext bug01SendSeed.toList
+      (by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun) hres_own'
       (henc_dom_eq.symm ▸ hfull_dom) (henc_eval_eq.symm ▸ hcm_len)
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (partyAddress .B) fs0 bug01SendSeed.toList bug01Plaintext
@@ -1600,7 +1605,7 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
     (by
       intro st' out hok
       rw [hrun_eval] at hok; injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩
-      rw [hfs0_eq]
+      rw [hfs0_tree_eq]
       exact (commit_peer_session_fsView_for (W := realPEParams)
         (aA := partyAddress .A) (aB := partyAddress .B) (st := synStA1)
         (cmd := cmd) (extra := []) (coins := bug01SendSeed.toList) (stdin := bug01Plaintext) hpair
@@ -1672,7 +1677,7 @@ theorem natBug16_send_exec_of_ops (sops : CliStoresSpqrOps)
 theorem natBug16_send_exec :
     let fs0 := initFsState (cliProcessInputs natBug16SendInp)
     let cmd := Cmd.send (partyAddress .B)
-    cliExecPre (cliRunDom natBug16Hops) (cliRunEval natBug16Hops) cmd fs0.entries
+    cliExecPre (cliRunDom natBug16Hops) (cliRunEval natBug16Hops) cmd fs0.tree
       bug01SendSeed.toList bug01Plaintext ∧
     cliExecEval (cliRunEval natBug16Hops) cmd fs0 bug01SendSeed.toList bug01Plaintext ≠
       pqxdhExpectedOutcome realPEParams natBug16SendInp

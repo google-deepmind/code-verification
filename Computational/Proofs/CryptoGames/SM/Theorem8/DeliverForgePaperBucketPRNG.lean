@@ -20,7 +20,7 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGHop2To
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGInactive
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGEval
 import Computational.Proofs.ReductionDsl.SM.DeliverForgeBucketSimEval
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.EvalDist.Measure
 
 /-!
@@ -438,11 +438,13 @@ private theorem df_split2a_frozen_inr (hk : DFHk) (gMain : Bool) (q : (DFSpec).D
     (es : EsP') (winEp : Option ℕ) (hfr : es.abort = true ∨ es.g.win = true) :
     (implEDFPaperBucketMode hk (2 + Δcka) qep fs.maxSkip dfCfg gMain
       isHonestHdrPRNGBucket (.inr q)).run (es, winEp) = pure (frozenInrOutDF q, (es, winEp)) := by
-  cases gMain <;> rcases q with ((((⟨P, m_msg, r0⟩ | x) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  all_goals first
-    | (df_mode_simp [challEBucket, frozenInrOutDF]; done)
-    | (rcases hfr with h | h <;>
-        df_mode_simp [transmitEBucket, deliverE, injectE, corrEPaperBucket, deliverForgeE, frozenInrOutDF, h])
+  rcases q with ((((⟨P, m_msg, r0⟩ | x) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
+  · rcases hfr with h | h <;> cases gMain <;> df_mode_simp [transmitEBucket, frozenInrOutDF, h]
+  · cases gMain <;> df_mode_simp [challEBucket, frozenInrOutDF]
+  · rcases hfr with h | h <;> cases gMain <;> df_mode_simp [deliverE, frozenInrOutDF, h]
+  · rcases hfr with h | h <;> cases gMain <;> df_mode_simp [injectE, frozenInrOutDF, h]
+  · rcases hfr with h | h <;> cases gMain <;> df_mode_simp [corrEPaperBucket, frozenInrOutDF, h]
+  · rcases hfr with h | h <;> cases gMain <;> df_mode_simp [deliverForgeE, frozenInrOutDF, h]
 
 private theorem df_split2a_transmit_eq (P : Party) (m_msg : M) (r0 : Option CCoins)
     (es : EsP') (sp : PRNGGs) (hI : UInvD es) :
@@ -894,7 +896,7 @@ private theorem support_vSend_main_props (t : ℕ) (ctx : Ctx')
     have hss_lc' : h1.lc = if (postLeak tL ctx && h0.lc.isNone && decide (healEpoch tL < vp.tcur + 1)) = true then some vp.tcur else h0.lc := by
       rw [hss_lc]; split_ifs <;> rfl
     rcases ans1 with _ | ⟨γ', T', σ', ss'⟩
-    · subst hrs2; exact ⟨hss_lc', fun _ _ h => nomatch h⟩
+    · supp_simp at hrs2; subst hrs2; exact ⟨hss_lc', fun _ _ h => nomatch h⟩
     · supp_simp [h_fs] at hrs2; subst hrs2
       exact ⟨hss_lc', fun _ _ heq => by rcases Option.some.inj heq with ⟨rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩⟩
   · have hs_f := Bool.eq_false_iff.mpr hs; run_simp [hs_f] at hr ⊢

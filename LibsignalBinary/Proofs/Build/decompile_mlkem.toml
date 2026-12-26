@@ -1,0 +1,358 @@
+# Declarative ProofLib V5 (`v0.92.0`) VDec decompilation configuration for
+# `LibsignalBinary/Proofs/Crypto/MlKem/**` (Owned Slice A).
+# Out-of-source generated `*Decomp.lean` modules live under `.GeneratedLean/GeneratedLean/VDec/`
+# (0 committed generated Proof LOC).
+
+base_dir = "../../../.GeneratedLean"
+out_dir = "GeneratedLean/VDec"
+max_block_insns = 128
+no_dwarf = true
+
+# ==============================================================================
+# Wave 1 — Small/Medium Pure, Constant-Time, Wrapper, & ValidatePk Atoms
+# ==============================================================================
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KeyPairPk1Decomp"
+atom = "rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1"
+fn_name = "mlkemV5KeyPairPk1"
+out = "MlKemV5KeyPairPk1Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KeyPairPk2Decomp"
+atom = "rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2"
+fn_name = "mlkemV5KeyPairPk2"
+out = "MlKemV5KeyPairPk2Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5PortDeser11Decomp"
+atom = "rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations14deserialize_11"
+fn_name = "mlkemV5PortDeser11"
+out = "MlKemV5PortDeser11Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x15c, 0x170]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtInzDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inz"
+fn_name = "mlkemV5CtInz"
+out = "MlKemV5CtInzDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtIsNonZeroDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zero"
+fn_name = "mlkemV5CtIsNonZero"
+out = "MlKemV5CtIsNonZeroDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtCompareDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compare"
+fn_name = "mlkemV5CtCompare"
+out = "MlKemV5CtCompareDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x104]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtSelectDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ct"
+fn_name = "mlkemV5CtSelect"
+out = "MlKemV5CtSelectDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x444, 0x458, 0x46c, 0x480, 0x494, 0x4a8, 0x4bc, 0x4d0, 0x4e4, 0x4f8, 0x50c, 0x520, 0x534, 0x548, 0x55c, 0x570, 0x584, 0x598, 0x5ac, 0x5c0, 0x5d4, 0x5e8, 0x5fc, 0x610, 0x624, 0x638, 0x64c, 0x660, 0x674, 0x688, 0x69c, 0x6b0]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtCompareCtDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_time"
+fn_name = "mlkemV5CtCompareCt"
+out = "MlKemV5CtCompareCtDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtSelectSsDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_time"
+fn_name = "mlkemV5CtSelectSs"
+out = "MlKemV5CtSelectSsDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5CtCompareSelectDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_time"
+fn_name = "mlkemV5CtCompareSelect"
+out = "MlKemV5CtCompareSelectDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Decaps768WrapDecomp"
+atom = "rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key"
+fn_name = "mlkemV5Decaps768Wrap"
+out = "MlKemV5Decaps768WrapDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KyberKeyGenWrapDecomp"
+atom = "rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber17generate_key_pair"
+fn_name = "mlkemV5KyberKeyGenWrap"
+out = "MlKemV5KyberKeyGenWrapDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5ValidatePkDecomp"
+atom = "rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes"
+fn_name = "mlkemV5ValidatePk"
+out = "MlKemV5ValidatePkDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+# ==============================================================================
+# Wave 2 — Keccak NEON (5 atoms)
+# ==============================================================================
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KeccakLoad136Decomp"
+atom = "rINvXs_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtB9_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtB9_6traits6AbsorbKB1o_E10load_blockKj88_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemV5KeccakLoad136"
+out = "MlKemV5KeccakLoad136Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x20c, 0x224, 0x23c, 0x258, 0x278, 0x290, 0x2a4, 0x2b8]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KeccakSqueeze136Decomp"
+atom = "rINvXs0_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtBa_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtBa_6traits8Squeeze2B1s_E8squeeze2Kj88_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemV5KeccakSqueeze136"
+out = "MlKemV5KeccakSqueeze136Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x270, 0x28c, 0x2a8, 0x2bc, 0x2d0, 0x2e8, 0x2fc, 0x314, 0x330, 0x344, 0x360, 0x374, 0x390, 0x3a4, 0x3c0, 0x3d4, 0x3f0, 0x404]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Keccak2_136_06Decomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj88_Kh6_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemV5Keccak2_136_06"
+out = "MlKemV5Keccak2_136_06Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x938]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj88_Kh1f_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemV5Keccak2_136_1f"
+out = "MlKemV5Keccak2_136_1fDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x950]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Keccak2_72_06Decomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj48_Kh6_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemV5Keccak2_72_06"
+out = "MlKemV5Keccak2_72_06Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0xa60, 0xa80, 0xa8c, 0xaa4, 0xac0, 0xad0, 0xae4, 0xafc, 0xb10]
+
+# ==============================================================================
+# Wave 3 — ML-KEM-768 `encapsulate2` (60 blocks, sharded V5 L1)
+# ==============================================================================
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Encaps2Decomp"
+atom = "rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2"
+fn_name = "mlkemV5Encaps2"
+out = "MlKemV5Encaps2Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 8
+v4_wf_from_shards = true
+v4_dead_offsets = [0x2aec, 0x2af8, 0x2b04, 0x2b10]
+
+# ==============================================================================
+# Wave 4 — ML-KEM-768 `encapsulate1_serialized` (246 blocks, sharded V5 L1)
+# ==============================================================================
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Encaps1Decomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8"
+fn_name = "mlkemV5Encaps1"
+out = "MlKemV5Encaps1Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 32
+v4_wf_from_shards = true
+v4_dead_offsets = [0x7ba8, 0x7bb4, 0x7bc0, 0x7bcc, 0x7bd8]
+
+# ==============================================================================
+# Wave 4 — Remaining 5 Big Inlined NEON ML-KEM / Kyber Atoms (sharded V5 L1)
+# ==============================================================================
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5GenKpDecomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8"
+fn_name = "mlkemV5GenKp"
+out = "MlKemV5GenKpDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 32
+v4_wf_from_shards = true
+v4_dead_offsets = [0x7860, 0x786c, 0x7878, 0x7884]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5Decaps768Decomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8"
+fn_name = "mlkemV5Decaps768"
+out = "MlKemV5Decaps768Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 48
+v4_wf_from_shards = true
+v4_dead_offsets = [0xdd48, 0xdd54, 0xdd60, 0xdd6c, 0xdd78]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KyberKgDecomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon22kyber_generate_keypairKj4_Kj600_Kjc60_Kj620_Kj2_Kj80_EB8"
+fn_name = "mlkemV5KyberKg"
+out = "MlKemV5KyberKgDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 32
+v4_wf_from_shards = true
+v4_dead_offsets = [0x72a4, 0x72b0, 0x72bc, 0x72c8]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KyberEncDecomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8"
+fn_name = "mlkemV5KyberEnc"
+out = "MlKemV5KyberEncDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 48
+v4_wf_from_shards = true
+v4_dead_offsets = [0xacf8, 0xad04, 0xad10, 0xad1c, 0xad28]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemV5KyberDecDecomp"
+atom = "rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8"
+fn_name = "mlkemV5KyberDec"
+out = "MlKemV5KyberDecDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = false
+shards = 48
+v4_wf_from_shards = true
+v4_dead_offsets = [0xe6e4, 0xe6f0, 0xe6fc, 0xe708, 0xe714]

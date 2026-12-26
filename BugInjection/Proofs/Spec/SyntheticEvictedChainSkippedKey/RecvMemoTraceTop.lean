@@ -644,7 +644,7 @@ theorem whisperTrials_eq_of_skipped (i : ExternInterpretation)
         cases h2 : DY.Libsignal.TripleRatchet.x25519LowOrder msg.ratchetKey <;>
         rfl
     · rw [List.filterMap_filterMap]
-      apply List.filterMap_congr
+      apply List.filterMap_congr rfl
       intro idx _
       cases tr.getEventAt TREvent idx with
       | none => rfl

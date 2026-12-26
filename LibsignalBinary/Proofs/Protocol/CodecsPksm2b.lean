@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 
 /-!
 # Spatial `Reaches` Extraction Helpers (`Protocol.CodecsPksm2b`)

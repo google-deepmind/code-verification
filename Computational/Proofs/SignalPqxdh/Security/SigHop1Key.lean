@@ -13,7 +13,7 @@ public import Computational.Proofs.SignalPqxdh.Security.SigHop1KeyA -- proof-set
 public import Computational.Proofs.SignalPqxdh.Security.SigHop -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkCoupling
 import Computational.Proofs.SignalPqxdh.Security.RoKemHop
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 import VCVio.OracleComp.ProbComp
@@ -100,7 +100,8 @@ private theorem pqxdhKeyIndImpl_other_pres_raw (S : Setup) (P : Primitives)
     `kIdx` during `.initPrin` and delegating all other queries to `pqxdhKeyIndFgImpl`. -/
 @[expose] noncomputable def pqxdhKeyInd1KeyFgPreImpl (kIdx : ℕ) (optSk : Option Bytes)
     (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (fg1KeyPreInitPrin kIdx optSk S P u)
   | q           => pqxdhKeyIndFgImpl S P q
 

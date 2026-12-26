@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -280,6 +280,12 @@ private def cliSpqrPoolEnv : SpqrPoolEnv (fun out => ∃ o, Q o ∧ OutcomeMatch
   rand16 := (MainExecStartup1.cliInputs0 i).init.auxv.randomBytes; secureByte := 0#8
   hplR := hfull.runtime; hrt := nonProtocol_to_runtime hstat; hm := hm
 
+private theorem reaches_open_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C R : SepProp} {φ : Prop} {Q : BitVec 64 → SepProp}
+    (h : φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) Q) :
+    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) Q :=
+  Reaches.mono_pre (by sep_perm) (Reaches.pure_left h)
+
 private theorem cli_hmac_mShared_ok (gid0 ma0 m0 paFloor saFloor : Nat) (sretPtr keyPtr dataPtr : BitVec 64) (dqKey dqData : Dfrac) (key data : List (BitVec 8)) (pa sa : Nat) :
     let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out; let env := cliSpqrPoolEnv hfull i Q sp0 γ hstat hm
     AbiCallOk onExit (pl.symAddr Spqr.Defs.extLibcruxHmacSym) ctx
@@ -292,7 +298,7 @@ private theorem cli_hmac_mShared_ok (gid0 ma0 m0 paFloor saFloor : Nat) (sretPtr
     (calloc_mShared_ok env hfull.cliAll.mallocngExt hcalloc_c hallzerop_c (cli_memset_uninit_of_nonProtocol hfull hstat) gid0 ma0 m0 paFloor saFloor pa sa)
   change AbiCallOk onExit (pl.symAddr Crypto.Hmac.HmacHelpers.libcruxHmacSym) ctx _
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [Spqr.ChunkedRecvDeps.libcruxHmacSha256CallSpec]
-  sym_open_inv as ⟨hx0, hx1, hx2, hx3, hx4, hx5, hx6, hx8, hk32, hd32, hkb, hdb, hsr_al, hsr24, hpa, hsa⟩
+  refine reaches_open_pure_4th fun ⟨hx0, hx1, hx2, hx3, hx4, hx5, hx6, hx8, hk32, hd32, hkb, hdb, hsr_al, hsr24, hpa, hsa⟩ => ?_
   have hx5_1 : rb.x5.truncate 32 &&& 1#32 = 1#32 := BitVec.eq_of_toNat_eq (by
     have h8 : rb.x5.toNat % 256 = 1 := by simpa [BitVec.truncate, BitVec.toNat_setWidth] using congrArg BitVec.toNat hx5
     change (rb.x5.toNat % 2 ^ 32) &&& 1 = 1; rw [Nat.and_one_is_mod]; omega)

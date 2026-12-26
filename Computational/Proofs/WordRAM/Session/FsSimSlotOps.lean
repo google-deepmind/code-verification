@@ -25,7 +25,7 @@ import Computational.Proofs.WordRAM.Session.FsSim2Base
 import Computational.Proofs.WordRAM.Session.FsSim2Ops
 import Computational.Proofs.WordRAM.Session.FsSimBase
 import Computational.Proofs.WordRAM.Session.LinkSlices
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared `SessOK` Lemmas for Lifted `SlotG` Expression Macros (`FsSimSlotOps`)

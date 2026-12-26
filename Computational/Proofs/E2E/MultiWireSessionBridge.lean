@@ -251,7 +251,7 @@ theorem prependIdsSlot_coinSimEquiv {Pt : Type} {ℓ : ℕ} (ids : IdentityKey �
       (prependIdsSlot ids B₁) (prependIdsSlot ids B₂) := by
   let step : QueryImpl (IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
         LibsignalCiphertextWithSalt32)
-      (StateT Unit (OracleComp (unifSpec + MultiSlotIdsSpec Pt ℓ))) := fun q =>
+      (StateT Unit (OracleComp (unifSpec + MultiSlotIdsSpec Pt ℓ))) := QueryImpl.mk fun q =>
     match q with
     | .inl n => StateT.lift (query (spec := unifSpec + MultiSlotIdsSpec Pt ℓ) (.inl n))
     | .inr (.inl qEnc) => StateT.lift (query (spec := unifSpec + MultiSlotIdsSpec Pt ℓ)

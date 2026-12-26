@@ -69,12 +69,12 @@ theorem isQueryBoundP_simOraclesB (Δ qep : ℕ) (challMsg : ℕ → Option (Msg
     unfold ThmB.simChall
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases s.epMgmt Δ qep P r.isSome with
-    | none => trivial
+    | none => exact isQueryBoundP_pure _ _ 1
     | some s₁ =>
       dsimp only
       cases hsafe : s₁.safeCh Δ P
       · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]
-        trivial
+        exact isQueryBoundP_pure _ _ 1
       · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
           stateT_lift_run, bind_assoc, pure_bind]
         refine isQueryBoundP_simSendB challMsg real P (s₁.epoch P) (if s.b then m₁ else m₀) r _
@@ -138,7 +138,7 @@ theorem simRunB_queries (Δ qep : ℕ) (challMsg : ℕ → Option (Msg → Msg))
       (Prod.fst <$> (simulateQ (ThmB.simImpl (St := St) (Coins := Coins) Δ qep challMsg real) A).run
         ({ st := fun _ => (), b } : Thm1.Mirror Msg C))
       (· matches Sum.inr _) q := (isQueryBoundP_map_iff _ _ _).mpr hsim
-  exact isQueryBoundP_bind hmap fun _ _ => trivial
+  exact isQueryBoundP_bind hmap fun _ _ => isQueryBoundP_pure _ _ 0
 
 /-- `privRedB i blank A` makes at most `q` SM oracle queries when `A` makes at most `q`. -/
 theorem privRedB_queries (Δ qep i : ℕ) (blank : Msg → Msg) (A : Adversary St Msg Coins C) (q : ℕ)
@@ -147,6 +147,6 @@ theorem privRedB_queries (Δ qep i : ℕ) (blank : Msg → Msg) (A : Adversary S
   rw [← Nat.add_zero q]
   exact isQueryBoundP_bind
     (simRunB_queries Δ qep (fun t => if t < i then some blank else none) (some (i, blank)) A q hq)
-    fun _ _ => trivial
+    fun _ _ => isQueryBoundP_pure _ _ 0
 
 end CryptoGames.LibsignalSM.Proofs.PrivRedQueries

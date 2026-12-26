@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -241,7 +241,7 @@ noncomputable def recvMutStoresSpqrOps : CliStoresSpqrOps :=
 /-- `CliHrmModelOps` with only `decPrekeyDom`/`decPrekeyEval` active. -/
 noncomputable def recvPrekeyOnlyHrmOps (pops : CliProtocolModelOps)
     (sops : CliStoresSpqrOps)
-    (decDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+    (decDom : FsTree → PreKeySignalMessage →
       List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
       DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
       DirChanges → DirChanges → List (BitVec 8) → Prop)
@@ -513,7 +513,7 @@ theorem cli_mutant_recv_core_runsTo {elf : ElfImage} {pl : LinkPlacement}
     (hpre :
       let inp := pqRecvInputs realPEParams st (wireByte :: body) rc
       cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-        (initFsState (cliProcessInputs inp)).entries (keyToBytes32 rc) (wireByte :: body))
+        (initFsState (cliProcessInputs inp)).tree (keyToBytes32 rc) (wireByte :: body))
     (hcarve : ∀ s0 : State,
       elf.loadState (cliProcessInputs
         (pqRecvInputs realPEParams st (wireByte :: body) rc)) = .ok s0 →
@@ -629,7 +629,7 @@ theorem cli_mutant_recv_prekey_runsTo {elf : ElfImage} {pl : LinkPlacement}
     (hp_srS : pops.spqrRecvSlots = cliProtocolOps.spqrRecvSlots := by rfl)
     (hp_tfP : pops.tryFromPhys = cliProtocolOps.tryFromPhys := by rfl)
     (hp_tfS : pops.tryFromSlots = cliProtocolOps.tryFromSlots := by rfl)
-    (decDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+    (decDom : FsTree → PreKeySignalMessage →
       List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
       DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
       DirChanges → DirChanges → List (BitVec 8) → Prop)
@@ -645,7 +645,7 @@ theorem cli_mutant_recv_prekey_runsTo {elf : ElfImage} {pl : LinkPlacement}
       let hops := recvPrekeyOnlyHrmOps pops recvMutStoresSpqrOps decDom decEval
         (hrmStackMax pops recvMutStoresSpqrOps)
       cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-        fs0.entries (keyToBytes32 rc) (wirePrekey :: body))
+        fs0.tree (keyToBytes32 rc) (wirePrekey :: body))
     (hcarve : ∀ s0 : State,
       elf.loadState (cliProcessInputs
         (pqRecvInputs realPEParams st (wirePrekey :: body) rc)) = .ok s0 →
@@ -776,7 +776,7 @@ theorem cli_mutant_recv_prekey_cleanHrm_runsTo {elf : ElfImage}
         (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops recvMutStoresSpqrOps)
         (hrmStackMax pops recvMutStoresSpqrOps)
       cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-        fs0.entries (keyToBytes32 rc) (wirePrekey :: body))
+        fs0.tree (keyToBytes32 rc) (wirePrekey :: body))
     (hcarve : ∀ s0 : State,
       elf.loadState (cliProcessInputs
         (pqRecvInputs realPEParams st (wirePrekey :: body) rc)) = .ok s0 →
@@ -859,7 +859,7 @@ theorem cli_mutant_recv_prekey_cleanHrm_runsTo {elf : ElfImage}
         dqT dqSp ent pm iA rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp_ pa sa
         e.hpl.cliAll.hrm hndef_mc hhrm_ctx (e.toLoaded hloaded_try) e.toMCtx hproto hs
         rfl rfl (Nat.le_max_left _ _) (Nat.le_max_left _ _) hstk_dec
-        ⟨emp, by rw [sepConj_emp]; exact cliAbortRunEnv_with_fsEntries _ ent⟩
+        ⟨emp, by rw [sepConj_emp]; exact cliAbortRunEnv_with_fsTree _ ent⟩
         hevict hcommit hmlkem)
     hp_tfDom hp_tfEval hp_pksm
 

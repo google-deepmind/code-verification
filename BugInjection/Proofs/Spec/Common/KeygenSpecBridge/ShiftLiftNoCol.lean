@@ -1655,7 +1655,7 @@ theorem matchesEventsAtKeygen_party_count {interp : ExternInterpretation}
     exact congrArg Nat.succ (matchesEventsAtKeygen_party_count hrest)
   | _, _, _, _, .run ev :: _, _, .run0 hpre hrej hrest => by
     have hnot0 : isExitZeroRunKg (.run ev) = false := by
-      unfold isExitZeroRunKg; dsimp only
+      unfold isExitZeroRunKg
       cases hx : ev.exit with
       | none => rfl
       | some p =>

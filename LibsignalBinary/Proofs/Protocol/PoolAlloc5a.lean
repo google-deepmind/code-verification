@@ -71,7 +71,7 @@ theorem le_freshVecCap : ∀ n : Nat, n ≤ freshVecCap n
   | 0 => Nat.le_refl 0
   | n + 1 => by
     have ih := le_freshVecCap n
-    rw [freshVecCap]
+    rw [freshVecCap]; dsimp only
     split
     · split <;> omega
     · omega
@@ -88,7 +88,7 @@ theorem freshVecCap_ge_four_of_pos {n : Nat} (h : 1 ≤ n) : 4 ≤ freshVecCap n
     | zero => decide
     | succ m =>
       have hm : 4 ≤ freshVecCap (m + 1) := ih (by omega)
-      rw [freshVecCap]; split
+      rw [freshVecCap]; dsimp only; split
       · split <;> omega
       · exact hm
 

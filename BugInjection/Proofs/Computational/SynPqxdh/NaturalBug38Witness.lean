@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 meta import LibsignalBinary.Proofs.Common.RflKernel
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
@@ -432,7 +432,7 @@ initial SPQR state instead of the `≥ 200`-byte post-`recv` state), strictly di
 theorem natBug38_recv_exec :
     let fs0 := initFsState (cliProcessInputs bug10RecvInp)
     let cmd := Cmd.recv (partyAddress .A)
-    cliExecPre (cliRunDom natBug38Hops) (cliRunEval natBug38Hops) cmd fs0.entries
+    cliExecPre (cliRunDom natBug38Hops) (cliRunEval natBug38Hops) cmd fs0.tree
       (keyToBytes32 synRc) (wirePrekey :: synCleanMsg.bytes) ∧
     cliExecEval (cliRunEval natBug38Hops) cmd fs0
       (keyToBytes32 synRc) (wirePrekey :: synCleanMsg.bytes) ≠
@@ -1097,7 +1097,7 @@ theorem natBug38_recv_exec :
     exact natBug38_sessionTargetReady_of_clean bobSd sdBug38 synPlaintext pqrKey0 pm rName rDev lName
       lDev (keyToBytes32 synRc) (by rw [hpm_msg]; rfl) htr_pqr htd_pred htry_mut hsdBug38_bnd hclean
   have hdom_pk : handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K natBug38ProtocolOps
-      cliStoresSpqrOps fs0.entries pm rName rDev lName lDev [] [] [] [] [] [] []
+      cliStoresSpqrOps fs0.tree pm rName rDev lName lDev [] [] [] [] [] [] []
       (keyToBytes32 synRc) := by
     obtain ⟨hser, _, _, h9, hsm_lt, hct_lt, hpq_lt, hkp_lt⟩ := pksmParse_bounds hparse
     have hcap_val : stdinCapBytes = 1048576 := rfl
@@ -1132,13 +1132,13 @@ theorem natBug38_recv_exec :
         (cmd := cmd) (extra := []) (coins := keyToBytes32 synRc)
         (stdin := wirePrekey :: synCleanMsg.bytes)
         (by intro _ h; cases h) (by intro _ h; cases h) (by rw [← hfs0_eq]; exact hg) hne,
-      (fun _ _ hls => by rw [hload] at hls; cases hls),
+      (fun _ _ hls => by rw [show fs0.tree.entries = fs0.entries from rfl, hload] at hls; cases hls),
       ?_, Or.inr ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
     · intro curr hcurr
       have hc_none : curr = none := by
         rcases hcurr with ⟨_, rfl⟩ | ⟨_, hls⟩
         · rfl
-        · rw [hload] at hls; cases hls
+        · rw [show fs0.tree.entries = fs0.entries from rfl, hload] at hls; cases hls
       subst hc_none
       refine ⟨hlaws.promoteMatchingBounded_nil none hlaws.archiveCurrBounded_none,
         fun matched prev' curr' hpm' => ?_,
@@ -1152,7 +1152,7 @@ theorem natBug38_recv_exec :
             hlaws.promotePrev_nil_none]; decide,
           fun bs hbs => by rw [show natBug38ProtocolOps.promotePrev = cliProtocolOps.promotePrev
             from rfl, hlaws.promotePrev_nil_none] at hbs; cases hbs⟩⟩
-      · rw [hproc] at hpr; injection hpr with h'
+      · rw [show fs0.tree.entries = fs0.entries from rfl, hproc] at hpr; injection hpr with h'
         rcases Prod.mk.inj h' with ⟨rfl, h2⟩
         rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
         refine ⟨hready_nat38, fun pt sd'' hev => ?_, Or.inl rfl⟩
@@ -1167,7 +1167,7 @@ theorem natBug38_recv_exec :
       rw [hkp_id] at hget
       have hget_eq := hstores.2.2.2.2.2.2 1#32
       simp only [List.lookup, beq_self_eq_true] at hget_eq
-      rw [hget_eq] at hget; injection hget with hrec; subst hrec
+      rw [show fs0.tree.entries = fs0.entries from rfl, hget_eq] at hget; injection hget with hrec; subst hrec
       unfold kemKeyPairOpt CryptoVerification.E2E.kyberKey at hdec
       simp [synKyberPkVec.toList_length, synKyberSkVec.toList_length] at hdec
       rw [← hdec.2]
@@ -1212,9 +1212,9 @@ theorem natBug38_recv_exec :
       cliStoresSpqrOps fs0.entries pm rName rDev lName lDev (keyToBytes32 synRc)
       bobSd sdBug38 synPlaintext markRes.2.1 markRes.2.2 serBsBug38
       hload hproc rfl (by rw [hpm_msg]; rfl) htry_mut hmark_eq rfl
-  have hrun_dom : cliRunDom natBug38Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom natBug38Hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: synCleanMsg.bytes)) (keyToBytes32 synRc) :=
-    cliRunDom_recvPrekey_of natBug38Hops fs0.entries rName rDev lName lDev synCleanMsg.bytes
+    cliRunDom_recvPrekey_of natBug38Hops fs0.tree rName rDev lName lDev synCleanMsg.bytes
       (keyToBytes32 synRc) pm (hdvr.1 [] nofun) hstores.1 hparse hdom_pk
   have hrun_ok : cliRunEval natBug38Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: synCleanMsg.bytes)) (keyToBytes32 synRc) =
@@ -1271,8 +1271,8 @@ theorem natBug38_recv_exec :
       oneTime := [],
       sessions := [(addressTextBytes rName rDev, serBsBug38)] }
   have hfs_eq : fsView
-      { fs0 with entries :=
-        LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries fs0.entries stMutStores }
+      { fs0 with tree :=
+        LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree stMutStores }
       (sessionFile (partyAddress .A)) =
       filesOf (bug10RecvInp.files ++ encodeDir realPEParams stClean)
         (sessionFile (partyAddress .A)) := by

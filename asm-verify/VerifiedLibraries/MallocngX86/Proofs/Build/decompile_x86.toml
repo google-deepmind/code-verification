@@ -1,0 +1,144 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V5 (`X86AtomCert`) decompilation configuration for
+# `VerifiedLibraries/MallocngX86` (`Proofs/`).
+#
+# Emits kernel-checked lowering certificates into `.gitignore`d
+# `VerifiedLibraries/MallocngX86/Generated/X86/`.
+
+[callee_cc]
+aligned_alloc = "sysv6"
+___errno_location = "sysv6"
+malloc = "sysv6"
+memset = "sysv6"
+memcpy = "sysv6"
+__malloc_allzerop = "sysv6"
+__malloc_alloc_meta = "sysv6"
+alloc_slot = "sysv6"
+__libc_malloc_impl = "sysv6"
+__libc_free = "sysv6"
+munmap = "sysv6"
+__mmap = "sysv6"
+madvise = "sysv6"
+__mremap = "sysv6"
+free = "sysv6"
+mprotect = "sysv6"
+getauxval = "sysv6"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.PosixMemalignCert"
+out = "../../Generated/X86/PosixMemalignCert.lean"
+fns = ["posix_memalign"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.CallocCert"
+out = "../../Generated/X86/CallocCert.lean"
+fns = ["calloc"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.DonateCert"
+out = "../../Generated/X86/DonateCert.lean"
+fns = ["malloc_donate"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.AllzeropCert"
+out = "../../Generated/X86/AllzeropCert.lean"
+fns = ["malloc_allzerop"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.UsableSizeCert"
+out = "../../Generated/X86/UsableSizeCert.lean"
+fns = ["malloc_usable_size"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.AlignedAllocCert"
+out = "../../Generated/X86/AlignedAllocCert.lean"
+fns = ["aligned_alloc"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.LibcFreeCert"
+out = "../../Generated/X86/LibcFreeCert.lean"
+fns = ["libc_free"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.LibcReallocCert"
+out = "../../Generated/X86/LibcReallocCert.lean"
+fns = ["libc_realloc"]
+cc = "sysv6"
+leak_model = "erased"
+shards = 4
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.AllocSlotCert"
+out = "../../Generated/X86/AllocSlotCert.lean"
+fns = ["alloc_slot"]
+cc = "sysv6-ret2"
+leak_model = "erased"
+shards = 6
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.NontrivialFreeCert"
+out = "../../Generated/X86/NontrivialFreeCert.lean"
+fns = ["nontrivial_free"]
+cc = "sysv6-ret2"
+leak_model = "erased"
+shards = 4
+
+[[target]]
+atoms = "../../Generated/MallocngX86Atoms.lean"
+atoms_module = "VerifiedLibraries.MallocngX86.Generated.MallocngX86Atoms"
+atoms_ns = "VerifiedLibraries.MallocngX86"
+module = "VerifiedLibraries.MallocngX86.Generated.X86.MallocImplCert"
+out = "../../Generated/X86/MallocImplCert.lean"
+fns = ["mallocng_malloc_libc_malloc_impl"]
+cc = "sysv6"
+leak_model = "erased"

@@ -53,7 +53,7 @@ import Computational.Proofs.WordRAM.Link.PqxdhLink1Witness
 import Computational.Proofs.WordRAM.Link.PqxdhLink2Witness
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Computational.Proofs.WordRAM.Session.AbstractBoundCollapse
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete Flat-Linked Clause-2 Handshake Bounds (`FlatCliModelInst`, Deliverables 2 & 3)
@@ -314,8 +314,13 @@ private theorem isQueryBoundP_zero_liftGameToPrim {ℓ : ℕ} {Pt : Type} [BitCo
   | query_bind q _ ih =>
       rw [simulateQ_bind, simulateQ_bind]
       rcases q with u | gq
-      · simp only [liftGameToPrim, simulateQ_query, OracleQuery.input_query,
-          OracleQuery.cont_query, id_map, restrictAnsAt]
+      · rw [simulateQ_query]
+        simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map]
+        change IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + G)
+            (ansBudgetSum (mprimAnsBudget ℓ) ansG))
+          (liftM (OracleSpec.query (spec := unifSpec + (MPrimGA ℓ Pt + G)) (.inl u))) >>= _) _ 0
+        rw [simulateQ_query]
+        simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map]
         change IsQueryBoundP (liftM ((unifSpec + specAnsAt (MPrimGA ℓ Pt + G)
           (ansBudgetSum (mprimAnsBudget ℓ) ansG)).query (.inl u)) >>= _) _ 0
         rw [isQueryBoundP_query_bind_iff]; simpa using ih
@@ -337,12 +342,13 @@ private theorem deqOnAnsPred_of_eqOnAnsAt_and {ι : Type} {spec : OracleSpec ι}
     (hEq : eqOnAnsAt (spec := spec) ansB X Y) :
     deqOnAnsPred (spec := spec) (fun q a => ShortAnsAt spec ansB q a ∧ Q q a) X Y := by
   let P_pred := fun q a => ShortAnsAt spec ansB q a ∧ Q q a
-  let f : QueryImpl (unifSpec + specAnsAt spec ansB) (OracleComp (unifSpec + specAnsPred spec P_pred))
-    | .inl u => (OracleSpec.query (spec := unifSpec + specAnsPred spec P_pred) (.inl u) :
-        OracleComp (unifSpec + specAnsPred spec P_pred) (unifSpec.Range u))
-    | .inr q => (fun x : { a : spec.Range q // P_pred q a } => (⟨x.1, x.2.1⟩ : { a // ShortAnsAt spec ansB q a })) <$>
-        (OracleSpec.query (spec := unifSpec + specAnsPred spec P_pred) (.inr q) :
-          OracleComp (unifSpec + specAnsPred spec P_pred) { a : spec.Range q // P_pred q a })
+  let f : QueryImpl (unifSpec + specAnsAt spec ansB) (OracleComp (unifSpec + specAnsPred spec P_pred)) :=
+    QueryImpl.mk fun
+      | .inl u => (OracleSpec.query (spec := unifSpec + specAnsPred spec P_pred) (.inl u) :
+          OracleComp (unifSpec + specAnsPred spec P_pred) (unifSpec.Range u))
+      | .inr q => (fun x : { a : spec.Range q // P_pred q a } => (⟨x.1, x.2.1⟩ : { a // ShortAnsAt spec ansB q a })) <$>
+          (OracleSpec.query (spec := unifSpec + specAnsPred spec P_pred) (.inr q) :
+            OracleComp (unifSpec + specAnsPred spec P_pred) { a : spec.Range q // P_pred q a })
   have hComp : ∀ Z : OracleComp (unifSpec + spec) α,
       simulateQ (restrictAnsPred (spec := spec) P_pred) Z =
       simulateQ f (simulateQ (restrictAnsAt (spec := spec) ansB) Z) := fun Z => by
@@ -354,7 +360,8 @@ private theorem deqOnAnsPred_of_eqOnAnsAt_and {ι : Type} {spec : OracleSpec ι}
             OracleQuery.input_query, OracleQuery.cont_query, id_map]
           exact bind_congr fun v => ih v
         · rw [simulateQ_bind, simulateQ_bind, simulateQ_bind, simulateQ_query, simulateQ_query]
-          simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsPred, restrictAnsAt]
+          simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsPred, restrictAnsAt,
+            QueryImpl.mk_apply]
           rw [simulateQ_map, show simulateQ f (query (spec := unifSpec + specAnsAt spec ansB) (.inr t)) = f (.inr t) from
             simulateQ_spec_query f (.inr t)]
           simp only [f, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
@@ -475,7 +482,7 @@ private theorem isQueryBoundP_unif_prim_step {α : Type} {u B : ℕ}
     IsQueryBoundP (simulateQ RP ((liftM (OracleSpec.query (spec := unifSpec + primSpec) (.inl u)) :
         OracleComp _ _) >>= k)) (fun t => t.isRight = true) B := by
   rw [simulateQ_bind, simulateQ_query]
-  simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsAt]
+  simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map]
   change IsQueryBoundP (liftM ((unifSpec + specAnsAt primSpec pqPrimAnsBudget).query (.inl u)) >>= _) _ _
   rw [isQueryBoundP_query_bind_iff]; simpa using hk
 
@@ -773,11 +780,11 @@ private theorem sigAdvOf_gapSig_eq_uncapped {D_ki : ℕ} {S : Setup} {P : Primit
   set pk := P.sigPkGen sk; obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit hP sk
   let M := StateT (List BS) ProbComp
   set sigImpl : QueryImpl sigOracleSpec M :=
-    fun (.sign m) => do let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
-  set ddhImpl : QueryImpl gapDhOracleSpec M := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+    QueryImpl.mk fun (.sign m) => do let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
+  set ddhImpl : QueryImpl gapDhOracleSpec M := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   let chalS : QueryImpl sigAndDdhSpec M := sigImpl + ddhImpl
   let chalOrig : QueryImpl (primSpec + sigAndDdhSpec) M :=
-    (fun q₁ => ((primBaseImpl P).liftTarget M) (.inr q₁)) + chalS
+    (QueryImpl.mk (spec := primSpec) fun q₁ => ((primBaseImpl P).liftTarget M) (.inr q₁)) + chalS
   have hHonOrig : ∀ (s : List BS), True →
       ∀ (q : (primSpec + sigAndDdhSpec).Domain) out, out ∈ support ((chalOrig q).run s) →
         ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q out.1 ∧ True := by
@@ -831,10 +838,11 @@ private theorem gdhAdvOf_gapDh_eq_uncapped {D_ki : ℕ} {S : Setup} {P : Primiti
   refine bind_congr_of_forall_mem_support _ fun u _ => bind_congr_of_forall_mem_support _ fun v _ => ?_
   set U := P.x25519Base u; set V := P.x25519Base v
   obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit hP u v
-  set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
-  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
+  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   let chalImpl : QueryImpl sigAndDdhSpec ProbComp := sigImpl + ddhImpl
-  have hSplitEq : ((fun u0 => primBaseImpl P (.inl u0)) + ((fun q₁ => primBaseImpl P (.inr q₁)) + chalImpl)) =
+  have hSplitEq : ((QueryImpl.mk (spec := unifSpec) fun u0 => primBaseImpl P (.inl u0)) +
+      ((QueryImpl.mk (spec := primSpec) fun q₁ => primBaseImpl P (.inr q₁)) + chalImpl)) =
       (QueryImpl.ofLift unifSpec ProbComp + (primImpl P + chalImpl)) := rfl
   have hRunEq : simulateQ (primBaseImpl P + chalImpl)
         ((gdhAdvOf w R_gdh (keyIndGame S) B.1.run b.q_total q_ddh q_sig q_prim).run U V) =
@@ -904,7 +912,7 @@ private theorem shcrAdvOf_kemShCr_eq_uncapped {D_ki : ℕ} {S : Setup} {P : Prim
       rw [hBaseEq, ← simulateQ_evalHonestProb_restrictHonest (primImpl P) (primImpl_shortAnsAt hP hSpqr)] at hMem₂
       have hSub := Composition.KeyIndMPrimRouting.support_simulateQ_subset (evalHonestProb (primImpl P) (primImpl_shortAnsAt hP hSpqr)) _ hMem₂
       rwa [show Computational.Proofs.WordRAM.Link.TransducerLink1.restrictHonest (ShortAnsAt primSpec primAnsBudget) =
-        restrictAnsAt (spec := primSpec) primAnsBudget from funext fun t => by cases t <;> rfl] at hSub
+        restrictAnsAt (spec := primSpec) primAnsBudget from QueryImpl.ext fun t => by cases t <;> rfl] at hSub
     have hQ2 := isQueryBoundP_of_bind_right_mem_support _ _ _ hMemAns hQAll
     dsimp only [shcrAdvOf, TwoStageRAMTransducer.eval2]
     rw [show (SHW S).bridge₂ = MainSecurity.unifBridge primSpec from rfl]

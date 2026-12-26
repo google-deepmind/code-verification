@@ -966,7 +966,7 @@ theorem unclamped_sess_hQOutSem {ℓ w q qOut : ℕ} {Pt : Type}
   subst hPrim; intro _ A hQA hFitA ⟨⟨idA, idB⟩, ⟨⟩⟩ dIn _
   let hw0 := pos_of_ramWordWindow hWin
   let P : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, lam⟩
-  rw [show simPrimAdv P.impl W = P.simAdv W by funext qy; rcases qy with _ | (_ | _) <;> rfl]
+  rw [show simPrimAdv P.impl W = P.simAdv W by apply QueryImpl.ext; intro qy; rcases qy with _ | (_ | _) <;> rfl]
   let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0
   let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I_chal) f
   let B0 := sessBaseWireBij ℓ Pt W C K Dh encPt encT decT lam I_chal wb
@@ -1207,7 +1207,8 @@ theorem evalKernel_eq2_qIn {ιG ιW ιT ιD : Type}
     [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
     {bS₀ : S₀.Domain → ℕ} {ansW : W_leaf.Domain → ℕ} (s0Impl : QueryImpl S₀ ProbComp)
     (hShort : ∀ (pq : S₀.Domain) (a : S₀.Range pq), a ∈ support (s0Impl pq) → ShortAnsAt S₀ bS₀ pq a) :
-    QueryImpl (unifSpec + specAnsAt (S₀ + W_leaf) (ansBudgetSum bS₀ ansW)) (OracleComp (unifSpec + specAnsAt W_leaf ansW))
+    QueryImpl (unifSpec + specAnsAt (S₀ + W_leaf) (ansBudgetSum bS₀ ansW)) (OracleComp (unifSpec + specAnsAt W_leaf ansW)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt W_leaf ansW) (.inl u) : OracleComp (unifSpec + specAnsAt W_leaf ansW) (unifSpec.Range u))
   | .inr (.inl pq) =>
       (fun x : { a : S₀.Range pq // a ∈ support (s0Impl pq) } =>
@@ -1247,7 +1248,8 @@ theorem restrictAnsAt_simPrimAdv_factor {ι₀ ιW : Type} {S₀ : OracleSpec ι
 @[expose] def wireIsoWhereImpl {ιS ιS' : Type} {S : OracleSpec ιS} {S' : OracleSpec ιS'}
     [BitCodec S.Domain] [BitCodec (Σ q : S.Domain, S.Range q)]
     [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)] (e : WireIso S S') (ansB : S'.Domain → ℕ) :
-    QueryImpl (unifSpec + specWhere S (ShortAnsAt S (ansB ∘ e.toQ))) (OracleComp (unifSpec + specAnsAt S' ansB))
+    QueryImpl (unifSpec + specWhere S (ShortAnsAt S (ansB ∘ e.toQ))) (OracleComp (unifSpec + specAnsAt S' ansB)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt S' ansB) (.inl u) : OracleComp (unifSpec + specAnsAt S' ansB) (unifSpec.Range u))
   | .inr q =>
       (fun a : { y : S'.Range (e.toQ q) // ShortAnsAt S' ansB (e.toQ q) y } =>
@@ -1258,7 +1260,7 @@ theorem restrictAnsAt_comp_wireIso_eq {ιS ιS' : Type} {S : OracleSpec ιS} {S'
     [BitCodec S.Domain] [BitCodec (Σ q : S.Domain, S.Range q)]
     [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)] (e : WireIso S S') (ansB : S'.Domain → ℕ) :
     restrictAnsAt (spec := S') ansB ∘ₛ e.impl = wireIsoWhereImpl e ansB ∘ₛ implWhere (ShortAnsAt S (ansB ∘ e.toQ)) := by
-  funext qy; rcases qy with u | q <;> simp [WireIso.impl, restrictAnsAt, implWhere, wireIsoWhereImpl, Functor.map_map]
+  apply QueryImpl.ext; intro qy; rcases qy with u | q <;> simp [WireIso.impl, restrictAnsAt, implWhere, wireIsoWhereImpl, Functor.map_map]
 
 @[expose] def chalClampSpecImpl {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} {W : OracleSpec ιW}
@@ -1269,7 +1271,8 @@ theorem restrictAnsAt_comp_wireIso_eq {ιS ιS' : Type} {S : OracleSpec ιS} {S'
     (clFn : let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0
       let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I_chal) f
       (g : J_re.Tag) → (J_re.dom g).denote → (J_re.cod g).denote → (J_re.cod g).denote) :
-    QueryImpl (unifSpec + W) (OracleComp (unifSpec + specAnsAt W ansG_out))
+    QueryImpl (unifSpec + W) (OracleComp (unifSpec + specAnsAt W ansG_out)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt W ansG_out) (.inl u) : OracleComp (unifSpec + specAnsAt W ansG_out) (unifSpec.Range u))
   | .inr gq =>
       let gx := wb.ofQ gq
@@ -1304,7 +1307,7 @@ theorem simPrimAdv_clamp_comp_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
   have hSubCoins := fun {β : Type} (u : ProbComp β) => simulateQ_liftM_coins_eq chalCl (fun _ => rfl) u
   have hAttach : ∀ {α : Type} (m : ProbComp α), (liftM m : OracleComp S_W α) = Subtype.val <$> liftM (MonadAttach.attach m) :=
     fun m => by rw [← liftM_map, WeaklyLawfulMonadAttach.map_attach]
-  funext qy; rcases qy with u | ⟨g', x'⟩
+  apply QueryImpl.ext; intro qy; rcases qy with u | ⟨g', x'⟩
   · have hJ_u : J_re.fwdU u = (query (spec := unifSpec + (sessPrimSpec ℓ Pt + W)) (.inl u) : OracleComp _ _) := by
       change simulateQ (TEmbed.mid (sessPrimSpec ℓ Pt) W).impl (I_chal.fwdU u) = _; rw [hFwdU, simulateQ_spec_query]; rfl
     simp [clampImplWhere, wireIsoWhereImpl, simPrimAdvResImpl, wireBridge, hJ_u, SessPrimArgs.simAdv, chalClampSpecImpl]

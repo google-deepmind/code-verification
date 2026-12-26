@@ -30,7 +30,7 @@ import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGapDhReach
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqSigDdhQueryXTight
 import Computational.Proofs.WordRAM.Form1.Pqxdh.RoBothAvlReach
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Symbolic Shape / Work Domain & Pure-Op Soundness for PQXDH `Auth` (`PqAuthRegimeDomain`)
@@ -1098,10 +1098,16 @@ theorem pqOpOut_ok {w M I N0 : ℕ} (hw192 : w ≤ 192) (hM : M ≤ 2 ^ 20)
   cases o with
   | pbytesLit _ v =>
     cases h
-    exact sat_pbDom (by simp [AtomicPureOp.eval, LinB.const, LinB.eval])
+    exact sat_pbDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval,
+        LinB.const, LinB.eval]
+      simp)
   | bytesLit _ v =>
     cases h
-    exact sat_bytesDom (by simp [AtomicPureOp.eval, LinB.const, LinB.eval])
+    exact sat_bytesDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval,
+        LinB.const, LinB.eval]
+      simp)
   | pbytesCat _ _ =>
     cases h
     have h1 : x.1.length ≤ s.1.eval M := hsat.1.1
@@ -1131,27 +1137,41 @@ theorem pqOpOut_ok {w M I N0 : ℕ} (hw192 : w ≤ 192) (hM : M ≤ 2 ^ 20)
   | pbytesCons _ _ =>
     cases h
     have h1 : x.length ≤ s.c + s.aM * M := hsat.1
-    exact sat_pbDom (by simp only [AtomicPureOp.eval, LinB.eval, List.length_cons]; clear * - h1; omega)
+    exact sat_pbDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval, LinB.eval]
+      rw [List.length_cons]; clear * - h1; omega)
   | bytesCons _ _ =>
     cases h
     have h1 : x.length ≤ s.c + s.aM * M := hsat.1
-    exact sat_bytesDom (by simp only [AtomicPureOp.eval, LinB.eval, List.length_cons]; clear * - h1; omega)
+    exact sat_bytesDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval, LinB.eval]
+      rw [List.length_cons]; clear * - h1; omega)
   | pbytesWiden _ _ => cases h; exact sat_pbDom hsat.1
   | bytesWiden _ _ => cases h; exact sat_bytesDom hsat.1
   | pbytesToBytes _ =>
     cases h
     have h1 : x.length ≤ s.eval M := hsat.1
-    exact sat_bytesDom (by simpa [AtomicPureOp.eval, CryptoVerification.E2E.ofU8] using h1)
+    exact sat_bytesDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simpa [CryptoVerification.E2E.ofU8] using h1)
   | bytesToPbytes _ =>
     cases h
     have h1 : x.length ≤ s.eval M := hsat.1
-    exact sat_pbDom (by simpa [AtomicPureOp.eval, CryptoVerification.E2E.toU8] using h1)
+    exact sat_pbDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simpa [CryptoVerification.E2E.toU8] using h1)
   | pbytesTakeK _ k =>
     cases h
-    exact sat_pbDom (by simp [AtomicPureOp.eval, LinB.const, LinB.eval])
+    exact sat_pbDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval,
+        LinB.const, LinB.eval]
+      simp)
   | bytesTakeK _ k =>
     cases h
-    exact sat_bytesDom (by simp [AtomicPureOp.eval, LinB.const, LinB.eval])
+    exact sat_bytesDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval,
+        LinB.const, LinB.eval]
+      simp)
   | pbytesTake _ => cases h; exact sat_pbDom ((List.length_take_le' x.1 x.2).trans hsat.2.1)
   | bytesTake _ => cases h; exact sat_bytesDom ((List.length_take_le' x.1 x.2).trans hsat.2.1)
   | pbytesDrop _ =>
@@ -1175,48 +1195,58 @@ theorem pqOpOut_ok {w M I N0 : ℕ} (hw192 : w ≤ 192) (hM : M ≤ 2 ^ 20)
     have hb : bits x ≤ 192 := bits_le_of_lt_two_pow (by decide) hx
     have hlen := pbVarint_length_le_bits x
     exact sat_pbDom (by
-      simp only [AtomicPureOp.eval, LinB.const, LinB.eval, Nat.zero_mul, Nat.add_zero]
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval,
+        LinB.const, LinB.eval]
       clear * - hb hlen; omega)
   | bv256ToPbytes32 =>
     cases h
     exact sat_pbDom (by
-      simp only [AtomicPureOp.eval, SignalPqxdh.word256ToBytes, List.length_ofFn,
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp only [SignalPqxdh.word256ToBytes, List.length_ofFn,
         LinB.const, LinB.eval, Nat.zero_mul, Nat.add_zero]
       exact le_rfl)
   | bv256ToBytes32 =>
     cases h
     exact sat_bytesDom (by
-      simp only [AtomicPureOp.eval, CryptoGames.HMAC.keyToBytes32, List.length_ofFn,
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp only [CryptoGames.HMAC.keyToBytes32, List.length_ofFn,
         LinB.const, LinB.eval, Nat.zero_mul, Nat.add_zero]
       exact le_rfl)
   | u32BeBytes =>
     cases h
     exact sat_bytesDom (by
-      simp only [AtomicPureOp.eval, CryptoGames.HMAC.toBEBytes, List.length_ofFn,
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp only [CryptoGames.HMAC.toBEBytes, List.length_ofFn,
         LinB.const, LinB.eval, Nat.zero_mul, Nat.add_zero]
       exact le_rfl)
   | u64LeBytes | bv128ToBytes16 =>
     cases h
     exact sat_bytesDom (by
-      simp only [AtomicPureOp.eval, _root_.ReductionDsl.toLEBytes, List.length_ofFn,
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp only [_root_.ReductionDsl.toLEBytes, List.length_ofFn,
         LinB.const, LinB.eval, Nat.zero_mul, Nat.add_zero]
       exact le_rfl)
   | bv512ToBytes64 =>
     cases h
-    exact sat_bytesDom (by simp [AtomicPureOp.eval, CryptoVerification.LibsignalSpqrV1.coinBytes_length,
-      LinB.const, LinB.eval])
+    exact sat_bytesDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp [CryptoVerification.LibsignalSpqrV1.coinBytes_length, LinB.const, LinB.eval])
   | bv512ToPbytes64 =>
     cases h
-    exact sat_pbDom (by simp [AtomicPureOp.eval, CryptoVerification.E2E.toU8,
-      CryptoVerification.LibsignalSpqrV1.coinBytes_length, LinB.const, LinB.eval])
+    exact sat_pbDom (by
+      dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+      simp [CryptoVerification.E2E.toU8,
+        CryptoVerification.LibsignalSpqrV1.coinBytes_length, LinB.const, LinB.eval])
   | u8ToNat | u32ToNat | u64ToNat =>
     cases h
-    simp only [AbsVal.Sat, AtomicPureOp.eval, RShp.toAbsVal, NatB.const, NatB.eval,
+    dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+    simp only [AbsVal.Sat, RShp.toAbsVal, NatB.const, NatB.eval,
       Nat.zero_mul, Nat.add_zero]
     exact Nat.le_pred_of_lt x.isLt
   | pu32ToNat =>
     cases h
-    simp only [AbsVal.Sat, AtomicPureOp.eval, RShp.toAbsVal, NatB.const, NatB.eval,
+    dsimp only [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, AtomicPureOp.eval]
+    simp only [AbsVal.Sat, RShp.toAbsVal, NatB.const, NatB.eval,
       Nat.zero_mul, Nat.add_zero]
     exact Nat.le_pred_of_lt x.toBitVec.isLt
   | pbytesEq _ _ | bytesEq _ _ | bytesLtOp _ _ | pu32Eq | u8Eq | u8Lt

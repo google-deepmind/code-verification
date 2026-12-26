@@ -9,6 +9,7 @@
     "CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct",
     "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_standard_model",
     "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_random_oracle_hkdf",
+    "CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl",
     "CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause1",
     "CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2"
   ],

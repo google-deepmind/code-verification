@@ -1,0 +1,180 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64.Object.Types
+
+/-!
+# Canonical Atoms for Time Syscalls (`VerifiedLibraries.MuslRust.Proofs.Extra.TimeAtoms`)
+
+Stock Rust 1.98.1 `self-contained/libc.a` (`clock_gettime.lo`, `gettimeofday.lo`, `time.lo`)
+AArch64 templates:
+- `cgtInitCanonAtom` (136 B, 34 insns), `clockGettimeCanonAtom` (156 B, 39 insns),
+  `vdsoFuncCanonAtom` (8 B `.data`), `cgtInitStrOff0CanonAtom` (23 B), `cgtInitStrOff18CanonAtom` (13 B)
+- `gettimeofdayCanonAtom` / `gettimeofdayAtomOf` (88 B, 22 insns)
+- `timeCanonAtom` / `timeAtomOf` (52 B, 13 insns)
+-/
+
+set_option autoImplicit false
+
+namespace VerifiedLibraries.MuslRust.Extra
+
+open AtomSep.ObjLink
+
+public section
+
+@[expose] def cgtInitStrOff0CanonAtomId : AtomId := ⟨"muslrust_extra_clock_gettime", 0⟩
+@[expose] def cgtInitStrOff18CanonAtomId : AtomId := ⟨"muslrust_extra_clock_gettime", 1⟩
+@[expose] def vdsoFuncCanonAtomId : AtomId := ⟨"muslrust_extra_clock_gettime", 2⟩
+@[expose] def cgtInitCanonAtomId : AtomId := ⟨"muslrust_extra_clock_gettime", 3⟩
+@[expose] def clockGettimeCanonAtomId : AtomId := ⟨"muslrust_extra_clock_gettime", 4⟩
+@[expose] def gettimeofdayCanonAtomId : AtomId := ⟨"muslrust_extra_gettimeofday", 0⟩
+@[expose] def timeCanonAtomId : AtomId := ⟨"muslrust_extra_time", 0⟩
+
+/-- Canonical template `ObjDataAtom` for stock Rust 1.98.1 musl `.rodata.cgt_init.str1.8.off0` (23 B). -/
+@[expose] def cgtInitStrOff0CanonAtom : ObjDataAtom := {
+  id := cgtInitStrOff0CanonAtomId
+  debugName := ".rodata.cgt_init.str1.8.off0"
+  kind := .rodata
+  align := 1
+  size := 23
+  bytes := [
+    0x5f#8, 0x5f#8, 0x6b#8, 0x65#8, 0x72#8, 0x6e#8, 0x65#8, 0x6c#8, 0x5f#8, 0x63#8, 0x6c#8, 0x6f#8, 0x63#8, 0x6b#8, 0x5f#8, 0x67#8,
+    0x65#8, 0x74#8, 0x74#8, 0x69#8, 0x6d#8, 0x65#8, 0x00#8
+  ]
+  relocs := []
+}
+
+/-- Canonical template `ObjDataAtom` for stock Rust 1.98.1 musl `.rodata.cgt_init.str1.8.off18` (13 B). -/
+@[expose] def cgtInitStrOff18CanonAtom : ObjDataAtom := {
+  id := cgtInitStrOff18CanonAtomId
+  debugName := ".rodata.cgt_init.str1.8.off18"
+  kind := .rodata
+  align := 1
+  size := 13
+  bytes := [
+    0x4c#8, 0x49#8, 0x4e#8, 0x55#8, 0x58#8, 0x5f#8, 0x32#8, 0x2e#8, 0x36#8, 0x2e#8, 0x33#8, 0x39#8, 0x00#8
+  ]
+  relocs := []
+}
+
+/-- Canonical template `ObjDataAtom` for stock Rust 1.98.1 musl `.data.rel.local.vdso_func` (8 B). -/
+@[expose] def vdsoFuncCanonAtom : ObjDataAtom := {
+  id := vdsoFuncCanonAtomId
+  debugName := ".data.rel.local.vdso_func"
+  kind := .writableData
+  align := 8
+  size := 8
+  bytes := [
+    0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8
+  ]
+  relocs := [
+    { offset := 0x0, kind := .abs64, target := .atom cgtInitCanonAtomId 0, addend := 0 }
+  ]
+}
+
+/-- Canonical template `CodeAtom` for stock Rust 1.98.1 musl `.text.cgt_init` (136 B, 34 insns, 10 relocs). -/
+@[expose] def cgtInitCanonAtom : CodeAtom := {
+  id := cgtInitCanonAtomId
+  debugName := ".text.cgt_init"
+  align := 4
+  bytes := [
+    0xfd#8, 0x7b#8, 0xbe#8, 0xa9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0xf3#8, 0x53#8, 0x01#8, 0xa9#8, 0xf3#8, 0x03#8, 0x00#8, 0x2a#8,
+    0xf4#8, 0x03#8, 0x01#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x90#8, 0x01#8, 0x00#8, 0x00#8, 0x90#8, 0x00#8, 0x00#8, 0x00#8, 0x91#8,
+    0x21#8, 0x00#8, 0x00#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe2#8, 0x03#8, 0x00#8, 0xaa#8, 0x05#8, 0x00#8, 0x00#8, 0x90#8,
+    0xa5#8, 0x00#8, 0x00#8, 0x91#8, 0x03#8, 0x00#8, 0x00#8, 0x90#8, 0x60#8, 0x00#8, 0x00#8, 0x91#8, 0x04#8, 0xfc#8, 0x5f#8, 0xc8#8,
+    0x9f#8, 0x00#8, 0x05#8, 0xeb#8, 0xa1#8, 0x00#8, 0x00#8, 0x54#8, 0x60#8, 0x00#8, 0x00#8, 0x91#8, 0x02#8, 0xfc#8, 0x04#8, 0xc8#8,
+    0x44#8, 0xff#8, 0xff#8, 0x35#8, 0x02#8, 0x00#8, 0x00#8, 0x14#8, 0xbf#8, 0x3b#8, 0x03#8, 0xd5#8, 0xe2#8, 0x00#8, 0x00#8, 0xb4#8,
+    0xe1#8, 0x03#8, 0x14#8, 0xaa#8, 0xe0#8, 0x03#8, 0x13#8, 0x2a#8, 0xf3#8, 0x53#8, 0x41#8, 0xa9#8, 0xf0#8, 0x03#8, 0x02#8, 0xaa#8,
+    0xfd#8, 0x7b#8, 0xc2#8, 0xa8#8, 0x00#8, 0x02#8, 0x1f#8, 0xd6#8, 0xa0#8, 0x04#8, 0x80#8, 0x12#8, 0xf3#8, 0x53#8, 0x41#8, 0xa9#8,
+    0xfd#8, 0x7b#8, 0xc2#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8
+  ]
+  relocs := [
+    { offset := 0x14, kind := .adrpHi21, target := .atom cgtInitStrOff18CanonAtomId 0, addend := 0 },
+    { offset := 0x18, kind := .adrpHi21, target := .atom cgtInitStrOff0CanonAtomId 0, addend := 0 },
+    { offset := 0x1c, kind := .addLo12, target := .atom cgtInitStrOff18CanonAtomId 0, addend := 0 },
+    { offset := 0x20, kind := .addLo12, target := .atom cgtInitStrOff0CanonAtomId 0, addend := 0 },
+    { offset := 0x24, kind := .call26, target := .sym "__vdsosym" false, addend := 0 },
+    { offset := 0x2c, kind := .adrpHi21, target := .atom cgtInitCanonAtomId 0, addend := 0 },
+    { offset := 0x30, kind := .addLo12, target := .atom cgtInitCanonAtomId 0, addend := 0 },
+    { offset := 0x34, kind := .adrpHi21, target := .atom vdsoFuncCanonAtomId 0, addend := 0 },
+    { offset := 0x38, kind := .addLo12, target := .atom vdsoFuncCanonAtomId 0, addend := 0 },
+    { offset := 0x48, kind := .addLo12, target := .atom vdsoFuncCanonAtomId 0, addend := 0 }
+  ]
+}
+
+/-- Canonical template `CodeAtom` for stock Rust 1.98.1 musl `.text.__clock_gettime` (156 B, 39 insns, 4 relocs). -/
+@[expose] def clockGettimeCanonAtom : CodeAtom := {
+  id := clockGettimeCanonAtomId
+  debugName := ".text.__clock_gettime"
+  align := 4
+  bytes := [
+    0xfd#8, 0x7b#8, 0xbe#8, 0xa9#8, 0x02#8, 0x00#8, 0x00#8, 0x90#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0x42#8, 0x00#8, 0x40#8, 0xf9#8,
+    0xf3#8, 0x53#8, 0x01#8, 0xa9#8, 0xf4#8, 0x03#8, 0x00#8, 0x2a#8, 0xf3#8, 0x03#8, 0x01#8, 0xaa#8, 0xa2#8, 0x00#8, 0x00#8, 0xb4#8,
+    0x40#8, 0x00#8, 0x3f#8, 0xd6#8, 0x60#8, 0x03#8, 0x00#8, 0x34#8, 0x1f#8, 0x58#8, 0x00#8, 0x31#8, 0x80#8, 0x02#8, 0x00#8, 0x54#8,
+    0x80#8, 0x7e#8, 0x40#8, 0x93#8, 0xe1#8, 0x03#8, 0x13#8, 0xaa#8, 0x28#8, 0x0e#8, 0x80#8, 0xd2#8, 0x01#8, 0x00#8, 0x00#8, 0xd4#8,
+    0x1f#8, 0x98#8, 0x00#8, 0x31#8, 0x21#8, 0x02#8, 0x00#8, 0x54#8, 0xa0#8, 0x02#8, 0x80#8, 0x92#8, 0x14#8, 0x02#8, 0x00#8, 0x35#8,
+    0xe0#8, 0x03#8, 0x13#8, 0xaa#8, 0x28#8, 0x15#8, 0x80#8, 0xd2#8, 0x01#8, 0x00#8, 0x80#8, 0xd2#8, 0x01#8, 0x00#8, 0x00#8, 0xd4#8,
+    0x61#8, 0x06#8, 0x40#8, 0xf9#8, 0x02#8, 0x7d#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x80#8, 0x52#8, 0x21#8, 0x7c#8, 0x02#8, 0x1b#8,
+    0x21#8, 0x7c#8, 0x40#8, 0x93#8, 0x61#8, 0x06#8, 0x00#8, 0xf9#8, 0x06#8, 0x00#8, 0x00#8, 0x14#8, 0xa0#8, 0x02#8, 0x80#8, 0x92#8,
+    0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x03#8, 0x00#8, 0x00#8, 0x14#8, 0x00#8, 0x7c#8, 0x40#8, 0x93#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
+    0xf3#8, 0x53#8, 0x41#8, 0xa9#8, 0xfd#8, 0x7b#8, 0xc2#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8
+  ]
+  relocs := [
+    { offset := 0x4, kind := .adrpHi21, target := .atom vdsoFuncCanonAtomId 0, addend := 0 },
+    { offset := 0xc, kind := .ldst64Lo12, target := .atom vdsoFuncCanonAtomId 0, addend := 0 },
+    { offset := 0x80, kind := .call26, target := .sym "__syscall_ret" false, addend := 0 },
+    { offset := 0x8c, kind := .call26, target := .sym "__syscall_ret" false, addend := 0 }
+  ]
+}
+
+/-- Canonical template `CodeAtom` for stock Rust 1.98.1 musl `.text.gettimeofday` (88 B, 22 insns, 1 relocs). -/
+@[expose] def gettimeofdayCanonAtom : CodeAtom := {
+  id := gettimeofdayCanonAtomId
+  debugName := ".text.gettimeofday"
+  align := 4
+  bytes := [
+    0x80#8, 0x02#8, 0x00#8, 0xb4#8, 0xfd#8, 0x7b#8, 0xbd#8, 0xa9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0xe1#8, 0x83#8, 0x00#8, 0x91#8,
+    0xf3#8, 0x0b#8, 0x00#8, 0xf9#8, 0xf3#8, 0x03#8, 0x00#8, 0xaa#8, 0x00#8, 0x00#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
+    0xe2#8, 0x03#8, 0x42#8, 0xa9#8, 0x61#8, 0xba#8, 0x89#8, 0x52#8, 0x41#8, 0x0c#8, 0xa2#8, 0x72#8, 0x01#8, 0x7c#8, 0x21#8, 0x9b#8,
+    0x21#8, 0xfc#8, 0x66#8, 0x93#8, 0x20#8, 0x7c#8, 0x80#8, 0x4b#8, 0x00#8, 0x7c#8, 0x40#8, 0x93#8, 0x62#8, 0x02#8, 0x00#8, 0xa9#8,
+    0x00#8, 0x00#8, 0x80#8, 0x52#8, 0xf3#8, 0x0b#8, 0x40#8, 0xf9#8, 0xfd#8, 0x7b#8, 0xc3#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8,
+    0x00#8, 0x00#8, 0x80#8, 0x52#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8
+  ]
+  relocs := [
+    { offset := 0x1c, kind := .call26, target := .sym "clock_gettime" false, addend := 0 }
+  ]
+}
+
+/-- `AtomId`-parametric canonical `CodeAtom` for `gettimeofday`. -/
+@[expose] def gettimeofdayAtomOf (id : AtomId) : CodeAtom := { gettimeofdayCanonAtom with id := id }
+
+/-- Canonical template `CodeAtom` for stock Rust 1.98.1 musl `.text.time` (52 B, 13 insns, 1 relocs). -/
+@[expose] def timeCanonAtom : CodeAtom := {
+  id := timeCanonAtomId
+  debugName := ".text.time"
+  align := 4
+  bytes := [
+    0xfd#8, 0x7b#8, 0xbd#8, 0xa9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0xe1#8, 0x83#8, 0x00#8, 0x91#8, 0xf3#8, 0x0b#8, 0x00#8, 0xf9#8,
+    0xf3#8, 0x03#8, 0x00#8, 0xaa#8, 0x00#8, 0x00#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe0#8, 0x13#8, 0x40#8, 0xf9#8,
+    0x53#8, 0x00#8, 0x00#8, 0xb4#8, 0x60#8, 0x02#8, 0x00#8, 0xf9#8, 0xf3#8, 0x0b#8, 0x40#8, 0xf9#8, 0xfd#8, 0x7b#8, 0xc3#8, 0xa8#8,
+    0xc0#8, 0x03#8, 0x5f#8, 0xd6#8
+  ]
+  relocs := [
+    { offset := 0x18, kind := .call26, target := .sym "__clock_gettime" false, addend := 0 }
+  ]
+}
+
+/-- `AtomId`-parametric canonical `CodeAtom` for `time`. -/
+@[expose] def timeAtomOf (id : AtomId) : CodeAtom := { timeCanonAtom with id := id }
+
+end
+
+end VerifiedLibraries.MuslRust.Extra

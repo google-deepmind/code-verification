@@ -59,9 +59,10 @@ def queryKey {Γ CCoins T I K : Type} : OracleComp (unifSpec + CKAKeySpec Γ CCo
   query (spec := unifSpec + CKAKeySpec Γ CCoins T I K) (Sum.inr (Sum.inr ()))
 
 def liftCKAImpl {Γ CCoins T I K : Type} :
-    QueryImpl (unifSpec + CKA.spec Γ CCoins T I) (OracleComp (unifSpec + CKAKeySpec Γ CCoins T I K))
-  | Sum.inl n => query (spec := unifSpec + CKAKeySpec Γ CCoins T I K) (Sum.inl n)
-  | Sum.inr q => query (spec := unifSpec + CKAKeySpec Γ CCoins T I K) (Sum.inr (Sum.inl q))
+    QueryImpl (unifSpec + CKA.spec Γ CCoins T I) (OracleComp (unifSpec + CKAKeySpec Γ CCoins T I K)) where
+  toFun
+    | Sum.inl n => query (spec := unifSpec + CKAKeySpec Γ CCoins T I K) (Sum.inl n)
+    | Sum.inr q => query (spec := unifSpec + CKAKeySpec Γ CCoins T I K) (Sum.inr (Sum.inl q))
 
 def liftCKAComp {Γ CCoins T I K α : Type} (x : CKA.AdversaryComp Γ CCoins T I α) :
     OracleComp (unifSpec + CKAKeySpec Γ CCoins T I K) α :=
@@ -119,13 +120,13 @@ def realCKAKeyImpl (tstar : ℕ) :
     QueryImpl (CKAKeySpec Γ CCoins T I K) (StateT (CKA.GameState Γ T) ProbComp) :=
   (CKA.oracleImpl cka Δcka tstar :
       QueryImpl (CKA.spec Γ CCoins T I) (StateT (CKA.GameState Γ T) ProbComp)) +
-    (fun _ => liftM ($ᵗ K : ProbComp K) : QueryImpl (KeySpec K) (StateT (CKA.GameState Γ T) ProbComp))
+    (QueryImpl.mk (fun _ => liftM ($ᵗ K : ProbComp K)) : QueryImpl (KeySpec K) (StateT (CKA.GameState Γ T) ProbComp))
 
 def eagerCKAKeyImpl (tstar : ℕ) :
     QueryImpl (CKAKeySpec Γ CCoins T I K) (StateT (CKAEagerState Γ T K) ProbComp) :=
-  ((fun q => liftCKAM (CKA.oracleImpl cka Δcka tstar q)) :
+  (QueryImpl.mk (fun q => liftCKAM (CKA.oracleImpl cka Δcka tstar q)) :
       QueryImpl (CKA.spec Γ CCoins T I) (StateT (CKAEagerState Γ T K) ProbComp)) +
-    (fun _ => drawKeyCKA : QueryImpl (KeySpec K) (StateT (CKAEagerState Γ T K) ProbComp))
+    (QueryImpl.mk (fun _ => drawKeyCKA) : QueryImpl (KeySpec K) (StateT (CKAEagerState Γ T K) ProbComp))
 
 abbrev m15 (t : ℕ) : Mode := ⟨false, none, t⟩
 local notation "Δ2" => 2 + Δcka
@@ -569,7 +570,7 @@ theorem runEM_implE_hooksCKAUEager (mo : Mode) (t : ℕ) (π : Policy) (q : (ASp
       rcases es.g.epMgmt Δ2 qep P r.isSome with _ | s₁
       · exact fun _ => rfl
       · dsimp only; split_ifs <;> first
-          | exact fun _ => rfl | exact hebind (fun _ => rfl) (fun _ _ => rfl) | exact hsendStep s₁ P _ _ r true
+          | exact fun _ => rfl | exact hsendStep s₁ P _ _ r true
     · simp only [↓reduceIte]; exact fun _ => rfl
   · change runEM oRK (deliverE (HkE mo) fs.maxSkip (Config.priv t) ⟨P, c⟩) s =
       runEM oC0 (deliverE (HkU mo) fs.maxSkip (Config.priv t) ⟨P, c⟩) s

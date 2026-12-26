@@ -525,8 +525,10 @@ private theorem kindRedHalted_allKeyIndQueriesFit_of_kiFit {S : SignalPqxdh.Setu
     (B_A : OracleComp (unifSpec + BhG S ℓ) Bool) (hKi : AllBhKiQueriesFit S ℓ n B_A) :
     AllGameQueriesFit n ((E2E.Dsl.KindRedHalted.kindRedHalted subs b qStart qDR qep).eval (fun _ => B_A) ()) := by
   let R := E2E.Dsl.KindRedHalted.kindRedHalted subs b qStart qDR qep
-  have hfwd : ∀ m, ((e2eKeyIndTargetIface S ℓ Pt).fwdU m).IsQueryBoundP (fun q => q.isRight = true) 0 := fun _ =>
-    ⟨Or.inl Bool.false_ne_true, fun _ => trivial⟩
+  have hfwd : ∀ m, ((e2eKeyIndTargetIface S ℓ Pt).fwdU m).IsQueryBoundP (fun q => q.isRight = true) 0 := fun m => by
+    dsimp only [e2eKeyIndTargetIface]
+    exact (isQueryBoundP_query_iff (spec := unifSpec + SignalPqxdh.keyIndSpec S)
+      (p := fun q => q.isRight = true) (.inl m) 0).2 (fun h => absurd h Bool.false_ne_true)
   have hInit0 : AllGameQueriesFit n (R.init.eval (.cons () .nil)) :=
     comp_allGameQueriesFit_of_q0 hfwd R.init (by dsimp only [R, E2E.Dsl.KindRedHalted.kindRedHalted, Comp.queries]; exact subs.initKindC_queries _) n (.cons () .nil)
   dsimp only [CostedReduction.eval]

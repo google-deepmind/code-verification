@@ -115,7 +115,7 @@ theorem keyInd1KeyHndlAdvantage_pqxdh_eq_spec (S : Setup) (P : Primitives)
 /-- Query implementation for `stripRoQueryComp`: replaces `.inr (.roQuery secrets)` with
 stateless `P.hkdfDerive96 secrets` and forwards every other query verbatim. -/
 @[expose] def stripRoQueryImpl {S : Setup} (P : Primitives) :
-    QueryImpl (unifSpec + keyIndSpec S) (OracleComp (unifSpec + keyIndSpec S)) := fun q =>
+    QueryImpl (unifSpec + keyIndSpec S) (OracleComp (unifSpec + keyIndSpec S)) := QueryImpl.mk fun q =>
   match q with
   | .inr (.roQuery secrets) => pure (KeyIndResponse.drKeyResp (P.hkdfDerive96 secrets))
   | q => liftM (OracleSpec.query (spec := unifSpec + keyIndSpec S) q)
@@ -249,7 +249,7 @@ theorem isQueryBoundP_stripRoQueryComp_ro_zero {S : Setup} {α : Type} (P : Prim
     (oa : OracleComp (unifSpec + keyIndSpec S) α) :
     (stripRoQueryComp P oa).IsQueryBoundP isKeyIndRoQuery 0 := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => simp [stripRoQueryComp, simulateQ_pure]
+  | pure _ => rw [stripRoQueryComp, simulateQ_pure]; exact OracleComp.isQueryBoundP_pure _ _ _
   | query_bind q k ih =>
     unfold stripRoQueryComp; rw [simulateQ_bind]
     cases q with
@@ -277,7 +277,7 @@ theorem isQueryBoundP_stripRoQueryComp_of_bound {S : Setup} {α : Type} (P : Pri
     (h : oa.IsQueryBoundP p n) :
     (stripRoQueryComp P oa).IsQueryBoundP p n := by
   induction oa using OracleComp.inductionOn generalizing n with
-  | pure _ => simp [stripRoQueryComp, simulateQ_pure]
+  | pure _ => rw [stripRoQueryComp, simulateQ_pure]; exact OracleComp.isQueryBoundP_pure _ _ _
   | query_bind q k ih =>
     rw [isQueryBoundP_query_bind_iff] at h; unfold stripRoQueryComp; rw [simulateQ_bind]
     cases q with
@@ -364,7 +364,7 @@ theorem compCli_keyInd1KeyHndlAdvantage_eq_spec_of_no_roQuery (S : Setup) (P : P
     (oa : OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) α) :
     OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) α :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inl bq =>
         liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) (.inl bq))
       | .inr (.decaps ct) =>
@@ -385,7 +385,7 @@ theorem compCli_keyInd1KeyHndlAdvantage_eq_spec_of_no_roQuery (S : Setup) (P : P
     (oa : OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) α) :
     OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) α :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inl bq =>
         liftM (OracleSpec.query
           (spec := PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) (.inl bq))
@@ -457,7 +457,7 @@ theorem kemCcaAdvPqxdhToSpec_bounded
     (kemCcaAdvPqxdhToSpec A).Bounded := by
   have hMap (oa : OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) Bool) (n : ℕ) :=
     isQueryBoundP_kemCcaComp (C₁ := Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) (C₂ := SignalPqxdh.Hndl.kemCcaSpec)
-      (fun q => match q with
+      (QueryImpl.mk fun q => match q with
         | .inl bq => liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) (.inl bq))
         | .inr (.decaps ct) =>
           liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) (.inr (.decaps ct))))
@@ -472,7 +472,7 @@ theorem kemCcaAdvSpecToPqxdh_bounded
     (kemCcaAdvSpecToPqxdh A).Bounded := by
   have hMap (oa : OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.kemCcaSpec) Bool) (n : ℕ) :=
     isQueryBoundP_kemCcaComp (C₁ := SignalPqxdh.Hndl.kemCcaSpec) (C₂ := Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec)
-      (fun q => match q with
+      (QueryImpl.mk fun q => match q with
         | .inl bq =>
           liftM (OracleSpec.query (spec := PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.kemCcaSpec) (.inl bq))
         | .inr (.decaps ct) =>
@@ -726,7 +726,7 @@ via `parseHkdfPrfPrefix` (returning `pure defaultDRKey` on unparseable prefixes)
     (oa : OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) α) :
     OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) α :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inl bq =>
         liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) (.inl bq))
       | .inr (.eval pfx) =>
@@ -749,7 +749,7 @@ via `parseHkdfPrfPrefix` (returning `pure defaultDRKey` on unparseable prefixes)
     (oa : OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) α) :
     OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) α :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inl bq =>
         liftM (OracleSpec.query
           (spec := PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) (.inl bq))
@@ -773,7 +773,7 @@ theorem hkdfPrfAdvPqxdhToSpec_bounded
   have hMap (oa : OracleComp (PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) Bool) (n : ℕ) :=
     isQueryBoundP_kemCcaComp
       (C₁ := Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) (C₂ := SignalPqxdh.Hndl.hkdfPrfSpec)
-      (fun q => match q with
+      (QueryImpl.mk fun q => match q with
         | .inl bq => liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) (.inl bq))
         | .inr (.eval pfx) => match parseHkdfPrfPrefix pfx with
           | some sq => liftM (OracleSpec.query (spec := PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) (.inr sq))
@@ -793,7 +793,7 @@ theorem hkdfPrfAdvSpecToPqxdh_bounded
   have hMap (oa : OracleComp (PrimBaseSpec + SignalPqxdh.Hndl.hkdfPrfSpec) Bool) (n : ℕ) :=
     isQueryBoundP_kemCcaComp
       (C₁ := SignalPqxdh.Hndl.hkdfPrfSpec) (C₂ := Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec)
-      (fun q => match q with
+      (QueryImpl.mk fun q => match q with
         | .inl bq =>
           liftM (OracleSpec.query (spec := PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec) (.inl bq))
         | .inr sq => liftM (OracleSpec.query (spec := PrimBaseSpec + Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec)
@@ -928,7 +928,7 @@ private theorem find_mapPrfCache (c : List (SignalPqxdh.Hndl.HkdfPrfQuery × DRK
 
 private def hkdfPrfImpl1 (P : Primitives) (b : Bool) (ss : Bytes) :
     QueryImpl Computational.Proofs.Hndl.Pqxdh.Defs.hkdfPrfSpec
-      (StateT (List (Bytes × DRKey)) ProbComp) := fun (.eval pfx) => do
+      (StateT (List (Bytes × DRKey)) ProbComp) := QueryImpl.mk fun (.eval pfx) => do
   if b then return P.hkdfDerive96 (pfx ++ ss)
   else
     let cache ← get
@@ -941,7 +941,7 @@ private def hkdfPrfImpl1 (P : Primitives) (b : Bool) (ss : Bytes) :
 
 private def hkdfPrfImpl2 (P : Primitives) (b : Bool) (ss : Bytes) :
     QueryImpl SignalPqxdh.Hndl.hkdfPrfSpec
-      (StateT (List (SignalPqxdh.Hndl.HkdfPrfQuery × DRKey)) ProbComp) := fun sq => do
+      (StateT (List (SignalPqxdh.Hndl.HkdfPrfQuery × DRKey)) ProbComp) := QueryImpl.mk fun sq => do
   if b then return P.hkdfDerive96 (sq.buildIkm ss)
   else
     let cache ← get
@@ -1009,11 +1009,11 @@ private theorem simulateQ_hkdfPrf_pqxdh_eq_spec_of_valid {α : Type}
           rw [hf1] at hfind; have hdk : e1.2 = e2.2 := by simpa using hfind
           have h1 : (full1 (.inr (.eval pfx))).run (mapPrfCache c) = pure (e1.2, mapPrfCache c) := by
             change (hkdfPrfImpl1 P false ss (.eval pfx)).run (mapPrfCache c) = _
-            simp only [hkdfPrfImpl1, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
+            simp only [hkdfPrfImpl1, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
               pure_bind, hpfx, hf1, StateT.run_pure]
           have h2 : (full2 (.inr sq)).run c = pure (e2.2, c) := by
             change (hkdfPrfImpl2 P false ss sq).run c = _
-            simp only [hkdfPrfImpl2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
+            simp only [hkdfPrfImpl2, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
               pure_bind, hf2, StateT.run_pure]
           rw [h1, h2, pure_bind, pure_bind, hdk]
           exact ih e2.2 c
@@ -1025,12 +1025,12 @@ private theorem simulateQ_hkdfPrf_pqxdh_eq_spec_of_valid {α : Type}
           have h1 : (full1 (.inr (.eval pfx))).run (mapPrfCache c) =
             (sampleDRKey96 >>= fun dk => pure (dk, mapPrfCache ((sq, dk) :: c))) := by
             change (hkdfPrfImpl1 P false ss (.eval pfx)).run (mapPrfCache c) = _
-            simp only [hkdfPrfImpl1, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
+            simp only [hkdfPrfImpl1, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
               pure_bind, hpfx, hf1]
             rfl
           have h2 : (full2 (.inr sq)).run c = (sampleDRKey96 >>= fun dk => pure (dk, (sq, dk) :: c)) := by
             change (hkdfPrfImpl2 P false ss sq).run c = _
-            simp only [hkdfPrfImpl2, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind, hf2]
+            simp only [hkdfPrfImpl2, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind, hf2]
             rfl
           rw [h1, h2, bind_assoc, bind_assoc, bind_assoc]
           exact bind_congr fun dk =>

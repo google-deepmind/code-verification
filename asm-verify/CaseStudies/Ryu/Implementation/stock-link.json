@@ -1,0 +1,205 @@
+{
+  "configs": [
+    {
+      "config": "CaseStudies/Ryu/Proofs/Build/ryu_atoms.toml",
+      "objects": [
+        {
+          "name": "ryu_verified",
+          "path": "work/lib0_0.o",
+          "sha256": "f358483bad14cd57fa0e30effc1f60f2a72c9cbf2fad2030c33fee0e460b4cf2",
+          "size": 2904
+        },
+        {
+          "name": "ryu",
+          "path": "work/lib0_1.o",
+          "sha256": "9ffb75cdbe1574e8757347d5476237cae40a80ac94f1945bbef69557132f38fb",
+          "size": 20536
+        }
+      ]
+    }
+  ],
+  "elf": {
+    "name": "ryu_cli.elf",
+    "sha256": "1fb11effc62773fd279c46c271f0b410ff0f73b75e586d71dd6076193bb9be2b",
+    "size": 27920
+  },
+  "inputs": [
+    {
+      "path": "work/runtime/crt1.o",
+      "sha256": "be99d7ebfda1d56f1d26927cca6720650cf55329702be7c27e3ee8a7ce4c604b"
+    },
+    {
+      "path": "work/main.o",
+      "sha256": "3eb125b4054dfff6224e30f60897534ee9e03b3d441db710299c93742f7c4231"
+    },
+    {
+      "path": "work/lib0_0.o",
+      "sha256": "f358483bad14cd57fa0e30effc1f60f2a72c9cbf2fad2030c33fee0e460b4cf2"
+    },
+    {
+      "path": "work/lib0_1.o",
+      "sha256": "9ffb75cdbe1574e8757347d5476237cae40a80ac94f1945bbef69557132f38fb"
+    },
+    {
+      "path": "work/runtime/libc.a",
+      "sha256": "e24ffed0afaad1741d04bd57ec816cb655fcc7ba2fe0c37160b6f9541d584208"
+    },
+    {
+      "path": "work/runtime/libzigc.a",
+      "sha256": "9d51d52d10a9336b93c20d066581f83a9f7547de0b682257a075a72e5e50c6ff"
+    },
+    {
+      "path": "work/runtime/libcompiler_rt.a",
+      "sha256": "451bdf5fdd45c00bac3d0ae6a8a9d6eecf4df941b349dad950049c302e376f60"
+    }
+  ],
+  "lld": {
+    "args": [
+      "-static",
+      "-no-pie",
+      "--entry",
+      "_start",
+      "--gc-sections",
+      "--eh-frame-hdr",
+      "-z",
+      "now",
+      "--build-id=none",
+      "--strip-debug",
+      "-Map=link.map",
+      "-o",
+      "ryu_cli.elf",
+      "work/runtime/crt1.o",
+      "work/main.o",
+      "work/lib0_0.o",
+      "work/lib0_1.o",
+      "--start-group",
+      "work/runtime/libc.a",
+      "work/runtime/libzigc.a",
+      "work/runtime/libcompiler_rt.a",
+      "--end-group"
+    ],
+    "log": "work/lld.log",
+    "map": "work/link.map",
+    "version": "LLD 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1) (compatible with GNU linkers)"
+  },
+  "main": "CaseStudies/Ryu/Implementation/ryu_cli.c",
+  "parserCheck": "ok",
+  "sections": [
+    {
+      "addr": "0x200200",
+      "name": ".rodata",
+      "size": 10940
+    },
+    {
+      "addr": "0x202cbc",
+      "name": ".eh_frame_hdr",
+      "size": 244
+    },
+    {
+      "addr": "0x202db0",
+      "name": ".eh_frame",
+      "size": 1340
+    },
+    {
+      "addr": "0x2132ec",
+      "name": ".text",
+      "size": 8704
+    },
+    {
+      "addr": "0x2254f0",
+      "name": ".got",
+      "size": 56
+    },
+    {
+      "addr": "0x225528",
+      "name": ".relro_padding",
+      "size": 2776
+    },
+    {
+      "addr": "0x235528",
+      "name": ".data",
+      "size": 4
+    },
+    {
+      "addr": "0x235530",
+      "name": ".bss",
+      "size": 536
+    }
+  ],
+  "segments": [
+    {
+      "align": "0x8",
+      "filesz": 448,
+      "flags": 4,
+      "memsz": 448,
+      "offset": "0x40",
+      "type": "0x6",
+      "vaddr": "0x200040"
+    },
+    {
+      "align": "0x10000",
+      "filesz": 13036,
+      "flags": 4,
+      "memsz": 13036,
+      "offset": "0x0",
+      "type": "0x1",
+      "vaddr": "0x200000"
+    },
+    {
+      "align": "0x10000",
+      "filesz": 8704,
+      "flags": 5,
+      "memsz": 8704,
+      "offset": "0x32ec",
+      "type": "0x1",
+      "vaddr": "0x2132ec"
+    },
+    {
+      "align": "0x10000",
+      "filesz": 56,
+      "flags": 6,
+      "memsz": 2832,
+      "offset": "0x54f0",
+      "type": "0x1",
+      "vaddr": "0x2254f0"
+    },
+    {
+      "align": "0x10000",
+      "filesz": 4,
+      "flags": 6,
+      "memsz": 544,
+      "offset": "0x5528",
+      "type": "0x1",
+      "vaddr": "0x235528"
+    },
+    {
+      "align": "0x1",
+      "filesz": 56,
+      "flags": 4,
+      "memsz": 2832,
+      "offset": "0x54f0",
+      "type": "0x6474e552",
+      "vaddr": "0x2254f0"
+    },
+    {
+      "align": "0x4",
+      "filesz": 244,
+      "flags": 4,
+      "memsz": 244,
+      "offset": "0x2cbc",
+      "type": "0x6474e550",
+      "vaddr": "0x202cbc"
+    },
+    {
+      "align": "0x0",
+      "filesz": 0,
+      "flags": 6,
+      "memsz": 0,
+      "offset": "0x0",
+      "type": "0x6474e551",
+      "vaddr": "0x0"
+    }
+  ],
+  "tool": "snapshot-link --stock",
+  "zig": "0.17.1"
+}

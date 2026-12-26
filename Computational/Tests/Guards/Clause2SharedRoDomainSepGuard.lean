@@ -259,10 +259,7 @@ private theorem toUTF8_toList_eq_flatMap (s : String) :
     s.toUTF8.toList = s.toList.flatMap String.utf8EncodeChar := by
   conv_lhs => rw [← String.ofList_toList (s := s)]
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have h1 : (s.toList.flatMap String.utf8EncodeChar).toByteArray =
-      ⟨(s.toList.flatMap String.utf8EncodeChar).toArray⟩ := by
-    ext1; exact List.data_toByteArray
-  rw [h1, ByteArray.toList.eq_1, byteArray_toList_loop_eq _ 0 [] (Nat.zero_le _)]
+  rw [ByteArray.toList.eq_1, byteArray_toList_loop_eq _ 0 [] (Nat.zero_le _)]
   simp
 
 theorem pqxdhInfoBV_eq_ascii : pqxdhInfoBV = pqxdhInfoAscii := by

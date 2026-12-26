@@ -23,7 +23,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -
 import Computational.Proofs.GameHop.CompDedup -- shake: keep
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import Computational.Proofs.ReductionDsl.MacroLift
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Soundness and Resource Bounds for `simDeliverForgeProg` and `kemFailRedProg`
@@ -319,7 +319,7 @@ theorem evalCKClamp_eq_evalCK (B : ℕ) (sC : SC) (Q : Party) (w : Wire)
 @[simp]
 theorem kemCoinsEnc_nextCoins (F : ShaCompress) (c : Braid.Coins) (st : SimBraidSt F) (tape : Wire) :
     kemCoinsEnc (Braid.nextCoins F c st tape) = simNextKemCoins F (kemCoinsEnc c) st tape := by
-  cases c <;> cases st <;> simp only [Braid.nextCoins, simNextKemCoins, kemCoinsEnc] <;> try split_ifs <;> rfl
+  cases c <;> cases st <;> simp only [Braid.nextCoins, simNextKemCoins, kemCoinsEnc] <;> split_ifs <;> rfl
 
 theorem simEkSideIsA_bne_eq (e : BitVec 64) (Q : Party) :
     (simEkSideIsA e != (Q == .A)) = (Braid.ekSide e != Refinement.kemBraidParty Q) := by
@@ -1049,7 +1049,8 @@ theorem simStateCCanon_idem (sC : SC) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (Wire))
       (StateT (SC × List (F8Ct))
         (DeliverForge.AdversaryCompDF
-          (F8St) (LP) (BV256) (F8Ct)))
+          (F8St) (LP) (BV256) (F8Ct))) where
+  toFun
   | .inl n =>
     StateT.lift
       (query (spec := unifSpec +
@@ -1061,7 +1062,8 @@ theorem simStateCCanon_idem (sC : SC) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (Wire))
       (StateT (SC × List (F8Ct))
         (DeliverForge.AdversaryCompDF
-          (F8St) (LP) (BV256) (F8Ct)))
+          (F8St) (LP) (BV256) (F8Ct))) where
+  toFun
   | .inl n =>
     StateT.lift
       (query (spec := unifSpec +
@@ -1175,7 +1177,8 @@ private theorem kemFailIface_liftP {α : Type} (p : ProbComp α) :
 
 @[expose] def kemFailOracle (L qep B : ℕ) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (Wire))
-      (StateT (SC × KemExtraRaw PQ PQC Pt ℓ) (OracleComp unifSpec))
+      (StateT (SC × KemExtraRaw PQ PQC Pt ℓ) (OracleComp unifSpec)) where
+  toFun
   | .inl n => StateT.lift (query (spec := unifSpec) n)
   | .inr t => StateT.mk fun ⟨sC, ex⟩ =>
     semHandleHook P Dh encPt encT decT lam
@@ -1574,7 +1577,9 @@ theorem semSendHook_deliverForge_eq (qep : ℕ) (sC : SC) (ex : List (F8Ct))
               all_goals
                 refine bind_congr fun res => ?_
                 rcases res with _ | c; · simp
-                rcases hkept : (sC.kept Q).full with _ | _ <;> (simp [hkept]; try rfl))
+                cases hkept : (sC.kept Q).full with
+                | none => simp [hkept]
+                | some _ => simp [hkept]; rfl)
 
 omit [Zero Pt] in
 theorem semCorrHook_deliverForge_eq (sC : SC) (ex : List (F8Ct)) (Q : Party) :
@@ -2975,7 +2980,8 @@ private theorem simulateQ_kemFailOracle_eq_of_inv (L qep B : ℕ) (h232 : 2 ^ 32
       have hinl : ((KFOracle L qep B (.inl n)).run (sC, kemExtraEnc P gh.1 tr) >>= fun p =>
             (simulateQ (KFOracle L qep B) (u p.1)).run p.2) =
           (query (spec := unifSpec) n >>= fun r => (simulateQ (KFOracle L qep B) (u r)).run (sC, kemExtraEnc P gh.1 tr)) := by
-        simp only [kemFailOracle, stateT_lift_run, bind_assoc, pure_bind]; rfl
+        change ((StateT.lift (query (spec := unifSpec) n)).run (sC, kemExtraEnc P gh.1 tr) >>= _) = _
+        simp only [stateT_lift_run, bind_assoc, pure_bind]
       have hinr : (runKemFailM (KFImpl qep (.inl n)) (sC, gh, tr) >>= fun ⟨r, sC', gh', tr'⟩ =>
             Prod.map id (kemStateProj P) <$> runKemFailM (simulateQ (KFImpl qep) (u r)) (sC', gh', tr')) =
           (query (spec := unifSpec) n >>= fun r => Prod.map id (kemStateProj P) <$>

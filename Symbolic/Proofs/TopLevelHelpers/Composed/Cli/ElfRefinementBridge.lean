@@ -39,7 +39,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.E2E (PEParams initiateTapeLen wirePrekey wireWhisper)
 open CryptoVerification.SignalSession
   (CliHooks CliReachesSampleNttStuck Inputs Outcome OutcomeOrExcusedAbort bundleDir cliRun encodeDir
-   filesOf partyAddress pkToE? pksmParse pqRecvInputs pqSendInputs realPEParams)
+   filesOf partyAddress pkToE? pksmParse pqRecvInputs pqSendInputs realPEParams stdinCapBytes)
 open DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF)
 open DY.Libsignal.Composed.Refinement.Cli
   (CliElfProgressGuarded CliReachable CliTurn CompRefinesCliForAt ExternContractsHoldCli FilesVisible
@@ -62,12 +62,10 @@ open Symbolic.Proofs.Refinement.Composed.Cli.ElfRealGuardBridge (
   pqModelPostB2_of_dirs_and_model_guard traceInv_of_real_postB2
 )
 open Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ElfBridge.Helpers (
-  defaultExtras exited_of_outcomeOrExcusedAbort exited_of_outcomeOrExcusedAbort_self
-  filesVisibleRaw_of_filesVisible filesVisibleRaw_pqInitInputs filesVisibleRaw_pqRecvInputs
-  filesVisibleRaw_pqSendInputs loadableFiles_of_filesVisible parseBundleFiles_eq_parseBundleDir
+  defaultExtras exited_of_outcomeOrExcusedAbort_self filesVisibleRaw_of_filesVisible
+  loadableFiles_of_filesVisible parseBundleFiles_eq_parseBundleDir
   pqFieldsMatch_iff_sessMatchesPm pqRecvMatchingFieldsModel_eq_pqRecvMatchingPmModel
-  preKeyOfBody?_eq_pksmParse_bind_pkToE? progress_of_outcomeOrExcusedAbort
-  progress_of_outcomeOrExcusedAbort_self
+  preKeyOfBody?_eq_pksmParse_bind_pkToE? progress_of_outcomeOrExcusedAbort_self
 )
 open Symbolic.Swarm.CREF.Cli (
   bundleTyped_iff_exists_bundleE initDirs_interpOfParams inputsEquiv_pqInputs
@@ -81,27 +79,22 @@ private theorem pqModelPostB2_of_extendedCorrect {elf : ElfImage}
     PqModelPostB2 interp realPEParams i o := by
   have hvisR := filesVisibleRaw_of_filesVisible hvis
   have hload := loadableFiles_of_filesVisible hvis
-  have exRecv : ∀ {st s rc Pred},
-      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf)
-        (pqRecvInputs realPEParams st s rc) Pred →
-      InputsEquiv i (pqRecvInputs realPEParams st s rc) → Pred o :=
-    fun hup heq => exited_of_outcomeOrExcusedAbort hr hup heq hvis
-      (filesVisibleRaw_pqRecvInputs realPEParams _ _ _)
-  have exRecvCap : ∀ {st s rc} {P1 P2 : Outcome → Prop} {n m : Nat},
+  have exEq : ∀ {e : Outcome},
+      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i (· = e) → o = e :=
+    fun {e} hup => exited_of_outcomeOrExcusedAbort_self (Pred := (· = e)) hr hup
+  have exCap : ∀ {P1 P2 : Outcome → Prop} {n m : Nat},
       n ≤ m →
-      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf)
-        (pqRecvInputs realPEParams st s rc) (fun o => if n > m then P1 o else P2 o) →
-      InputsEquiv i (pqRecvInputs realPEParams st s rc) → P2 o :=
-    fun hle hup heq => by
-      have hout := exRecv hup heq
+      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+        (fun o => if n > m then P1 o else P2 o) → P2 o :=
+    fun hle hup => by
+      have hout := exited_of_outcomeOrExcusedAbort_self hr hup
       simpa only [Nat.not_lt.mpr hle, ↓reduceIte] using hout
-  have exRecvCapEq : ∀ {st s rc} {o1 o2 : Outcome} {n m : Nat},
+  have exCapEq : ∀ {o1 o2 : Outcome} {n m : Nat},
       n ≤ m →
-      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf)
-        (pqRecvInputs realPEParams st s rc) (fun x => x = if n > m then o1 else o2) →
-      InputsEquiv i (pqRecvInputs realPEParams st s rc) → o = o2 :=
-    fun hle hup heq => by
-      have hout := exRecv hup heq
+      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+        (fun x => x = if n > m then o1 else o2) → o = o2 :=
+    fun hle hup => by
+      have hout := exited_of_outcomeOrExcusedAbort_self hr hup
       simpa only [Nat.not_lt.mpr hle, ↓reduceIte] using hout
   have pmOfParse : ∀ {body q},
       DY.Libsignal.Composed.Refinement.parsePreKey body = some q →
@@ -118,55 +111,58 @@ private theorem pqModelPostB2_of_extendedCorrect {elf : ElfImage}
     | none => rw [hpm] at hb; cases hb
     | some pm => rw [hpm] at hb; exact ⟨pm, rfl, hb⟩
   exact
-    { init := fun X st b t hwf hsess heq => by
-        have hout := exited_of_outcomeOrExcusedAbort hr
-          (((hext.pqxdh_correct X).1 st hwf).1 b t hsess) heq hvis
-          (filesVisibleRaw_pqInitInputs realPEParams st b t)
-        exact hout
-      send := fun st m coins hwf hlen heq => by
-        have hout := exited_of_outcomeOrExcusedAbort hr
-          (((hext.pqxdh_correct defaultExtras).1 st hwf).2.1 m coins hlen) heq hvis
-          (filesVisibleRaw_pqSendInputs realPEParams st m coins)
-        exact hout
+    { init := fun X st b t hwf hsess heq =>
+        exEq (hext.extendedForInputsEquiv.init X st hwf b t i hsess heq hvisR hload)
+      send := fun st m coins hwf hlen heq =>
+        exEq (hext.extendedForInputsEquiv.send st hwf m coins i hlen heq hvisR hload)
       recvWhisper := fun st body rc hwf hlen heq =>
-        exRecv (((hext.pqxdh_correct defaultExtras).1 st hwf).2.2.1 body rc hlen) heq
+        exEq (hext.extendedForInputsEquiv.recvWhisper st hwf body rc i hlen heq hvisR hload)
       recvPrekey := fun X st m rc hwf hlen hmatch heq =>
-        exRecv (((hext.pqxdh_correct X).1 st hwf).2.2.2.1 m rc hlen hmatch) heq
-      recvPrekeyNoMatch := fun X st x g m rc hwf hsess hlen hnm heq =>
-        exRecv ((hext.pqxdh_correct X).2.1 st hwf x g hsess m rc hlen hnm) heq
+        exEq (hext.extendedForInputsEquiv.recvPrekey X st hwf m rc i hlen hmatch heq hvisR hload)
+      recvPrekeyNoMatch := fun X st x g m rc hwf hsess hlen hnm heq => by
+        have hout := exited_of_outcomeOrExcusedAbort_self hr
+          (hext.extendedForInputsEquiv.canonicalNoMatch X st hwf x g hsess m rc i hlen hnm heq hvisR hload)
+        by_cases hgt : (wirePrekey :: m.bytes).length > stdinCapBytes
+        · simp only [hgt, ↓reduceIte] at hout ⊢; exact hout
+        · simp only [hgt, ↓reduceIte] at hout ⊢; exact hout.1
       recvOther := fun st c rc hwf hlen hw hp heq =>
-        exRecv (((hext.pqxdh_correct defaultExtras).1 st hwf).2.2.2.2.1 c rc hlen hw hp) heq
+        exEq (hext.extendedForInputsEquiv.recvOther st hwf c rc i hlen hw hp heq hvisR hload)
       recvPrekeyNoMatchSession := fun X st x g m rc hwf hsess hlen hcap hnm heq =>
-        (exRecvCap hcap (hext.canonicalNoMatch X st hwf x g hsess m rc hlen hnm) heq).2
+        (exCap hcap (hext.extendedForInputsEquiv.canonicalNoMatch X st hwf x g hsess m rc i hlen hnm
+          heq hvisR hload)).2
       recvOverStdinCap := fun st body rc hwf hlen hover heq =>
-        exRecv (hext.recvOverStdinCap st hwf body rc hlen hover) heq
+        exEq (hext.extendedForInputsEquiv.recvOverStdinCap st hwf body rc i hlen hover heq hvisR hload)
       recvPrekeyReject := fun st body rc hwf hlen hcap hnone heq => by
         have hpn : pksmParse body = none := by
           rcases pksmParse_parsePreKey_cases body with ⟨hp, _⟩ | ⟨_, _, _, hq, _⟩
           · exact hp
           · cases hnone.symm.trans hq
-        exact exRecvCapEq hcap (hext.pksmParseNone st hwf body rc hlen hpn) heq
+        exact exCapEq hcap (hext.extendedForInputsEquiv.pksmParseNone st hwf body rc i hlen hpn
+          heq hvisR hload)
       recvPrekeyUntyped := fun st body _ rc hwf hlen hcap hq hnone hnm heq => by
         obtain ⟨pm, hpm⟩ := pmOfParse hq
         have hu : pkToE? pm = none := by
           simpa [hpm] using (preKeyOfBody?_eq_pksmParse_bind_pkToE? body).symm.trans hnone
         have hnsm : ∀ x g, st.session = some (x, g) → ¬ SessMatchesPm (pqSessionOf x g) pm :=
           fun x g hs hsm => hnm x g hs ((pqFieldsMatch_iff_sessMatchesPm x g hq hpm).mpr hsm)
-        exact exRecvCapEq hcap (hext.untypedReject st hwf body pm rc hlen hpm hu hnsm) heq
+        exact exCapEq hcap (hext.extendedForInputsEquiv.untypedReject st hwf body pm rc i hlen hpm hu
+          hnsm heq hvisR hload)
       recvPrekeyMatching := fun st x g body _ rc hwf hsess hlen hcap hq hfm heq => by
         obtain ⟨pm, hpm⟩ := pmOfParse hq
         rw [pqRecvMatchingFieldsModel_eq_pqRecvMatchingPmModel realPEParams st x g rc hq hpm]
-        exact exRecvCapEq hcap
-          (hext.matchingPathB st x g body pm rc hwf hsess hlen hpm
-            ((pqFieldsMatch_iff_sessMatchesPm x g hq hpm).mp hfm)) heq
+        exact exCapEq hcap
+          (hext.extendedForInputsEquiv.matchingPathB st x g body pm rc i hwf hsess hlen hpm
+            ((pqFieldsMatch_iff_sessMatchesPm x g hq hpm).mp hfm) heq hvisR hload)
       recvPrekeyParsed := fun X st body m rc hwf hlen hcap hm hinner hmatch heq => by
         obtain ⟨pm, hpm, hb⟩ := pmOfPre hm
-        exact exRecvCapEq hcap
-          (hext.validMatch X st hwf body pm m rc hlen hpm hb hinner hmatch) heq
+        exact exCapEq hcap
+          (hext.extendedForInputsEquiv.validMatch X st hwf body pm m rc i hlen hpm hb hinner hmatch
+            heq hvisR hload)
       recvPrekeyParsedNoMatch := fun X st x g body m rc hwf hsess hlen hcap hm hinner hnm heq => by
         obtain ⟨pm, hpm, hb⟩ := pmOfPre hm
-        exact exRecvCap hcap
-          (hext.validOver X st hwf x g hsess body pm m rc hlen hpm hb hinner hnm) heq
+        exact exCap hcap
+          (hext.extendedForInputsEquiv.validOver X st hwf x g hsess body pm m rc i hlen hpm hb
+            hinner hnm heq hvisR hload)
       initFiles := fun X st files b t hwf hsess hb hcap hparse heq => by
         have hEq := exited_of_outcomeOrExcusedAbort_self hr
           (hext.initFiles X st files b t i heq hvisR hload hwf hsess hb hcap
@@ -224,6 +220,8 @@ private theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
   obtain ⟨_, st, hinv, hwf⟩ := caller_st_of_validCall hr hsim hval
   obtain ⟨hcoins, hsb, _, _, hguard⟩ := hval
   have hvis : FilesVisible i.files := hin.2.2.2.2
+  have hvisR := filesVisibleRaw_of_filesVisible hvis
+  have hload := loadableFiles_of_filesVisible hvis
   have hi_enc : InputsFor c (filesOf (encodeDir P st)) i := by rwa [hinv.dir_eq] at hin
   have hpeer' : peerOf r c.party = partyAddress st.party.other := by
     rw [peerOf_eq_addrE_other, ← hinv.party_eq]
@@ -246,8 +244,6 @@ private theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
       unfold pqInitInputsF pqInitInputsFRaw CryptoVerification.SignalSession.pqInputs
       rw [henc, hP₀]
     have heq_f₀ := hinp_f ▸ heq_f
-    have hvisR := filesVisibleRaw_of_filesVisible hvis
-    have hload := loadableFiles_of_filesVisible hvis
     cases hp : parseBundleFiles (filesOf c.bundle) with
     | none =>
       exact progress_of_outcomeOrExcusedAbort_self (hextElf.initReject st c.bundle tape i
@@ -270,9 +266,8 @@ private theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
     obtain ⟨henc, hwf₀⟩ := hreal.1 st _ _ _ _ hwf rfl heq
     have hinp_s : pqSendInputs P st c.stdin coins = pqSendInputs realPEParams st c.stdin coins := by
       unfold pqSendInputs CryptoVerification.SignalSession.pqInputs; rw [henc, hP₀]
-    exact progress_of_outcomeOrExcusedAbort
-      (((hextElf.pqxdh_correct defaultExtras).1 st hwf₀).2.1 c.stdin coins hsb')
-      (hinp_s ▸ heq) hvis (filesVisibleRaw_pqSendInputs realPEParams st c.stdin coins)
+    exact progress_of_outcomeOrExcusedAbort_self
+      (hextElf.extendedForInputsEquiv.send st hwf₀ c.stdin coins i hsb' (hinp_s ▸ heq) hvisR hload)
   | recv peer =>
     have hcoins' : c.coins.length = 32 := by simpa [coinsLen, hm] using hcoins
     have hguard' := hguard; rw [hm] at hguard'
@@ -288,32 +283,32 @@ private theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
     by_cases hw : ∃ body, c.stdin = wireWhisperTag :: body
     · obtain ⟨body, hstdin⟩ := hw
       have hstdin_w : c.stdin = wireWhisper :: body := by rwa [wireWhisper_eq_wireWhisperTag]
-      exact progress_of_outcomeOrExcusedAbort
-        (((hextElf.pqxdh_correct defaultExtras).1 st hwf₀).2.2.1 body rc (hsb.1 body hstdin))
-        (hstdin_w ▸ heq_recv₀) hvis
-        (filesVisibleRaw_pqRecvInputs realPEParams st (wireWhisper :: body) rc)
+      exact progress_of_outcomeOrExcusedAbort_self
+        (hextElf.extendedForInputsEquiv.recvWhisper st hwf₀ body rc i (hsb.1 body hstdin)
+          (hstdin_w ▸ heq_recv₀) hvisR hload)
     · have hnw_tag := head?_ne_of_not_cons hw
       have hlen_lt : c.stdin.length < 2 ^ 32 := hsb.2.1 hnw_tag
       by_cases hpk : ∃ body, c.stdin = wirePrekey :: body
       · obtain ⟨body, hstdin⟩ := hpk
         have hbody_lt : body.length < 2 ^ 32 := by
           rw [hstdin, List.length_cons] at hlen_lt; omega
-        have progB : ∀ {Pred},
-            OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf)
-              (pqRecvInputs realPEParams st (wirePrekey :: body) rc) Pred →
-            cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i :=
-          fun hup => progress_of_outcomeOrExcusedAbort hup (hstdin ▸ heq_recv₀) hvis
-            (filesVisibleRaw_pqRecvInputs realPEParams st (wirePrekey :: body) rc)
+        have heq_pk := hstdin ▸ heq_recv₀
         rcases pksmParse_parsePreKey_cases body with ⟨hpnone, _⟩ | ⟨pm, q, hpm, hq, _⟩
-        · exact progB (hextElf.pksmParseNone st hwf₀ body rc hbody_lt hpnone)
+        · exact progress_of_outcomeOrExcusedAbort_self
+            (hextElf.extendedForInputsEquiv.pksmParseNone st hwf₀ body rc i hbody_lt hpnone
+              heq_pk hvisR hload)
         · by_cases hsm_ex : ∃ x g, st.session = some (x, g) ∧ SessMatchesPm (pqSessionOf x g) pm
           · obtain ⟨x, g, hsess, hsm⟩ := hsm_ex
-            exact progB (hextElf.matchingPathB st x g body pm rc hwf₀ hsess hbody_lt hpm hsm)
+            exact progress_of_outcomeOrExcusedAbort_self
+              (hextElf.extendedForInputsEquiv.matchingPathB st x g body pm rc i hwf₀ hsess hbody_lt
+                hpm hsm heq_pk hvisR hload)
           · have hnsm : ∀ x g, st.session = some (x, g) → ¬ SessMatchesPm (pqSessionOf x g) pm :=
               fun x g hs hsm => hsm_ex ⟨x, g, hs, hsm⟩
             cases hm_pk : pkToE? pm with
             | none =>
-              exact progB (hextElf.untypedReject st hwf₀ body pm rc hbody_lt hpm hm_pk hnsm)
+              exact progress_of_outcomeOrExcusedAbort_self
+                (hextElf.extendedForInputsEquiv.untypedReject st hwf₀ body pm rc i hbody_lt hpm
+                  hm_pk hnsm heq_pk hvisR hload)
             | some m =>
               have hpre : preKeyOfBody? body = some m := by
                 rw [preKeyOfBody?_eq_pksmParse_bind_pkToE?, hpm]; exact hm_pk
@@ -323,18 +318,23 @@ private theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
                 hminner ▸ hsb.2.2.1 q (hstdin ▸ by rwa [parsePreKeyWire_wirePrekey_cons])
               cases hsess : st.session with
               | none =>
-                exact progB (hextElf.validMatch defaultExtras st hwf₀ body pm m rc hbody_lt hpm
-                  hm_pk hmlt (fun _ _ hs => by rw [hsess] at hs; cases hs))
+                exact progress_of_outcomeOrExcusedAbort_self
+                  (hextElf.extendedForInputsEquiv.validMatch defaultExtras st hwf₀ body pm m rc i
+                    hbody_lt hpm hm_pk hmlt (fun _ _ hs => by rw [hsess] at hs; cases hs)
+                    heq_pk hvisR hload)
               | some xg =>
                 rcases xg with ⟨x, g⟩
-                exact progB (hextElf.validOver defaultExtras st hwf₀ x g hsess body pm m rc
-                  hbody_lt hpm hm_pk hmlt fun hsm => hnsm x g hsess
-                    ((pqFieldsMatch_iff_sessMatchesPm x g hq hpm).mp
-                      ((pqFieldsMatch_iff_pqSessionMatches x g hq hpre).mpr hsm)))
-      · exact progress_of_outcomeOrExcusedAbort
-          (((hextElf.pqxdh_correct defaultExtras).1 st hwf₀).2.2.2.2.1 c.stdin rc hlen_lt
-            (by rwa [wireWhisper_eq_wireWhisperTag]) (head?_ne_of_not_cons hpk))
-          heq_recv₀ hvis (filesVisibleRaw_pqRecvInputs realPEParams st c.stdin rc)
+                exact progress_of_outcomeOrExcusedAbort_self
+                  (hextElf.extendedForInputsEquiv.validOver defaultExtras st hwf₀ x g hsess body
+                    pm m rc i hbody_lt hpm hm_pk hmlt
+                    (fun hsm => hnsm x g hsess
+                      ((pqFieldsMatch_iff_sessMatchesPm x g hq hpm).mp
+                        ((pqFieldsMatch_iff_pqSessionMatches x g hq hpre).mpr hsm)))
+                    heq_pk hvisR hload)
+      · exact progress_of_outcomeOrExcusedAbort_self
+          (hextElf.extendedForInputsEquiv.recvOther st hwf₀ c.stdin rc i hlen_lt
+            (by rwa [wireWhisper_eq_wireWhisperTag]) (head?_ne_of_not_cons hpk)
+            heq_recv₀ hvisR hload)
 
 /-- Real-primitive symbolic model-to-ELF bridge: lifts `CliExtendedBinaryCorrect bytes` to
 `CliElfProgressGuarded elf` and `CompRefinesCliForAt` at `elfRelGuarded elf · realCliHooks` with

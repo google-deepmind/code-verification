@@ -207,7 +207,7 @@ private def spkPureStep (P : Params Bytes PQC) (ℓ : ℕ)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (qep : ℕ) (rk0 s : BitVec 256) :
     QueryImpl (unifSpec + SM.spec (GhostState Bytes) (CBC.Plain ℓ) PQC Bytes)
       (StateT (GameSt Bytes ℓ) ProbComp) :=
-  fun q st => simulateQ (purePrfImpl P.C.F encPt rk0)
+  QueryImpl.mk fun q st => simulateQ (purePrfImpl P.C.F encPt rk0)
     ((spkOracleImpl P ℓ Dh encT decT qep s q).run st)
 
 private theorem spkPureStep_run {P : Params Bytes PQC} {Dh : DHFun (BitVec 256) Pt}
@@ -396,7 +396,7 @@ theorem hop2Deliver_chall_fst_irrel
     (step : Pt → Hop2Comp Pt (BitVec 256)) :
     hop2Deliver (ℓ := ℓ) P Dh encT decT s ⟨k, (r₁, c), step⟩ =
       hop2Deliver (ℓ := ℓ) P Dh encT decT s ⟨k, (r₂, c), step⟩ := by
-  funext y; unfold hop2Deliver hop2Recv hop2DH; rfl
+  apply QueryImpl.ext; intro y; unfold hop2Deliver hop2Recv hop2DH; rfl
 
 theorem hop2Inject_chall_fst_irrel
     (P : Params Bytes PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey)
@@ -404,7 +404,7 @@ theorem hop2Inject_chall_fst_irrel
     (c : BitVec 256) (step : Pt → Hop2Comp Pt (BitVec 256)) :
     hop2Inject (ℓ := ℓ) P Dh encT decT qep s ⟨k, (r₁, c), step⟩ =
       hop2Inject (ℓ := ℓ) P Dh encT decT qep s ⟨k, (r₂, c), step⟩ := by
-  funext y; unfold hop2Inject hop2Recv hop2DH; rfl
+  apply QueryImpl.ext; intro y; unfold hop2Inject hop2Recv hop2DH; rfl
 
 omit [Zero Pt] [DecidableEq Pt] in
 private theorem simulateQ_stateT_lift_run {σ α : Type}
@@ -506,9 +506,9 @@ omit [Zero Pt] [DecidableEq Pt] in
 theorem purePrfImpl_eq_add (F : ShaCompress) (encPt : Pt → Bytes) (rk0 : BitVec 256) :
     purePrfImpl F encPt rk0 =
       QueryImpl.ofLift unifSpec ProbComp +
-        (fun I => pure ((extractPRF F encPt).tag rk0 I) :
+        (QueryImpl.mk fun I => pure ((extractPRF F encPt).tag rk0 I) :
           QueryImpl (prfSpec Pt (BitVec 256)) ProbComp) := by
-  funext t; cases t <;> rfl
+  apply QueryImpl.ext; intro t; cases t <;> rfl
 
 theorem uniform_prod (α β : Type) [SampleableType α] [SampleableType β] :
     ($ᵗ (α × β) : ProbComp (α × β)) =
@@ -541,12 +541,12 @@ theorem evalDist_hop2PrgRedK_ideal_eq_hop2PrfRedK_false
     let impl₂ := hop2Impl (ℓ := ℓ) P Dh encT decT qep s
       ⟨k, (rk, ck), fun I => pure ((extractPRF P.C.F encPt).tag rk I)⟩
     have himpl_irrel : hop2Impl (ℓ := ℓ) P Dh encT decT qep s ⟨k, (r, ck), evalQuery⟩ = impl₁ := by
-      funext q; rcases q with _ | ((((_ | _) | y) | y) | _)
+      apply QueryImpl.ext; intro q; rcases q with _ | ((((_ | _) | y) | y) | _)
       · rfl
       · rfl
       · rfl
-      · exact congrFun (hop2Deliver_chall_fst_irrel P Dh encT decT s k r rk ck _) y
-      · exact congrFun (hop2Inject_chall_fst_irrel P Dh encT decT qep s k r rk ck _) y
+      · exact congrArg (· y) (hop2Deliver_chall_fst_irrel P Dh encT decT s k r rk ck _)
+      · exact congrArg (· y) (hop2Inject_chall_fst_irrel P Dh encT decT qep s k r rk ck _)
       · rfl
     rw [himpl_irrel, ← purePrfImpl_eq_add P.C.F encPt rk]
     simp only [simulateQ_bind]
@@ -558,7 +558,7 @@ theorem evalDist_hop2PrgRedK_ideal_eq_hop2PrfRedK_false
           simulateQ pImpl ((simulateQ impl₂ comp).run st) := by
       intro α comp st
       induction comp using OracleComp.inductionOn generalizing st with
-      | pure _ => rfl
+      | pure _ => simp only [simulateQ_pure, StateT.run_pure]
       | query_bind q _ ih =>
         simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
           id_map, StateT.run_bind]

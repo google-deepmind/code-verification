@@ -13,6 +13,7 @@ public import Computational.Proofs.WordRAM.Session.OuterDFFsEngineSOK  -- proof-
 public import Computational.Proofs.WordRAM.Session.Fig8RedParamsInst  -- proof-setup: allow-public-import fsQC appears in exported RouterHooks.Sound witness signatures
 public import Computational.Proofs.WordRAM.Session.RouterMacroCerts  -- proof-setup: allow-public-import RouterHooks and maxWNat appear in exported witness signatures
 public import Computational.Proofs.WordRAM.Session.RouterQuerySessOK  -- proof-setup: allow-public-import RouterBoundedInv and FsMultiRouterBudget appear in exported signatures
+public import Computational.Proofs.WordRAM.Session.RouterSOKBase
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase
 import Computational.Proofs.ReductionDsl.MacroLift
@@ -1809,425 +1810,49 @@ end ShiftedMultiHelpers
 section ConcreteRouterCert
 
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_prod_length encode_sum_inl encode_sum_inr)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (hybBaseTy hybOpMacro prgZeroMacroBundle
-  slotSwMacroBundle swOpMacro)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (compilePureExpr mapPureCtx mapPureVar)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKEncExpr chainGenExpr eqFig8PubAdExpr
-  eqLpubExpr eqPlainExpr eqSaltExpr eqSlotAdExpr eqWireSaltCtExpr eqWireSignalHdrExpr idKeyLitExpr
-  lHeaderExpr lPubOfExpr opPtEncPk opPure opSym optBytesEqExpr optPtEqExpr pkLitExpr
-  saltOfSlotAdExpr signalEncodeSerOnlyExpr)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (liftFsExpr)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compSz encode_plain_length encode_publicKey_length)
-open Computational.Proofs.WordRAM.Compile.NatRange (AEnv Sat Shp)
-open Computational.Proofs.WordRAM.Compile.NatRangeHooks (genOpHooks overrideHooks)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (inlOpsE)
+open Computational.Proofs.WordRAM.Compile.CompMFTable (encode_plain_length)
+open Computational.Proofs.WordRAM.Compile.NatRange (Sat Shp)
 open Computational.Proofs.WordRAM.Session.Fig8FsQueryCerts (fsQC_ch_XQ_le fsQC_cr_XQ_le
   fsQC_cs_XQ_le fsQC_dl_XQ_le fsQC_ij_XQ_le fsQC_tr_XQ_le)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fsQC)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsHdrToQ fsaeadHeaderWireBij)
-open Computational.Proofs.WordRAM.Session.LiftReExprSOK (LiftOpHooks aExprL aWorkL mkFig8CapHooks
-  mkFig8OpHooks)
-open Computational.Proofs.WordRAM.Session.OuterDFPrngOps (optBytesLen sessOpTag_len_grp
-  sessOpTag_len_sym_nonHmac signalMsgParse_eval_sum_le)
 open Computational.Proofs.WordRAM.Session.RedFSAuthPosts (encode_bytes_length
   encode_nat_length_le_of_lt_pow encode_opt_lct_length_eq encode_option_length_le
   encode_option_some_length encode_salt32_length)
 open Computational.Proofs.WordRAM.Session.RedFSAuthReach (LocalRouterIn)
 open Computational.Proofs.WordRAM.Session.RouterMacroCerts (FsMultiRouterBudget RouterHooks
-  fig8PubAdShp hybRecShp lpubShp maxWNat ofCaps slotAdShp wireSaltCtShp wireSignalHdrShp)
+  lpubShp maxWNat ofCaps slotAdShp wireSaltCtShp)
 open Computational.Proofs.WordRAM.Session.RouterQuerySessOK (RouterBoundedInv RouterIn RouterOut
-  aeadKDecExpr_joint_sessOK aeadKDecParseBudget aeadKDecSomeWork aeadRDecOfKdBudget aeadREncBudget
-  anyInTransitAsymBudget baseSampBounds_sessDynKit chainFromBudget decIdxSlotOfKdBudget
-  encIdxRealBudget encIdxSlotBudget eqPlainBudget findInTransitAsymBudget genStepKcBudget
-  genUpToBudget hybHsShp lPubZeroBudget prgGenOpBudget realDlStepOfKdBudget realIjStepOfKdBudget
-  realTrStepBudget receiveRealOfKdBudget receiveSlotOfKdBudget routerHooks_sound_of_sessWireAnsA_le
-  routerQueryCert_conseq routerQueryCert_of_hooks_kd routerQueryLocalBudgetOfKd
-  routerQueryMacroBudgetOfKd sampleIdealBudget senderKeyBudget slotDlStepOfKdBudget
-  slotIjStepOfKdBudget slotKeyBudget slotOtccaOfKdBudget slotSaltDecOfKdBudget slotSaltEncBudget
-  slotTrStepBudget)
-open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length aEnc_pbytes_length
-  isSessPureOverride ofCapAndNat sessCap sessPureHooks sessPureHooks_sound sessPureShp setBaseE)
-open Computational.Proofs.WordRAM.Session.SlotOtccaSessOK (saltSlotShp)
+  aeadKDecExpr_joint_sessOK aeadKDecParseBudget aeadRDecOfKdBudget aeadREncBudget
+  baseSampBounds_sessDynKit chainFromBudget decIdxSlotOfKdBudget
+  encIdxRealBudget encIdxSlotBudget genUpToBudget lPubZeroBudget prgGenOpBudget
+  realDlStepOfKdBudget realIjStepOfKdBudget realTrStepBudget receiveRealOfKdBudget
+  receiveSlotOfKdBudget routerQueryCert_conseq routerQueryCert_of_hooks_kd
+  routerQueryLocalBudgetOfKd routerQueryMacroBudgetOfKd sampleIdealBudget senderKeyBudget
+  slotDlStepOfKdBudget slotIjStepOfKdBudget slotKeyBudget slotOtccaOfKdBudget
+  slotSaltDecOfKdBudget slotSaltEncBudget slotTrStepBudget)
+open Computational.Proofs.WordRAM.Session.RouterSOKBase (aeadKDecParseBudget_fs_le
+  aeadKDecSomeWork_fs_le aeadKEnc_fs_le aeadRDecOfKdBudget_fs_le aeadREncBudget_fs_le
+  eqPlain_fs_le eqSalt_fs_le eqSlotAd_fs_le eqWireSaltCt_anyCtx_fs_le genUpToBudget_fs_le
+  inTransit_fs_le lPubZeroBudget_fs_le prgGenOpBudget_fs_le routerHooks_fs_sound_core
+  sampleIdealBudget_fs_le slotKeyBudget_fs_le)
+open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length)
 open CryptoVerification.E2E.RAM (fsQ)
-open SessionPrim (SessOp SessPrimQuery sessPrimSpec)
-
-private theorem bits_lt256_of_fits {w k : ℕ} (hw192 : w ≤ 192) (hk : Fits w k) :
-    ReductionDsl.bits k / 256 = 0 := by
-  have hlt : k < 2 ^ 192 := lt_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) hw192)
-  unfold ReductionDsl.bits; by_cases h0 : k = 0
-  · subst h0; decide
-  · have hlog : Nat.log 2 k < 192 := (Nat.log_lt_iff_lt_pow (by decide) h0).mpr hlt; omega
+open SessionPrim (sessPrimSpec)
 
 @[expose] def fsPureOpW (ℓ w : ℕ) (Pt : Type) :
-    (p : ReductionDsl.AtomicPureOp) → Shp ((atomicPureOps ℓ Pt).dom p) → ℕ
-  | .bytesEq m1 m2, s | .pbytesEq m1 m2, s =>
-      1377 * ((m1 : ℕ) + (m2 : ℕ)) + 1377 * (min (s.1.2 / 9) (s.2.2 / 9) / w + 1)
-  | .bytesAppend8, s | .bytesAppend16, s => 1377 * (2 + 2 * (s.1.2 / 288) + s.2.2 / 288 + 10)
-  | .bytesTake m, s | .bytesDrop m, s => 1377 * ((m : ℕ) + 2 * (s.2.2 / 288) + 10)
-  | .bytesTakeK m k, s => 1377 * ((m : ℕ) + (k : ℕ) + 2 * (s.2 / 288) + 6)
-  | .bytesLen m, s => 1377 * (((m : ℕ) + 31) / 32 + ReductionDsl.bits m + 2 * (s.2 / 288) + 8)
-  | .signalMsgParse, s => 1377 * ((ℓ / 32 + 18) + 4 * (s.2 / 288) + 24)
-  | .bytesLit m v, _ | .pbytesLit m v, _ => 1377 * ((m : ℕ) + 2 * v.length + 6)
-  | .u8Lit _, _ | .u32Lit _, _ | .pu32Lit _, _ | .u64Lit _, _ | .bv128Lit _, _ | .bv256Lit _, _
-  | .bv512Lit _, _ | .u8Eq, _ | .u8Lt, _ | .u32Eq, _ | .u32Lt, _ | .u32Add, _ | .u32Sub, _
-  | .pu32Eq, _ | .u64Eq, _ | .u64Lt, _ | .u64Add, _ | .u64Sub, _ | .bv128Eq, _ | .bv128Xor, _
-  | .bv256Eq, _ | .pkEq, _ | .idKeyEq, _ | .u8OfNat, _ | .u32OfNat, _ | .pu32OfNat, _
-  | .u64OfNat, _ | .u8ToNat, _ | .u32ToNat, _ | .pu32ToNat, _ | .u64ToNat, _ | .pu32ToU32, _
-  | .u32ToPu32, _ | .u64Trunc8, _ | .u32BeBytes, _ | .u64LeBytes, _ | .bv128ToBytes16, _
-  | .bv256ToBytes32, _ | .bv256ToPbytes32, _ | .idKeySerialize, _ | .pkSerialize, _ => 200000
-  | .bytesToU64Le, s | .bytesToBv128, s | .bytesToBv256, s | .pbytesToBv256, s
-  | .idKeyOfPbytes, s | .pkOfPbytes, s => 1377 * (40 + s.2 / 288)
-  | .plainDefault, _ | .plainToBytes, _ | .plainEq, _ => 1377 * (4 * (ℓ / 32) + 16)
-  | p, s => 1377 * ((atomicPureOps ℓ Pt).cost p + (sessPureHooks ℓ Pt).opIo p s)
+    (p : ReductionDsl.AtomicPureOp) → Shp ((atomicPureOps ℓ Pt).dom p) → ℕ :=
+  RouterSOKBase.fsPureOpW ℓ w Pt
 
 @[expose] def fsRouterOpW (ℓ w : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
     {lam : Pt} :
     (o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op) →
-      Shp ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o) → ℕ
-  | .inl (.inl p), s => fsPureOpW ℓ w Pt p s
-  | .inl (.inr (.inl .ptEncPk)), _ => 3200000
-  | .inl (.inr (.inr sm)), s =>
-      match sm, s with
-      | .aes256CbcEnc, _ => 54812 * ℓ + 50000000
-      | .aes256CbcDec, s => 97 * s.2.2.2 + 54036 * ℓ + 50000000
-      | .signalMsgEncode, s => 97 * (s.2.1.2 + s.2.2.1.2 + s.2.2.2.1.2) + 54036 * ℓ + 50000000
-      | .signalMsgVerifyMac, s => 97 * (s.1.2 + s.2.1.2) + 3300000
-      | .hmacSha256Op m, s =>
-          97 * ((BitCodec.encode (SessOp.sym (.hmacSha256Op m))).length + s.2.2) + 3300000
-      | _, _ => 3300000
-  | .inr _, _ => 3300000
+      Shp ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o) → ℕ :=
+  RouterSOKBase.fsRouterOpW ℓ w Pt
 
 @[expose] def fsAuthBsome (ℓ n : ℕ) : ℕ :=
-  let capQ := fsAuthCapIn ℓ n + 72
-  194 * capQ + 1377 * (2 * (capQ / 288) + (capQ + 74) / 576) + 54036 * ℓ + 62000000
-
-private theorem bytes_io_le_se {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {m : ℕ+} {s : ℕ × ℕ}
-    {x : (ReductionDsl.B (ℓ := ℓ) (Pt := Pt) m).denote}
-    (hx : Sat (aEnc ℓ Pt) (ReductionDsl.B m) s x) :
-    x.length ≤ s.2 / 9 ∧ (x.length + 31) / 32 + 1 ≤ s.2 / 288 + 2 := by
-  have he : (aEnc ℓ Pt (.bytes m) x).length ≤ s.2 := hx.2; rw [aEnc_bytes_length] at he; omega
-
-private theorem pbytes_len_le_se {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {m : ℕ+} {s : ℕ × ℕ}
-    {x : (ReductionDsl.PB (ℓ := ℓ) (Pt := Pt) m).denote}
-    (hx : Sat (aEnc ℓ Pt) (ReductionDsl.PB m) s x) :
-    x.length ≤ s.2 / 9 ∧ (x.length + 31) / 32 + 1 ≤ s.2 / 288 + 2 := by
-  have he : (aEnc ℓ Pt (.pbytes m) x).length ≤ s.2 := hx.2; rw [aEnc_pbytes_length] at he; omega
-
-private theorem primSumInl_len_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (so : SessOp)
-    (y : SessionPrim.SessOp.Dom ℓ Pt so) {B : ℕ}
-    (hy : (BitCodec.encode so).length + (BitCodec.encode y).length ≤ B) :
-    (BitCodec.encode (Sum.inl (⟨so, y⟩ : SessPrimQuery ℓ Pt) :
-      (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ B + 2 := by
-  rw [encode_sum_inl, List.length_cons]
-  have heq : (BitCodec.encode (⟨so, y⟩ : SessPrimQuery ℓ Pt)).length =
-      (BitCodec.encode so).length + (BitCodec.encode y).length := by
-    change (BitCodec.encode so ++ BitCodec.encode y).length = _; exact List.length_append
-  omega
-
-private theorem fsRouterOpW_pure_le {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    {Af : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
-      (pos_of_ge64 hw64))}
-    (hfin : GsuppFiniteAll _ Af) (p : ReductionDsl.AtomicPureOp)
-    (s : Shp ((atomicPureOps ℓ Pt).dom p)) (x : ((atomicPureOps ℓ Pt).dom p).denote)
-    (hx : Sat (aEnc ℓ Pt) _ s x) (hfx : ValFitsW w (aEnc ℓ Pt) _ x) :
-    (sessDynKit hw64 hw192 RAMMacros.none hfin
-      (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w (pos_of_ge64 hw64) n q)).W.f
-      (.inl (.inl (.inl (.inl p)))) x ≤
-    fsRouterOpW (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) ℓ w Pt
-      (.inl (.inl p)) s := by
-  have hgp := (sessPureHooks_sound ℓ Pt (fun a => (hPt a).trans (by omega)) p s x hx).2
-  change 1377 * (atomicPureOps ℓ Pt).cost p + 1377 * compSz ℓ Pt w p x ≤ fsPureOpW ℓ w Pt p s
-  cases p with
-  | bytesEq _ _ | pbytesEq _ _ =>
-    have hm : min x.1.length x.2.length / w ≤ min (s.1.2 / 9) (s.2.2 / 9) / w :=
-      Nat.div_le_div_right (le_min
-        ((Nat.min_le_left _ _).trans (by first | exact (bytes_io_le_se hx.1).1 | exact (pbytes_len_le_se hx.1).1))
-        ((Nat.min_le_right _ _).trans (by first | exact (bytes_io_le_se hx.2).1 | exact (pbytes_len_le_se hx.2).1)))
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost, compSz]; omega
-  | bytesAppend8 =>
-    have h1 := (bytes_io_le_se hx.1).1; have h2 := (bytes_io_le_se hx.2).1
-    have hl : (x.1 ++ x.2.take 8).length ≤ x.1.length + 8 := by
-      rw [List.length_append]; have := List.length_take_le 8 x.2; omega
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | bytesAppend16 =>
-    have h1 := (bytes_io_le_se hx.1).1; have h2 := (bytes_io_le_se hx.2).1
-    have hl : (x.1 ++ x.2.take 16).length ≤ x.1.length + 16 := by
-      rw [List.length_append]; have := List.length_take_le 16 x.2; omega
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | bytesTake _ | bytesDrop _ =>
-    have hb := bits_lt256_of_fits hw192 hfx.1; have h2 := (bytes_io_le_se hx.2).1
-    have hl : (x.2.take x.1).length ≤ x.2.length ∧ (x.2.drop x.1).length ≤ x.2.length :=
-      ⟨by rw [List.length_take]; exact Nat.min_le_right _ _, by rw [List.length_drop]; omega⟩
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | bytesTakeK _ k =>
-    have h1 := (bytes_io_le_se hx).1
-    have ht : (x.take k).length ≤ x.length := by rw [List.length_take]; exact Nat.min_le_right _ _
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | bytesLen _ =>
-    have h1 := (bytes_io_le_se hx).1
-    have hbits : ReductionDsl.bits x.length / 256 ≤ s.2 / 288 + 1 := by
-      unfold ReductionDsl.bits; by_cases h0 : x.length = 0
-      · rw [h0]; simp
-      · have hle : Nat.log 2 x.length ≤ x.length := Nat.log_le_self 2 x.length; omega
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | signalMsgParse =>
-    have h1 := (bytes_io_le_se hx).1
-    have hio : (atomicPureOps ℓ Pt).ioW .signalMsgParse x ≤ 2 * (x.length / 32) + 24 := by
-      have hioEq : (atomicPureOps ℓ Pt).ioW .signalMsgParse x =
-          ((x.length + 31) / 32 + 1) +
-            (Ty.opt ReductionDsl.signalParsedT).io ((atomicPureOps ℓ Pt).eval .signalMsgParse x) := rfl
-      cases hres : (atomicPureOps ℓ Pt).eval .signalMsgParse x with
-      | none => rw [hioEq, hres]; change ((x.length + 31) / 32 + 1) + 1 ≤ _; omega
-      | some parsed =>
-        rcases parsed with ⟨⟨v, rk, cnt, pn⟩, ct, pq, addr?⟩
-        have hsum := signalMsgParse_eval_sum_le ℓ Pt x hres
-        have haio : (Ty.opt (ReductionDsl.B (ℓ := ℓ) (Pt := Pt) 32)).io addr? ≤
-            (optBytesLen addr? + 31) / 32 + 2 := by
-          cases addr? with
-          | none => change 1 ≤ _; dsimp only [optBytesLen]; omega
-          | some a => change 1 + ((a.length + 31) / 32 + 1) ≤ _; dsimp only [optBytesLen]; omega
-        have hout : (Ty.opt (ReductionDsl.signalParsedT (ℓ := ℓ) (Pt := Pt))).io
-            (some ((v, rk, cnt, pn), ct, pq, addr?)) =
-            1 + (1 + (1 + 1 + (1 + 2 + (1 + 1 + 1))) + (1 + ((ct.length + 31) / 32 + 1) +
-              (1 + ((pq.length + 31) / 32 + 1) +
-                (Ty.opt (ReductionDsl.B (ℓ := ℓ) (Pt := Pt) 32)).io addr?))) := rfl
-        rw [hioEq, hres, hout]; omega
-    have hdiv : x.length / 32 ≤ s.2 / 288 :=
-      (Nat.div_le_div_right h1).trans_eq (Nat.div_div_eq_div_mul s.2 9 32)
-    have hcsz : compSz ℓ Pt w .signalMsgParse x = (atomicPureOps ℓ Pt).ioW .signalMsgParse x := rfl
-    dsimp only [fsPureOpW, ReductionDsl.AtomicPureOp.cost]; rw [hcsz]; omega
-  | bytesLit _ _ | pbytesLit _ _ | u8Lit _ | u32Lit _ | pu32Lit _ | u64Lit _ | bv128Lit _
-  | bv256Lit _ | bv512Lit _ | u8Eq | u8Lt | u32Eq | u32Lt | u32Add | u32Sub | pu32Eq | u64Eq
-  | u64Lt | u64Add | u64Sub | bv128Eq | bv128Xor | bv256Eq | pkEq | idKeyEq | pu32ToU32
-  | u32ToPu32 | u64Trunc8 | plainDefault | plainEq =>
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | u8ToNat | u32ToNat | u64ToNat =>
-    have hb : ReductionDsl.bits (BitVec.toNat x) / 256 = 0 :=
-      bits_lt256_of_fits (w := 64) (by norm_num) (lt_of_lt_of_le (BitVec.isLt x) (by decide))
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | pu32ToNat =>
-    have hb : ReductionDsl.bits (UInt32.toNat x) / 256 = 0 :=
-      bits_lt256_of_fits (w := 64) (by norm_num) (lt_trans (UInt32.toNat_lt x) (by decide))
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | u32BeBytes | u64LeBytes | bv128ToBytes16 | bv256ToBytes32 | bv256ToPbytes32 | idKeySerialize
-  | pkSerialize =>
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost, compSz, Ops.ioW, Ty.io,
-      ReductionDsl.AtomicSort.io, ReductionDsl.AtomicPureOp.eval]
-    simp [CryptoGames.HMAC.toBEBytes, ReductionDsl.toLEBytes, CryptoGames.HMAC.keyToBytes32,
-      SignalPqxdh.word256ToBytes, IdentityKey.serialize, PublicKey.serialize]
-  | plainToBytes =>
-    have hl : (ReductionDsl.AtomicPureOp.eval ℓ Pt .plainToBytes x).length = ℓ := by
-      simp [ReductionDsl.AtomicPureOp.eval]
-    have hdiv : (ℓ + 31) / 32 ≤ ℓ / 32 + 1 := by omega
-    dsimp only [fsPureOpW, ReductionDsl.AtomicPureOp.cost, compSz, Ops.ioW, atomicPureOps, Ty.io,
-      ReductionDsl.AtomicSort.io]; rw [hl]; omega
-  | u8OfNat | u32OfNat | pu32OfNat | u64OfNat =>
-    have hb := bits_lt256_of_fits hw192 hfx
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | bytesToU64Le | bytesToBv128 | bytesToBv256 | pbytesToBv256 | idKeyOfPbytes | pkOfPbytes =>
-    have h1 : (x.length + 31) / 32 + 1 ≤ s.2 / 288 + 2 := by
-      first | exact (bytes_io_le_se hx).2 | exact (pbytes_len_le_se hx).2
-    dsimp only [fsPureOpW, atomicPureOps, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, compSz, Ops.ioW, Ty.io, ReductionDsl.AtomicSort.io]; omega
-  | _ => dsimp only [fsPureOpW, compSz]; omega
-
-private theorem fsRouterOpW_tbl_le {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    {Af : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
-      (pos_of_ge64 hw64))}
-    (hfin : GsuppFiniteAll _ Af) (o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op)
-    (h : (Computational.Proofs.ReductionDsl.OpQuerySess.sessTblL ℓ Pt (FsG Pt ℓ) C K Dh encPt encT
-      decT lam (.inl (.inl o))).isSome = true)
-    (s : Shp ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o))
-    (x : ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o).denote)
-    (hx : Sat (aEnc ℓ Pt) _ s x) (_hfx : ValFitsW w (aEnc ℓ Pt) _ x) :
-    (sessDynKit hw64 hw192 RAMMacros.none hfin
-      (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w (pos_of_ge64 hw64) n q)).W.q
-      (.inl ⟨.inl (.inl o), h⟩) x ≤
-    fsRouterOpW (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) ℓ w Pt o s := by
-  have hw0 := pos_of_ge64 hw64
-  let hBnd := primQueryBnd_fs_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (capNat := fsCapNat) hw0 hw64 hw192 (fsAnsCap ℓ q n) hfin
-    (fun a => (hPt a).trans (by omega))
-  let chalQC := Computational.Proofs.WordRAM.Session.Fig8TightCodecs.fsChalQC_tight
-    (ℓ := ℓ) (Pt := Pt) w hw0 (fsAnsCap ℓ q n) fsCapNat
-  have hOpt : ∀ {s0 : ℕ × ℕ} {addr : Option Bytes},
-      Sat (aEnc ℓ Pt) (.opt (ReductionDsl.B 32)) s0 addr → 9 * optBytesLen addr ≤ s0.2 := by
-    intro s0 addr ha; cases addr with
-    | none => exact Nat.zero_le _
-    | some bs =>
-      have hb : (aEnc ℓ Pt (.bytes 32) bs).length ≤ s0.2 := ha.2
-      rw [aEnc_bytes_length] at hb; dsimp only [optBytesLen]; omega
-  have hPrim : ∀ (g : _) (so : SessOp)
-      (hso : SessOpAnsCap.sessOpOfBaseTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) (I := fsaeadHeaderIface ℓ Pt) g = some so)
-      (x0 : _) (B : ℕ)
-      (hlen : (BitCodec.encode ((Computational.Proofs.WordRAM.Session.Fig8Compile.sessBaseWireBij
-        ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
-        (fsaeadHeaderWireBij ℓ Pt)).toQ g x0)).length ≤ B),
-      (fsSessQueryCode_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat).XQ g x0 + 6 ≤
-      97 * B + 3002 * sessOpAnsCap ℓ so + w + 8006 := fun g so hso x0 B hlen => by
-    dsimp only [fsSessQueryCode_opCap]
-    have hm := mkSessQueryCodeOfChal_opCap_prim_XQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (fsaeadHeaderWireBij ℓ Pt) hw0 (sessOpAnsCap ℓ)
-      chalQC g so hso x0
-    refine hm.trans ?_
-    clear * - hlen; omega
-  dsimp only [fsQC]
-  rcases o with ((p | (pe | sm)) | grp)
-  · cases h
-  · cases pe
-    exact (hBnd.ok_ptEnc x).trans (by
-      change hBnd.qPtEnc ≤ _
-      dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-        sessOpAnsCap]; omega)
-  · cases sm with
-    | deriveMsgKeys =>
-      rcases x with ⟨seed, ctr, salt?⟩
-      exact (hBnd.ok_derive (seed, ctr, salt?)).trans (by
-        change hBnd.qDerive ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-          sessOpAnsCap]; omega)
-    | aes256CbcEnc =>
-      rcases x with ⟨k, iv, m⟩
-      exact (hBnd.ok_aesEnc (k, iv, m)).trans (by
-        change hBnd.qAesEnc ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-          sessOpAnsCap]; omega)
-    | aes256CbcDec =>
-      rcases x with ⟨k, iv, ct⟩
-      have hct : 9 * ct.length + 1 ≤ s.2.2.2 := by have := hx.2.2.2; rwa [aEnc_bytes_length] at this
-      exact (hBnd.ok_aesDec k iv ct).trans (by
-        change hBnd.qAesDecSlope * ct.length + hBnd.qAesDecBase ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-          sessOpAnsCap]; omega)
-    | signalMsgEncode =>
-      rcases x with ⟨⟨ver, rk, cnt, prev⟩, ct, pq, addr, idA, idB, mk⟩
-      have hct : 9 * ct.length + 1 ≤ s.2.1.2 := by have := hx.2.1.2; rwa [aEnc_bytes_length] at this
-      have hpq : 9 * pq.length + 1 ≤ s.2.2.1.2 := by have := hx.2.2.1.2; rwa [aEnc_bytes_length] at this
-      have had : 9 * optBytesLen addr ≤ s.2.2.2.1.2 := hOpt hx.2.2.2.1
-      exact (hBnd.ok_sigEnc (ver, rk, cnt, prev) ct pq addr idA idB mk).trans (by
-        change hBnd.qSigEncSlope * (ct.length + pq.length + optBytesLen addr) + hBnd.qSigEncBase ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-          sessOpAnsCap]; omega)
-    | signalMsgVerifyMac =>
-      rcases x with ⟨wire, addr, idA, idB, mk⟩
-      have hw : 9 * wire.length + 1 ≤ s.1.2 := by have := hx.1.2; rwa [aEnc_bytes_length] at this
-      have had : 9 * optBytesLen addr ≤ s.2.1.2 := hOpt hx.2.1
-      exact (hBnd.ok_mac wire addr idA idB mk).trans (by
-        change hBnd.qMacSlope * (wire.length + optBytesLen addr) + hBnd.qMacBase ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap,
-          sessOpAnsCap]; omega)
-    | hmacSha256Op m =>
-      rcases x with ⟨ck, bs⟩
-      have hbs : (BitCodec.encode bs).length ≤ s.2.2 := by
-        have hb : (aEnc ℓ Pt (.bytes m) bs).length ≤ s.2.2 := hx.2.2
-        rw [aEnc_bytes_length] at hb; rw [encode_bytes_length]; omega
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr (.hmacSha256Op m))))), rfl⟩)
-        (.sym (.hmacSha256Op m)) rfl (ck, bs)
-        ((BitCodec.encode (SessOp.sym (.hmacSha256Op m))).length + s.2.2 + 260)
-        (primSumInl_len_le (.sym (.hmacSha256Op m)) (ck, bs) (by
-          have hck := encode_bitVec_length ck; dsimp only [SessionPrim.SessOp.Dom]
-          rw [encode_prod_length]; dsimp only; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | sessionKeyPairGen =>
-      change BitVec 256 at x
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr .sessionKeyPairGen)))), rfl⟩)
-        (.sym .sessionKeyPairGen) rfl x 310
-        (primSumInl_len_le (.sym .sessionKeyPairGen) x (by
-          have := sessOpTag_len_sym_nonHmac .sessionKeyPairGen (fun _ hc => by cases hc)
-          have := encode_bitVec_length x; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | sessionRootCreateChain =>
-      rcases x with ⟨rk, pk, priv⟩
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr .sessionRootCreateChain)))), rfl⟩)
-        (.sym .sessionRootCreateChain) rfl (rk, pk, priv) 820
-        (primSumInl_len_le (.sym .sessionRootCreateChain) (rk, pk, priv) (by
-          have := sessOpTag_len_sym_nonHmac .sessionRootCreateChain (fun _ hc => by cases hc)
-          have h1 := encode_bitVec_length rk; have h2 := encode_publicKey_length pk
-          have h3 := encode_bitVec_length priv
-          dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | chainStep =>
-      rcases x with ⟨ck, idx⟩
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr .chainStep)))), rfl⟩)
-        (.sym .chainStep) rfl (ck, idx) 350
-        (primSumInl_len_le (.sym .chainStep) (ck, idx) (by
-          have := sessOpTag_len_sym_nonHmac .chainStep (fun _ hc => by cases hc)
-          have h1 := encode_bitVec_length ck; have h2 := encode_bitVec_length idx
-          dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | aes256EncBlock =>
-      rcases x with ⟨k, blk⟩
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256EncBlock)))), rfl⟩)
-        (.sym .aes256EncBlock) rfl (k, blk) 450
-        (primSumInl_len_le (.sym .aes256EncBlock) (k, blk) (by
-          have := sessOpTag_len_sym_nonHmac .aes256EncBlock (fun _ hc => by cases hc)
-          have h1 := encode_bitVec_length k; have h2 := encode_bitVec_length blk
-          dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | aes256DecBlock =>
-      rcases x with ⟨k, blk⟩
-      exact (hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256DecBlock)))), rfl⟩)
-        (.sym .aes256DecBlock) rfl (k, blk) 450
-        (primSumInl_len_le (.sym .aes256DecBlock) (k, blk) (by
-          have := sessOpTag_len_sym_nonHmac .aes256DecBlock (fun _ hc => by cases hc)
-          have h1 := encode_bitVec_length k; have h2 := encode_bitVec_length blk
-          dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-  · cases grp with
-    | ptBase =>
-      exact (hBnd.ok_ptBase x).trans (by
-        change hBnd.qPtBase ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | ptLam =>
-      exact (hBnd.ok_ptLam x).trans (by
-        change hBnd.qPtLam ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | ptDh =>
-      exact (hBnd.ok_ptDh x).trans (by
-        change hBnd.qPtDh ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | extractPrfTag =>
-      exact (hBnd.ok_extractPrf x).trans (by
-        change hBnd.qExtractPrf ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | rootExpandPrg =>
-      exact (hBnd.ok_rootExpand x).trans (by
-        change hBnd.qRootExpand ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | ptEq =>
-      exact (hBnd.ok_ptEq x).trans (by
-        change hBnd.qPtEq ≤ _
-        dsimp only [fsRouterOpW, hBnd, primQueryBnd_fs_opCap, primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; omega)
-    | ptIsZero =>
-      change Pt at x
-      exact (hPrim (.inl ⟨.inl (.inl (.inr .ptIsZero)), rfl⟩) (.grp .ptIsZero) rfl x 560
-        (primSumInl_len_le (.grp .ptIsZero) x
-          (by have := sessOpTag_len_grp .ptIsZero; have := hPt x; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
-    | ptEncBytes =>
-      change Pt at x
-      exact (hPrim (.inl ⟨.inl (.inl (.inr .ptEncBytes)), rfl⟩) (.grp .ptEncBytes) rfl x 560
-        (primSumInl_len_le (.grp .ptEncBytes) x
-          (by have := sessOpTag_len_grp .ptEncBytes; have := hPt x; omega))).trans
-        (by dsimp only [fsRouterOpW, sessOpAnsCap]; omega)
+  RouterSOKBase.fsAuthBsome ℓ n
 
 theorem fsMultiRouterBudget_of_slotHeadroom_fits {ℓ w n q qR j : ℕ}
     (hw64 : 64 ≤ w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hqR : qR ≤ 2 * q + 2) (hj : Fits w j)
@@ -2307,60 +1932,6 @@ private theorem encode_lct_le {w n : ℕ} (hw192 : w ≤ 192) {lv : (lctT (ℓ :
     1 + (BitCodec.encode lv.1).length + (1 + 9 * lv.2.1.1.length) + 64 + 256 at hlct; omega
 end EncodeBounds
 
-private theorem aenv_get_zero {S : Sig} {Γ : List (Ty S)} {t : Ty S} (s : Shp t) (ε : AEnv Γ) :
-    (AEnv.cons s ε).get .zero = s := rfl
-private theorem aenv_get_succ {S : Sig} {Γ : List (Ty S)} {a t : Ty S} (s : Shp a) (ε : AEnv Γ)
-    (v : Var Γ t) : (AEnv.cons s ε).get (.succ v) = ε.get v := rfl
-private theorem vecU8_length32 (v : List.Vector (BitVec 8) 32) :
-    (CryptoVerification.E2E.vecU8 v).length = 32 := by
-  simp [CryptoVerification.E2E.vecU8, CryptoVerification.E2E.toU8, v.toList_length]
-private theorem max_ptEnc_3200000 :
-    max (1377 * (32 + 2 * 32 + 6) + 1377 * (40 + (9 * 32 + 1) / 288)) 3200000 = 3200000 := by
-  norm_num
-
-section AutoVars
-variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
-local notation "aFig8Ops" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
-local notation "oCN" => ofCapAndNat
-
-private theorem ofCap_fig8_ptEncPk {cap K : ℕ} :
-    oCN cap K ((aFig8Ops).cod (Sum.inl (Sum.inr (Sum.inl .ptEncPk) :
-      (ReductionDsl.atomicFsOps ℓ Pt C encT).Op))) = (cap + 2, cap) := rfl
-private theorem ofCap_fig8_aesEnc {cap K : ℕ} :
-    oCN cap K ((aFig8Ops).cod (Sum.inl (Sum.inr (Sum.inr .aes256CbcEnc) :
-      (ReductionDsl.atomicFsOps ℓ Pt C encT).Op))) = (cap + 2, cap) := rfl
-private theorem ofCap_fig8_sigEnc {cap K : ℕ} :
-    oCN cap K ((aFig8Ops).cod (Sum.inl (Sum.inr (Sum.inr .signalMsgEncode) :
-      (ReductionDsl.atomicFsOps ℓ Pt C encT).Op))) = (cap + 2, cap) := rfl
-private theorem ofCap_fig8_aesDec {cap K : ℕ} :
-    oCN cap K ((aFig8Ops).cod (Sum.inl (Sum.inr (Sum.inr .aes256CbcDec) :
-      (ReductionDsl.atomicFsOps ℓ Pt C encT).Op))) = (cap + 2, cap) := rfl
-private theorem ofCap_fig8_deriveMsgKeys {cap K : ℕ} :
-    oCN cap K ((aFig8Ops).cod (Sum.inl (Sum.inr (Sum.inr .deriveMsgKeys) :
-      (ReductionDsl.atomicFsOps ℓ Pt C encT).Op))) =
-      ((cap + 2, cap), ((cap + 2, cap), ((cap + 2, cap), (cap + 2, cap)))) := rfl
-end AutoVars
-
-local macro "dsimp_router_fast" : tactic => `(tactic|
-  dsimp only [RouterHooks, mkFig8CapHooks, mkFig8OpHooks, aWorkL, aExprL, liftFsExpr, Expr.wkTop1,
-    Expr.renameM, ReductionDsl.liftRen, mapTy, hybBaseTy, inlOpsE, fsRouterOpW, fsPureOpW,
-    sessPureHooks, overrideHooks, isSessPureOverride, sessPureShp, sessCap, setBaseE, genOpHooks,
-    Shp.max, Shp.zero, wireSaltCtShp, slotAdShp, hybRecShp, saltSlotShp, wireSignalHdrShp,
-    fig8PubAdShp, hybHsShp, lpubShp, Expr.v0, Expr.v1])
-
-local macro "simp_router_fast" : tactic => `(tactic| (
-  repeat rw [ofCap_fig8_ptEncPk]
-  repeat rw [ofCap_fig8_aesEnc]
-  repeat rw [ofCap_fig8_sigEnc]
-  repeat rw [ofCap_fig8_aesDec]
-  repeat rw [ofCap_fig8_deriveMsgKeys]
-  dsimp (config := { failIfUnchanged := false }) only [ofCapAndNat, ofCaps, Shp.max, Shp.zero]
-  simp (config := { failIfUnchanged := false }) only [aenv_get_zero, aenv_get_succ, PNat.val_ofNat,
-    List.length_replicate, List.length_cons, List.length_nil,
-    Nat.zero_add, Nat.add_zero, Nat.max_self, Nat.zero_max, Nat.max_zero, ↓reduceIte]
-  repeat rw [vecU8_length32]))
-
 /-- Concrete per-tag router dynamic budget on `fsRouterOpW` (`uMax = 2 * q + 2`). -/
 def fsRouterMacroQBudget (ℓ w n q qR : ℕ) (Pt : Type) [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
@@ -2390,18 +1961,8 @@ theorem routerHooks_fs_sound {ℓ w n q capQ : ℕ} {Pt : Type}
       (fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
       (sessDynKit hw64 hw192 RAMMacros.none hfin
-        (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w (pos_of_ge64 hw64) n q)).W := by
-  refine routerHooks_sound_of_sessWireAnsA_le (fsaeadHeaderWireBij ℓ Pt) (pos_of_ge64 hw64)
-    (capPrim := outerPrimCap ℓ) (by dsimp only [outerPrimCap]; omega)
-    (by dsimp only [outerPrimCap]; omega) hPQ hQfit hPt
-    (fsRouterOpW (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) ℓ w Pt)
-    (fun g₁ x y hy => by
-      dsimp only [fsChalAnsA_opCap, SessOpAnsCap.sessAnsPred_opCap] at hy
-      cases h : SessOpAnsCap.sessOpOfBaseTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) (I := fsaeadHeaderIface ℓ Pt) (.inl g₁) with
-      | none => rw [h] at hy; exact le_trans hy (Nat.zero_le _)
-      | some o => rw [h] at hy; exact le_trans hy (sessOpAnsCap_le_primCap ℓ o))
-    (fsRouterOpW_pure_le hw64 hw192 hPt hfin) (fsRouterOpW_tbl_le hw64 hw192 hPt hfin)
+        (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w (pos_of_ge64 hw64) n q)).W :=
+  routerHooks_fs_sound_core hw64 hw192 hPQ hQfit hPt hfin
 
 section RouterCerts
 variable {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -2475,24 +2036,6 @@ private theorem fsFwdW_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
       dsimp only [fsHdrToQ]; simp only [encode_sum_inr, List.length_cons]
       nth_rw 1 [encode_prod_length]; nth_rw 1 [encode_prod_length]; dsimp only; linarith
     exact h.trans (by dsimp only [fsFwdBudget]; linarith)
-
-omit K decT in
-private theorem aeadKDecSomeWork_fs_le (idOf : Party → IdentityKey) (hw64 : 64 ≤ w)
-    (cCt cPq cAd : ℕ) (_hcCt : cCt ≤ fsAuthCapIn ℓ n + 72 + 72)
-    (_hcPq : cPq ≤ fsAuthCapIn ℓ n + 72 + 72) (_hcAd : cAd ≤ fsAuthCapIn ℓ n + 72 + 72)
-    (hcSum : cCt + cPq + cAd ≤ fsAuthCapIn ℓ n + 72 + 74) :
-    aeadKDecSomeWork (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      idOf w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) cCt cPq cAd (fsRouterOpW ℓ w Pt) ≤ fsAuthBsome ℓ n := by
-  have hpq_div : min (cPq / 9) ((fsAuthCapIn ℓ n + 72) / 9) / w ≤ cPq / 576 :=
-    (Nat.div_le_div_right (Nat.min_le_left _ _)).trans
-      ((Nat.div_le_div_left hw64 (by decide)).trans_eq (Nat.div_div_eq_div_mul cPq 9 64))
-  have had_div : min (cAd / 9) ((fsAuthCapIn ℓ n + 72) / 9) / w ≤ cAd / 576 :=
-    (Nat.div_le_div_right (Nat.min_le_left _ _)).trans
-      ((Nat.div_le_div_left hw64 (by decide)).trans_eq (Nat.div_div_eq_div_mul cAd 9 64))
-  dsimp only [aeadKDecSomeWork, fsAuthBsome, RouterQuerySessOK.aeadKDecSomeBodyExpr, lHeaderExpr,
-    eqWireSignalHdrExpr, optBytesEqExpr, idKeyLitExpr, pkLitExpr, opPure, opSym, opPtEncPk]
-  dsimp_router_fast; simp_router_fast; repeat rw [Nat.max_self]
-  rw [max_ptEnc_3200000]; omega
 
 theorem routerQueryCert_concrete_u {qR sIdx : ℕ}
     (idOf : Party → IdentityKey) (stage la : Bool) (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -2604,250 +2147,10 @@ section RouterWorkBounds
 variable {ℓ w : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
 
-local notation "aWL" => aWorkL w
-local notation "aEL" => aExprL w
-local notation "rOpW" => fsRouterOpW (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) ℓ w Pt
-local notation:max "rHooks" cap:arg =>
-  RouterHooks (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) cap (maxWNat w) rOpW
-
-private theorem prgGenOpBudget_cap_le {capK : ℕ} :
-    prgGenOpBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) capK rOpW ≤ 12000000 := by
-  have ht1 : (BitCodec.encode (SessOp.sym (.hmacSha256Op 1))).length ≤ 40 :=
-    OuterDFPrngOps.sessOpTag_len_sym_hmac1
-  dsimp only [prgGenOpBudget, chainGenExpr, opPure, opSym]
-  dsimp_router_fast; simp_router_fast
-  generalize (BitCodec.encode (SessOp.sym (.hmacSha256Op 1))).length = lenHmac1 at ht1 ⊢; omega
-
-private theorem lPubZeroBudget_fs_le (cap : ℕ) :
-    lPubZeroBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) cap rOpW ≤ 1377 * (6 * (cap / 288) + ℓ / 32 + 500) := by
-  have h1 : (cap + 72) / 288 ≤ cap / 288 + 1 := by omega
-  dsimp only [lPubZeroBudget, lPubOfExpr, opPure]; dsimp_router_fast; simp_router_fast; omega
-
-private theorem aeadKDecParseBudget_cap_le [BitCodec Pt] [SampleableType Pt] {capK capQ : ℕ} :
-    aeadKDecParseBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      w capK capQ rOpW ≤ 1377 * (6 * (capQ / 288) + ℓ / 32 + 500) := by
-  have h1 : (capQ + 72) / 288 ≤ capQ / 288 + 1 := by omega
-  dsimp only [aeadKDecParseBudget, RouterQuerySessOK.aeadKDecParseScrutExpr, opPure]
-  dsimp_router_fast; simp_router_fast; omega
-
-private theorem aeadRDecOfKdBudget_cap_le {capQ Bkd : ℕ} :
-    aeadRDecOfKdBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) capQ Bkd rOpW ≤ Bkd + 4000000 := by
-  dsimp only [aeadRDecOfKdBudget, saltOfSlotAdExpr, opPure, opSym]
-  dsimp_router_fast; simp_router_fast; omega
-
-private theorem aeadKEnc_cap_le (idOf : Party → IdentityKey) (cap : ℕ) :
-    aWL (rHooks cap) (.cons (ofCaps cap 0 0 ReductionDsl.derivedMsgKeysT,
-        (slotAdShp cap (maxWNat w), (cap + 2, cap))) .nil)
-      (liftFsExpr (aeadKEncExpr ℓ Pt C encT idOf)) ≤ 200 * cap + 110000 * ℓ + 120000000 := by
-  have hb32 : ReductionDsl.bits 32 ≤ 6 := by decide
-  have hdiv : 288 * (cap / 288) ≤ cap := Nat.mul_div_le cap 288
-  have hm1 : min (9 * 96 + 1) cap ≤ 865 := Nat.min_le_left _ _
-  have hm2 : min (9 * 128 + 1) cap ≤ 1153 := Nat.min_le_left _ _
-  have hm3 : min (9 * 8 + 1) cap / 288 ≤ 1 :=
-    (Nat.div_le_div_right (Nat.min_le_left _ _)).trans (by norm_num)
-  have hc9 : (9 * 32 + 1) / 288 = 1 := by norm_num
-  have hc32 : (32 + 31) / 32 = 1 := by norm_num
-  dsimp only [aeadKEncExpr, saltOfSlotAdExpr, idKeyLitExpr, pkLitExpr, opPure, opSym, opPtEncPk, ofCaps]
-  dsimp_router_fast; simp_router_fast; erw [aenv_get_zero]; dsimp only
-  try rw [max_ptEnc_3200000]
-  repeat rw [Nat.max_self]
-  linarith
-
-private theorem aeadKEnc_fs_le (idOf : Party → IdentityKey) :
-    aWL (rHooks (fsAuthCapK ℓ)) (.cons (ofCaps (fsAuthCapK ℓ) 0 0 ReductionDsl.derivedMsgKeysT,
-        (slotAdShp (fsAuthCapK ℓ) (maxWNat w), (fsAuthCapK ℓ + 2, fsAuthCapK ℓ))) .nil)
-      (liftFsExpr (aeadKEncExpr ℓ Pt C encT idOf)) ≤ 135000 * ℓ + 4200000000 := by
-  have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
-  exact (aeadKEnc_cap_le idOf (fsAuthCapK ℓ)).trans (by dsimp only [fsAuthCapK]; rw [hc23]; omega)
-
-private theorem aeadREncBudget_fs_le (idOf : Party → IdentityKey) :
-    aeadREncBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) (fsAuthCapK ℓ) rOpW ≤ 135000 * ℓ + 4210000000 := by
-  have hDer : aWL (Γ := [.prod BV256 (.prod ReductionDsl.slotAdT (PlainT (ℓ := ℓ) (Pt := Pt)))])
-      (rHooks (fsAuthCapK ℓ))
-      (.cons ((fsAuthCapK ℓ + 2, fsAuthCapK ℓ),
-        (slotAdShp (fsAuthCapK ℓ) (maxWNat w), (fsAuthCapK ℓ + 2, fsAuthCapK ℓ))) .nil)
-      (liftFsExpr (opSym ℓ Pt C encT .deriveMsgKeys (.pair (.fst (.var .zero))
-        (.pair (opPure ℓ Pt C encT (.u32Lit 0#32) .unit)
-          (.some (saltOfSlotAdExpr ℓ Pt C encT (.fst (.snd (.var .zero))))))))) ≤ 10000000 := by
-    dsimp only [saltOfSlotAdExpr, opPure, opSym]; dsimp_router_fast; simp_router_fast; omega
-  dsimp only [aeadREncBudget]; exact (Nat.add_le_add hDer (aeadKEnc_fs_le idOf)).trans (by omega)
-
-private theorem signalEncodeSerOnly_cap_le (cap : ℕ) :
-    aWL (Γ := [.prod ReductionDsl.wireSignalHdrT (ReductionDsl.B 32)]) (rHooks cap)
-      (.cons (wireSignalHdrShp cap, (cap + 2, cap)) .nil)
-      (liftFsExpr (signalEncodeSerOnlyExpr ℓ Pt C encT)) ≤ 200 * cap + 55000 * ℓ + 60000000 := by
-  have hb32 : ReductionDsl.bits 32 ≤ 6 := by decide
-  have hdiv : 288 * (cap / 288) ≤ cap := Nat.mul_div_le cap 288
-  have hm1 : min (9 * 96 + 1) cap ≤ 865 := Nat.min_le_left _ _
-  have hm2 : min (9 * 128 + 1) cap ≤ 1153 := Nat.min_le_left _ _
-  have hc9 : (9 * 32 + 1) / 288 = 1 := by norm_num
-  have hc32 : (32 + 31) / 32 = 1 := by norm_num
-  dsimp only [signalEncodeSerOnlyExpr, idKeyLitExpr, pkLitExpr, opPure, opSym]
-  dsimp_router_fast; simp_router_fast; erw [aenv_get_zero]; dsimp only; linarith
-
-private theorem sampleIdealBudget_fs_le (hℓ : ℓ < 10 ^ 6) :
-    sampleIdealBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (ℓ := ℓ) (w := w) (fsAuthCapK ℓ) 6 rOpW ≤ 140000 * ℓ + 5410000000000 := by
-  let cap := fsAuthCapK ℓ; let H := rHooks cap
-  have hinit : aWL (Γ := [ReductionDsl.slotAdT]) H (.cons (slotAdShp cap (maxWNat w)) .nil)
-      (RouterQuerySessOK.sampleIdeal_initE (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)) ≤ 500000 := by
-    dsimp only [H, RouterQuerySessOK.sampleIdeal_initE, opPure]; dsimp_router_fast; simp_router_fast; norm_num
-  have happ : 6 + aWL (Γ := [ReductionDsl.BV128, ReductionDsl.B 32, ReductionDsl.slotAdT]) H
-      (.cons (cap + 2, cap) (.cons (ℓ / 32 + 2, 9 * ℓ + 256) (.cons (slotAdShp cap (maxWNat w)) .nil)))
-      (RouterQuerySessOK.sampleIdeal_appE (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)) ≤ 86300000 := by
-    dsimp only [H, RouterQuerySessOK.sampleIdeal_appE, opPure]; dsimp_router_fast; simp_router_fast; clear * - hℓ; omega
-  have hu64 : 6 + aWL (Γ := [ReductionDsl.BV128, ReductionDsl.B 32, ReductionDsl.slotAdT]) H
-      (.cons (cap + 2, cap) (.cons (cap + 2, cap) (.cons (slotAdShp cap (maxWNat w)) .nil)))
-      (RouterQuerySessOK.sampleIdeal_u64E (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)) ≤ 500000 := by
-    dsimp only [H, RouterQuerySessOK.sampleIdeal_u64E, opPure]; dsimp_router_fast; simp_router_fast; norm_num
-  have hlhdr1 : aWL (Γ := [ReductionDsl.slotAdT]) H (.cons (slotAdShp cap (maxWNat w)) .nil)
-      (liftFsExpr (lHeaderExpr ℓ Pt C encT (.var .zero))) ≤ 20000000 := by
-    dsimp only [H, lHeaderExpr, idKeyLitExpr, pkLitExpr, opPure, opPtEncPk]; dsimp_router_fast; simp_router_fast; norm_num
-  have hlhdr2 : aWL (Γ := [ReductionDsl.slotAdT]) H (.cons (slotAdShp cap (maxWNat w)) .nil)
-      (RouterQuerySessOK.sampleIdeal_lHdrBody0 (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)) ≤ 20000000 := by
-    dsimp only [H, RouterQuerySessOK.sampleIdeal_lHdrBody0, idKeyLitExpr, pkLitExpr, opPure, opPtEncPk]
-    dsimp_router_fast; simp_router_fast; norm_num
-  have hmul := (Nat.mul_le_mul (show CryptoGames.CBC.nBlocks ℓ ≤ 62500 by dsimp only [CryptoGames.CBC.nBlocks]; omega)
-    happ).trans (by norm_num : 62500 * 86300000 ≤ 5395000000000)
-  have hser : aWL (Γ := [.prod ReductionDsl.wireSignalHdrT (ReductionDsl.B 32)]) H
-      (.cons (wireSignalHdrShp cap, (cap + 2, cap)) .nil)
-      (liftFsExpr (signalEncodeSerOnlyExpr ℓ Pt C encT)) ≤ 140000 * ℓ + 4500000000 := by
-    have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
-    exact (signalEncodeSerOnly_cap_le cap).trans (by dsimp only [cap, fsAuthCapK]; rw [hc23]; omega)
-  dsimp only [sampleIdealBudget]
-  exact (Nat.add_le_add (Nat.add_le_add hinit hmul)
-    (Nat.add_le_add hu64 (Nat.add_le_add (max_le hlhdr1 hlhdr2) hser))).trans (by omega)
-
-private theorem slotKeyBudget_cap_le {q qR capK : ℕ} (idOf : Party → IdentityKey)
-    (_hqR : qR ≤ 2 * q + 2) {Γ : List (Ty (CryptoGames.AEAD.Costed.saltWireSig Pt ℓ))}
-    (tailCtx : AEnv (mapPureCtx (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf).baseTy Γ)) :
-    slotKeyBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) capK (2 * q + 2) qR 6 6 rOpW tailCtx ≤ 2000000 * (q + 2) + 5000000 := by
-  have hmin : min (2 * qR + 4) (2 * q + 2 + 1) ≤ 2 * q + 3 := Nat.min_le_right _ _
-  dsimp only [slotKeyBudget, compilePureExpr, mapPureVar, slotSwMacroBundle, swOpMacro,
-    CryptoGames.Ratchet.LibsignalInst.Costed.eqSaltE, eqSaltExpr, opPure, opSym]
-  dsimp_router_fast; simp_router_fast; omega
-
-private theorem eqSlotAd_cap_le {capK capQ : ℕ} (hminK : min (capK / 9) (capQ / 9) / w ≤ 80000) :
-    aWL (rHooks capQ) (.cons (slotAdShp capK (maxWNat w), slotAdShp capQ (maxWNat w)) .nil)
-      (liftFsExpr (eqSlotAdExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))) ≤ 250000000 := by
-  dsimp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, opPure, opPtEncPk]
-  dsimp_router_fast; simp_router_fast; omega
-
-section LiftRfl
-variable {Γ : List (Ty (atomicSig ℓ Pt))} (H : LiftOpHooks ℓ Pt C Dh encPt encT lam) (ε : AEnv Γ)
-private theorem aWorkL_lift_var {t} (v : Var Γ t) : aWL H ε (liftFsExpr (C := C) (encT := encT) (.var v)) = 0 := rfl
-private theorem aWorkL_lift_pair {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ t)
-    (b : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ u) :
-    aWL H ε (liftFsExpr (.pair a b)) = aWL H ε (liftFsExpr a) + aWL H ε (liftFsExpr b) := rfl
-private theorem aWorkL_lift_fst {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ (.prod t u)) :
-    aWL H ε (liftFsExpr (.fst a)) = aWL H ε (liftFsExpr a) := rfl
-private theorem aWorkL_lift_snd {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ (.prod t u)) :
-    aWL H ε (liftFsExpr (.snd a)) = aWL H ε (liftFsExpr a) := rfl
-private theorem aWorkL_lift_and (a b : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ .bool) :
-    aWL H ε (liftFsExpr (.and a b)) = aWL H ε (liftFsExpr a) + aWL H ε (liftFsExpr b) := rfl
-private theorem aWorkL_lift_letE {t u} (e : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ t)
-    (b : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) (t :: Γ) u) :
-    aWL H ε (liftFsExpr (.letE e b)) =
-      aWL H ε (liftFsExpr e) + aWL H (.cons (aEL H ε (liftFsExpr e)).1 ε) (liftFsExpr b) := rfl
-private theorem aExprL_fst_var {t} (v : Var Γ t) :
-    (aEL H ε (liftFsExpr (C := C) (encT := encT) (.var v))).1 = ε.get v := rfl
-private theorem aExprL_fst_pair {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ t)
-    (b : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ u) :
-    (aEL H ε (liftFsExpr (.pair a b))).1 = ((aEL H ε (liftFsExpr a)).1, (aEL H ε (liftFsExpr b)).1) := rfl
-private theorem aExprL_fst_fst {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ (.prod t u)) :
-    (aEL H ε (liftFsExpr (.fst a))).1 = (aEL H ε (liftFsExpr a)).1.1 := rfl
-private theorem aExprL_fst_snd {t u} (a : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ (.prod t u)) :
-    (aEL H ε (liftFsExpr (.snd a))).1 = (aEL H ε (liftFsExpr a)).1.2 := rfl
-private theorem aWorkL_opPure_step (capK capN : ℕ) (p : ReductionDsl.AtomicPureOp)
-    (e : Expr (ReductionDsl.atomicFsOps ℓ Pt C encT) Γ (p.dom ℓ Pt)) :
-    aWL (RouterHooks (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) capK capN rOpW)
-      ε (liftFsExpr (opPure ℓ Pt C encT p e)) =
-    aWL (RouterHooks (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) capK capN rOpW)
-      ε (liftFsExpr e) +
-    fsPureOpW ℓ w Pt p (aEL (RouterHooks (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (lam := lam) capK capN rOpW) ε (liftFsExpr e)).1 := rfl
-end LiftRfl
-
-private theorem eqWireSaltCt_anyCtx_cap_le {capK capQ : ℕ}
-    (hminK : min (capK / 9) (capQ / 9) / w ≤ 80000) {Γ : List (Ty (atomicSig ℓ Pt))} (ε : AEnv Γ) :
-    aWL (rHooks capQ) (.cons (wireSaltCtShp capK, wireSaltCtShp capQ) ε)
-      (liftFsExpr (eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))) ≤ 140000000 := by
-  dsimp only [eqWireSaltCtExpr]
-  simp only [aWorkL_lift_letE, aWorkL_lift_and, aWorkL_opPure_step, aWorkL_lift_var,
-    aWorkL_lift_pair, aWorkL_lift_fst, aWorkL_lift_snd, aExprL_fst_var, aExprL_fst_pair,
-    aExprL_fst_fst, aExprL_fst_snd]
-  dsimp only [fsPureOpW, sessPureHooks, overrideHooks, isSessPureOverride, sessPureShp, setBaseE,
-    genOpHooks, ofCapAndNat, Shp.max, Shp.zero, wireSaltCtShp, ofCaps]
-  simp only [aenv_get_zero, PNat.val_ofNat, Nat.zero_add, Nat.add_zero]; omega
-
-private theorem inTransit_cap_le {q qR capK capQ : ℕ} (idOf : Party → IdentityKey)
-    (hminK : min (capK / 9) (capQ / 9) / w ≤ 80000) :
-    findInTransitAsymBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (lam := lam) (w := w) capK capQ (2 * q + 2) qR rOpW ≤ 800000000 * (q + 2) ∧
-    anyInTransitAsymBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (lam := lam) (w := w) capK capQ (2 * q + 2) qR rOpW ≤ 800000000 * (q + 2) := by
-  have hFind : findInTransitAsymBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (lam := lam) (w := w) capK capQ (2 * q + 2) qR rOpW ≤ 800000000 * (q + 2) := by
-    have hWk : ∀ {Γ : List (Ty (atomicSig ℓ Pt))},
-        Expr.wkTop1 (Γ := Γ) (eqWireSaltCtExpr ℓ Pt C encT
-          (Γ := [.prod ReductionDsl.wireSaltCtT ReductionDsl.wireSaltCtT]) (.fst (.var .zero)) (.snd (.var .zero))) =
-        eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)) := fun {_} => rfl
-    dsimp only [findInTransitAsymBudget, RouterQuerySessOK.findInTransitAtomE,
-      CryptoGames.FSAEAD.Thm5.Costed.findInTransitBody, CryptoGames.FSAEAD.Thm5.Costed.recMatchesE,
-      CryptoGames.FSAEAD.Thm5.Costed.hsInTransit, CryptoGames.FSAEAD.Thm5.Costed.eqAdE,
-      CryptoGames.FSAEAD.Thm5.Costed.eqCE, CryptoGames.FSAEAD.Thm5.Costed.recAd,
-      CryptoGames.FSAEAD.Thm5.Costed.recCt, compilePureExpr, mapPureVar, prgZeroMacroBundle,
-      hybOpMacro, hybBaseTy, mapTy, CryptoGames.PRG.Costed.prgOps,
-      SpecLemmas.Reductions.Primitives.OTCCA.CostedTables.otccaOps, Ops.sum, Sum.elim, liftFsExpr,
-      aWorkL, aExprL, hybHsShp, hybRecShp, Expr.v0, Expr.v1]
-    simp only [aenv_get_zero, aenv_get_succ, Nat.zero_add]
-    refine (Nat.mul_le_mul ((Nat.min_le_right _ _).trans (by omega) : min (2 * qR + 4) (2 * q + 2) ≤ 2 * (q + 2))
-      (m₂ := 250000000 + 140000000) (Nat.add_le_add ?_ ?_)).trans (by omega)
-    · dsimp only [eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, opPure, opPtEncPk]
-      dsimp_router_fast; simp_router_fast; omega
-    · rw [hWk]; exact eqWireSaltCt_anyCtx_cap_le hminK _
-  refine ⟨hFind, ?_⟩
-  have heq : anyInTransitAsymBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (lam := lam) (w := w) capK capQ (2 * q + 2) qR rOpW =
-      findInTransitAsymBudget (idOf := idOf) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (lam := lam) (w := w) capK capQ (2 * q + 2) qR rOpW := by
-    dsimp only [anyInTransitAsymBudget, findInTransitAsymBudget, RouterQuerySessOK.anyInTransitAtomE,
-      RouterQuerySessOK.findInTransitAtomE, CryptoGames.FSAEAD.Thm5.Costed.anyInTransitBody,
-      CryptoGames.FSAEAD.Thm5.Costed.findInTransitBody, CryptoGames.FSAEAD.Thm5.Costed.hsInTransit,
-      compilePureExpr, mapPureVar, prgZeroMacroBundle, hybBaseTy, mapTy, liftFsExpr, aWorkL, aExprL,
-      hybHsShp, Expr.v0, Expr.v1]
-  exact heq.symm ▸ hFind
-
-private theorem eqPlain_cap_le {cap : ℕ} :
-    eqPlainBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) cap rOpW ≤ 200 * ℓ + 1000000 := by
-  dsimp only [eqPlainBudget, eqPlainExpr, opPure]; dsimp_router_fast; simp_router_fast; omega
-
-private theorem eqSalt_cap_le {cap : ℕ} :
-    aWL (rHooks cap) (.cons ((cap + 2, cap), (cap + 2, cap)) .nil)
-      (liftFsExpr (eqSaltExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))) ≤ 300000 := by
-  dsimp only [eqSaltExpr, opPure]; dsimp_router_fast; simp_router_fast; omega
-
-private theorem genUpTo_cap_le {cap : ℕ} :
-    genUpToBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-      (w := w) cap 6 rOpW ≤ 310000000000 := by
-  have hprg := prgGenOpBudget_cap_le (ℓ := ℓ) (w := w) (capK := cap) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hmf : maxForwardJumps = 25000 := rfl; dsimp only [genUpToBudget, genStepKcBudget]; rw [hmf]
-  generalize prgGenOpBudget (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-    (w := w) cap rOpW = bPrg at hprg ⊢; omega
+local notation "rOpW" => RouterSOKBase.fsRouterOpW (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) ℓ w Pt
 
 private theorem div288_bound_step {n k x : ℕ} (hk : k ≤ 72)
-    (hx : x ≤ 1377 * (6 * ((fsAuthCapIn ℓ n + k) / 288) + ℓ / 32 + 500)) :
+    (hx : x ≤ 1377 * (6 * ((fsAuthCapIn ℓ n + k) / 288) + ℓ / 32 + 120)) :
     x ≤ 60 * n + 1100 * ℓ + 260000000 := by
   have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
   have hd1 := Nat.mul_div_le (2 * n + 36 * ℓ + 8388608 + k) 288
@@ -2867,75 +2170,79 @@ theorem fsOuterRouterBudget_holds [BitCodec Pt] [SampleableType Pt] {n q qR : �
   have hminK : min (fsAuthCapK ℓ / 9) ((fsAuthCapIn ℓ n + 72) / 9) / w ≤ 80000 :=
     (Nat.div_le_div_right (Nat.min_le_left _ _)).trans
       ((Nat.div_le_div_left hw64 (by decide)).trans (by dsimp only [fsAuthCapK]; omega))
-  have hPrg := prgGenOpBudget_cap_le (ℓ := ℓ) (w := w) (capK := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hGen := genUpTo_cap_le (ℓ := ℓ) (w := w) (cap := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+  have hPrg := prgGenOpBudget_fs_le (ℓ := ℓ) (w := w) (capK := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+  have hGen := genUpToBudget_fs_le (ℓ := ℓ) (w := w) (capK := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
   have hKE := aeadKEnc_fs_le (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
   have hRE := aeadREncBudget_fs_le (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
   have hIdeal := sampleIdealBudget_fs_le (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hℓ
-  have hKeyEnc := slotKeyBudget_cap_le (ℓ := ℓ) (w := w) (q := q) (qR := qR) (capK := fsAuthCapK ℓ)
-    (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf hqR
+  have hKeyEnc := slotKeyBudget_fs_le (ℓ := ℓ) (w := w) (q := q) (uMax := 2 * q + 2) (qR := qR) (capK := fsAuthCapK ℓ)
+    (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf le_rfl
     (Γ := [.prod (CryptoGames.AEAD.Costed.slotAdTy Pt ℓ) (.base .plain)])
     (.cons (slotAdShp (fsAuthCapK ℓ) (maxWNat w), (fsAuthCapK ℓ + 2, fsAuthCapK ℓ)) .nil)
-  have hKeyDec := slotKeyBudget_cap_le (ℓ := ℓ) (w := w) (q := q) (qR := qR) (capK := fsAuthCapK ℓ)
-    (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf hqR
+  have hKeyDec := slotKeyBudget_fs_le (ℓ := ℓ) (w := w) (q := q) (uMax := 2 * q + 2) (qR := qR) (capK := fsAuthCapK ℓ)
+    (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf le_rfl
     (Γ := [.prod (CryptoGames.AEAD.Costed.slotAdTy Pt ℓ) (CryptoGames.AEAD.Costed.lctTy Pt ℓ)])
     (.cons (slotAdShp (fsAuthCapIn ℓ n + 72) (maxWNat w), wireSaltCtShp (fsAuthCapIn ℓ n + 72)) .nil)
   have hPub2 := div288_bound_step (ℓ := ℓ) (n := n) (k := 0) (by omega)
     (lPubZeroBudget_fs_le (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) (fsAuthCapIn ℓ n))
   have hParse2 := div288_bound_step (ℓ := ℓ) (n := n) (k := 72) le_rfl
-    (aeadKDecParseBudget_cap_le (ℓ := ℓ) (w := w) (capK := fsAuthCapK ℓ) (capQ := fsAuthCapIn ℓ n + 72)
+    (aeadKDecParseBudget_fs_le (ℓ := ℓ) (w := w) (capK := fsAuthCapK ℓ) (capQ := fsAuthCapIn ℓ n + 72)
       (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
-  have hRDec := aeadRDecOfKdBudget_cap_le (ℓ := ℓ) (w := w) (capQ := fsAuthCapIn ℓ n + 72)
+  have hRDec := aeadRDecOfKdBudget_fs_le (ℓ := ℓ) (w := w) (capQ := fsAuthCapIn ℓ n + 72)
     (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-    (Bkd := aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + fsAuthBsome ℓ n)
-  have hBeqA := eqSlotAd_cap_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hminK
-  have hBeqC := (eqWireSaltCt_anyCtx_cap_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hminK .nil).trans (by omega : 140000000 ≤ 150000000)
-  obtain ⟨hFind, hAny⟩ := inTransit_cap_le (ℓ := ℓ) (q := q) (qR := qR) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf hminK
-  have hEqPl := eqPlain_cap_le (ℓ := ℓ) (w := w) (cap := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hBeqS := eqSalt_cap_le (ℓ := ℓ) (w := w) (cap := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hBsome : fsAuthBsome ℓ n ≤ 415 * n + 63000 * ℓ + 2000000000 := by
+    (Bkd := aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + RouterSOKBase.fsAuthBsome ℓ n)
+  have hBeqA := eqSlotAd_fs_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hminK
+  have hBeqC := (eqWireSaltCt_anyCtx_fs_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) hminK .nil).trans (by omega : 140000000 ≤ 150000000)
+  obtain ⟨hFind, hAny⟩ := inTransit_fs_le (ℓ := ℓ) (q := q) (uMax := 2 * q + 2) (qR := qR) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf le_rfl hminK
+  have hEqPl := eqPlain_fs_le (ℓ := ℓ) (w := w) (cap := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+  have hBeqS := eqSalt_fs_le (ℓ := ℓ) (w := w) (cap := fsAuthCapK ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+  have hBsome : RouterSOKBase.fsAuthBsome ℓ n ≤ 415 * n + 63000 * ℓ + 2000000000 := by
     have hd1 := Nat.mul_div_le (2 * n + 36 * ℓ + 8388608 + 72) 288
     have hd2 := Nat.mul_div_le (2 * n + 36 * ℓ + 8388608 + 72 + 74) 576
-    dsimp only [fsAuthBsome, fsAuthCapIn]; rw [h23]; linarith
+    dsimp only [RouterSOKBase.fsAuthBsome, fsAuthCapIn]; rw [h23]; linarith
   have hCs : qB .cs ≤ 60000000 * (q + 2) := by
     have hFwd : fsFwdBudget ℓ n q .cs ≤ 300000 := le_rfl
     have hmul : (2 * qR + 4) * prgGenOpBudget (w := w) (fsAuthCapK ℓ) rOpW ≤ (4 * (q + 2)) * 12000000 :=
       Nat.mul_le_mul (by omega) hPrg
-    dsimp only [qB, fsRouterMacroQBudget, routerQueryMacroBudgetOfKd,
+    dsimp only [qB, fsRouterMacroQBudget, fsRouterOpW, fsAuthBsome, routerQueryMacroBudgetOfKd,
       routerQueryLocalBudgetOfKd, senderKeyBudget, chainFromBudget] at hmul ⊢
     exact max_le (by linarith) (max_le (by linarith) (by linarith))
   have hTr : qB .tr ≤ 550000 * ℓ + 4000000 * (q + 2) + 5800000000000 := by
     have hFwd : fsFwdBudget ℓ n q .tr ≤ 12000 * ℓ + 4000000000 := by
       dsimp only [fsFwdBudget, fsAuthCapK]; rw [h23, h25]; omega
-    dsimp only [qB, fsRouterMacroQBudget, routerQueryMacroBudgetOfKd, routerQueryLocalBudgetOfKd,
-      realTrStepBudget, slotTrStepBudget, encIdxRealBudget, encIdxSlotBudget,
-      RouterQuerySessOK.slotOtccaAsymBudget, slotOtccaOfKdBudget, slotSaltEncBudget]
+    dsimp only [qB, fsRouterMacroQBudget, fsRouterOpW, fsAuthBsome, routerQueryMacroBudgetOfKd,
+      routerQueryLocalBudgetOfKd, realTrStepBudget, slotTrStepBudget, encIdxRealBudget,
+      encIdxSlotBudget, RouterQuerySessOK.slotOtccaAsymBudget, slotOtccaOfKdBudget,
+      slotSaltEncBudget]
     exact max_le (by linarith) (max_le (by linarith) (by linarith))
   have hCh : qB .ch ≤ 550000 * ℓ + 4000000 * (q + 2) + 5800000000000 := by
     have hFwd : fsFwdBudget ℓ n q .ch ≤ 20000 * ℓ + 6000000000 := by
       dsimp only [fsFwdBudget, fsAuthCapK]; rw [h23, h25]; omega
-    dsimp only [qB, fsRouterMacroQBudget, routerQueryMacroBudgetOfKd, routerQueryLocalBudgetOfKd,
-      realTrStepBudget, slotTrStepBudget, encIdxRealBudget, encIdxSlotBudget,
-      RouterQuerySessOK.slotOtccaAsymBudget, slotOtccaOfKdBudget, slotSaltEncBudget]
+    dsimp only [qB, fsRouterMacroQBudget, fsRouterOpW, fsAuthBsome, routerQueryMacroBudgetOfKd,
+      routerQueryLocalBudgetOfKd, realTrStepBudget, slotTrStepBudget, encIdxRealBudget,
+      encIdxSlotBudget, RouterQuerySessOK.slotOtccaAsymBudget, slotOtccaOfKdBudget,
+      slotSaltEncBudget]
     exact max_le (by linarith) (max_le (by linarith) (by linarith))
   have hDecMax : max (slotOtccaOfKdBudget (idOf := idOf) (w := w) (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72)
-        (2 * q + 2) qR 6 6 (aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + fsAuthBsome ℓ n)
+        (2 * q + 2) qR 6 6 (aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + RouterSOKBase.fsAuthBsome ℓ n)
         rOpW .dec)
       (aeadRDecOfKdBudget (w := w) (fsAuthCapIn ℓ n + 72)
-        (aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + fsAuthBsome ℓ n) rOpW) ≤
+        (aeadKDecParseBudget w (fsAuthCapK ℓ) (fsAuthCapIn ℓ n + 72) rOpW + RouterSOKBase.fsAuthBsome ℓ n) rOpW) ≤
       475 * n + 65000 * ℓ + 2000000 * (q + 2) + 2700000000 :=
     max_le (by dsimp only [slotOtccaOfKdBudget, slotSaltDecOfKdBudget]; linarith) (by linarith)
   have hFwdDl : fsFwdBudget ℓ n q .dl ≤ 330 * n + 7000 * ℓ + 3200000000 := by
     dsimp only [fsFwdBudget, fsAuthCapIn]; rw [h23, h25]; omega
   have hDl : qB .dl ≤ 540 * n + 90000 * ℓ + 900000000 * (q + 2) + 410000000000 := by
-    dsimp only [qB, fsRouterMacroQBudget, routerQueryMacroBudgetOfKd, routerQueryLocalBudgetOfKd]
+    dsimp only [qB, fsRouterMacroQBudget, fsRouterOpW, fsAuthBsome, routerQueryMacroBudgetOfKd,
+      routerQueryLocalBudgetOfKd]
     rw [hCapMax]
     dsimp only [realDlStepOfKdBudget, slotDlStepOfKdBudget, receiveRealOfKdBudget,
       receiveSlotOfKdBudget, decIdxSlotOfKdBudget]
     exact max_le (by linarith) (max_le (by linarith) (by linarith))
   have hIj : qB .ij ≤ 540 * n + 90000 * ℓ + 900000000 * (q + 2) + 410000000000 := by
     have hFwd : fsFwdBudget ℓ n q .ij ≤ 330 * n + 7000 * ℓ + 3200000000 := hFwdDl
-    dsimp only [qB, fsRouterMacroQBudget, routerQueryMacroBudgetOfKd, routerQueryLocalBudgetOfKd]
+    dsimp only [qB, fsRouterMacroQBudget, fsRouterOpW, fsAuthBsome, routerQueryMacroBudgetOfKd,
+      routerQueryLocalBudgetOfKd]
     rw [hCapMax]
     dsimp only [realIjStepOfKdBudget, slotIjStepOfKdBudget, receiveRealOfKdBudget,
       receiveSlotOfKdBudget, decIdxSlotOfKdBudget]

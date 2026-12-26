@@ -121,6 +121,13 @@ via `ePbLen` (13 RAM steps independent of `nIO`); replaces any out-of-range wire
   handle := hndlKemCcaHandleC S b roMode allowRevealDh
   finish := hndlFinishC S b hybridCheck
 
+private theorem eval_ePbLen {Γ : List (Ty pqAtomicSig)} (m : ℕ+)
+    (a : Expr pqAtomicOps Γ (PB m)) (ρ : Env Γ) :
+    (ePbLen m a).eval ρ = (a.eval ρ).length := rfl
+
+private theorem eval_eEmptyPb {Γ : List (Ty pqAtomicSig)} (m : ℕ+) (ρ : Env Γ) :
+    (eEmptyPb m).eval ρ = [] := rfl
+
 /-- Exact `CostedReduction.eval` identity on every `KemCcaInHonest x`. -/
 theorem eval_hndlKemCcaClampedRed_eq_of_honest (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool)
@@ -131,8 +138,8 @@ theorem eval_hndlKemCcaClampedRed_eq_of_honest (S : Setup) (b : QueryBudget)
   obtain ⟨hPk, hCt, hSs⟩ := hx
   have hInit : (hndlKemCcaClampedInitC S b).eval (.cons x .nil) = (hndlKemCcaInitC S b).eval (.cons x .nil) := by
     unfold hndlKemCcaClampedInitC hndlKemCcaInitC letV
-    simp only [Comp.eval, pure_bind, Expr.eval, ePbLen, pqOp, hv, HExt.wk, Env.get,
-      pqAtomicOps, AtomicPureOp.eval, hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]; rfl
+    simp only [Comp.eval, pure_bind, Expr.eval, eval_ePbLen, hv, HExt.wk, Env.get,
+      hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]; rfl
   unfold CostedReduction.eval CostedReduction.impl
   change ((hndlKemCcaClampedInitC S b).eval (.cons x .nil) >>= _) = ((hndlKemCcaInitC S b).eval (.cons x .nil) >>= _)
   rw [hInit]; rfl
@@ -144,11 +151,28 @@ theorem hndlKemCcaClampedRed_opsB (S : Setup) (b : QueryBudget)
   simp only [redOpsB, hndlKemCcaActiveRed, hndlKemCcaClampedRed, Bool.and_eq_true] at h ⊢
   exact ⟨by as_aux_lemma => kernel_rfl, h.2.1, h.2.2⟩
 
+private def fastLeSb (a b : ℕ) : Bool := Nat.beq (a - b) 0
+
+private theorem fastLeSb_eq_ble (a b : ℕ) : fastLeSb a b = Nat.ble a b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [fastLeSb, Nat.beq_eq, Nat.ble_eq]
+  exact Nat.sub_eq_zero_iff_le
+
+private def fastKStatsLeBSb (a b : Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd.KStats) : Bool :=
+  fastLeSb a.nodes b.nodes && fastLeSb a.len b.len &&
+    fastLeSb a.samps b.samps && fastLeSb a.qrys b.qrys && fastLeSb a.opW b.opW
+
 theorem hndlKemCcaClampedRed_init_ksb (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     compKSB ⟨110, 1800, 4, 0, 12000⟩
       (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).init = true := by
-  as_aux_lemma => kernel_rfl
+  have h : fastKStatsLeBSb
+      (Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd.compKS
+        (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).init)
+      ⟨110, 1800, 4, 0, 12000⟩ = true := by
+    as_aux_lemma => kernel_rfl
+  simpa only [compKSB, fastKStatsLeBSb, Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd.KStats.leB,
+    fastLeSb_eq_ble] using h
 
 theorem hndlKemCcaClampedRed_handle_ksb (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
@@ -1205,8 +1229,7 @@ theorem hndlKemCcaClampedInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pq
   have hSafeLen : safeChal.1.length ≤ kyberPkLen ∧ safeChal.2.1.length ≤ kyberCtLen ∧
       safeChal.2.2.length ≤ 32 := by
     subst hSCeq
-    simp only [Expr.eval, ePbLen, eEmptyPb, pqOp, ActiveProgs.hv, HExt.wk, Env.get,
-      pqAtomicOps, AtomicPureOp.eval]
+    simp only [Expr.eval, eval_ePbLen, eval_eEmptyPb, ActiveProgs.hv, HExt.wk, Env.get]
     split_ifs with hc
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       exact ⟨le_of_eq hc.1, le_of_eq hc.2.1, le_of_eq hc.2.2⟩
@@ -1214,8 +1237,8 @@ theorem hndlKemCcaClampedInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pq
   refine ⟨emptyState_inv S b _ B secb bStar sStar safeChal hbL hsL hSafeLen,
     fun ⟨hPk, hCt, hSs⟩ => emptyState_honest S true _ secb bStar sStar safeChal fun _ => by
       subst hSCeq
-      simp only [Expr.eval, ePbLen, pqOp, ActiveProgs.hv, HExt.wk, Env.get,
-        pqAtomicOps, AtomicPureOp.eval, hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]⟩
+      simp only [Expr.eval, eval_ePbLen, ActiveProgs.hv, HExt.wk, Env.get,
+        hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]⟩
 
 theorem hndlHkdfPrfInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pqHkdfPrfIface)
     (B : ℕ) {v : Unit × (hndlStateT S).denote}

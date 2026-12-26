@@ -244,7 +244,6 @@ theorem honestSaltsOf_ss3Clean {r : ProtocolSetup} (hp : FitsPins r) (cl1 cl2 : 
     have hnext1 := (s1Clean_runs cl1).2
     dsimp only [s1Clean] at hnext1 ⊢
     unfold Step.publishedSpqrKey? encryptAbortAfterSpqrIdx encryptOwnSpqrKeyIdx
-    dsimp only
     rw [hnext1, tr1Clean_len]
     simp only [show ¬ (33 = 31 + 3) by decide, ↓reduceIte, DY.Trace.getMessageSentAt_eq_1]
     have hat : ((tr2Clean cl1).at? 33 : Option DY.Network.ExecEntryT) =
@@ -258,7 +257,6 @@ theorem honestSaltsOf_ss3Clean {r : ProtocolSetup} (hp : FitsPins r) (cl1 cl2 : 
     have hnext2 := (s2Clean_runs cl1 cl2).2
     dsimp only [s2Clean] at hnext2 ⊢
     unfold Step.publishedSpqrKey? encryptAbortAfterSpqrIdx encryptOwnSpqrKeyIdx
-    dsimp only
     rw [hnext2, tr2Clean_len]
     simp only [show ¬ (40 = 38 + 3) by decide, ↓reduceIte, DY.Trace.getMessageSentAt_eq_1]
     have hat : ((tr3Clean cl1 cl2).at? 40 : Option DY.Network.ExecEntryT) =

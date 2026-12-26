@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.VDec
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -19,17 +18,16 @@ public import LibsignalBinary.Proofs.Protocol.CryptoHmac
 public import LibsignalBinary.Proofs.Protocol.RatchetKeys1a
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec
 public import LibsignalBinary.Proofs.Cli.SpqrSend1a
-public import BugInjection.Proofs.Computational.Tier1a.VDecPatch
-public import GeneratedLean.ProtocolAtoms
-public import GeneratedLean.VDec.ProtoChainKeyMsgKeysDecomp
-public import GeneratedLean.VDec.ProtoChainKeyNextDecomp
-import ProofLib.VDec.IR.Tactics
+import ProofLib.Arm64.V5
+import GeneratedLean.ProtocolAtoms
+import GeneratedLean.VDec.ProtoV5ChainKeyMsgKeysDecomp
+import GeneratedLean.VDec.ProtoV5ChainKeyNextDecomp
+import BugInjection.Proofs.Computational.Tier1a.V5Patch
 import LibsignalBinary.Proofs.Protocol.CryptoHmacInit
 import LibsignalBinary.Proofs.Protocol.DoubleRatchet2i
 import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Cli.LinkSpqrPanicsAux
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.CipherEquiv
-import BugInjection.Proofs.Computational.Tier1a.VDecMutCommon
 
 /-!
 # `Natural/Bug18` Swapped-HMAC `ChainKey::{message_keys, next_chain_key}` (`Bug18ChainKey`)
@@ -38,42 +36,47 @@ Proves `0-sorry` `AbiCallOk` contracts for the `Natural/Bug18` mutated
 `ChainKey::message_keys` (`144 B`, 4 instructions patched at offsets `32..47`)
 and `ChainKey::next_chain_key` (`116 B`, 4 instructions patched at offsets
 `32..47`) where `hmac_sha256` is called with `(&seed, &self.key)` instead of
-`(&self.key, &seed)`. Uses `VDecPatch.checkFnDecompiled_patch_block` and takes
-only individual `CodeAtomLoaded` and callee `AbiCallOk` hypotheses (zero
+`(&self.key, &seed)`. Uses **ProofLib V5** Tier 0 `MidProg` via
+`V5Patch.checkArm64AtomNoTpidr_patch_block` over
+`GeneratedLean.VDec.ProtoV5ChainKey{MsgKeys,Next}Decomp` and takes only
+individual `CodeAtomLoaded` and callee `AbiCallOk` hypotheses (zero
 `ProtocolRatchetPqxdhCtx` dependencies).
 -/
 
-@[expose] public section
-
 set_option autoImplicit false
+
+public section
 
 namespace BugInjection.Proofs.Computational.Tier1a.Bug18ChainKey
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open BugInjection.Proofs.Computational.Tier1a.VDecPatch (
-  checkFnDecompiled_patch_block
+open BugInjection.Proofs.Computational.Tier1a.V5Patch (
+  abiLowerSoundTermNoTpidrWith_raiseFn checkArm64AtomNoTpidr_patch_block
 )
-open BugInjection.Proofs.Computational.Tier1a.VDecMutCommon
 open AtomSep (
-  AbiCallOk AbiSpec Dfrac Entails SepPersistent SepProp emp ptsTo ptsToU32
-  ptsToU64 ptsToUninit pure_sepConj_intro_left sepConj_mono_left sepExists_intro
+  AbiCallOk AbiSpec Dfrac Entails MachineRegs SepPersistent SepProp emp ptsTo
+  ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add
+  pure_sepConj_intro_left sepConj_assoc sepConj_mono_left sepConj_mono_right
+  sepExists_intro
 )
 open AtomSep.ObjLink (AtomId CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ABI.V2 (atomVeneersLoaded_of_noVeneers)
 open CryptoGames.HKDF (bytesToKey32)
 open CryptoGames.HMAC (hmacWith keyToBytes32)
 open CryptoGames.Ratchet (chainKeySeed messageKeySeed)
 open CryptoGames.LibsignalSession (
   ChainKey MessageKeyGenerator ShaCompress
 )
-open GeneratedLean.VDec.ProtoChainKeyMsgKeysDecomp (
-  protoChainKeyMsgKeysHints protoChainKeyMsgKeysIR protoChainKeyMsgKeysMachCFG
-  protoChainKeyMsgKeys_all64 protoChainKeyMsgKeys_blk_0
-  protoChainKeyMsgKeys_decompiled
+open GeneratedLean.VDec.ProtoV5ChainKeyMsgKeysDecomp (
+  protoChainKeyMsgKeys_atom_no_tpidr_ok protoChainKeyMsgKeys_cc
+  protoChainKeyMsgKeys_ccTable protoChainKeyMsgKeys_hints
+  protoChainKeyMsgKeys_l1
 )
-open GeneratedLean.VDec.ProtoChainKeyNextDecomp (
-  protoChainKeyNextHints protoChainKeyNextIR protoChainKeyNextMachCFG
-  protoChainKeyNext_all64 protoChainKeyNext_blk_0 protoChainKeyNext_decompiled
+open GeneratedLean.VDec.ProtoV5ChainKeyNextDecomp (
+  protoChainKeyNext_atom_no_tpidr_ok protoChainKeyNext_cc
+  protoChainKeyNext_ccTable protoChainKeyNext_hints
+  protoChainKeyNext_l1
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.CipherEquiv (
   keyToBytes32_bytesToKey32
@@ -83,13 +86,20 @@ open LibsignalBinary.Proofs.Protocol.CryptoHmacInit (hmacWith_length)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ChainKeyAt RustVecU8Own)
 open LibsignalBinary.Proofs.Protocol.RatchetKeys1a (
   MessageKeyGeneratorOwn chainKeyMessageKeysAtom chainKeyNextChainKeyAtom
+  leBytes128_pair_of_len32
 )
-open VDec.IR (BasicBlock IRFn IRReaches)
-open VDec.Lift (
-  FnMachBlock FnMachCFG FnMachInst abiCallSpec calleeAbiEnv_ofList
-  calleeEnvOfList calleeEntryOk_abi calleeEntryOk_abi_atom checkFnDecompiled
-  liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds
+open ProofLib.V4 (
+  AllocaId CallConv CallConvId CallConvTable Op SymId Term Ty V4Block V4CallSpec
+  V4Fn Val
 )
+open ProofLib.V4.L2 (raiseFn)
+open ProofLib.Arm64.V4 (
+  Arm64AtomCalleeDesc Arm64AtomHints Arm64EnvCtx Arm64Loc FrameChunksAbLayout
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith checkArm64AtomNoTpidr
+)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg midAllocaRes)
+open ProofLib.Arm64.V5
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rdlAllocSpec rustNoAllocShimSpec)
@@ -97,15 +107,15 @@ open VerifiedLibraries.RustStd (rdlAllocSpec rustNoAllocShimSpec)
 /-! ## 1. Mutated Pure Model & Specs -/
 
 /-- `Natural/Bug18` swapped-argument `ChainKey::message_keys` pure model. -/
-def bug18MessageKeys (F : ShaCompress) (ck : ChainKey) : MessageKeyGenerator :=
+@[expose] def bug18MessageKeys (F : ShaCompress) (ck : ChainKey) : MessageKeyGenerator :=
   ⟨hmacWith F [messageKeySeed] (keyToBytes32 ck.key), ck.index⟩
 
 /-- `Natural/Bug18` swapped-argument `ChainKey::next_chain_key` pure model. -/
-def bug18NextChainKey (F : ShaCompress) (ck : ChainKey) : ChainKey :=
+@[expose] def bug18NextChainKey (F : ShaCompress) (ck : ChainKey) : ChainKey :=
   ⟨bytesToKey32 (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)), ck.index + 1⟩
 
 /-- `AbiSpec` for `Natural/Bug18` `ChainKey::message_keys`. -/
-def bug18MsgKeysCallSpec (F : ShaCompress)
+@[expose] def bug18MsgKeysCallSpec (F : ShaCompress)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey)
     (physAvail slotsAvail stackNeed : Nat) : AbiSpec where
@@ -126,7 +136,7 @@ def bug18MsgKeysCallSpec (F : ShaCompress)
       heap pa' sa'
 
 /-- `AbiSpec` for `Natural/Bug18` `ChainKey::next_chain_key`. -/
-def bug18NextCkCallSpec (F : ShaCompress)
+@[expose] def bug18NextCkCallSpec (F : ShaCompress)
     (heap : Nat → Nat → SepProp)
     (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey)
     (pa sa stackNeed : Nat) : AbiSpec where
@@ -144,7 +154,7 @@ def bug18NextCkCallSpec (F : ShaCompress)
 
 /-! ## 2. Byte-Patch Helpers -/
 
-def patchBytesAt (bs : List (BitVec 8)) (off : Nat)
+@[expose] def patchBytesAt (bs : List (BitVec 8)) (off : Nat)
     (patch : List (BitVec 8)) : List (BitVec 8) :=
   bs.take off ++ patch ++ bs.drop (off + patch.length)
 
@@ -167,132 +177,152 @@ private theorem patchBytesAt_getElem?_outside (bs : List (BitVec 8)) (off : Nat)
       show off + patch.length + (i - (bs.take off ++ patch).length) = i by
         simp [List.length_append, h1]; omega]
 
-/-! ## 3. Canonical Mutant Atoms & One-Block VDec Certificates -/
+/-! ## 3. Canonical Mutant Atoms & One-Block V5 Certificates -/
 
-def bug18MsgKeysPatch : List (BitVec 8) :=
+@[expose] def bug18MsgKeysPatch : List (BitVec 8) :=
   [0xa1#8, 0x73#8, 0x00#8, 0x91#8, 0x22#8, 0x00#8, 0x80#8, 0x52#8,
    0xe3#8, 0x03#8, 0x14#8, 0xaa#8, 0x04#8, 0x04#8, 0x80#8, 0x52#8]
 
-def bug18MsgKeysCanonId : AtomId := ⟨"tier1a_canon", 180⟩
+@[expose] def bug18MsgKeysCanonId : AtomId := ⟨"tier1a_canon", 180⟩
 
-def bug18MsgKeysAtom : CodeAtom :=
+@[expose] def bug18MsgKeysAtom : CodeAtom :=
   { chainKeyMessageKeysAtom with
     id := bug18MsgKeysCanonId
     bytes := patchBytesAt chainKeyMessageKeysAtom.bytes 32 bug18MsgKeysPatch }
 
-def bug18MsgKeys_blk_0 : FnMachBlock :=
-  { protoChainKeyMsgKeys_blk_0 with
-    insts :=
-      protoChainKeyMsgKeys_blk_0.insts.take 8 ++
-      [ { inst := .addSubImm .W64 .ADD (.gpr 1#5) (.gpr 29#5) 28#12 false },
-        { inst := .moveWide .W32 .MOVZ (.gpr 2#5) 0x1#16 0 },
-        { inst := .logicalShift .W64 .ORR (.gpr 3#5) (.xzr) (.gpr 20#5) .LSL 0 },
-        { inst := .moveWide .W32 .MOVZ (.gpr 4#5) 0x20#16 0 } ] ++
-      protoChainKeyMsgKeys_blk_0.insts.drop 12 }
-
-def bug18MsgKeysMachCFG : FnMachCFG :=
-  { protoChainKeyMsgKeysMachCFG with
-    blocks := protoChainKeyMsgKeysMachCFG.blocks.set 0 bug18MsgKeys_blk_0 }
-
-def bug18MsgKeys_ir_0 : BasicBlock :=
-  { params := [.i64, .i64],
-    ops := [
-      .pure (.const64 0x0#64) [], .pure .or64 [0, 1],
-      .pure (.const32 0x1#32) [], .pure (.const32 0x1#32) [],
-      .pure (.const64 0x0#64) [], .pure .or64 [0, 3],
-      .pure (.const32 0x20#32) [], .pure (.const64 0x0#64) [],
-      .pure .or64 [0, 9], .pure (.allocaAddr 1 0) [], .store .B8 0 7,
-      .pure (.allocaAddr 0 0) [], .pure (.allocaAddr 1 0) [],
-      .pure .zext32to64 [8], .pure .zext32to64 [6],
-      .call 2 [3, 2, 1, 8, 0] 1,
-      .pure (.const64 0x20#64) [], .pure .add64 [14, 0],
-      .load .W32 false false 0, .call 1 [] 0,
-      .pure (.const32 0x20#32) [], .pure (.const32 0x1#32) [],
-      .pure .zext32to64 [1], .pure .zext32to64 [1],
-      .call 0 [1, 0] 1, .pure .zext32to64 [5], .pure .zext32to64 [21] ],
-    term := .condBr (.eqZero64 2) 2 [] 1 [16, 2, 1, 0] }
-
-def bug18MsgKeysIR : IRFn :=
-  { protoChainKeyMsgKeysIR with
-    blocks := protoChainKeyMsgKeysIR.blocks.set 0 bug18MsgKeys_ir_0 }
-
 private theorem chainKeyMsgKeys_len :
     chainKeyMessageKeysAtom.bytes.length = 144 := by decide +kernel
 
-theorem bug18MsgKeys_decompiled :
-    checkFnDecompiled bug18MsgKeysAtom bug18MsgKeysMachCFG
-      protoChainKeyMsgKeysHints bug18MsgKeysIR = true :=
-  checkFnDecompiled_patch_block 0 32 48 bug18MsgKeys_blk_0 bug18MsgKeys_ir_0
-    protoChainKeyMsgKeys_decompiled rfl
+private def bug18MsgKeys_l1_b0 : V4Block :=
+  let b0 := protoChainKeyMsgKeys_l1.blocks[0]!
+  { b0 with
+    ops :=
+      b0.ops.take 6 ++
+      [ .pure (.const .w64 28#64) [],
+        .pure (.bin .add .w64) [6, 0],
+        .pure (.const .w32 1#32) [],
+        .pure (.zext .w32 .w64) [0],
+        .pure (.const .w64 0#64) [],
+        .pure (.bin .or .w64) [0, 8],
+        .pure (.const .w32 32#32) [],
+        .pure (.zext .w32 .w64) [0] ] ++
+      (b0.ops.drop 14).take 6 ++
+      [ .call 0 1 [13, 11, 9, 7, 5] ] ++
+      b0.ops.drop 21 }
+
+private def bug18MsgKeys_l1 : V4Fn :=
+  { protoChainKeyMsgKeys_l1 with
+    blocks := protoChainKeyMsgKeys_l1.blocks.set 0 bug18MsgKeys_l1_b0 }
+
+private def bug18MsgKeys_l2 : V4Fn :=
+  raiseFn .erased bug18MsgKeys_l1 {}
+
+private theorem bug18MsgKeys_l2_allocas :
+    bug18MsgKeys_l2.allocas = [{ size := 32, align := 16 }, { size := 8 }] := rfl
+
+private theorem bug18MsgKeys_ab01 {ab : AllocaId → BitVec 64}
+    (h : FrameChunksAbLayout 80 protoChainKeyMsgKeys_hints.chunks ab) :
+    ab 0 + 60#64 = ab 1 + 4#64 := by
+  rcases h with ⟨sp0, _, rfl⟩
+  change sp0 + (-80#64) + 60#64 = sp0 + (-24#64) + 4#64
+  bv_omega
+
+private theorem bug18MsgKeys_atom_no_tpidr_ok :
+    checkArm64AtomNoTpidr bug18MsgKeysAtom protoChainKeyMsgKeys_ccTable
+      protoChainKeyMsgKeys_hints bug18MsgKeys_l1 = true :=
+  checkArm64AtomNoTpidr_patch_block 0 32 48 bug18MsgKeys_l1_b0
+    protoChainKeyMsgKeys_atom_no_tpidr_ok rfl
     (patchBytesAt_length _ 32 _ (by rw [chainKeyMsgKeys_len]; decide)) rfl
     (fun i ho => patchBytesAt_getElem?_outside _ 32 _
       (by rw [chainKeyMsgKeys_len]; decide) i ho)
-    (fun _ hb => by cases hb; rfl)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
-def bug18NextCkPatch : List (BitVec 8) :=
+@[expose] def bug18NextCkPatch : List (BitVec 8) :=
   [0xa1#8, 0x13#8, 0x00#8, 0xd1#8, 0x22#8, 0x00#8, 0x80#8, 0x52#8,
    0xe3#8, 0x03#8, 0x14#8, 0xaa#8, 0x04#8, 0x04#8, 0x80#8, 0x52#8]
 
-def bug18NextCkCanonId : AtomId := ⟨"tier1a_canon", 181⟩
+@[expose] def bug18NextCkCanonId : AtomId := ⟨"tier1a_canon", 181⟩
 
-def bug18NextCkAtom : CodeAtom :=
+@[expose] def bug18NextCkAtom : CodeAtom :=
   { chainKeyNextChainKeyAtom with
     id := bug18NextCkCanonId
     bytes := patchBytesAt chainKeyNextChainKeyAtom.bytes 32 bug18NextCkPatch }
 
-def bug18NextCk_blk_0 : FnMachBlock :=
-  { protoChainKeyNext_blk_0 with
-    insts :=
-      protoChainKeyNext_blk_0.insts.take 8 ++
-      [ { inst := .addSubImm .W64 .SUB (.gpr 1#5) (.gpr 29#5) 4#12 false },
-        { inst := .moveWide .W32 .MOVZ (.gpr 2#5) 0x1#16 0 },
-        { inst := .logicalShift .W64 .ORR (.gpr 3#5) (.xzr) (.gpr 20#5) .LSL 0 },
-        { inst := .moveWide .W32 .MOVZ (.gpr 4#5) 0x20#16 0 } ] ++
-      protoChainKeyNext_blk_0.insts.drop 12 }
-
-def bug18NextCkMachCFG : FnMachCFG :=
-  { protoChainKeyNextMachCFG with
-    blocks := protoChainKeyNextMachCFG.blocks.set 0 bug18NextCk_blk_0 }
-
-def bug18NextCk_ir_0 : BasicBlock :=
-  { params := [.i64, .i64],
-    ops := [
-      .pure (.const64 0x0#64) [], .pure .or64 [0, 1],
-      .pure (.const64 0x0#64) [], .pure .or64 [0, 4],
-      .pure (.const32 0x2#32) [], .pure (.const32 0x1#32) [],
-      .pure (.const64 0x0#64) [], .pure .or64 [0, 5],
-      .pure (.const32 0x20#32) [], .pure (.allocaAddr 0 36) [],
-      .pure (.const64 0xfffffffffffffffc#64) [], .pure .add64 [1, 0],
-      .store .B8 0 7, .pure (.allocaAddr 0 0) [], .pure (.allocaAddr 0 32) [],
-      .pure .zext32to64 [8], .pure .zext32to64 [6],
-      .call 0 [3, 2, 1, 8, 0] 1,
-      .pure (.const64 0x20#64) [], .pure .add64 [16, 0],
-      .load .W32 false false 0, .pure (.const32 0x1#32) [],
-      .pure .add32 [1, 0], .pure .addFlags32 [2, 1], .pure .zext32to64 [3] ],
-    term := .condBr (.flags .EQ 1) 2 [] 1 [0, 20] }
-
-def bug18NextCkIR : IRFn :=
-  { protoChainKeyNextIR with
-    blocks := protoChainKeyNextIR.blocks.set 0 bug18NextCk_ir_0 }
-
 private theorem chainKeyNextCk_len :
     chainKeyNextChainKeyAtom.bytes.length = 116 := by decide +kernel
 
-theorem bug18NextCk_decompiled :
-    checkFnDecompiled bug18NextCkAtom bug18NextCkMachCFG
-      protoChainKeyNextHints bug18NextCkIR = true :=
-  checkFnDecompiled_patch_block 0 32 48 bug18NextCk_blk_0 bug18NextCk_ir_0
-    protoChainKeyNext_decompiled rfl
+private def bug18NextCk_l1_b0 : V4Block :=
+  let b0 := protoChainKeyNext_l1.blocks[0]!
+  { b0 with
+    ops :=
+      b0.ops.take 8 ++
+      [ .pure (.const .w64 4#64) [],
+        .pure (.bin .sub .w64) [8, 0],
+        .pure (.const .w32 1#32) [],
+        .pure (.zext .w32 .w64) [0],
+        .pure (.const .w64 0#64) [],
+        .pure (.bin .or .w64) [0, 10],
+        .pure (.const .w32 32#32) [],
+        .pure (.zext .w32 .w64) [0] ] ++
+      (b0.ops.drop 16).take 4 ++
+      [ .call 0 1 [11, 9, 7, 5, 3] ] ++
+      b0.ops.drop 21 }
+
+private def bug18NextCk_l1 : V4Fn :=
+  { protoChainKeyNext_l1 with
+    blocks := protoChainKeyNext_l1.blocks.set 0 bug18NextCk_l1_b0 }
+
+private def bug18NextCk_l2 : V4Fn :=
+  raiseFn .erased bug18NextCk_l1 {}
+
+private theorem bug18NextCk_l2_allocas :
+    bug18NextCk_l2.allocas = [{ size := 48, align := 16 }] := rfl
+
+private theorem bug18NextCk_atom_no_tpidr_ok :
+    checkArm64AtomNoTpidr bug18NextCkAtom protoChainKeyNext_ccTable
+      protoChainKeyNext_hints bug18NextCk_l1 = true :=
+  checkArm64AtomNoTpidr_patch_block 0 32 48 bug18NextCk_l1_b0
+    protoChainKeyNext_atom_no_tpidr_ok rfl
     (patchBytesAt_length _ 32 _ (by rw [chainKeyNextCk_len]; decide)) rfl
     (fun i ho => patchBytesAt_getElem?_outside _ 32 _
       (by rw [chainKeyNextCk_len]; decide) i ho)
-    (fun _ hb => by cases hb; rfl)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
-/-! ## 4. VDec `AbiCallOk` Contracts (Zero `Protocol*Ctx` Dependencies) -/
+/-! ## 4. V5 `AbiCallOk` Contracts (Zero `Protocol*Ctx` Dependencies) -/
+
+private theorem abiCallOk_param {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {α : Type} (sn : Nat) (proj : MachineRegs → α) (specOf : α → AbiSpec)
+    (hsn : ∀ a, (specOf a).stackNeed ≤ sn)
+    (hok : ∀ a, AbiCallOk onExit entry ctx (specOf a) .sysv) :
+    AbiCallOk onExit entry ctx
+      { stackNeed := sn
+        pre := fun rb => (specOf (proj rb)).pre rb
+        post := fun rb rb' => (specOf (proj rb)).post rb rb' } .sysv :=
+  fun rb cap hsp hcap => hok (proj rb) rb cap hsp (Nat.le_trans (hsn (proj rb)) hcap)
+
+private theorem ptsTo_split32_2Q (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (h32 : bs.length = 32) :
+    ptsTo p dq bs =
+      (ptsToU128 p dq (word128OfBytesLE bs 0) ∗
+        ptsToU128 (p + 16#64) dq (word128OfBytesLE bs 16)) := by
+  conv_lhs => rw [← leBytes128_pair_of_len32 h32]
+  rw [ptsTo_append (by simp [Arm64.leBytes128])]; rfl
+
+private theorem pack_rustVecU8_tight32 (block : BitVec 64 → Nat → SepProp)
+    (hdrPtr bufPtr : BitVec 64) (bs : List (BitVec 8))
+    (hlen : bs.length = 32) (hhdr : hdrPtr.toNat + 24 ≤ 2 ^ 64)
+    (hne : bufPtr ≠ 0#64) (hbd : bufPtr.toNat + 32 ≤ 2 ^ 64) :
+    (ptsToU64 hdrPtr .full 32#64 ∗ ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
+      ptsToU64 (hdrPtr + 16#64) .full 32#64 ∗ ptsTo bufPtr .full bs ∗
+      block bufPtr 32) ⊢
+    RustVecU8Own block hdrPtr .full bs := by
+  unfold RustVecU8Own
+  refine Entails.trans ?_ (sepExists_intro _ 32)
+  refine Entails.trans ?_ (sepExists_intro _ bufPtr)
+  refine pure_sepConj_intro_left ⟨hhdr, by omega, by omega, hne, hbd⟩ ?_
+  rw [hlen, ite_eq_right (by omega : (32 : Nat) ≠ 0), ite_eq_left rfl,
+    Nat.sub_self, AtomSep.ptsToUninit_zero]
+  sep_perm
 
 theorem bug18_message_keys_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -318,110 +348,231 @@ theorem bug18_message_keys_atom_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.atomAddr bug18MsgKeysAtom.id) ctx
       (bug18MsgKeysCallSpec F m.Heap m.Block ckPtr sretPtr dqCk ck
         physAvail slotsAvail stackNeed) := by
-  let spec0 := bug18MsgKeysCallSpec F m.Heap m.Block ckPtr sretPtr dqCk ck
-    physAvail slotsAvail (80 + max 5120 m.mallocStackNeed)
-  refine AbiCallOk.conseq (spec := spec0) hstack
-    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
   have hkey32 : (keyToBytes32 ck.key).length = 32 := by simp [keyToBytes32]
   have hseed32 : (hmacWith F [0x01#8] (keyToBytes32 ck.key)).length = 32 :=
     hmacWith_length F [0x01#8] (keyToBytes32 ck.key)
-  let callees := calleeEnvOfList pl bug18MsgKeysMachCFG.symSigs
-    [ fun spec => spec = abiCallSpec 2 1
-        (rdlAllocSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed),
-      fun spec => spec = abiCallSpec 0 0 rustNoAllocShimSpec,
-      fun spec => ∃ dst kptr, spec = abiCallSpec 5 1
-        (hmacSha256Spec F (m.Heap physAvail slotsAvail) dst kptr ckPtr
-          .full dqCk [0x01#8] (keyToBytes32 ck.key)) ]
-  refine liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds
-    bug18MsgKeysAtom bug18MsgKeysMachCFG protoChainKeyMsgKeysHints
-    bug18MsgKeysIR callees spec0 1 0 (max 5120 m.mallocStackNeed) hcode
-    bug18MsgKeys_decompiled protoChainKeyMsgKeys_all64 rfl rfl rfl
-    (hstack := rfl) ⟨fun _ => rfl, fun _ _ => rfl⟩
-    (calleeAbiEnv_ofList fun i _ h => match i with
-      | 0 => by
-        cases h
-        exact calleeEntryOk_abi rfl (fun r _ _ _ => hnoVen r.offset)
-          fun _ hs => ⟨_, hs, {}, by dsimp [rdlAllocSpec]; omega, halloc⟩
-      | 1 => by
-        cases h
-        exact calleeEntryOk_abi rfl (fun r _ _ _ => hnoVen r.offset)
-          fun _ hs => ⟨_, hs, {}, by dsimp [rustNoAllocShimSpec]; omega, hshim⟩
-      | 2 => by
-        cases h
-        exact calleeEntryOk_abi_atom rfl (fun r _ _ _ => hnoVen r.offset)
-          fun _ ⟨dst, kptr, hs⟩ =>
-            ⟨_, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-              by dsimp [hmacSha256Spec]; omega, hhmac dst kptr⟩
-      | _ + 3 => by cases h)
-    ?_ (hnonnull :=
-      VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega))
-  refine irFnOkWith_abiSret1 fun ab sret a0 hab => ?_
-  rw [show bug18MsgKeysIR.allocas = [32, 4] from rfl]
-  dsimp only [spec0, bug18MsgKeysCallSpec, ChainKeyAt, VDec.IR.allocasUninit]
-  ir_pure_left ⟨hx0, hx8, hsretAl, hsretBnd, hpa, hsa⟩; subst hx0 hx8
-  ir_pure_left hckBnd
-  have hab0 := (hab 0 32 rfl).2; have hab1 := (hab 1 4 rfl).2
-  dsimp only [Arm64.USER_VA_LIMIT] at hab0 hab1
-  ir_alloca_split (ab 1), [1, 3]
-  ir_enter; ir_steps
-  ir_call (abiCallSpec 5 1 (hmacSha256Spec F (m.Heap physAvail slotsAvail)
-      (ab 0) (ab 1) a0 .full dqCk [0x01#8] (keyToBytes32 ck.key))) with _hret
-  · ir_steps
-    ir_call (abiCallSpec 0 0 rustNoAllocShimSpec)
-    rotate_left 1; · rfl
-    ir_steps
-    ir_call (abiCallSpec 2 1
-      (rdlAllocSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed)) with newBuf
-    · ir_steps; ir_branch hoom
-      · ir_pure_left ⟨hne, _, _⟩
-        exfalso; exact hne (by simpa [beq_iff_eq] using hoom)
-      · ir_pure_left ⟨hnewNe, _, hnewBnd⟩
-        rw [show (BitVec.zeroExtend 64 32#32).toNat = 32 from rfl] at hnewBnd ⊢
-        ir_alloca_split sret, [4, 4, 28, 52]
-        refine IRReaches.bupd_post ?_
-        ir_enter
-        ir_materialize_uninit (sret + 4#64) pad4 hp4
-        ir_materialize_uninit (sret + 36#64) tail52 ht52
-        ir_steps
-        simp only [VDec.Lift.abiCallPostSret]
-        dsimp only [MessageKeyGeneratorOwn, bug18MessageKeys, messageKeySeed, ChainKeyAt]
-        sep_rw [AtomSep.ptsTo_uninit_of_full (ab 0)
-            (hmacWith F [0x01#8] (keyToBytes32 ck.key)),
-          AtomSep.ptsTo_uninit_of_full (ab 1) [0x01#8]]
-        refine Entails.trans ?_ (AtomSep.bupd_intro _)
-        rw [hseed32, show ([0x01#8] : List (BitVec 8)).length = 1 from rfl,
-          show BitVec.zeroExtend 64 32#32 = 32#64 from rfl,
-          show BitVec.truncate 32 (BitVec.zeroExtend 64 1#32) = 1#32 from rfl,
-          show BitVec.truncate 32 (BitVec.zeroExtend 64 ck.index) = ck.index by bv_omega]
-        rw [show ptsToUninit (ab 1) 4 = (ptsToUninit (ab 1) 1 ∗ ptsToUninit (ab 1 + 1#64) 3) from
-          AtomSep.ptsToUninit_add (addr := ab 1) (m := 1) (n := 3) (by omega)]
-        refine Entails.trans ?_ (sepConj_mono_left _
-          (sepExists_intro _ (physAvail - mallocPhysCost 32)))
-        refine Entails.trans ?_ (sepConj_mono_left _
-          (sepExists_intro _ (slotsAvail - mallocSlotsCost 32)))
-        refine Entails.trans ?_ (sepConj_mono_left _
-          (pure_sepConj_intro_left ⟨Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl))
-        refine Entails.trans ?_ (sepConj_mono_left _ (sepConj_mono_left _
-          (sepExists_intro _ pad4)))
-        refine Entails.trans ?_ (sepConj_mono_left _ (sepConj_mono_left _
-          (sepExists_intro _ tail52)))
-        refine Entails.trans ?_ (sepConj_mono_left _ (sepConj_mono_left _
-          (pure_sepConj_intro_left ⟨hsretAl, hsretBnd, hp4, ht52⟩ Entails.rfl)))
-        have hvec := pack_rustVecU8_tight32 m.Block (sret + 8#64) newBuf
-          (hmacWith F [0x01#8] (keyToBytes32 ck.key)) hseed32
-          (by bv_omega) hnewNe hnewBnd.2
-        simp only [BitVec.add_assoc, BitVec.reduceAdd] at hvec
-        have hck : (ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
-            ptsToU32 (a0 + 32#64) dqCk ck.index) ⊢
-            (⌜a0.toNat + 36 ≤ 2 ^ 64⌝ ∗ ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
-              ptsToU32 (a0 + 32#64) dqCk ck.index) :=
-          pure_sepConj_intro_left hckBnd Entails.rfl
-        sep_rw [hck, hvec]; sep_perm
-    · rfl
-    · exact ⟨by decide, by decide, by decide, by decide, hpa, hsa⟩
-  · exact ⟨ab 0, ab 1, rfl⟩
-  · exact ⟨rfl, rfl, by decide, rfl, by simp [hkey32], by omega,
-      by simp; omega, by decide, by simp [hkey32]; omega, by simp [hkey32]⟩
+  let symAddr : SymId → BitVec 64 := fun s =>
+    match s with
+    | 0 => pl.atomAddr
+        LibsignalBinary.Generated.Protocol.rNvNtCsaH01afIOROt_18libsignal_protocol6crypto11hmac_sha256AtomId
+    | 1 => pl.symAddr VerifiedLibraries.RustStd.rustNoAllocShimSym
+    | 2 => pl.symAddr VerifiedLibraries.RustStd.rustAllocSym
+    | 3 => pl.symAddr "_RNvNtCshlmZ2E5RoO1_5alloc7raw_vec12handle_error"
+    | 4 => pl.atomAddr bug18MsgKeysAtom.id
+    | _ => 0#64
+  let stackOf : SymId → Nat := fun s =>
+    match s with
+    | 0 => 5120
+    | 1 => 0
+    | 2 => m.mallocStackNeed
+    | 3 => 0
+    | 4 => 80 + max 5120 m.mallocStackNeed
+    | _ => 0
+  let ext0 : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty symAddr protoChainKeyMsgKeys_ccTable).withCall 0 1
+      (mkV4GprSpec 1 5 1
+        (fun xs => match xs with
+          | [dst, kptr, klen, dptr, dlen] =>
+            ⌜klen = 1#64 ∧ dptr = ckPtr ∧ dlen = 32#64 ∧
+              dst.toNat + 32 ≤ 2 ^ 64 ∧ kptr.toNat + 1 ≤ 2 ^ 64 ∧ ckPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
+            ptsToUninit dst 32 ∗ ptsTo kptr .full [0x01#8] ∗
+            ptsTo ckPtr dqCk (keyToBytes32 ck.key) ∗ m.Heap physAvail slotsAvail
+          | _ => ⌜False⌝)
+        (fun xs _ => match xs with
+          | [dst, kptr, _, _, _] =>
+            ptsTo dst .full (hmacWith F [0x01#8] (keyToBytes32 ck.key)) ∗
+            ptsTo kptr .full [0x01#8] ∗
+            ptsTo ckPtr dqCk (keyToBytes32 ck.key) ∗ m.Heap physAvail slotsAvail
+          | _ => ⌜False⌝))
+  let ext1 : Arm64EnvCtx :=
+    ext0.withCall 1 2 (mkV4GprSpec 2 0 0 (fun _ => emp) (fun _ _ => emp))
+  let ext : Arm64EnvCtx :=
+    ext1.withCall 2 3
+      (mkV4GprSpec 3 2 1
+        (fun xs => match xs with
+          | [reqBv, alignBv] =>
+            let req := reqBv.toNat
+            let align := alignBv.toNat
+            ⌜1 ≤ req ∧ req ≤ VerifiedLibraries.Mallocng.Pure.MAX_MALLOC_REQ ∧
+              align ≤ 16 ∧ align ≤ req ∧
+              mallocPhysCost req ≤ physAvail ∧ mallocSlotsCost req ≤ slotsAvail⌝ ∗
+            m.Heap physAvail slotsAvail
+          | _ => ⌜False⌝)
+        (fun xs rs => match xs, rs with
+          | [reqBv, _], [ptr] =>
+            let req := reqBv.toNat
+            ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧
+              ptr.toNat + req ≤ Arm64.USER_VA_LIMIT ∧ ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+            ptsToUninit ptr req ∗ m.Block ptr req ∗
+            m.Heap (physAvail - mallocPhysCost req) (slotsAvail - mallocSlotsCost req)
+          | _, _ => ⌜False⌝))
+  have hHmacOk := abiCallOk_param (α := BitVec 64 × BitVec 64) 5120
+    (fun rb => (rb.x0, rb.x1))
+    (fun p => hmacSha256Spec F (m.Heap physAvail slotsAvail) p.1 p.2 ckPtr .full dqCk
+      [0x01#8] (keyToBytes32 ck.key))
+    (fun _ => Nat.le_refl _) (fun p => hhmac p.1 p.2)
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr protoChainKeyMsgKeys_ccTable stackOf)
+      rfl (Nat.le_refl _)
+      (fun rb => by
+        dsimp only [hmacSha256Spec, aapcs64GprVals]
+        refine AtomSep.pure_sepConj_elim_left fun ⟨h2, h3, h4, hdst, hkptr, hck⟩ => ?_
+        refine pure_sepConj_intro_left
+          ⟨rfl, rfl, by simpa using h2, h3, by simpa [hkey32] using h4,
+            hdst, by simpa using hkptr, by decide, by simpa [hkey32] using hck,
+            by simp [hkey32]⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) hHmacOk
+  have hExt1 : Arm64ExtSound onExit ctx ext1 stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr hExt0
+      (sym := 1) (ccId := 2) (nArgs := 0) (nRets := 0)
+      (abiSpec := rustNoAllocShimSpec)
+      (preFn := fun _ => emp) (postFn := fun _ _ => emp)
+      rfl (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hshim
+  have hExtSound : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr hExt1
+      (sym := 2) (ccId := 3) (nArgs := 2) (nRets := 1)
+      rfl (Nat.le_refl _)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) halloc
+  let P : MidProg := MidProg.add MidProg.empty 4
+    { fn := bug18MsgKeys_l2, cc := 0,
+      abPred := FrameChunksAbLayout 80 protoChainKeyMsgKeys_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
+    (arm64ProgLinked_empty hExtSound).add rfl fun envCtx _ _ _ hEnvCalls => by
+      have hBoth := Bool.and_eq_true_iff.mp bug18MsgKeys_atom_no_tpidr_ok
+      refine abiLowerSoundTermNoTpidrWith_raiseFn
+        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit bug18MsgKeysAtom pl ctx
+          protoChainKeyMsgKeys_ccTable protoChainKeyMsgKeys_cc protoChainKeyMsgKeys_hints
+          bug18MsgKeys_l1 envCtx (max 5120 m.mallocStackNeed) (fun d => stackOf d.sym) rfl
+          (fun _ h => h) hcode
+          (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers hnoVen))
+          hBoth.1 hBoth.2
+          (by
+            intro d hd; simp [protoChainKeyMsgKeys_hints] at hd
+            rcases hd with rfl | rfl | rfl | rfl <;> simp [stackOf])
+          (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+            intro d hd; simp [protoChainKeyMsgKeys_hints] at hd
+            rcases hd with rfl | rfl | rfl | rfl <;>
+              simp [symAddr, ext, ext1, ext0, Arm64EnvCtx.empty,
+                LinkPlacement.isUndefWeakTarget,
+                VerifiedLibraries.RustStd.rustAllocSym,
+                VerifiedLibraries.RustStd.rustNoAllocShimSym])))
+  let preFn : BitVec 64 → List (BitVec 64) → SepProp := fun sret xs =>
+    match xs with
+    | [a0] =>
+      ⌜a0 = ckPtr ∧ sret = sretPtr ∧
+        sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 88 ≤ 2 ^ 64 ∧
+        mallocPhysCost 32 ≤ physAvail ∧ mallocSlotsCost 32 ≤ slotsAvail⌝ ∗
+      ChainKeyAt ckPtr dqCk ck ∗ ptsToUninit sretPtr 88 ∗ m.Heap physAvail slotsAvail
+    | _ => ⌜False⌝
+  let postFn : BitVec 64 → List (BitVec 64) → SepProp := fun _ _ =>
+    ∃ₛ pa', ∃ₛ sa',
+      ⌜physAvail - mallocPhysCost 32 ≤ pa' ∧
+        slotsAvail - mallocSlotsCost 32 ≤ sa'⌝ ∗
+      MessageKeyGeneratorOwn m.Block sretPtr .full (bug18MessageKeys F ck) ∗
+      ChainKeyAt ckPtr dqCk ck ∗
+      m.Heap pa' sa'
+  refine abiCallOk_of_wpProgCall_sret_first (P := P) (ext := ext) (tp := 0#64)
+    (sym := 4) (ccId := 0) (nArgs := 1) hLinked rfl hstack
+    preFn postFn (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro sret xs hlen
+  match xs with
+  | [a0] =>
+    dsimp only [preFn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ ⌜a0 = ckPtr ∧ sret = sretPtr ∧
+            sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 88 ≤ 2 ^ 64 ∧
+            mallocPhysCost 32 ≤ physAvail ∧ mallocSlotsCost 32 ≤ slotsAvail⌝ ∗
+          ctx ∗ ChainKeyAt ckPtr dqCk ck ∗ ptsToUninit sretPtr 88 ∗ m.Heap physAvail slotsAvail) ?_
+    refine AtomSep.pure_sepConj_elim_left fun ⟨ha0, hsret, hsretAl, hsretBnd, hpa, hsa⟩ => ?_
+    subst ha0 hsret
+    prog_alloca_split sret into [4, 4, 28, 52]
+    prog_materialize (sret + 4#64); intro pad4 hp4
+    prog_materialize (sret + 36#64); intro tail52 ht52
+    prog_inline
+    intro ab hAb
+    have hab01 : ab 0 + 60#64 = ab 1 + 4#64 := bug18MsgKeys_ab01 hAb
+    rw [bug18MsgKeys_l2_allocas]
+    dsimp only [postFn, ChainKeyAt, midAllocaRes,
+      ProofLib.Core.V5.midAllocaResAux, ProofLib.V4.AllocaSlot.size,
+      AtomSep.IPM.instIpmLogicAtomSep]
+    refine Entails.trans (by sep_cancel :
+      _ ⊢ ⌜a0.toNat + 36 ≤ 2 ^ 64⌝ ∗
+          ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗
+          ⌜(ab 1).toNat + 8 ≤ 2 ^ 64⌝ ∗
+          ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
+          ptsToU32 (a0 + 32#64) dqCk ck.index ∗
+          ptsToUninit sret 4 ∗ ptsTo (sret + 4#64) .full pad4 ∗
+          ptsToUninit (sret + 8#64) 28 ∗ ptsTo (sret + 36#64) .full tail52 ∗
+          m.Heap physAvail slotsAvail ∗
+          ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 1) 8) ?_
+    refine AtomSep.pure_sepConj_elim_left fun hCkPure =>
+      AtomSep.pure_sepConj_elim_left fun hAb0Pure =>
+      AtomSep.pure_sepConj_elim_left fun hAb1Pure => ?_
+    have hAb01Bnd : (ab 0 + 60#64).toNat + 1 ≤ 2 ^ 64 := by rw [hab01]; bv_omega
+    prog_alloca_split (ab 1) into [4, 1, 3]
+    rw [← hab01]
+    prog_steps_block
+    rw [show Val.encodeLE ProofLib.V4.MemW.w8 (Val.int ProofLib.V4.W.w8 1#8) =
+      [0x01#8] from rfl]
+    prog_ext_call! => _hret
+    · exact ⟨rfl, rfl, rfl, hAb0Pure, hAb01Bnd, by omega⟩
+    prog_steps_block
+    prog_ext_call! => _
+    prog_steps_block
+    prog_ext_call! => newBuf
+    rw [sepConj_assoc]
+    refine AtomSep.pure_sepConj_elim_left fun ⟨hnewNe, _, _, hnewBnd⟩ => ?_
+    rw [show (32#64 : BitVec 64).toNat = 32 from rfl] at hnewBnd ⊢
+    prog_steps_block
+    prog_branch_false
+    rw [ptsTo_split32_2Q (ab 0) .full _ hseed32]
+    prog_alloca_split newBuf into [16, 16]
+    prog_alloca_split (sret + 8#64) into [8, 8, 8, 4]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    prog_steps_block
+    rw [← ptsTo_split32_2Q (ab 0) .full _ hseed32]
+    dsimp only [Val.encodeLE, matchGprList, MessageKeyGeneratorOwn, bug18MessageKeys,
+      messageKeySeed, ChainKeyAt]
+    have hmerge :
+        (ptsTo newBuf .full (leBytes128 (word128OfBytesLE (hmacWith F [0x01#8] (keyToBytes32 ck.key)) 0)) ∗
+         ptsTo (newBuf + 16#64) .full (leBytes128 (word128OfBytesLE (hmacWith F [0x01#8] (keyToBytes32 ck.key)) 16))) =
+        ptsTo newBuf .full (hmacWith F [0x01#8] (keyToBytes32 ck.key)) :=
+      (ptsTo_split32_2Q newBuf .full _ hseed32).symm
+    have htag : ptsTo sret .full (leBytes32 1#32) = ptsToU32 sret .full 1#32 := rfl
+    have hcap : ptsTo (sret + 8#64) .full (leBytes64 32#64) = ptsToU64 (sret + 8#64) .full 32#64 := rfl
+    have hptr : ptsTo (sret + 16#64) .full (leBytes64 newBuf) = ptsToU64 (sret + 16#64) .full newBuf := rfl
+    have hlen64 : ptsTo (sret + 24#64) .full (leBytes64 32#64) = ptsToU64 (sret + 24#64) .full 32#64 := rfl
+    have hctr : ptsTo (sret + 32#64) .full (leBytes32 ck.index) = ptsToU32 (sret + 32#64) .full ck.index := rfl
+    sep_rw [hmerge, htag, hcap, hptr, hlen64, hctr,
+      AtomSep.ptsTo_uninit_of_full (ab 0) (hmacWith F [0x01#8] (keyToBytes32 ck.key)),
+      AtomSep.ptsTo_uninit_of_full (ab 0 + 60#64) [0x01#8]]
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
+    rw [hseed32, show ([0x01#8] : List (BitVec 8)).length = 1 from rfl]
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left hAb0Pure
+      (sepConj_mono_right _ (pure_sepConj_intro_left hAb1Pure Entails.rfl))))
+    refine Entails.trans ?_ (sepConj_mono_right _
+      (sepExists_intro _ (physAvail - mallocPhysCost 32)))
+    refine Entails.trans ?_ (sepConj_mono_right _
+      (sepExists_intro _ (slotsAvail - mallocSlotsCost 32)))
+    refine Entails.trans ?_ (sepConj_mono_right _
+      (pure_sepConj_intro_left ⟨Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
+      (sepExists_intro _ pad4)))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
+      (sepExists_intro _ tail52)))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
+      (pure_sepConj_intro_left ⟨hsretAl, hsretBnd, hp4, ht52⟩ Entails.rfl)))
+    have hvec := pack_rustVecU8_tight32 m.Block (sret + 8#64) newBuf
+      (hmacWith F [0x01#8] (keyToBytes32 ck.key)) hseed32
+      (by bv_omega) hnewNe hnewBnd
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hvec
+    have hck : (ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
+        ptsToU32 (a0 + 32#64) dqCk ck.index) ⊢
+        (⌜a0.toNat + 36 ≤ 2 ^ 64⌝ ∗ ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
+          ptsToU32 (a0 + 32#64) dqCk ck.index) :=
+      pure_sepConj_intro_left hCkPure Entails.rfl
+    sep_rw [hck, hvec]; sep_perm
 
 theorem bug18_next_chain_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -439,77 +590,146 @@ theorem bug18_next_chain_key_atom_ok {onExit : ProcessOutcome → Prop}
           .full dqCk [chainKeySeed] (keyToBytes32 ck.key))) :
     AbiCallOk onExit (pl.atomAddr bug18NextCkAtom.id) ctx
       (bug18NextCkCallSpec F heap ckPtr sretPtr dqCk ck pa sa stackNeed) := by
-  let spec0 := bug18NextCkCallSpec F heap ckPtr sretPtr dqCk ck pa sa 5200
-  refine AbiCallOk.conseq (spec := spec0) hstack
-    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
   have hkey32 : (keyToBytes32 ck.key).length = 32 := by simp [keyToBytes32]
   have hnext32 : (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)).length = 32 :=
     hmacWith_length F [chainKeySeed] (keyToBytes32 ck.key)
-  let callees := calleeEnvOfList pl bug18NextCkMachCFG.symSigs
-    [ fun spec => ∃ dst kptr, spec = abiCallSpec 5 1
-        (hmacSha256Spec F (heap pa sa) dst kptr ckPtr
-          .full dqCk [chainKeySeed] (keyToBytes32 ck.key)) ]
-  refine liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds
-    bug18NextCkAtom bug18NextCkMachCFG protoChainKeyNextHints bug18NextCkIR
-    callees spec0 1 0 5120 hcode
-    bug18NextCk_decompiled protoChainKeyNext_all64 rfl rfl rfl (hstack := rfl)
-    ⟨fun _ => rfl, fun _ _ => rfl⟩
-    (calleeAbiEnv_ofList fun i _ h => match i with
-      | 0 => by
-        cases h
-        exact calleeEntryOk_abi_atom rfl (fun r _ _ _ => hnoVen r.offset)
-          fun _ ⟨dst, kptr, hs⟩ =>
-            ⟨_, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-              by dsimp [hmacSha256Spec]; omega, hhmac dst kptr⟩
-      | _ + 1 => by cases h)
-    ?_ (hnonnull :=
-      VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega))
-  refine irFnOkWith_abiSret1 fun ab sret a0 hab => ?_
-  rw [show bug18NextCkIR.allocas = [36] from rfl]
-  dsimp only [spec0, bug18NextCkCallSpec, ChainKeyAt, VDec.IR.allocasUninit]
-  ir_pure_left ⟨hx0, hx8, hidxNe, hsret36⟩; subst hx0 hx8
-  ir_pure_left hckBnd
-  have hab0 := (hab 0 36 rfl).2; dsimp only [Arm64.USER_VA_LIMIT] at hab0
-  ir_alloca_split (ab 0), [32, 1, 3]
-  ir_enter; ir_steps
-  ir_call (abiCallSpec 5 1 (hmacSha256Spec F (heap pa sa) (ab 0)
-      (ab 0 + 32#64) a0 .full dqCk [chainKeySeed] (keyToBytes32 ck.key)))
-    with _hret
-  · ir_steps; ir_branch hovf
-    · exfalso; apply hidxNe
-      have h0 : ck.index + 1#32 = 0#32 := by
-        simpa [VDec.High.fuse_add_EQ, beq_iff_eq] using hovf
-      change ck.index = 0xffffffff#32; bv_omega
-    · refine IRReaches.bupd_post ?_
-      ir_enter; ir_steps
-      simp only [VDec.Lift.abiCallPostSret]
-      dsimp only [ChainKeyAt, bug18NextChainKey]
-      sep_rw [AtomSep.ptsTo_uninit_of_full (ab 0)
-          (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)),
-        AtomSep.ptsTo_uninit_of_full (ab 0 + 32#64) [chainKeySeed]]
-      refine Entails.trans ?_ (AtomSep.bupd_intro _)
-      rw [hnext32, show ([chainKeySeed] : List (BitVec 8)).length = 1 from rfl,
-        keyToBytes32_bytesToKey32 hnext32,
-        show BitVec.truncate 32 (BitVec.zeroExtend 64 ck.index) + 1#32 =
-          ck.index + 1 by bv_omega]
-      rw [AtomSep.ptsToUninit_add (addr := ab 0) (m := 32) (n := 4) (by omega),
-        AtomSep.ptsToUninit_add (addr := ab 0 + 32#64) (m := 1) (n := 3) (by bv_omega)]
-      have hsr :
-          (ptsTo sret .full (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) ∗
-            ptsToU32 (sret + 32#64) .full (ck.index + 1)) ⊢
-          (⌜sret.toNat + 36 ≤ 2 ^ 64⌝ ∗
-            ptsTo sret .full (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) ∗
-            ptsToU32 (sret + 32#64) .full (ck.index + 1)) :=
-        pure_sepConj_intro_left hsret36 Entails.rfl
-      have hck : (ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
-          ptsToU32 (a0 + 32#64) dqCk ck.index) ⊢
-          (⌜a0.toNat + 36 ≤ 2 ^ 64⌝ ∗ ptsTo a0 dqCk (keyToBytes32 ck.key) ∗
-            ptsToU32 (a0 + 32#64) dqCk ck.index) :=
-        pure_sepConj_intro_left hckBnd Entails.rfl
-      sep_rw [hsr, hck]; sep_perm
-  · exact ⟨ab 0, ab 0 + 32#64, rfl⟩
-  · exact ⟨rfl, rfl, by decide, rfl, by simp [hkey32], by omega,
-      by simp; bv_omega, by decide, by simp [hkey32]; omega, by simp [hkey32]⟩
+  let symAddr : SymId → BitVec 64 := fun s =>
+    match s with
+    | 0 => pl.atomAddr
+        LibsignalBinary.Generated.Protocol.rNvNtCsaH01afIOROt_18libsignal_protocol6crypto11hmac_sha256AtomId
+    | 1 => pl.atomAddr
+        LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_321AtomId
+    | 2 => pl.symAddr "_RNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflow"
+    | 3 => pl.atomAddr bug18NextCkAtom.id
+    | _ => 0#64
+  let stackOf : SymId → Nat := fun s =>
+    match s with
+    | 0 => 5120
+    | 2 => 0
+    | 3 => 5200
+    | _ => 0
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty symAddr protoChainKeyNext_ccTable).withCall 0 1
+      (mkV4GprSpec 1 5 1
+        (fun xs => match xs with
+          | [dst, kptr, klen, dptr, dlen] =>
+            ⌜klen = 1#64 ∧ dptr = ckPtr ∧ dlen = 32#64 ∧
+              dst.toNat + 32 ≤ 2 ^ 64 ∧ kptr.toNat + 1 ≤ 2 ^ 64 ∧ ckPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
+            ptsToUninit dst 32 ∗ ptsTo kptr .full [chainKeySeed] ∗
+            ptsTo ckPtr dqCk (keyToBytes32 ck.key) ∗ heap pa sa
+          | _ => ⌜False⌝)
+        (fun xs _ => match xs with
+          | [dst, kptr, _, _, _] =>
+            ptsTo dst .full (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) ∗
+            ptsTo kptr .full [chainKeySeed] ∗
+            ptsTo ckPtr dqCk (keyToBytes32 ck.key) ∗ heap pa sa
+          | _ => ⌜False⌝))
+  have hHmacOk := abiCallOk_param (α := BitVec 64 × BitVec 64) 5120
+    (fun rb => (rb.x0, rb.x1))
+    (fun p => hmacSha256Spec F (heap pa sa) p.1 p.2 ckPtr .full dqCk
+      [chainKeySeed] (keyToBytes32 ck.key))
+    (fun _ => Nat.le_refl _) (fun p => hhmac p.1 p.2)
+  have hExtSound : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr protoChainKeyNext_ccTable stackOf)
+      rfl (Nat.le_refl _)
+      (fun rb => by
+        dsimp only [hmacSha256Spec, aapcs64GprVals]
+        refine AtomSep.pure_sepConj_elim_left fun ⟨h2, h3, h4, hdst, hkptr, hck⟩ => ?_
+        refine pure_sepConj_intro_left
+          ⟨rfl, rfl, by simpa using h2, h3, by simpa [hkey32] using h4,
+            hdst, by simpa using hkptr, by decide, by simpa [hkey32] using hck,
+            by simp [hkey32]⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) hHmacOk
+  let P : MidProg := MidProg.add MidProg.empty 3
+    { fn := bug18NextCk_l2, cc := 0,
+      abPred := FrameChunksAbLayout 80 protoChainKeyNext_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
+    (arm64ProgLinked_empty hExtSound).add rfl fun envCtx hSym _ _ hEnvCalls => by
+      have hBoth := Bool.and_eq_true_iff.mp bug18NextCk_atom_no_tpidr_ok
+      refine abiLowerSoundTermNoTpidrWith_raiseFn
+        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit bug18NextCkAtom pl ctx
+          protoChainKeyNext_ccTable protoChainKeyNext_cc protoChainKeyNext_hints
+          bug18NextCk_l1 envCtx 5120 (fun d => stackOf d.sym) rfl
+          (fun _ h => h) hcode
+          (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers hnoVen))
+          hBoth.1 hBoth.2
+          (by intro d hd; simp [protoChainKeyNext_hints] at hd; rcases hd with rfl | rfl <;> simp [stackOf])
+          (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+            intro d hd; simp [protoChainKeyNext_hints] at hd
+            rcases hd with rfl | rfl <;>
+              simp [symAddr, ext, Arm64EnvCtx.empty, LinkPlacement.isUndefWeakTarget]))
+          (hSyms := by
+            intro d hd; simp [protoChainKeyNext_hints] at hd; subst hd
+            simp [hSym, symAddr, ext, Arm64EnvCtx.empty]))
+  let preFn : BitVec 64 → List (BitVec 64) → SepProp := fun sret xs =>
+    match xs with
+    | [a0] =>
+      ⌜a0 = ckPtr ∧ sret = sretPtr ∧
+        ck.index ≠ BitVec.allOnes 32 ∧ sretPtr.toNat + 36 ≤ 2 ^ 64⌝ ∗
+      ChainKeyAt ckPtr dqCk ck ∗ ptsToUninit sretPtr 36 ∗ heap pa sa
+    | _ => ⌜False⌝
+  let postFn : BitVec 64 → List (BitVec 64) → SepProp := fun _ _ =>
+    ChainKeyAt ckPtr dqCk ck ∗
+    ChainKeyAt sretPtr .full (bug18NextChainKey F ck) ∗
+    heap pa sa
+  refine abiCallOk_of_wpProgCall_sret_first (P := P) (ext := ext) (tp := 0#64)
+    (sym := 3) (ccId := 0) (nArgs := 1) hLinked rfl hstack
+    preFn postFn (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro sret xs hlen
+  match xs with
+  | [a0] =>
+    prog_inline
+    intro ab _hAb
+    rw [bug18NextCk_l2_allocas]
+    dsimp only [preFn, postFn, ChainKeyAt, midAllocaRes,
+      ProofLib.Core.V5.midAllocaResAux, ProofLib.V4.AllocaSlot.size,
+      AtomSep.IPM.instIpmLogicAtomSep]
+    refine Entails.trans (by sep_cancel :
+      _ ⊢ ⌜a0 = ckPtr ∧ sret = sretPtr ∧
+            ck.index ≠ BitVec.allOnes 32 ∧ sretPtr.toNat + 36 ≤ 2 ^ 64⌝ ∗
+          ⌜ckPtr.toNat + 36 ≤ 2 ^ 64⌝ ∗
+          ⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗
+          ptsTo ckPtr dqCk (keyToBytes32 ck.key) ∗
+          ptsToU32 (ckPtr + 32#64) dqCk ck.index ∗
+          ptsToUninit sretPtr 36 ∗ heap pa sa ∗ ptsToUninit (ab 0) 48) ?_
+    refine AtomSep.pure_sepConj_elim_left fun ⟨ha0, hsret, hidxNe, hsret36⟩ =>
+      AtomSep.pure_sepConj_elim_left fun hCkPure =>
+      AtomSep.pure_sepConj_elim_left fun hAbPure => ?_
+    subst ha0 hsret
+    prog_alloca_split (ab 0) into [12, 32, 1, 3]
+    prog_steps_block
+    rw [show Val.encodeLE ProofLib.V4.MemW.w8 (Val.int ProofLib.V4.W.w8 2#8) =
+      [chainKeySeed] from rfl]
+    prog_ext_call! => _hret
+    · exact ⟨rfl, rfl, rfl, by bv_omega, by bv_omega, by omega⟩
+    prog_steps_block
+    prog_branch_false
+    rw [ptsTo_split32_2Q (ab 0 + 12#64) .full _ hnext32]
+    prog_alloca_split sret into [16, 16, 4]
+    prog_steps_block
+    rw [← ptsTo_split32_2Q (ab 0 + 12#64) .full _ hnext32]
+    dsimp only [Val.encodeLE, matchGprList, bug18NextChainKey]
+    rw [keyToBytes32_bytesToKey32 hnext32]
+    have hmerge :
+        (ptsTo sret .full (leBytes128 (word128OfBytesLE (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) 0)) ∗
+         ptsTo (sret + 16#64) .full (leBytes128 (word128OfBytesLE (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) 16))) =
+        ptsTo sret .full (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)) :=
+      (ptsTo_split32_2Q sret .full _ hnext32).symm
+    have hsret32 :
+        ptsTo (sret + 32#64) .full (leBytes32 (ck.index + 1#32)) =
+        ptsToU32 (sret + 32#64) .full (ck.index + 1) := rfl
+    sep_rw [hmerge, hsret32,
+      AtomSep.ptsTo_uninit_of_full (ab 0 + 12#64) (hmacWith F [chainKeySeed] (keyToBytes32 ck.key)),
+      AtomSep.ptsTo_uninit_of_full (ab 0 + 44#64) [chainKeySeed]]
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
+    rw [hnext32, show ([chainKeySeed] : List (BitVec 8)).length = 1 from rfl]
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left hAbPure Entails.rfl))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
+      (pure_sepConj_intro_left hCkPure Entails.rfl)))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _
+      (pure_sepConj_intro_left hsret36 Entails.rfl))))
+    sep_perm
 
 /-! ## 5. Panic Contract for `Bug18` `ChainKey::next_chain_key` (`u32::MAX`) -/
 

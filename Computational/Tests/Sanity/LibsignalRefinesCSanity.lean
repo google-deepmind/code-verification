@@ -2405,7 +2405,7 @@ private abbrev a6b_challEnv {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 
       (BitVec 256) (LibsignalSim.Fig8C Pt))
       (StateT (Thm1.Mirror (LibsignalMsgPublicPart × Plain ℓ) (LibsignalSim.Fig8C Pt) ×
         SM.GameState (LibsignalSim.Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (LibsignalSim.Fig8C Pt)) ProbComp) :=
-  fun fq => StateT.mk fun ⟨m, g⟩ => do
+  QueryImpl.mk fun fq => StateT.mk fun ⟨m, g⟩ => do
     let ((a, m'), g') ←
       ((simulateQ (a6b_fig8Env P Dh encPt encT idOf lam qepF cfg)
         ((Thm1.simImpl (2 + 1) qepF (fun _ => none) none fq).run m)).run g)

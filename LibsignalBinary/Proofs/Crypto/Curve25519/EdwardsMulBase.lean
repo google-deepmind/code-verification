@@ -9,52 +9,59 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.Curve25519
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 -- proof-setup: allow-public-import
-import GeneratedLean.VDec.EdwardsMulBaseDecomp
+import GeneratedLean.VDec.C25519V5EdMulBaseDecomp
 import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
-import LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
-import ProofLib.ABI.V2
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import ProofLib.VDec.Lift.FnSound
+import ProofLib.Arm64.V5
 
 /-!
 # Verification of `EdwardsBasepointTable::mul_base` (`EdwardsMulBase`)
 
 Proves `0-sorry` `AbiCallOk` contract `edwards_basepoint_table_mul_base_atom_ok` (`LibsignalBinary`)
-for `EdwardsBasepointTable::mul_base` via ProofLib V2 verified decompilation
-(`GeneratedLean.VDec.EdwardsMulBaseDecomp`).
+for `EdwardsBasepointTable::mul_base` via ProofLib V5 Tier 0 (`MidProg` `wpProgCall`) and the
+placement-generic certificate `GeneratedLean.VDec.C25519V5EdMulBaseDecomp`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec AbiCallOk Entails emp
-  ptsTo ptsToUninit ptsToUninit_add sepConj_assoc sepConj_mono_left
-  pers_dup sepExists sepExists_intro pure_sepConj_intro_left
+  ptsTo ptsToU64 ptsToUninit ptsToUninit_add sepConj_assoc sepExists sepExists_intro
+  sepConj_mono sepConj_mono_left sepConj_mono_right
+  pure_sepConj_intro_left pure_sepConj_elim_left affine_elim
+  bupd_intro bupd_mono bupd_sepConj pers_dup
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open AtomSep.ABI.V2 (CallSpec FnSpecAt fnSpecAt_of_abiCallOk_conseq)
-open VerifiedLibraries.Common (
-  EdPoint edBasepoint edAdd edSmul edOnCurve leBytesToNat
+open ProofLib.V4 (SymId AllocaId BlockId VarId Op Val MemW V4CallSpec envGet envGetList wpOps wpBlockTerm wpFnTerm)
+open ProofLib.Arm64.V4 (
+  Arm64EnvCtx arm64V4Arch AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs fnUsesTlsBase
+  Arm64AbiLowerSoundTermNoTpidrWith arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+  allocaRes_singleton
 )
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec fnSpecAt_of_abiCallOk_v4)
+open ProofLib.Core.V5 (MidProg MidFn wpProgCall_enter midAllocaRes progArch)
+open ProofLib.Arm64.V5 (
+  mkV4SretSpec Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall_ctx wpProgOps_call_ext_gpr0 wpProgOps_call_ext_gpr0_bupd
+  wpProgOps_call_ext_sret wpProgOps_call_ext_sret_bupd midAllocaRes_arm64_eq arm64NoTpidr_to_with
+)
+open VerifiedLibraries.Common (EdPoint edBasepoint edAdd edSmul edOnCurve leBytesToNat fpMul)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
-  Fe51 fe51Bytes fe51Zero fe51One fe51MulSym
+  Fe51 Fe51Wide Fe51Tight fe51ToFp fe51Bytes fe51One fe51MulSym
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
   Ed51Point ed51Bytes Ed51Valid Completed51Point completed51Bytes Completed51Valid
   fe51EdZero fe51EdZero_valid AffineNiels51 affineNiels51Bytes AffineNiels51Valid
+  length_ed51Bytes length_affineNiels51Bytes
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
   fe51MulSpec projDoubleSpec edAddAffineNielsSpec affineLookupSelectSpec
@@ -65,21 +72,18 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode (
   scalarAsRadix16 scalarAsRadix16_props radix16Eval
-  byte31_lt_128_of_leBytesToNat_lt_two_pow_255
-  scalarAsRadix16Spec scalar_as_radix_16_atom_ok
+  byte31_lt_128_of_leBytesToNat_lt_two_pow_255 scalarAsRadix16Spec scalar_as_radix_16_atom_ok
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath (
   edZSmul edZSmul_eq_edSmul edZSmul_add edZSmul_mul edSignedSmul_eq_edZSmul
   iterEdDouble_edZSmul oddRadix16Sum evenRadix16Sum radix16Eval_odd_even_split
   completed51_as_ed51_valid ptsTo_ed51_fields ptsTo_completed51_fields
-  ed51Bytes_ptsTo16_eq ptsTo_ed51_fe51EdZero_16 ptsTo_flatMap_split_at ptsTo_bytes_split_at
-  roDataAtomLoaded_ptsTo_bounds lanon_0Atom_bytes_eq
+  fe51Bytes_ptsTo16_eq ptsTo_ed51_fe51EdZero_16
+  ptsTo_flatMap_split_at ptsTo_bytes_split_at roDataAtomLoaded_ptsTo_bounds
+  lanon_0Atom_bytes_eq slot_bnd_of_le bupd_uninit length_flatMap_const
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 (
   mulByPow2CallOffsets edwards_mul_by_pow_2_atom_ok
-)
-open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
-  ab_slot_bnd bupd_ptsTo_uninit sret2_readArgs c2_readArgs c3_readArgs wpOps_call_fe51Mul
 )
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
   edOnCurve_edBasepoint edOnCurve_edSmul
@@ -92,221 +96,133 @@ open LibsignalBinary.Generated.Crypto (
   rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom
   lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom
 )
-open GeneratedLean.VDec.EdwardsMulBaseDecomp (
-  edwardsMulBaseMachCFG edwardsMulBaseHints edwardsMulBaseIR
-  edwardsMulBase_decompiled edwardsMulBase_all64
-  edwardsMulBase_ir_0 edwardsMulBase_ir_2 edwardsMulBase_ir_3 edwardsMulBase_ir_4
-  edwardsMulBase_ir_5 edwardsMulBase_ir_6 edwardsMulBase_ir_8 edwardsMulBase_ir_9
-  edwardsMulBase_ir_10 edwardsMulBase_ir_11 edwardsMulBase_ir_12
+open GeneratedLean.VDec.C25519V5EdMulBaseDecomp (
+  edwardsMulBase_cc edwardsMulBase_ccTable edwardsMulBase_hints
+  edwardsMulBase_l1 edwardsMulBase_l2 edwardsMulBase_atom_ok
 )
 
 /-- Call-site byte offsets in `EdwardsBasepointTable::mul_base`. -/
-@[expose] def mulBaseCallOffsets : List Nat :=
+@[expose] public def mulBaseCallOffsets : List Nat :=
   [0x38, 0xb4, 0xc4, 0xd4, 0xe4, 0xf4, 0x104, 0x14c, 0x1bc, 0x1cc, 0x1dc, 0x1ec, 0x1fc, 0x20c]
 
 private abbrev mulBaseAtom :=
   rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom
-
 private abbrev bpTableAtom :=
   rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom
-
 private abbrev affSelAtom :=
   rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom
-
 private abbrev radix16Atom :=
   rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom
+private abbrev oneAtom :=
+  lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom
 
-private abbrev mulBaseCfg (pl : LinkPlacement) : VDec.V2.CallCfg :=
-  { VDec.V2.CallCfg.ofFn pl edwardsMulBaseMachCFG edwardsMulBaseHints 928 .sysv with
-    maxTailStack := 928 }
+/-! ## 1. V5 Program, Environment & Live-Veneer Bridge -/
 
-/-! ## 1. Live-Veneer V2 Soundness Bridge & Callee Call Wrappers -/
+private def mulBaseSym : SymId := 6
 
-private theorem mulBase_liveOffs_sub :
-    ∀ off ∈ edwardsMulBaseMachCFG.liveCallOffsets, off ∈ mulBaseCallOffsets := by
-  have hall : edwardsMulBaseMachCFG.liveCallOffsets.all (fun o => mulBaseCallOffsets.contains o) = true := by
-    decide +kernel
-  exact fun off hoff => List.contains_iff_mem.mp (List.all_eq_true.mp hall off hoff)
+private def mulBaseStackOf : SymId → Nat
+  | 0 => 0 | 2 => 224 | 3 => 528 | 4 | 5 => 928 | 6 => 1696 | _ => 0
 
-private theorem mulBase_allStrong : VDec.V2.allSigsStrong edwardsMulBaseMachCFG.symSigs = true := by
-  decide +kernel
+private def mulBaseSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr radix16Atom.id | 1 => pl.atomAddr oneAtom.id
+  | 2 => pl.atomAddr affSelAtom.id  | 3 => pl.symAddr edAddAffineNielsSym
+  | 4 => pl.symAddr fe51MulSym      | 5 => pl.symAddr edwardsMulByPow2Sym
+  | 6 => pl.atomAddr mulBaseAtom.id | _ => 0#64
 
-private theorem valsMatchCallArgs_eq_read {rb : AtomSep.MachineRegs} :
-    ∀ {n : Nat} {vs : List VDec.IR.Val}, n ≤ 8 → VDec.Lift.valsMatchCallArgs rb 0 n vs →
-      VDec.V2.abiValsOfVals vs = (AtomSep.ABI.V2.RegLoc.gprs n).map (AtomSep.ABI.V2.RegLoc.read rb) := by
-  have aux : ∀ (i m : Nat) (ws : List VDec.IR.Val), i + m ≤ 8 →
-      VDec.Lift.valsMatchCallArgs rb i m ws →
-      VDec.V2.abiValsOfVals ws =
-        (((List.finRange 8).drop i).take m).map (fun j => AtomSep.ABI.V2.RegLoc.read rb (.x j)) := by
-    intro i m; induction m generalizing i with
-    | zero => intro ws _ h; cases ws with | nil => simp | cons _ _ => exact False.elim h
-    | succ m ih =>
-      intro ws him h
-      cases ws with
-      | nil => exact False.elim h
-      | cons w ws' =>
-        cases w with
-        | i32 _ | v128 _ | flags _ => exact False.elim h
-        | i64 x =>
-          rcases h with ⟨hx, hrest⟩
-          have hi8 : i < 8 := by omega
-          have hdrop : (List.finRange 8).drop i = ⟨i, hi8⟩ :: (List.finRange 8).drop (i + 1) := by
-            have h0 := List.drop_eq_getElem_cons (l := List.finRange 8) (i := i) (by simp [hi8])
-            simpa [List.getElem_finRange] using h0
-          rw [hdrop, List.take_succ_cons, List.map_cons, VDec.V2.abiValsOfVals_cons, VDec.V2.abiValOfVal]
-          have hreg : rb.readReg64 (.gpr (BitVec.ofNat 5 i)) = AtomSep.ABI.V2.readGpr8 rb ⟨i, hi8⟩ := by
-            match i, hi8 with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
-          rw [← hx, hreg]
-          exact congrArg (AtomSep.ABI.V2.AbiVal.gpr (AtomSep.ABI.V2.readGpr8 rb ⟨i, hi8⟩) :: ·)
-            (ih (i + 1) ws' (by omega) hrest)
-  intro n vs hle h
-  simpa [AtomSep.ABI.V2.RegLoc.gprs, Function.comp_def] using aux 0 n vs (by simpa using hle) h
+private def v4Gpr2 (s : AbiSpec) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 2 0 (fun xs => s.pre { x0 := xs.getD 0 0#64, x1 := xs.getD 1 0#64 }) (fun _ _ => s.post {} {})
 
-private theorem valsMatchCallArgsBy_eq_read {isSret : Bool} {rb : AtomSep.MachineRegs}
-    {n : Nat} {vs : List VDec.IR.Val} (hle : n ≤ 8) (h : VDec.Lift.valsMatchCallArgsBy isSret rb n vs) :
-    VDec.V2.abiValsOfVals vs =
-      (if isSret then .sret :: AtomSep.ABI.V2.RegLoc.gprs n else AtomSep.ABI.V2.RegLoc.gprs n).map
-        (AtomSep.ABI.V2.RegLoc.read rb) := by
-  cases isSret with
-  | false => exact valsMatchCallArgs_eq_read hle h
-  | true =>
-    rcases h with ⟨rest, rfl, hrest⟩
-    simpa [VDec.V2.abiValOfVal] using valsMatchCallArgs_eq_read hle hrest
+private def v4Gpr3 (s : AbiSpec) : V4CallSpec SepProp :=
+  mkV4GprSpec 2 3 0 (fun xs => s.pre { x0 := xs.getD 0 0#64, x1 := xs.getD 1 0#64, x2 := xs.getD 2 0#64 }) (fun _ _ => s.post {} {})
 
-private theorem v2CalleeEnv_calleeAbiEnvOn_mulBase {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+private def v4Sret2 (s : AbiSpec) : V4CallSpec SepProp :=
+  mkV4SretSpec 3 2 (fun sret xs => s.pre { x8 := sret, x0 := xs.getD 0 0#64, x1 := xs.getD 1 0#64 }) (fun _ _ => s.post {} {})
+
+private def mulBaseExt (pl : LinkPlacement) : Arm64EnvCtx :=
+  { symAddr := mulBaseSymAddr pl
+    callConvs := edwardsMulBase_ccTable
+    calls := fun s cc sp =>
+      (s = 0 ∧ cc = 1 ∧ ∃ dst src dq x, sp = v4Gpr2 (scalarAsRadix16Spec dst src dq x)) ∨
+      (s = 2 ∧ cc = 2 ∧ ∃ dst tPtr dTab ns P d, sp = v4Gpr3 (affineLookupSelectSpec dst tPtr dTab ns P d)) ∨
+      (s = 3 ∧ cc = 3 ∧ ∃ dst sPtr oPtr dS dO p n P Q, sp = v4Sret2 (edAddAffineNielsSpec dst sPtr oPtr dS dO p n P Q)) ∨
+      (s = 4 ∧ cc = 3 ∧ ∃ dst pA pB dA dB a b, sp = v4Sret2 (fe51MulSpec dst pA pB dA dB a b)) ∨
+      (s = 5 ∧ cc = 3 ∧ ∃ dst src dIn p Q k, sp = v4Sret2 (edwardsMulByPow2Spec dst src dIn p Q k))
+    callsInd := fun _ _ _ => False }
+
+private def mulBaseMidFn : MidFn := { fn := edwardsMulBase_l2, cc := 0, abPred := fun _ => True }
+private def mulBaseProg : MidProg := MidProg.add MidProg.empty mulBaseSym mulBaseMidFn
+private theorem mulBase_noTls : fnUsesTlsBase edwardsMulBase_l1 = false := by decide +kernel
+
+private theorem mulBase_liveVeneers {pl : LinkPlacement} {ctx : SepProp}
     (hven : ∀ off ∈ mulBaseCallOffsets, pl.veneerAt mulBaseAtom.id off = none) :
-    VDec.Lift.CalleeAbiEnvOn onExit mulBaseAtom pl ctx 928
-      edwardsMulBaseMachCFG.symSigs
-      (VDec.V2.v2CalleeEnv onExit (mulBaseCfg pl))
-      (· ∈ edwardsMulBaseMachCFG.liveCallOffsets)
-      edwardsMulBaseMachCFG.sretSyms .sysv edwardsMulBaseMachCFG.symSimdSigs := by
-  have hweak := VDec.V2.allSigsStrong_ok (pl := pl) mulBase_allStrong
-  refine { call26_ok := ?_, symAddr_ok := ?_, selfCall_ok := ?_, tail_subset := fun _ _ h => h }
-  · intro off symId sigTarget target addend argCount retCount irSpec hoff hhas hsig heff hva hr _ _
-    rcases hr with ⟨_, _, _, _, _⟩
-    rcases hhas with ⟨spec, ac, rc, hcfgSig, hfits, hirEq⟩
-    have hcfgSome : (mulBaseCfg pl).symSig? symId = some (argCount, retCount) := by
-      simp [VDec.V2.CallCfg.ofFn, VDec.V2.symSigOfSigs, hsig]
-    rw [hcfgSome] at hcfgSig; obtain ⟨rfl, rfl⟩ := Prod.mk.inj hcfgSig
-    have hsimd0 : ((mulBaseCfg pl).symSimdSig symId) = (0, 0) := rfl
-    have hsimdL0 : VDec.Lift.symSimdSigOf edwardsMulBaseMachCFG.symSimdSigs symId = (0, 0) := rfl
-    rw [hsimd0] at hfits hirEq
-    unfold AtomSep.ABI.V2.CallSig.fitsCall at hfits
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfits
-    rcases hfits with ⟨⟨⟨⟨⟨⟨⟨hleA, _⟩, hleR⟩, _⟩, hargLocs⟩, hretLocs⟩, hstack⟩, hflav⟩
-    have hflav' : spec.sig.flavor = .sysv := by
-      cases hf : spec.sig.flavor <;> simp [hf, VDec.V2.CallCfg.ofFn] at hflav ⊢
-      cases hflav
-    have htgtAddr : (mulBaseCfg pl).symAddr symId = pl.callTargetAddend mulBaseAtom.id off target addend := by
-      rw [LinkPlacement.callTargetAddend_noVeneer _ _ _ _ _ (hven off (mulBase_liveOffs_sub off hoff))]
-      simp only [VDec.V2.CallCfg.ofFn, VDec.V2.symAddrOfSigs, hsig]
-      rw [← heff, ← VDec.Lift.resolveTarget_eq_targetBase_effectiveCallTarget pl hva]
-    have hrArgs : ∀ rb, spec.sig.readArgs rb =
-        (if edwardsMulBaseMachCFG.sretSyms.contains symId
-          then .sret :: AtomSep.ABI.V2.RegLoc.gprs argCount
-          else AtomSep.ABI.V2.RegLoc.gprs argCount).map (AtomSep.ABI.V2.RegLoc.read rb) := fun rb => by
-      simp [AtomSep.ABI.V2.CallSig.readArgs, hargLocs, VDec.V2.CallCfg.ofFn, AtomSep.ABI.V2.RegLoc.simds]
-    refine ⟨?_, ?_⟩
-    · cases target with
-      | atom _ _ => rfl
-      | sym _ _ =>
-        simp only [VDec.Lift.effectiveCallTarget] at heff; rw [heff]
-        exact hweak _ (List.mem_of_getElem? hsig)
-    · refine ⟨{
-        stackNeed := spec.sig.stackNeed
-        pre := fun rb => FnSpecAt onExit ((mulBaseCfg pl).symAddr symId) spec ∗ spec.pre (spec.sig.readArgs rb)
-        post := fun rb rb' => spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb') },
-        ⟨fun _ _ => by simp, fun _ _ _ => by simp⟩, hstack, ?_, ?_, ?_⟩
-      · rw [← htgtAddr]
-        have hok := AtomSep.ABI.V2.abiCallOk_self_fnSpecAt onExit ((mulBaseCfg pl).symAddr symId) ctx spec
-        rwa [hflav'] at hok
-      · intro rb argVals hvm
-        rw [hirEq, VDec.V2.v2IrSpec]; dsimp only; rw [hsimdL0] at hvm
-        rw [valsMatchCallArgsBy_eq_read hleA hvm, ← hrArgs rb]; exact Entails.rfl
-      · intro rb rb' argVals hvm _
-        rw [hirEq, VDec.V2.v2IrSpec]; dsimp only; rw [hsimdL0] at hvm ⊢
-        have heqRets : VDec.V2.abiValsOfVals (VDec.Lift.readCallRetVals rb' retCount) =
-            (AtomSep.ABI.V2.RegLoc.gprs retCount).map (AtomSep.ABI.V2.RegLoc.read rb') := by
-          match retCount, hleR with | 0, _ | 1, _ | 2, _ => rfl
-        have hrRets : spec.sig.readRets rb' =
-            (AtomSep.ABI.V2.RegLoc.gprs retCount).map (AtomSep.ABI.V2.RegLoc.read rb') := by
-          simp [AtomSep.ABI.V2.CallSig.readRets, hretLocs, AtomSep.ABI.V2.RegLoc.simds]
-        dsimp only [VDec.Lift.readCallRetValsAll]
-        rw [valsMatchCallArgsBy_eq_read hleA hvm, ← hrArgs rb, heqRets, ← hrRets]; exact Entails.rfl
-  · intro symId _ _ _ hsig
-    simp [VDec.V2.v2CalleeEnv, VDec.V2.CallCfg.ofFn, VDec.V2.symAddrOfSigs, hsig]
-  · intro _ symId _ _ _ _ hsig _ _ _
-    match symId with
-    | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 =>
-      simp [edwardsMulBaseMachCFG] at hsig; try exact absurd hsig.1 (by decide)
+    ctx ⊢ AtomLiveVeneersLoaded mulBaseAtom edwardsMulBase_hints pl := by
+  have hall :
+      mulBaseAtom.relocs.all (fun r =>
+        !(r.kind == .call26 || r.kind == .jump26) ||
+        !(edwardsMulBase_hints.blocks.any fun b => !b.dead && b.off ≤ r.offset && r.offset < b.off + b.insnsLen * 4) ||
+        mulBaseCallOffsets.contains r.offset) = true := by decide +kernel
+  refine Entails.trans (affine_elim ctx) (atomLiveVeneersLoaded_of_relocs fun r hr hkind hlive => ?_)
+  have h1 := List.all_eq_true.mp hall r hr
+  simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at h1
+  apply hven r.offset
+  rcases h1 with (hk | hdead) | hmem
+  · rcases hkind with hk' | hk' <;> simp [hk'] at hk
+  · rcases hlive with ⟨b, hb, hnd, hlo, hhi⟩
+    have hnb := (List.any_eq_false.mp hdead) b hb; simp [hnd, hlo, hhi] at hnb
+  · exact hmem
 
-local syntax "mulBase_chk" : tactic
-local macro_rules | `(tactic| mulBase_chk) => `(tactic| (
-  dsimp only [mulBaseCfg, VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall,
-    VDec.V2.symSigOfSigs, edwardsMulBaseMachCFG, edwardsMulBaseHints]; rfl))
+private theorem mulBase_extSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hradix : ∀ dst src dq x, AbiCallOk onExit (pl.atomAddr radix16Atom.id) ctx (scalarAsRadix16Spec dst src dq x))
+    (haff_sel : ∀ dst tPtr dTab ns P d, AbiCallOk onExit (pl.atomAddr affSelAtom.id) ctx (affineLookupSelectSpec dst tPtr dTab ns P d))
+    (hadd_aff : ∀ dst sPtr oPtr dS dO p n P Q, AbiCallOk onExit (pl.symAddr edAddAffineNielsSym) ctx (edAddAffineNielsSpec dst sPtr oPtr dS dO p n P Q))
+    (hmul : ∀ dst pA pB dA dB a b, AbiCallOk onExit (pl.symAddr fe51MulSym) ctx (fe51MulSpec dst pA pB dA dB a b))
+    (hpow2 : ∀ dst src dIn p Q k, AbiCallOk onExit (pl.symAddr edwardsMulByPow2Sym) ctx (edwardsMulByPow2Spec dst src dIn p Q k)) :
+    Arm64ExtSound onExit ctx (mulBaseExt pl) mulBaseStackOf .sysv := by
+  intro s cId cc sig sp hCall hCc hSig
+  rcases hCall with ⟨rfl, rfl, dst, src, dq, x, rfl⟩ | ⟨rfl, rfl, dst, tPtr, dTab, ns, P, d, rfl⟩ |
+    ⟨rfl, rfl, dst, sPtr, oPtr, dS, dO, p, n, P, Q, rfl⟩ | ⟨rfl, rfl, dst, pA, pB, dA, dB, a, b, rfl⟩ |
+    ⟨rfl, rfl, dst, src, dIn, p, Q, k, rfl⟩
+  · cases hCc; exact fnSpecAt_of_abiCallOk_v4 hSig (by dsimp [scalarAsRadix16Spec, mulBaseStackOf]; decide) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hradix dst src dq x)
+  · cases hCc; exact fnSpecAt_of_abiCallOk_v4 hSig (by dsimp [affineLookupSelectSpec, mulBaseStackOf]; decide) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (haff_sel dst tPtr dTab ns P d)
+  · cases hCc; exact fnSpecAt_of_abiCallOk_v4 hSig (by dsimp [edAddAffineNielsSpec, mulBaseStackOf]; decide) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hadd_aff dst sPtr oPtr dS dO p n P Q)
+  · cases hCc; exact fnSpecAt_of_abiCallOk_v4 hSig (by dsimp [fe51MulSpec, mulBaseStackOf]; decide) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hmul dst pA pB dA dB a b)
+  · cases hCc; exact fnSpecAt_of_abiCallOk_v4 hSig (by dsimp [edwardsMulByPow2Spec, mulBaseStackOf]; decide) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hpow2 dst src dIn p Q k)
 
-private def regsC2 (a : List AtomSep.ABI.V2.AbiVal) : AtomSep.MachineRegs :=
-  { x0 := CallSpec.a64 a 0, x1 := CallSpec.a64 a 1 }
-
-private def regsC3 (a : List AtomSep.ABI.V2.AbiVal) : AtomSep.MachineRegs :=
-  { x0 := CallSpec.a64 a 0, x1 := CallSpec.a64 a 1, x2 := CallSpec.a64 a 2 }
-
-private def regsSret2 (a : List AtomSep.ABI.V2.AbiVal) : AtomSep.MachineRegs :=
-  { x8 := CallSpec.a64 a 0, x0 := CallSpec.a64 a 1, x1 := CallSpec.a64 a 2 }
-
-private theorem wpOps_call_abi_void {onExit : ProcessOutcome → Prop} {cfg : VDec.V2.CallCfg}
-    {ab : VDec.IR.AllocaId → BitVec 64} {sym : Nat} {argIdxs : List Nat}
-    {rest : List VDec.IR.Op} {env : List VDec.IR.Val} {K : List VDec.IR.Val → SepProp}
-    {ctx : SepProp} [SepPersistent ctx] {fnAddr : BitVec 64}
-    (sig : AtomSep.ABI.V2.CallSig) (toRegs : List AtomSep.ABI.V2.AbiVal → AtomSep.MachineRegs)
-    (aspec : AbiSpec) (haddr : cfg.symAddr sym = fnAddr)
-    (hchk : cfg.checkCall (some sym) argIdxs.length 0 sig false (cfg.symSimdSig sym).1 0 = true)
-    (hpre : ∀ rb, aspec.pre (toRegs (sig.readArgs rb)) ⊢ aspec.pre rb)
-    (hpost : ∀ rb rb', aspec.post rb rb' ⊢ aspec.post {} {})
-    (hok : AbiCallOk onExit fnAddr ctx aspec sig.flavor)
-    (hst : aspec.stackNeed ≤ sig.stackNeed) :
-    (ctx ∗ aspec.pre (toRegs (VDec.V2.abiValsOfVals (VDec.IR.envGetList env argIdxs))) ∗
-     (aspec.post {} {} -∗ VDec.V2.wpOps onExit cfg ab rest env K)) ⊢
-    VDec.V2.wpOps onExit cfg ab (.call sym argIdxs 0 0 :: rest) env K := by
-  let cs : CallSpec := { sig := sig, pre := fun a => aspec.pre (toRegs a), post := fun _ _ => aspec.post {} {} }
-  refine Entails.trans ?_ (VDec.V2.wpOps_call_0 cs hchk)
-  rw [haddr]
-  have hfnOk : ctx ⊢ FnSpecAt onExit fnAddr cs :=
-    fnSpecAt_of_abiCallOk_conseq hst hpre (fun rb rb' _ => hpost rb rb') hok
-  iStart as [#hctx [hP hK]]
-  iDestruct (hfnOk) with [#hctx] as #hfn
-  iSplitL []; · iExact hfn
-  iSplitL [hP]; · iExact hP
-  iIntros hQ; iApply hK; iExact hQ
-
-private theorem wpOps_condBr_bool {onExit : ProcessOutcome → Prop} {cfg : VDec.V2.CallCfg}
-    {fn : VDec.IR.IRFn} {allocaBase : VDec.IR.AllocaId → BitVec 64}
-    {post tailPost : List VDec.IR.Val → SepProp}
-    {c : VDec.IR.Cond} {tT : VDec.IR.BlockId} {tA : List Nat} {fT : VDec.IR.BlockId} {fA : List Nat}
-    {env : List VDec.IR.Val} {Δp Δs} (b : Bool)
-    (hc : VDec.IR.evalCond env c = b)
-    (h : AtomSep.IPM.EnvsEntails (L := VDec.V2.arm64V2Arch.logic) Δp Δs
-      (VDec.V2.wpBlock onExit cfg fn allocaBase post
-        (cond b tT fT) (VDec.IR.envGetList env (cond b tA fA)) tailPost)) :
-    AtomSep.IPM.EnvsEntails (L := VDec.V2.arm64V2Arch.logic) Δp Δs
-      (VDec.V2.wpOpsG VDec.V2.arm64V2Arch onExit cfg allocaBase [] env (fun env' =>
-        VDec.V2.wpTermG VDec.V2.arm64V2Arch onExit cfg
-          (fun nb na => VDec.V2.wpBlock onExit cfg fn allocaBase post nb na tailPost)
-          post (.condBr c tT tA fT fA) env' fn.allocas allocaBase tailPost)) := by
-  refine AtomSep.IPM.EnvsEntails.conseq_goal (L := VDec.V2.arm64V2Arch.logic)
-    (VDec.V2.wpOpsG_nil (A := VDec.V2.arm64V2Arch)) ?_
-  cases b with
-  | true => exact VDec.V2.wpTermG_condBr (A := VDec.V2.arm64V2Arch) (fun _ => h) (fun hf => by rw [hc] at hf; cases hf)
-  | false => exact VDec.V2.wpTermG_condBr (A := VDec.V2.arm64V2Arch) (fun ht => by rw [hc] at ht; cases ht) (fun _ => h)
-
-local macro "mb_br" b:term "," prf:tactic : tactic => `(tactic| (
-  refine wpOps_condBr_bool $b (by
-    dsimp only [VDec.IR.evalCond, VDec.IR.envGet, VDec.IR.Val.as64, VDec.IR.Val.asFlags,
-      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD];
-    $prf) ?_
-  dsimp only [cond, VDec.IR.envGetList, VDec.IR.envGet, List.map, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]))
+private theorem mulBase_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [hPers : SepPersistent ctx]
+    (hcode : ctx ⊢ CodeAtomLoaded mulBaseAtom pl)
+    (hven : ∀ off ∈ mulBaseCallOffsets, pl.veneerAt mulBaseAtom.id off = none)
+    (hExt : Arm64ExtSound onExit ctx (mulBaseExt pl) mulBaseStackOf .sysv) :
+    Arm64ProgLinked onExit ctx mulBaseProg (mulBaseExt pl) mulBaseStackOf .sysv := by
+  refine arm64ProgLinked_add (cc := edwardsMulBase_cc) (arm64ProgLinked_empty hExt) rfl fun envCtx hSymAddr _ _ hCallsEnv => ?_
+  have hLowerL1 :=
+    arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+      onExit mulBaseAtom pl ctx edwardsMulBase_ccTable edwardsMulBase_cc edwardsMulBase_hints
+      edwardsMulBase_l1 envCtx 928 (fun d => mulBaseStackOf d.sym)
+      rfl (fun _ h => h) mulBase_noTls hcode (mulBase_liveVeneers hven) edwardsMulBase_atom_ok
+      (fun d hd => by
+        simp only [edwardsMulBase_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+        rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide)
+      (fun desc calleeCc sig spec hmem hcc hsig hcall => by
+        simp only [edwardsMulBase_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl | rfl | rfl <;>
+          refine ⟨rfl, ?_⟩ <;>
+          (have h := hCallsEnv _ _ calleeCc sig spec hcc hsig hcall
+           simp [mulBaseExt, mulBaseSymAddr, LinkPlacement.resolveTarget,
+             edAddAffineNielsSym, fe51MulSym, edwardsMulByPow2Sym] at h ⊢; exact h))
+      (hSyms := fun desc hd => by
+        simp only [edwardsMulBase_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+        rcases hd with rfl; rw [hSymAddr]
+        simp [mulBaseExt, mulBaseSymAddr, LinkPlacement.resolveTarget]; rfl)
+  exact arm64NoTpidr_to_with
+    (Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := edwardsMulBase_l2) (fnLo := edwardsMulBase_l1)
+      (hPers := hPers) rfl (Entails.refl ctx)
+      (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx hPers edwardsMulBase_l1
+        ProofLib.V4.L2.L2Hints.default
+        (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
+        (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
+      hLowerL1).forget
 
 /-! ## 2. Pure Arithmetic & Concrete Memory Layout Helpers -/
 
@@ -336,73 +252,7 @@ private theorem digit_step_eq (d : BitVec 8) (i : Nat) (acc : Int)
 private theorem length_affineNielsTableBytes_of_table8 {ns : List AffineNiels51} {Q : EdPoint}
     (h : AffineNielsTable8 ns Q) : (affineNielsTableBytes ns).length = 960 := by
   unfold affineNielsTableBytes
-  rw [EdwardsMulMath.length_flatMap_const _ _ 120 (fun _ _ => EdwardsDefs.length_affineNiels51Bytes _), h.1]
-
-local macro "uninit_split" lhs:term "," rhs:term "," n:num : tactic => `(tactic| (
-  rw [show ($lhs : Nat) = $rhs from rfl]
-  iterate $n (rw [ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]))
-
-private theorem uninit160_split_32x5 (p : BitVec 64) :
-    ptsToUninit p 160 ⊢
-      ptsToUninit p 32 ∗ ptsToUninit (p + 32#64) 32 ∗ ptsToUninit (p + 64#64) 32 ∗
-      ptsToUninit (p + 96#64) 32 ∗ ptsToUninit (p + 128#64) 32 :=
-  Entails.of_eq (by uninit_split 160, (32 + (32 + (32 + (32 + 32)))), 4)
-
-private theorem uninit672_join_b12 (p : BitVec 64) :
-    ptsToUninit p 64 ∗ ptsToUninit (p + 64#64) 160 ∗ ptsToUninit (p + 224#64) 448 ⊢
-      ptsToUninit p 672 :=
-  Entails.of_eq (by uninit_split 672, (64 + (160 + 448)), 2)
-
-private theorem uninit448_split_step (p : BitVec 64) :
-    ptsToUninit (p + 224#64) 448 ⊢
-      ptsToUninit (p + 224#64) 8 ∗ ptsToUninit (p + 232#64) 40 ∗ ptsToUninit (p + 272#64) 40 ∗
-      ptsToUninit (p + 312#64) 40 ∗ ptsToUninit (p + 352#64) 40 ∗ ptsToUninit (p + 392#64) 160 ∗
-      ptsToUninit (p + 552#64) 120 :=
-  Entails.of_eq (by uninit_split 448, (8 + (40 + (40 + (40 + (40 + (160 + 120)))))), 6)
-
-private theorem uninit448_join_step (p : BitVec 64) :
-    ptsToUninit (p + 224#64) 8 ∗ ptsToUninit (p + 232#64) 160 ∗
-    ptsToUninit (p + 392#64) 160 ∗ ptsToUninit (p + 552#64) 120 ⊢
-      ptsToUninit (p + 224#64) 448 :=
-  Entails.of_eq (by uninit_split 448, (8 + (160 + (160 + 120))), 3)
-
-private theorem uninit448_eq_b6 (p : BitVec 64) :
-    ptsToUninit (p + 224#64) 448 =
-      (ptsToUninit (p + 224#64) 168 ∗ ptsToUninit (p + 392#64) 160 ∗ ptsToUninit (p + 552#64) 120) := by
-  uninit_split 448, (168 + (160 + 120)), 2
-
-private theorem uninit672_split_b0 (p : BitVec 64) :
-    ptsToUninit p 672 ⊢
-      ptsToUninit p 64 ∗
-      (ptsToUninit (p + 64#64) 32 ∗ ptsToUninit (p + 96#64) 8 ∗
-       ptsToUninit (p + 104#64) 16 ∗ ptsToUninit (p + 120#64) 16 ∗ ptsToUninit (p + 136#64) 8) ∗
-      (ptsToUninit (p + 144#64) 32 ∗ ptsToUninit (p + 176#64) 8 ∗
-       ptsToUninit (p + 184#64) 16 ∗ ptsToUninit (p + 200#64) 16 ∗ ptsToUninit (p + 216#64) 8) ∗
-      ptsToUninit (p + 224#64) 448 :=
-  Entails.of_eq (by
-    uninit_split 672, (64 + (32 + (8 + (16 + (16 + (8 + (32 + (8 + (16 + (16 + (8 + 448))))))))))), 11)
-
-private theorem ofNat64_lsr1 (n : Nat) (hn : n < 64) :
-    BitVec.ofNat 64 n >>> (1 : Nat) = BitVec.ofNat 64 (n / 2) := by
-  have hall : ∀ k : Fin 64, BitVec.ofNat 64 k.1 >>> (1 : Nat) = BitVec.ofNat 64 (k.1 / 2) := by decide
-  exact hall ⟨n, hn⟩
-
-private theorem ofNat64_add1 (n : Nat) (_hlt : n + 1 < 2 ^ 64) :
-    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) := by
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-
-private theorem subFlags64_cs_lt (n : Nat) (hlt : n < 64) :
-    Arm64.ConditionHolds .CS (AtomSep.subPState (BitVec.ofNat 64 n) 64#64) = false :=
-  (by decide : ∀ k : Fin 64, Arm64.ConditionHolds .CS (AtomSep.subPState (BitVec.ofNat 64 k.1) 64#64) = false) ⟨n, hlt⟩
-
-private theorem subFlags64_eq64_iff (n : Nat) (hle : n ≤ 64) :
-    Arm64.ConditionHolds .EQ (AtomSep.subPState (BitVec.ofNat 64 n) 64#64) = decide (n = 64) :=
-  (by decide : ∀ k : Fin 65, Arm64.ConditionHolds .EQ (AtomSep.subPState (BitVec.ofNat 64 k.1) 64#64) = decide (k.1 = 64)) ⟨n, by omega⟩
-
-private theorem subFlags64_ne64_iff (n : Nat) (hle : n ≤ 64) :
-    Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 n) 64#64) = decide (n ≠ 64) :=
-  (by decide : ∀ k : Fin 65, Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 k.1) 64#64) = decide (k.1 ≠ 64)) ⟨n, by omega⟩
+  rw [length_flatMap_const _ _ 120 (fun _ _ => EdwardsDefs.length_affineNiels51Bytes _), h.1]
 
 private theorem bp_table_split {bpPtr : BitVec 64} {tabs : List (List AffineNiels51)}
     (hbp_bnd : bpPtr.toNat + 30720 ≤ 2 ^ 48) (htabs : BasepointRadix16Table32 tabs) {j : Nat} (hj : j < 32) :
@@ -419,389 +269,481 @@ private theorem bp_table_split {bpPtr : BitVec 64} {tabs : List (List AffineNiel
       rw [← hgetD]; exact length_affineNielsTableBytes_of_table8 (htabs.2 k (by have := htabs.1; omega)))
     (by have := htabs.1; omega) (by have := htabs.1; omega)
 
-/-! ## 3. V2 Block & Loop Proofs -/
-
-private abbrev mbState (ab : VDec.IR.AllocaId → BitVec 64) (sret bpPtr scalarPtr : BitVec 64)
+private def mbState (ab : AllocaId → BitVec 64) (sret bpPtr scalarPtr : BitVec 64)
     (dqScalar : Dfrac) (sBytes ds : List (BitVec 8)) (tabs : List (List AffineNiels51))
     (acc : Ed51Point) : SepProp :=
   ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes acc) ∗
-  ptsToUninit (ab 0 + 224#64) 448 ∗ ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs) ∗
+  (|==> ptsToUninit (ab 0 + 224#64) 448) ∗ ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs) ∗
   ptsToUninit sret 160 ∗ ptsTo scalarPtr dqScalar sBytes
 
-private abbrev mbPost (ab : VDec.IR.AllocaId → BitVec 64) (sret scalarPtr : BitVec 64)
-    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) (Q : EdPoint) : SepProp :=
-  ((sepExists fun out : Ed51Point => ⌜Ed51Valid out Q⌝ ∗ ptsTo sret .full (ed51Bytes out)) ∗
-    ptsTo scalarPtr dqScalar sBytes) ∗ ptsToUninit (ab 0) 672 ∗ emp
+private def mbPost (ab : AllocaId → BitVec 64) (sret scalarPtr : BitVec 64)
+    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) (Q : EdPoint) : List Val → SepProp :=
+  fun rets =>
+    |==> (midAllocaRes arm64V4Arch.logic edwardsMulBase_l2.allocas ab ∗
+      match rets with
+      | [] =>
+        (sepExists fun out : Ed51Point => ⌜Ed51Valid out Q⌝ ∗ ptsTo sret .full (ed51Bytes out)) ∗
+        ptsTo scalarPtr dqScalar sBytes
+      | _ => ⌜False⌝)
 
-local macro "mb_mul" pl:term "," hab:term "," hmul:term "," hctx:ident ","
-    a:term "," b:term "," ha:term "," hb:term "," oDst:term "," oA:term "," oB:term ","
-    dst:ident "," hA:ident "," hB:ident : tactic =>
+private abbrev mbWpBlk (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ab : AllocaId → BitVec 64) (Qpost Qtail : List Val → SepProp)
+    (blk : BlockId) (args : List Val) : SepProp :=
+  wpBlockTerm (progArch arm64V4Arch .erased mulBaseProg (mulBaseExt pl) { tlsBase := 0#64 } (fun o _ => onExit o))
+    .erased (mulBaseExt pl) { tlsBase := 0#64 } edwardsMulBase_l2 ab Qpost Qtail (fun o _ => onExit o) blk args
+
+private abbrev mbWpOps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ab : AllocaId → BitVec 64) (ops : List Op) (env : List Val) (k : List Val → SepProp) : SepProp :=
+  wpOps (progArch arm64V4Arch .erased mulBaseProg (mulBaseExt pl) { tlsBase := 0#64 } (fun o _ => onExit o))
+    .erased (mulBaseExt pl) { tlsBase := 0#64 } ab (fun o _ => onExit o) ops env k
+
+private theorem uninit448_split_step (p : BitVec 64) :
+    ptsToUninit (p + 224#64) 448 =
+      (ptsToUninit (p + 224#64) 8 ∗ ptsToUninit (p + 232#64) 40 ∗ ptsToUninit (p + 272#64) 40 ∗
+       ptsToUninit (p + 312#64) 40 ∗ ptsToUninit (p + 352#64) 40 ∗ ptsToUninit (p + 392#64) 160 ∗
+       ptsToUninit (p + 552#64) 120) := by
+  rw [show (448 : Nat) = 8 + (40 + (40 + (40 + (40 + (160 + 120))))) from rfl]
+  iterate 6 (rw [ptsToUninit_add (by decide)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit448_join_step (p : BitVec 64) :
+    ptsToUninit (p + 224#64) 8 ∗ ptsToUninit (p + 232#64) 160 ∗
+    ptsToUninit (p + 392#64) 160 ∗ ptsToUninit (p + 552#64) 120 = ptsToUninit (p + 224#64) 448 := by
+  rw [show (448 : Nat) = 8 + (160 + (160 + 120)) from rfl]
+  iterate 3 (rw [ptsToUninit_add (by decide)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit448_eq_b6 (p : BitVec 64) :
+    ptsToUninit (p + 224#64) 448 =
+      (ptsToUninit (p + 224#64) 168 ∗ ptsToUninit (p + 392#64) 160 ∗ ptsToUninit (p + 552#64) 120) := by
+  rw [show (448 : Nat) = 168 + (160 + 120) from rfl]
+  iterate 2 (rw [ptsToUninit_add (by decide)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem encodeLE_decodeLE_16 {bs : List (BitVec 8)} (h : bs.length = 16) :
+    Val.encodeLE .w128 (Val.decodeLE .w128 (List.take MemW.w128.bytes (List.drop 0 bs))) = bs := by
+  have ht : List.take MemW.w128.bytes (List.drop 0 bs) = bs := by
+    simp [MemW.bytes, List.take_of_length_le (by omega : bs.length ≤ 16)]
+  rw [ht, Val.encodeLE_decodeLE .w128 h]
+
+private theorem bv64_mul960 (j : Nat) (hj : j < 32) : BitVec.ofNat 64 j * 960#64 = BitVec.ofNat 64 (j * 960) :=
+  (by decide : ∀ k : Fin 32, BitVec.ofNat 64 k.1 * 960#64 = BitVec.ofNat 64 (k.1 * 960)) ⟨j, hj⟩
+private theorem bv64_lshr1 (n : Nat) (hn : n < 64) : BitVec.ofNat 64 n >>> (1 : Nat) = BitVec.ofNat 64 (n / 2) :=
+  (by decide : ∀ k : Fin 64, BitVec.ofNat 64 k.1 >>> (1 : Nat) = BitVec.ofNat 64 (k.1 / 2)) ⟨n, hn⟩
+private theorem bv64_add1 (n : Nat) (hn : n < 64) : BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) :=
+  (by decide : ∀ k : Fin 64, BitVec.ofNat 64 k.1 + 1#64 = BitVec.ofNat 64 (k.1 + 1)) ⟨n, hn⟩
+private theorem bv64_ule64_false (n : Nat) (hn : n < 64) : (64#64).ule (BitVec.ofNat 64 n) = false :=
+  (by decide : ∀ k : Fin 64, (64#64).ule (BitVec.ofNat 64 k.1) = false) ⟨n, hn⟩
+private theorem bv64_add1_eq64_false (n : Nat) (hn : n < 63) : (BitVec.ofNat 64 n + 1#64 == 64#64) = false :=
+  (by decide : ∀ k : Fin 63, (BitVec.ofNat 64 k.1 + 1#64 == 64#64) = false) ⟨n, hn⟩
+private theorem bv64_odd_and1_eq0_false (j : Nat) (hj : j < 32) :
+    (BitVec.ofNat 64 (2 * j + 1) &&& 1#64 == 0#64) = false :=
+  (by decide : ∀ k : Fin 32, (BitVec.ofNat 64 (2 * k.1 + 1) &&& 1#64 == 0#64) = false) ⟨j, hj⟩
+private theorem bv64_even_and1_eq0_true (j : Nat) (hj : j < 32) :
+    (BitVec.ofNat 64 (2 * j) &&& 1#64 == 0#64) = true :=
+  (by decide : ∀ k : Fin 32, (BitVec.ofNat 64 (2 * k.1) &&& 1#64 == 0#64) = true) ⟨j, hj⟩
+
+private theorem bupd_pair_c {A B C D : SepProp} (h1 : A ⊢ |==> C) (h2 : B ⊢ |==> D) :
+    (A ∗ B) ⊢ |==> (C ∗ D) :=
+  Entails.trans (sepConj_mono h1 h2) (bupd_sepConj C D)
+
+private theorem mb_unpack_ex {α : Type} {P : α → Prop} {A : α → SepProp} {R Q : SepProp}
+    (h : ∀ x, P x → (A x ∗ R) ⊢ Q) :
+    ((sepExists fun x => ⌜P x⌝ ∗ A x) ∗ R) ⊢ Q :=
+  ProofLib.Core.V5.entails_unpack_exists_left (L := arm64V4Arch.logic) fun x => by
+    change ((⌜P x⌝ ∗ A x) ∗ R) ⊢ Q
+    rw [sepConj_assoc]; exact pure_sepConj_elim_left (h x)
+
+private theorem ptsTo_split_16x10 (bs : List (BitVec 8)) (hlen : bs.length = 160) :
+    ∃ c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 : List (BitVec 8),
+      c0.length = 16 ∧ c1.length = 16 ∧ c2.length = 16 ∧ c3.length = 16 ∧ c4.length = 16 ∧
+      c5.length = 16 ∧ c6.length = 16 ∧ c7.length = 16 ∧ c8.length = 16 ∧ c9.length = 16 ∧
+      ∀ p : BitVec 64,
+        ptsTo p .full bs =
+          (ptsTo p .full c0 ∗ ptsTo (p + 16#64) .full c1 ∗ ptsTo (p + 32#64) .full c2 ∗
+           ptsTo (p + 48#64) .full c3 ∗ ptsTo (p + 64#64) .full c4 ∗ ptsTo (p + 80#64) .full c5 ∗
+           ptsTo (p + 96#64) .full c6 ∗ ptsTo (p + 112#64) .full c7 ∗ ptsTo (p + 128#64) .full c8 ∗
+           ptsTo (p + 144#64) .full c9) := by
+  refine ⟨bs.take 16, (bs.drop 16).take 16, (bs.drop 32).take 16, (bs.drop 48).take 16,
+    (bs.drop 64).take 16, (bs.drop 80).take 16, (bs.drop 96).take 16, (bs.drop 112).take 16,
+    (bs.drop 128).take 16, bs.drop 144,
+    by simp [hlen], by simp [hlen], by simp [hlen], by simp [hlen], by simp [hlen],
+    by simp [hlen], by simp [hlen], by simp [hlen], by simp [hlen], by simp [hlen], fun p => ?_⟩
+  have hstep : ∀ (k : Nat), k ≤ 128 →
+      ptsTo (p + BitVec.ofNat 64 k) .full (bs.drop k) =
+        (ptsTo (p + BitVec.ofNat 64 k) .full ((bs.drop k).take 16) ∗
+         ptsTo (p + BitVec.ofNat 64 (k + 16)) .full (bs.drop (k + 16))) := fun k hk => by
+    have h := ProofLib.Core.V5.ptsTo_split_prefix (L := arm64V4Arch.logic) (addr := p + BitVec.ofNat 64 k)
+      (dq := .full) (bs := bs.drop k) (n := 16) (by simp [hlen]; omega) (by simp [hlen]; omega)
+    simpa [List.drop_drop, BitVec.add_assoc, BitVec.ofNat_add, Nat.add_comm] using h
+  have h0 := hstep 0 (by decide)
+  simp only [BitVec.add_zero, List.drop_zero] at h0
+  rw [h0, hstep 16 (by decide), hstep 32 (by decide), hstep 48 (by decide),
+    hstep 64 (by decide), hstep 80 (by decide), hstep 96 (by decide), hstep 112 (by decide), hstep 128 (by decide)]
+
+private theorem bupd_join_448_step (p : BitVec 64) (ed : Ed51Point) (comp : Completed51Point) (sel : AffineNiels51) :
+    (ptsToUninit (p + 224#64) 8 ∗ ptsTo (p + 232#64) .full (ed51Bytes ed) ∗
+     ptsTo (p + 392#64) .full (completed51Bytes comp) ∗ ptsTo (p + 552#64) .full (affineNiels51Bytes sel)) ⊢
+    |==> ptsToUninit (p + 224#64) 448 := by
+  refine Entails.trans (bupd_pair_c (bupd_intro _)
+    (bupd_pair_c (bupd_uninit _ _ 160 (length_ed51Bytes ed))
+      (bupd_pair_c (bupd_uninit _ _ 160 (by simp [completed51Bytes]))
+        (bupd_uninit _ _ 120 (length_affineNiels51Bytes sel))))) (bupd_mono ?_)
+  rw [← uninit448_join_step p]; sep_perm
+
+private theorem bupd_join_448_b6 (p : BitVec 64) (ed : Ed51Point) :
+    (ptsToUninit (p + 224#64) 168 ∗ ptsTo (p + 392#64) .full (ed51Bytes ed) ∗ ptsToUninit (p + 552#64) 120) ⊢
+    |==> ptsToUninit (p + 224#64) 448 := by
+  refine Entails.trans (bupd_pair_c (bupd_intro _)
+    (bupd_pair_c (bupd_uninit _ _ 160 (length_ed51Bytes ed)) (bupd_intro _))) (bupd_mono ?_)
+  rw [uninit448_eq_b6 p]; sep_perm
+
+private theorem bupd_reclaim_672 (ab : AllocaId → BitVec 64) (hab : (ab 0).toNat + 672 ≤ 2 ^ 64)
+    (ds : List (BitVec 8)) (hds : ds.length = 64) (acc : Ed51Point) :
+    (ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes acc) ∗ |==> ptsToUninit (ab 0 + 224#64) 448) ⊢
+    |==> midAllocaRes arm64V4Arch.logic edwardsMulBase_l2.allocas ab := by
+  refine Entails.trans (bupd_pair_c (bupd_uninit _ _ 64 hds)
+    (bupd_pair_c (bupd_uninit _ _ 160 (length_ed51Bytes acc)) Entails.rfl)) (bupd_mono ?_)
+  rw [show edwardsMulBase_l2.allocas = [{ size := 672, align := 16 }] from rfl,
+    midAllocaRes_arm64_eq, allocaRes_singleton]
+  have hjoin : ptsToUninit (ab 0) 64 ∗ ptsToUninit (ab 0 + 64#64) 160 ∗ ptsToUninit (ab 0 + 224#64) 448 =
+      ptsToUninit (ab 0) 672 := by
+    rw [show (672 : Nat) = 64 + (160 + 448) from rfl]
+    iterate 2 (rw [ptsToUninit_add (by decide)])
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  rw [← hjoin]; exact pure_sepConj_intro_left hab (by sep_perm)
+
+section CallHelpers
+
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ab : AllocaId → BitVec 64}
+  {argVars : List VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp} {Pre F : SepProp}
+
+private theorem mb_call_select_bupd {tPtr : BitVec 64} {ns : List AffineNiels51} {P : EdPoint} {d : BitVec 8}
+    (hArgs : envGetList env argVars = [.int .w64 (ab 0 + 552#64), .int .w64 tPtr, .int .w64 (BitVec.zeroExtend 64 d)])
+    (hGuard : -8 ≤ d.toInt ∧ d.toInt ≤ 8 ∧ edOnCurve P = true ∧ AffineNielsTable8 ns P ∧
+      (ab 0 + 552#64).toNat + 120 ≤ 2 ^ 64 ∧ tPtr.toNat + 960 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ (|==> ptsToUninit (ab 0 + 224#64) 448) ∗ ptsTo tPtr .discarded (affineNielsTableBytes ns) ∗ F)
+    (hCont : ∀ sel, AffineNiels51Valid sel (edSignedSmul d.toInt P) →
+      (ptsTo (ab 0 + 552#64) .full (affineNiels51Bytes sel) ∗ ptsTo tPtr .discarded (affineNielsTableBytes ns) ∗
+       ptsToUninit (ab 0 + 224#64) 8 ∗ ptsToUninit (ab 0 + 232#64) 40 ∗ ptsToUninit (ab 0 + 272#64) 40 ∗
+       ptsToUninit (ab 0 + 312#64) 40 ∗ ptsToUninit (ab 0 + 352#64) 40 ∗ ptsToUninit (ab 0 + 392#64) 160 ∗ F) ⊢
+      mbWpOps onExit pl ab rest env k) :
+    Pre ⊢ mbWpOps onExit pl ab (.call 2 2 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_gpr0_bupd (nArgs := 3) (xs := [ab 0 + 552#64, tPtr, BitVec.zeroExtend 64 d])
+    (F := ptsToUninit (ab 0 + 224#64) 8 ∗ ptsToUninit (ab 0 + 232#64) 40 ∗ ptsToUninit (ab 0 + 272#64) 40 ∗
+      ptsToUninit (ab 0 + 312#64) 40 ∗ ptsToUninit (ab 0 + 352#64) 40 ∗ ptsToUninit (ab 0 + 392#64) 160 ∗ F)
+    rfl (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 552#64, tPtr, .discarded, ns, P, d, rfl⟩)) hArgs rfl ?_ ?_
+  · refine Entails.trans hPre (Entails.trans (bupd_pair_c Entails.rfl (bupd_intro _)) (bupd_mono ?_))
+    rw [uninit448_split_step (ab 0)]; dsimp only [affineLookupSelectSpec]
+    rcases hGuard with ⟨h1, h2, h3, h4, h5, h6⟩
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, by dsimp [List.getD]; bv_omega, h1, h2, h3, h4, h5, h6⟩ Entails.rfl))
+    sep_perm
+  · dsimp only [affineLookupSelectSpec]; refine Entails.trans ?_ (mb_unpack_ex hCont); sep_perm
+
+private theorem mb_call_addAff {dst sPtr oPtr : BitVec 64} {p : Ed51Point} {n : AffineNiels51} {P Q : EdPoint}
+    (hArgs : envGetList env argVars = [.int .w64 sPtr, .int .w64 oPtr, .int .w64 dst])
+    (hGuard : Ed51Valid p P ∧ AffineNiels51Valid n Q ∧
+      dst.toNat + 160 ≤ 2 ^ 64 ∧ sPtr.toNat + 160 ≤ 2 ^ 64 ∧ oPtr.toNat + 120 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ ptsToUninit dst 160 ∗ ptsTo sPtr .full (ed51Bytes p) ∗ ptsTo oPtr .full (affineNiels51Bytes n) ∗ F)
+    (hCont : ∀ comp, Completed51Valid comp (edAdd P Q) →
+      (ptsTo dst .full (completed51Bytes comp) ∗ ptsTo sPtr .full (ed51Bytes p) ∗ ptsTo oPtr .full (affineNiels51Bytes n) ∗ F) ⊢
+      mbWpOps onExit pl ab rest env k) :
+    Pre ⊢ mbWpOps onExit pl ab (.call 3 3 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_sret (nArgs := 2) (sretPtr := dst) (xs := [sPtr, oPtr]) (F := F)
+    rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, dst, sPtr, oPtr, .full, .full, p, n, P, Q, rfl⟩))) hArgs rfl ?_ ?_
+  · dsimp only [edAddAffineNielsSpec]; rcases hGuard with ⟨h1, h2, h3, h4, h5⟩
+    refine Entails.trans hPre (Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, h1, h2, h3, h4, h5⟩ Entails.rfl)))
+    sep_perm
+  · dsimp only [edAddAffineNielsSpec]; refine Entails.trans ?_ (mb_unpack_ex hCont); sep_perm
+
+private theorem mb_call_fe51Mul {dst pA pB : BitVec 64} {a b : Fe51}
+    (hArgs : envGetList env argVars = [.int .w64 pA, .int .w64 pB, .int .w64 dst])
+    (hGuard : Fe51Wide a ∧ Fe51Wide b ∧ dst.toNat + 40 ≤ 2 ^ 64 ∧ pA.toNat + 40 ≤ 2 ^ 64 ∧ pB.toNat + 40 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ ptsToUninit dst 40 ∗ ptsTo pA .full (fe51Bytes a) ∗ ptsTo pB .full (fe51Bytes b) ∗ F)
+    (hCont : ∀ out, Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b) →
+      (ptsTo dst .full (fe51Bytes out) ∗ ptsTo pA .full (fe51Bytes a) ∗ ptsTo pB .full (fe51Bytes b) ∗ F) ⊢
+      mbWpOps onExit pl ab rest env k) :
+    Pre ⊢ mbWpOps onExit pl ab (.call 4 3 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_sret (nArgs := 2) (sretPtr := dst) (xs := [pA, pB]) (F := F)
+    rfl (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, dst, pA, pB, .full, .full, a, b, rfl⟩)))) hArgs rfl ?_ ?_
+  · dsimp only [fe51MulSpec]; rcases hGuard with ⟨h1, h2, h3, h4, h5⟩
+    refine Entails.trans hPre (Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, h1, h2, h3, h4, h5⟩ Entails.rfl)))
+    sep_perm
+  · dsimp only [fe51MulSpec]; refine Entails.trans ?_ (mb_unpack_ex hCont); sep_perm
+
+private theorem mb_call_pow2_bupd {p : Ed51Point} {Q : EdPoint}
+    (hArgs : envGetList env argVars = [.int .w64 (ab 0 + 64#64), .int .w64 4#64, .int .w64 (ab 0 + 392#64)])
+    (hGuard : Ed51Valid p Q ∧ (ab 0 + 392#64).toNat + 160 ≤ 2 ^ 64 ∧ (ab 0 + 64#64).toNat + 160 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ (|==> ptsToUninit (ab 0 + 224#64) 448) ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes p) ∗ F)
+    (hCont : ∀ powPt, Ed51Valid powPt (iterEdDouble 4 Q) →
+      (ptsTo (ab 0 + 392#64) .full (ed51Bytes powPt) ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes p) ∗
+       ptsToUninit (ab 0 + 224#64) 168 ∗ ptsToUninit (ab 0 + 552#64) 120 ∗ F) ⊢
+      mbWpOps onExit pl ab rest env k) :
+    Pre ⊢ mbWpOps onExit pl ab (.call 5 3 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_sret_bupd (nArgs := 2) (sretPtr := ab 0 + 392#64) (xs := [ab 0 + 64#64, 4#64])
+    (F := ptsToUninit (ab 0 + 224#64) 168 ∗ ptsToUninit (ab 0 + 552#64) 120 ∗ F)
+    rfl (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, ab 0 + 392#64, ab 0 + 64#64, .full, p, Q, 4, rfl⟩)))) hArgs rfl ?_ ?_
+  · refine Entails.trans hPre (Entails.trans (bupd_pair_c Entails.rfl (bupd_intro _)) (bupd_mono ?_))
+    rw [uninit448_eq_b6 (ab 0)]; dsimp only [edwardsMulByPow2Spec]
+    rcases hGuard with ⟨h1, h2, h3⟩
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, by decide, by decide, h1, h2, h3⟩ Entails.rfl))
+    sep_perm
+  · dsimp only [edwardsMulByPow2Spec]; refine Entails.trans ?_ (mb_unpack_ex hCont); sep_perm
+
+end CallHelpers
+
+/-! ## 3. V5 Block & Loop Proofs -/
+
+local macro "mb_copy_ed51" srcPt:term "," dstPt:term "," srcAddr:term "," dstAddr:term ","
+    hsrc:ident "," hdst:ident : tactic =>
   `(tactic| (
-    v2_steps_flat
-    iApply (wpOps_call_fe51Mul .full .full (a := $a) (b := $b)
-      (haddr := show (mulBaseCfg $pl).symAddr 1 = ($pl).symAddr fe51MulSym from rfl)
-      (by mulBase_chk) $hmul $ha $hb)
-    iSplitL []; · iPureIntro; exact ⟨ab_slot_bnd $hab (off := $oDst) (sz := 40),
-      ab_slot_bnd $hab (off := $oA) (sz := 40), ab_slot_bnd $hab (off := $oB) (sz := 40)⟩
-    iSplitL []; · iExact $hctx
-    iFrame [$dst $hA $hB]))
+    obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9,
+      hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hsplit_src⟩ :=
+      ptsTo_split_16x10 (ed51Bytes ($srcPt)) (length_ed51Bytes ($srcPt))
+    obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9,
+      _ha0, _ha1, _ha2, _ha3, _ha4, _ha5, _ha6, _ha7, _ha8, _ha9, hsplit_dst⟩ :=
+      ptsTo_split_16x10 (ed51Bytes ($dstPt)) (length_ed51Bytes ($dstPt))
+    have $hsrc := hsplit_src ($srcAddr)
+    have hdst_old := hsplit_dst ($dstAddr)
+    have $hdst := hsplit_src ($dstAddr)
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at $hsrc hdst_old $hdst
+    rw [$hsrc:term, hdst_old]
+    dsimp only [mbWpOps]
+    prog_steps_block 20; prog_steps_block 20; prog_steps_block 30
+    rw [encodeLE_decodeLE_16 hc0, encodeLE_decodeLE_16 hc1, encodeLE_decodeLE_16 hc2,
+      encodeLE_decodeLE_16 hc3, encodeLE_decodeLE_16 hc4, encodeLE_decodeLE_16 hc5,
+      encodeLE_decodeLE_16 hc6, encodeLE_decodeLE_16 hc7, encodeLE_decodeLE_16 hc8,
+      encodeLE_decodeLE_16 hc9]))
+
+local macro "mb_mul" ab:term "," hab:term "," offD:term "," offA:term "," offB:term ","
+    a:term "," b:term "," ha:term "," hb:term "," res:ident "," hres:ident : tactic =>
+  `(tactic| (
+    dsimp only [mbWpOps]
+    prog_steps_block
+    refine mb_call_fe51Mul (dst := ($ab) 0 + BitVec.ofNat 64 ($offD))
+      (pA := ($ab) 0 + BitVec.ofNat 64 ($offA)) (pB := ($ab) 0 + BitVec.ofNat 64 ($offB))
+      (a := $a) (b := $b)
+      (by simp [envGetList, envGet, BitVec.add_assoc, BitVec.reduceAdd])
+      ⟨$ha, $hb, slot_bnd_of_le $hab (off := $offD) (sz := 40) (by decide),
+        slot_bnd_of_le $hab (off := $offA) (sz := 40) (by decide),
+        slot_bnd_of_le $hab (off := $offB) (sz := 40) (by decide)⟩
+      (by sep_perm) fun $res $hres => ?_))
+
+local macro "mb_digit_step"
+    ab:term "," hab:term "," sret:term "," bpPtr:term "," scalarPtr:term ","
+    dqScalar:term "," sBytes:term "," ds:term "," tabs:term "," hbp_bnd:term "," htabs:term ","
+    hds_len:term "," j:term "," idx:term "," acc:term "," accInt:term "," hj:term ","
+    hd_bnd:term "," hacc:term "," nextAcc:ident "," hnextAcc:ident : tactic =>
+  `(tactic| (
+    have hds_len' : ($ds).length = 64 := $hds_len
+    have hds_bnd : (($ab) 0).toNat + ($ds).length ≤ 2 ^ 64 := by
+      rw [hds_len']; simpa using slot_bnd_of_le $hab (off := 0) (sz := 64) (by decide)
+    have hds_split := ptsTo_bytes_split_at (($ab) 0) .full ($ds) ($idx) (by omega) hds_bnd
+    have htab_split := bp_table_split $hbp_bnd $htabs $hj
+    rw [hds_split, htab_split]
+    prog_steps_block
+    refine mb_call_select_bupd (tPtr := ($bpPtr) + BitVec.ofNat 64 (($j) * 960))
+      (ns := ($tabs).getD ($j) []) (P := edSmul (256 ^ ($j)) edBasepoint) (d := ($ds).getD ($idx) 0#8)
+      (by simp [envGetList, envGet, bv64_mul960 ($j) ($hj), BitVec.add_assoc, BitVec.reduceAdd, MemW.bytes, Val.decodeLE]; try rfl)
+      ⟨($hd_bnd).1, ($hd_bnd).2, edOnCurve_edSmul (pow256_lt_256 ($j) ($hj)) edOnCurve_edBasepoint,
+        ($htabs).2 ($j) ($hj), slot_bnd_of_le $hab (off := 552) (sz := 120) (by decide), bp_slot_bnd $hbp_bnd $hj⟩
+      (by sep_perm) fun sel hsel => ?_
+    dsimp only [mbWpOps]
+    prog_steps_block
+    refine mb_call_addAff (dst := ($ab) 0 + 392#64) (sPtr := ($ab) 0 + 64#64) (oPtr := ($ab) 0 + 552#64)
+      (p := $acc) (n := sel) (P := edZSmul ($accInt) edBasepoint)
+      (Q := edSignedSmul (($ds).getD ($idx) 0#8).toInt (edSmul (256 ^ ($j)) edBasepoint))
+      (by simp [envGetList, envGet, BitVec.add_assoc, BitVec.reduceAdd])
+      ⟨$hacc, hsel, slot_bnd_of_le $hab (off := 392) (sz := 160) (by decide),
+        slot_bnd_of_le $hab (off := 64) (sz := 160) (by decide), slot_bnd_of_le $hab (off := 552) (sz := 120) (by decide)⟩
+      (by sep_perm) fun comp hcomp_raw => ?_
+    have hcomp : Completed51Valid comp (edZSmul (($accInt) + (($ds).getD ($idx) 0#8).toInt * (256 ^ ($j) : Int)) edBasepoint) := by
+      rwa [digit_step_eq (($ds).getD ($idx) 0#8) ($j) ($accInt) ($hd_bnd) ($hj)] at hcomp_raw
+    have hc392 := ptsTo_completed51_fields (($ab) 0 + 392#64) .full comp
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hc392
+    rw [hc392]
+    mb_mul $ab, $hab, 232, 392, 512, comp.X, comp.T, hcomp.1.1, hcomp.1.2.2.2, nx, hnx
+    mb_mul $ab, $hab, 272, 432, 472, comp.Y, comp.Z, hcomp.1.2.1, hcomp.1.2.2.1, ny, hny
+    mb_mul $ab, $hab, 312, 472, 512, comp.Z, comp.T, hcomp.1.2.2.1, hcomp.1.2.2.2, nz, hnz
+    mb_mul $ab, $hab, 352, 392, 432, comp.X, comp.Y, hcomp.1.1, hcomp.1.2.1, nt, hnt
+    let $nextAcc : Ed51Point := ⟨nx, ny, nz, nt⟩
+    have $hnextAcc : Ed51Valid ($nextAcc) (edZSmul (($accInt) + (($ds).getD ($idx) 0#8).toInt * (256 ^ ($j) : Int)) edBasepoint) :=
+      completed51_as_ed51_valid hcomp hnx.1 hnx.2 hny.1 hny.2 hnz.1 hnz.2 hnt.1 hnt.2
+    have hf232 := ptsTo_ed51_fields (($ab) 0 + 232#64) .full ($nextAcc)
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hf232
+    refine Entails.trans (by rw [hf232, hc392, hds_split, htab_split]; sep_perm : _ ⊢
+      ptsTo (($ab) 0 + 232#64) .full (ed51Bytes ($nextAcc)) ∗ ptsTo (($ab) 0 + 64#64) .full (ed51Bytes ($acc)) ∗
+      ptsTo (($ab) 0 + 392#64) .full (completed51Bytes comp) ∗ ptsTo (($ab) 0 + 552#64) .full (affineNiels51Bytes sel) ∗
+      ptsToUninit (($ab) 0 + 224#64) 8 ∗ ptsTo (($ab) 0) .full ($ds) ∗
+      ptsTo ($bpPtr) .discarded (basepointRadix16TableBytes ($tabs)) ∗
+      ptsToUninit ($sret) 160 ∗ ptsTo ($scalarPtr) ($dqScalar) ($sBytes)) ?_
+    mb_copy_ed51 ($nextAcc), ($acc), (($ab) 0 + 232#64), (($ab) 0 + 64#64), h232, h64_nxt
+    refine Entails.trans (by rw [h232, h64_nxt]; sep_perm : _ ⊢
+      (ptsToUninit (($ab) 0 + 224#64) 8 ∗ ptsTo (($ab) 0 + 232#64) .full (ed51Bytes ($nextAcc)) ∗
+       ptsTo (($ab) 0 + 392#64) .full (completed51Bytes comp) ∗ ptsTo (($ab) 0 + 552#64) .full (affineNiels51Bytes sel)) ∗
+      (ptsTo (($ab) 0) .full ($ds) ∗ ptsTo (($ab) 0 + 64#64) .full (ed51Bytes ($nextAcc)) ∗
+       ptsTo ($bpPtr) .discarded (basepointRadix16TableBytes ($tabs)) ∗
+       ptsToUninit ($sret) 160 ∗ ptsTo ($scalarPtr) ($dqScalar) ($sBytes))) ?_
+    refine Entails.trans (sepConj_mono_left _ (bupd_join_448_step (($ab) 0) ($nextAcc) comp sel)) ?_))
 
 section MulBaseBlocks
-variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-variable (sret bpPtr scalarPtr : BitVec 64)
-variable (dqScalar : Dfrac) (sBytes ds : List (BitVec 8)) (tabs : List (List AffineNiels51))
-variable (hbp_bnd : bpPtr.toNat + 30720 ≤ 2 ^ 48)
-variable (htabs : BasepointRadix16Table32 tabs) (hds_len : ds.length = 64)
-variable (hds_bnds : ∀ k < 64, -8 ≤ (ds.getD k 0#8).toInt ∧ (ds.getD k 0#8).toInt ≤ 8)
-variable (hpow2 : ∀ dst src dIn p Q k,
-  AbiCallOk onExit (pl.symAddr edwardsMulByPow2Sym) ctx (edwardsMulByPow2Spec dst src dIn p Q k))
-variable (haff_sel : ∀ dst tPtr dTab ns P d,
-  AbiCallOk onExit
-    (pl.atomAddr rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom.id)
-    ctx (affineLookupSelectSpec dst tPtr dTab ns P d))
-variable (hadd_aff : ∀ dst sPtr oPtr dS dO p n P Q,
-  AbiCallOk onExit (pl.symAddr edAddAffineNielsSym) ctx (edAddAffineNielsSpec dst sPtr oPtr dS dO p n P Q))
-variable (hmul : ∀ dst pA pB dA dB a b,
-  AbiCallOk onExit (pl.symAddr fe51MulSym) ctx (fe51MulSpec dst pA pB dA dB a b))
 
-include hds_len in
-private theorem mulBase_b12_ok (ab : VDec.IR.AllocaId → BitVec 64)
-    (Qpost Qtail : List VDec.IR.Val → SepProp) (acc : Ed51Point) (Q : EdPoint)
-    (hacc : Ed51Valid acc Q) (hQ : Qpost [] = mbPost ab sret scalarPtr dqScalar sBytes Q) :
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+  (ab : AllocaId → BitVec 64) (hab : (ab 0).toNat + 672 ≤ 2 ^ 64)
+  (sret bpPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes ds : List (BitVec 8))
+  (tabs : List (List AffineNiels51)) (hds_len : ds.length = 64) (Qtail : List Val → SepProp)
+include hab hds_len
+
+private theorem mulBase_b12_ok (acc : Ed51Point) (Q : EdPoint) (hacc : Ed51Valid acc Q) :
     mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc ⊢
-    VDec.V2.wpBlock onExit (mulBaseCfg pl) edwardsMulBaseIR ab Qpost 12
-      [VDec.IR.Val.i64 sret] Qtail := by
-  have hq64 := ed51Bytes_ptsTo16_eq (ab 0 + 64#64) .full acc
-  simp only [BitVec.add_assoc, BitVec.reduceAdd] at hq64
+    mbWpBlk onExit pl ab (mbPost ab sret scalarPtr dqScalar sBytes Q) Qtail 12 [.int .w64 sret] := by
   dsimp only [mbState]
-  iStart as [hds [hacc64 [hscr [_hbp [hsret hsc]]]]]
-  v2_enter_blk edwardsMulBase_ir_12
-  iDestruct (uninit160_split_32x5 sret) with [hsret] as [hs0 [hs1 [hs2 [hs3 hs4]]]]
-  iDestruct (Entails.of_eq hq64) with [hacc64]
-    as [ha0 [ha1 [ha2 [ha3 [ha4 [ha5 [ha6 [ha7 [ha8 ha9]]]]]]]]]
-  v2_steps_flat
-  iDestruct (Entails.of_eq hq64.symm)
-    with [ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 ha8 ha9] as hacc64
-  iDestruct (Entails.of_eq (ed51Bytes_ptsTo16_eq sret .full acc).symm)
-    with [hs0_0 hs0_1 hs1_0 hs1_1 hs2_0 hs2_1 hs3_0 hs3_1 hs4_0 hs4_1] as hsret
-  iMod (bupd_ptsTo_uninit (ab 0) ds 64 hds_len) with [hds] as hds_u
-  iMod (bupd_ptsTo_uninit (ab 0 + 64#64) (ed51Bytes acc) 160 (EdwardsDefs.length_ed51Bytes acc))
-    with [hacc64] as hacc_u
-  iDestruct (uninit672_join_b12 (ab 0)) with [hds_u hacc_u hscr] as hu672
-  wp_ret; rw [hQ]; dsimp only [mbPost]
-  iSplitL [hsret hsc]
-  · iSplitL [hsret]
-    · iExists acc; iSplitL []; · iPureIntro; exact hacc
-      iExact hsret
-    · iExact hsc
-  · iSplitL [hu672]; · iExact hu672
-    unfold AtomSep.IPM.EnvsEntails; exact AtomSep.affine_elim _
+  obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9,
+    hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hsplit⟩ :=
+    ptsTo_split_16x10 (ed51Bytes acc) (length_ed51Bytes acc)
+  have h64 := hsplit (ab 0 + 64#64)
+  simp only [BitVec.add_assoc, BitVec.reduceAdd] at h64
+  rw [h64]
+  prog_alloca_split sret into [16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+  prog_enter; prog_steps_block 20; prog_steps_block 20; prog_steps_block 20
+  rw [encodeLE_decodeLE_16 hc0, encodeLE_decodeLE_16 hc1, encodeLE_decodeLE_16 hc2,
+    encodeLE_decodeLE_16 hc3, encodeLE_decodeLE_16 hc4, encodeLE_decodeLE_16 hc5,
+    encodeLE_decodeLE_16 hc6, encodeLE_decodeLE_16 hc7, encodeLE_decodeLE_16 hc8,
+    encodeLE_decodeLE_16 hc9]
+  refine Entails.trans (by rw [h64, hsplit sret]; sep_perm : _ ⊢
+    (ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes acc) ∗ |==> ptsToUninit (ab 0 + 224#64) 448) ∗
+    (ptsTo sret .full (ed51Bytes acc) ∗ ptsTo scalarPtr dqScalar sBytes) ∗
+    ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs)) ?_
+  refine Entails.trans (sepConj_mono_right _ (Entails.trans (sepConj_mono_right _ (affine_elim _)) (by sep_perm))) ?_
+  dsimp only [mbPost]
+  refine bupd_pair_c (bupd_reclaim_672 ab hab ds hds_len acc)
+    (Entails.trans (sepConj_mono_left _ (Entails.trans (pure_sepConj_intro_left hacc Entails.rfl)
+      (sepExists_intro (fun out : Ed51Point => ⌜Ed51Valid out Q⌝ ∗ ptsTo sret .full (ed51Bytes out)) acc))) (bupd_intro _))
 
-include hbp_bnd htabs hds_len haff_sel hadd_aff hmul in
-/-- Shared digit-step body for both odd (`edwardsMulBase_ir_5`) and even (`edwardsMulBase_ir_11`) loops. -/
-private theorem mulBase_digit_step_ok (ab : VDec.IR.AllocaId → BitVec 64)
-    (hab : (ab 0).toNat + 672 ≤ Arm64.USER_VA_LIMIT) (j idx : Nat) (acc : Ed51Point) (accInt : Int)
-    (hj : j < 32) (hidx : idx < 64)
-    (hd_bnd : -8 ≤ (ds.getD idx 0#8).toInt ∧ (ds.getD idx 0#8).toInt ≤ 8)
-    (hacc : Ed51Valid acc (edZSmul accInt edBasepoint))
-    (R : SepProp) (K : List VDec.IR.Val → SepProp)
-    (hK : ∀ (nextAcc : Ed51Point) (env' : List VDec.IR.Val),
-      Ed51Valid nextAcc (edZSmul (accInt + (ds.getD idx 0#8).toInt * (256 ^ j : Int)) edBasepoint) →
-      VDec.IR.envGet env' 0 = .flags (AtomSep.subPState (BitVec.ofNat 64 idx + 1#64) 64#64) →
-      VDec.IR.envGet env' 36 = .i64 (BitVec.ofNat 64 idx + 1#64) →
-      VDec.IR.envGet env' 64 = .i64 sret → VDec.IR.envGet env' 66 = .i64 bpPtr →
-      VDec.IR.envGet env' 67 = .i64 960#64 →
-      (ctx ∗ R ∗ ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes nextAcc) ∗
-       ptsToUninit (ab 0 + 224#64) 448 ∗
-       ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs)) ⊢ K env') :
-    (ctx ∗ R ∗ ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes acc) ∗
-     ptsToUninit (ab 0 + 224#64) 448 ∗
-     ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs)) ⊢
-    VDec.V2.wpOps onExit (mulBaseCfg pl) ab edwardsMulBase_ir_5.ops
-      [VDec.IR.Val.i64 sret, VDec.IR.Val.i64 (BitVec.ofNat 64 idx),
-       VDec.IR.Val.i64 bpPtr, VDec.IR.Val.i64 960#64, VDec.IR.Val.i64 (BitVec.ofNat 64 j)] K := by
-  have hds_bnd : (ab 0).toNat + ds.length ≤ 2 ^ 64 := by
-    rw [hds_len]; simpa using ab_slot_bnd hab (off := 0) (sz := 64)
-  have hds_split := ptsTo_bytes_split_at (ab 0) .full ds idx (by omega) hds_bnd
-  have htab_split := bp_table_split hbp_bnd htabs hj
-  have hmadd : BitVec.ofNat 64 j * 960#64 = BitVec.ofNat 64 (j * 960) :=
-    (by decide : ∀ k : Fin 32, BitVec.ofNat 64 k.1 * 960#64 = BitVec.ofNat 64 (k.1 * 960)) ⟨j, hj⟩
-  iStart as [#hctx [hR [hds [hacc64 [hscr hbp]]]]]
-  dsimp only [edwardsMulBase_ir_5]
-  iDestruct (uninit448_split_step (ab 0)) with [hscr]
-    as [hu224 [hu232 [hu272 [hu312 [hu352 [hu392 hu552]]]]]]
-  iDestruct (Entails.of_eq hds_split) with [hds] as [hds_l [hds_i hds_r]]
-  iDestruct (Entails.of_eq htab_split) with [hbp] as [hbp_l [hbp_j hbp_r]]
-  v2_steps_flat
-  have hd0_eq : d0 = bpPtr + BitVec.ofNat 64 (j * 960) := by rw [hd0, hmadd]
-  rw [hd0_eq]
-  iApply (wpOps_call_abi_void (.c 3 0 224 .sysv) regsC3
-    (affineLookupSelectSpec (ab 0 + 552#64) (bpPtr + BitVec.ofNat 64 (j * 960)) .discarded
-      (tabs.getD j []) (edSmul (256 ^ j) edBasepoint) (ds.getD idx 0#8))
-    (show (mulBaseCfg pl).symAddr 3 = pl.atomAddr affSelAtom.id from BitVec.add_zero _)
-    (by mulBase_chk) (fun rb => by dsimp only [affineLookupSelectSpec, regsC3]; rw [c3_readArgs]; exact Entails.rfl)
-    (fun _ _ => Entails.rfl) (haff_sel _ _ _ _ _ _) (Nat.le_refl _))
-  iSplitL []; · iExact hctx
-  iSplitL [hu552 hbp_j]
-  · dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, regsC3, CallSpec.a64,
-      CallSpec.listGetD, affineLookupSelectSpec]
-    iSplitL []; · iPureIntro; exact ⟨rfl, rfl, by bv_omega, hd_bnd.1, hd_bnd.2,
-      edOnCurve_edSmul (pow256_lt_256 j hj) edOnCurve_edBasepoint, htabs.2 j hj,
-      ab_slot_bnd hab (off := 552) (sz := 120), bp_slot_bnd hbp_bnd hj⟩
-    iFrame
-  dsimp only [affineLookupSelectSpec]
-  iIntros [⟨sel, [%hsel hselPts]⟩ hbp_j]
-  v2_steps_flat
-  iApply (wpOps_call_abi_void (.sret 2 528 .sysv) regsSret2
-    (edAddAffineNielsSpec (ab 0 + 392#64) (ab 0 + 64#64) (ab 0 + 552#64) .full .full acc sel
-      (edZSmul accInt edBasepoint) (edSignedSmul (ds.getD idx 0#8).toInt (edSmul (256 ^ j) edBasepoint)))
-    (show (mulBaseCfg pl).symAddr 2 = pl.symAddr edAddAffineNielsSym from rfl)
-    (by mulBase_chk) (fun rb => by dsimp only [edAddAffineNielsSpec, regsSret2]; rw [sret2_readArgs]; exact Entails.rfl)
-    (fun _ _ => Entails.rfl) (hadd_aff _ _ _ _ _ _ _ _ _) (Nat.le_refl _))
-  iSplitL []; · iExact hctx
-  iSplitL [hu392 hacc64 hselPts]
-  · dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, regsSret2, CallSpec.a64,
-      CallSpec.listGetD, edAddAffineNielsSpec]
-    iSplitL []; · iPureIntro; exact ⟨rfl, rfl, rfl, hacc, hsel, ab_slot_bnd hab (off := 392) (sz := 160),
-      ab_slot_bnd hab (off := 64) (sz := 160), ab_slot_bnd hab (off := 552) (sz := 120)⟩
-    iFrame
-  dsimp only [edAddAffineNielsSpec]
-  iIntros [⟨comp, [%hcomp_raw hcompPts]⟩ [hacc64 hselPts]]
-  have hcomp : Completed51Valid comp (edZSmul (accInt + (ds.getD idx 0#8).toInt * (256 ^ j : Int)) edBasepoint) := by
-    rwa [digit_step_eq (ds.getD idx 0#8) j accInt hd_bnd hj] at hcomp_raw
-  have hc392 := ptsTo_completed51_fields (ab 0 + 392#64) .full comp
-  simp only [BitVec.add_assoc, BitVec.reduceAdd] at hc392
-  iDestruct (Entails.of_eq hc392) with [hcompPts] as [hcX [hcY [hcZ hcT]]]
-  mb_mul pl, hab, hmul, hctx, comp.X, comp.T, hcomp.1.1, hcomp.1.2.2.2, 232, 392, 512, hu232, hcX, hcT
-  iIntros nx %hnx hnxPts hcX hcT
-  mb_mul pl, hab, hmul, hctx, comp.Y, comp.Z, hcomp.1.2.1, hcomp.1.2.2.1, 272, 432, 472, hu272, hcY, hcZ
-  iIntros ny %hny hnyPts hcY hcZ
-  mb_mul pl, hab, hmul, hctx, comp.Z, comp.T, hcomp.1.2.2.1, hcomp.1.2.2.2, 312, 472, 512, hu312, hcZ, hcT
-  iIntros nz %hnz hnzPts hcZ hcT
-  mb_mul pl, hab, hmul, hctx, comp.X, comp.Y, hcomp.1.1, hcomp.1.2.1, 352, 392, 432, hu352, hcX, hcY
-  iIntros nt %hnt hntPts hcX hcY
-  let nextAcc : Ed51Point := ⟨nx, ny, nz, nt⟩
-  have hnextAcc : Ed51Valid nextAcc (edZSmul (accInt + (ds.getD idx 0#8).toInt * (256 ^ j : Int)) edBasepoint) :=
-    completed51_as_ed51_valid hcomp hnx.1 hnx.2 hny.1 hny.2 hnz.1 hnz.2 hnt.1 hnt.2
-  have hf232 := ptsTo_ed51_fields (ab 0 + 232#64) .full nextAcc
-  have hq232 := ed51Bytes_ptsTo16_eq (ab 0 + 232#64) .full nextAcc
-  have hq64_acc := ed51Bytes_ptsTo16_eq (ab 0 + 64#64) .full acc
-  have hq64_nxt := ed51Bytes_ptsTo16_eq (ab 0 + 64#64) .full nextAcc
-  simp only [BitVec.add_assoc, BitVec.reduceAdd] at hf232 hq232 hq64_acc hq64_nxt
-  iDestruct (Entails.of_eq hf232.symm) with [hnxPts hnyPts hnzPts hntPts] as h232Ed
-  iDestruct (Entails.of_eq hc392.symm) with [hcX hcY hcZ hcT] as hcompPts
-  iDestruct (Entails.of_eq hq232) with [h232Ed]
-    as [hn0 [hn1 [hn2 [hn3 [hn4 [hn5 [hn6 [hn7 [hn8 hn9]]]]]]]]]
-  iDestruct (Entails.of_eq hq64_acc) with [hacc64]
-    as [ha0 [ha1 [ha2 [ha3 [ha4 [ha5 [ha6 [ha7 [ha8 ha9]]]]]]]]]
-  v2_steps_flat
-  iDestruct (Entails.of_eq hq64_nxt.symm) with [ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 ha8 ha9] as hacc64
-  iDestruct (Entails.of_eq hq232.symm) with [hn0 hn1 hn2 hn3 hn4 hn5 hn6 hn7 hn8 hn9] as h232Ed
-  iDestruct (Entails.of_eq hds_split.symm) with [hds_l hds_i hds_r] as hds
-  iDestruct (Entails.of_eq htab_split.symm) with [hbp_l hbp_j hbp_r] as hbp
-  iMod (bupd_ptsTo_uninit (ab 0 + 232#64) (ed51Bytes nextAcc) 160 (EdwardsDefs.length_ed51Bytes nextAcc))
-    with [h232Ed] as hu232_160
-  iMod (bupd_ptsTo_uninit (ab 0 + 392#64) (completed51Bytes comp) 160 (by simp [completed51Bytes]))
-    with [hcompPts] as hu392_160
-  iMod (bupd_ptsTo_uninit (ab 0 + 552#64) (affineNiels51Bytes sel) 120 (EdwardsDefs.length_affineNiels51Bytes sel))
-    with [hselPts] as hu552_120
-  iDestruct (uninit448_join_step (ab 0)) with [hu224 hu232_160 hu392_160 hu552_120] as hscr
-  refine AtomSep.IPM.EnvsEntails.conseq_goal (L := VDec.V2.arm64V2Arch.logic)
-    (VDec.V2.wpOpsG_nil (A := VDec.V2.arm64V2Arch)) ?_
-  iApply (hK nextAcc _ hnextAcc rfl rfl rfl rfl rfl)
-  iSplitL []; · iExact hctx
-  iFrame
+variable (hbp_bnd : bpPtr.toNat + 30720 ≤ 2 ^ 48) (htabs : BasepointRadix16Table32 tabs)
+  (hds_bnds : ∀ k < 64, -8 ≤ (ds.getD k 0#8).toInt ∧ (ds.getD k 0#8).toInt ≤ 8)
+include hbp_bnd htabs hds_bnds
 
-include hbp_bnd htabs hds_len hds_bnds haff_sel hadd_aff hmul in
-private theorem mulBase_even_loop_ok (ab : VDec.IR.AllocaId → BitVec 64)
-    (hab : (ab 0).toNat + 672 ≤ Arm64.USER_VA_LIMIT) (Qpost Qtail : List VDec.IR.Val → SepProp) :
+private theorem mulBase_even_loop_ok :
     ∀ (rem j : Nat) (acc : Ed51Point), j + rem = 32 → 0 < rem →
       Ed51Valid acc (edZSmul (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds j) edBasepoint) →
-      (Qpost [] = mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint)) →
-      (ctx ∗ mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc) ⊢
-      VDec.V2.wpBlock onExit (mulBaseCfg pl) edwardsMulBaseIR ab Qpost 9
-        [VDec.IR.Val.i64 (BitVec.ofNat 64 (2 * j)), VDec.IR.Val.i64 sret,
-         VDec.IR.Val.i64 960#64, VDec.IR.Val.i64 bpPtr] Qtail := by
+      mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc ⊢
+      mbWpBlk onExit pl ab (mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint))
+        Qtail 10 [.int .w64 sret, .int .w64 bpPtr, .int .w64 (ab 0 + 232#64), .int .w64 (ab 0 + 392#64),
+          .int .w64 (BitVec.ofNat 64 (2 * j)), .int .w64 (ab 0 + 232#64), .int .w64 960#64,
+          .int .w64 (ab 0 + 672#64), .int .w64 (ab 0)] := by
   intro rem; induction rem with
   | zero => intro _ _ _ hpos; omega
   | succ rem' ih =>
-    intro j acc hjrem hpos hacc hQ
+    intro j acc hjrem hpos hacc
     have hj : j < 32 := by omega
     dsimp only [mbState]
-    iStart as [#hctx [hds [hacc64 [hscr [hbp [hsret hsc]]]]]]
-    v2_enter_blk edwardsMulBase_ir_9
-    mb_br false, (rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_zero])
-    v2_enter_blk edwardsMulBase_ir_10
-    v2_steps_flat
-    mb_br false, exact subFlags64_cs_lt (2 * j) (by omega)
-    subst d0; rw [ofNat64_lsr1 (2 * j) (by omega), show 2 * j / 2 = j by omega]
-    v2_enter_blk edwardsMulBase_ir_11
-    iApply (mulBase_digit_step_ok sret bpPtr ds tabs hbp_bnd htabs hds_len haff_sel hadd_aff hmul
-      ab hab j (2 * j) acc (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds j)
-      hj (by omega) (hds_bnds (2 * j) (by omega)) hacc
-      (ptsToUninit sret 160 ∗ ptsTo scalarPtr dqScalar sBytes) _ ?_)
-    · iSplitL []; · iExact hctx
-      iFrame
-    intro nextAcc env' hnextAcc he0 he36 he64 he66 he67
+    prog_enter; prog_steps_block
+    prog_branch_false by exact bv64_ule64_false (2 * j) (by omega)
+    rw [bv64_lshr1 (2 * j) (by omega), show 2 * j / 2 = j by omega]
+    prog_enter
+    mb_digit_step ab, hab, sret, bpPtr, scalarPtr, dqScalar, sBytes, ds, tabs, hbp_bnd, htabs, hds_len,
+      j, (2 * j), acc, (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds j), hj,
+      (hds_bnds (2 * j) (by omega)), hacc, nextAcc, hnextAcc
     have hnextAcc' : Ed51Valid nextAcc (edZSmul (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds (j + 1)) edBasepoint) := by
-      have heq : 16 * oddRadix16Sum ds 32 + evenRadix16Sum ds j + (ds.getD (2 * j) 0#8).toInt * (256 ^ j : Int) =
-          16 * oddRadix16Sum ds 32 + evenRadix16Sum ds (j + 1) := by simp only [evenRadix16Sum]; omega
-      rwa [heq] at hnextAcc
-    refine VDec.V2.wpTermG_condBr (A := VDec.V2.arm64V2Arch) (fun _ => ?_) (fun hf => by
-      dsimp only [VDec.IR.evalCond] at hf; rw [he0] at hf
-      rw [ofNat64_add1 (2 * j) (by omega), subFlags64_ne64_iff (2 * j + 1) (by omega),
-          decide_eq_true (by omega : 2 * j + 1 ≠ 64)] at hf; cases hf)
-    dsimp only [VDec.IR.envGetList, List.map]
-    rw [he36, he64, he67, he66, ofNat64_add1 (2 * j) (by omega)]
-    iStart as [#hctx [[hsret hsc] [hds [hacc64 [hscr hbp]]]]]
-    v2_enter_blk edwardsMulBase_ir_9
-    mb_br true, (rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_zero])
-    v2_enter_blk edwardsMulBase_ir_8
-    v2_steps_flat
+      rwa [show 16 * oddRadix16Sum ds 32 + evenRadix16Sum ds j + (ds.getD (2 * j) 0#8).toInt * (256 ^ j : Int) =
+        16 * oddRadix16Sum ds 32 + evenRadix16Sum ds (j + 1) by simp only [evenRadix16Sum]; omega] at hnextAcc
+    prog_branch_true by simp [bne, bv64_add1_eq64_false (2 * j) (by omega)]
+    rw [bv64_add1 (2 * j) (by omega)]
+    prog_enter; prog_steps_block
+    prog_branch_true by simp [bne, bv64_odd_and1_eq0_false j hj]
+    prog_enter; prog_steps_block
     cases rem' with
     | zero =>
       have hj31 : j = 31 := by omega
       subst hj31
-      mb_br true, (rw [ofNat64_add1 (2 * 31 + 1) (by decide), subFlags64_eq64_iff 64 (by decide)]; rfl)
+      prog_branch_true by decide
       have hfin : Ed51Valid nextAcc (edZSmul (radix16Eval ds) edBasepoint) := by
         rwa [radix16Eval_odd_even_split ds hds_len] at hnextAcc'
-      iApply (mulBase_b12_ok sret bpPtr scalarPtr dqScalar sBytes ds tabs hds_len ab Qpost Qtail nextAcc
-        (edZSmul (radix16Eval ds) edBasepoint) hfin hQ)
-      dsimp only [mbState]; iFrame
+      exact Entails.trans (by dsimp only [mbState]; sep_perm)
+        (mulBase_b12_ok ab hab sret bpPtr scalarPtr dqScalar sBytes ds tabs hds_len Qtail nextAcc _ hfin)
     | succ rem'' =>
-      mb_br false, (rw [ofNat64_add1 (2 * j + 1) (by omega), subFlags64_eq64_iff (2 * j + 2) (by omega),
-        decide_eq_false (by omega : ¬(2 * j + 2 = 64))])
-      rw [ofNat64_add1 (2 * j + 1) (by omega), show 2 * j + 1 + 1 = 2 * (j + 1) by omega]
-      iApply (ih (j + 1) nextAcc (by omega) (by omega) hnextAcc' hQ)
-      iSplitL []; · iExact hctx
-      dsimp only [mbState]; iFrame
+      prog_branch_false by exact bv64_add1_eq64_false (2 * j + 1) (by omega)
+      rw [bv64_add1 (2 * j + 1) (by omega), show 2 * j + 1 + 1 = 2 * (j + 1) by omega]
+      prog_enter; prog_steps_block
+      prog_branch_false by simp [bne, bv64_even_and1_eq0_true (j + 1) (by omega)]
+      exact Entails.trans (by dsimp only [mbState]; sep_perm) (ih (j + 1) nextAcc (by omega) (by omega) hnextAcc')
 
-include hbp_bnd htabs hds_len hds_bnds hpow2 haff_sel hadd_aff hmul in
-private theorem mulBase_b6_ok (ab : VDec.IR.AllocaId → BitVec 64)
-    (hab : (ab 0).toNat + 672 ≤ Arm64.USER_VA_LIMIT) (Qpost Qtail : List VDec.IR.Val → SepProp) (acc : Ed51Point)
-    (hacc : Ed51Valid acc (edZSmul (oddRadix16Sum ds 32) edBasepoint))
-    (hQ : Qpost [] = mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint)) :
-    (ctx ∗ mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc) ⊢
-    VDec.V2.wpBlock onExit (mulBaseCfg pl) edwardsMulBaseIR ab Qpost 6
-      [VDec.IR.Val.i64 sret, VDec.IR.Val.i64 bpPtr] Qtail := by
+private theorem mulBase_b6_ok (acc : Ed51Point)
+    (hacc : Ed51Valid acc (edZSmul (oddRadix16Sum ds 32) edBasepoint)) :
+    mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc ⊢
+    mbWpBlk onExit pl ab (mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint))
+      Qtail 6 [.int .w64 sret, .int .w64 bpPtr, .int .w64 (ab 0 + 232#64), .int .w64 (ab 0 + 672#64)] := by
   dsimp only [mbState]
-  iStart as [#hctx [hds [hacc64 [hscr [hbp [hsret hsc]]]]]]
-  v2_enter_blk edwardsMulBase_ir_6
-  iDestruct (Entails.of_eq (uninit448_eq_b6 (ab 0))) with [hscr] as [hu224 [hu392 hu552]]
-  v2_steps_flat
-  iApply (wpOps_call_abi_void (.sret 2 928 .sysv) regsSret2
-    (edwardsMulByPow2Spec (ab 0 + 392#64) (ab 0 + 64#64) .full acc (edZSmul (oddRadix16Sum ds 32) edBasepoint) 4)
-    (show (mulBaseCfg pl).symAddr 0 = pl.symAddr edwardsMulByPow2Sym from rfl)
-    (by mulBase_chk) (fun rb => by dsimp only [edwardsMulByPow2Spec, regsSret2]; rw [sret2_readArgs]; exact Entails.rfl)
-    (fun _ _ => Entails.rfl) (hpow2 _ _ _ _ _ _) (Nat.le_refl _))
-  iSplitL []; · iExact hctx
-  iSplitL [hu392 hacc64]
-  · dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, regsSret2, CallSpec.a64,
-      CallSpec.listGetD, edwardsMulByPow2Spec]
-    iSplitL []; · iPureIntro; exact ⟨rfl, rfl, rfl, by decide, by decide, hacc,
-      ab_slot_bnd hab (off := 392) (sz := 160), ab_slot_bnd hab (off := 64) (sz := 160)⟩
-    iFrame
-  dsimp only [edwardsMulByPow2Spec]
-  iIntros [⟨powPt, [%hpow_raw hpowPts]⟩ hacc64]
+  prog_enter; prog_steps_block
+  refine mb_call_pow2_bupd rfl
+    ⟨hacc, slot_bnd_of_le hab (off := 392) (sz := 160) (by decide),
+      slot_bnd_of_le hab (off := 64) (sz := 160) (by decide)⟩
+    (by sep_perm) fun powPt hpow_raw => ?_
   have hpow : Ed51Valid powPt (edZSmul (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds 0) edBasepoint) := by
-    have heq : iterEdDouble 4 (edZSmul (oddRadix16Sum ds 32) edBasepoint) =
-        edZSmul (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds 0) edBasepoint := by
-      rw [iterEdDouble_edZSmul 4 _ edOnCurve_edBasepoint]; simp [evenRadix16Sum]
-    rwa [heq] at hpow_raw
-  have hq392 := ed51Bytes_ptsTo16_eq (ab 0 + 392#64) .full powPt
-  have hq64_acc := ed51Bytes_ptsTo16_eq (ab 0 + 64#64) .full acc
-  have hq64_pow := ed51Bytes_ptsTo16_eq (ab 0 + 64#64) .full powPt
-  simp only [BitVec.add_assoc, BitVec.reduceAdd] at hq392 hq64_acc hq64_pow
-  iDestruct (Entails.of_eq hq392) with [hpowPts]
-    as [hp0 [hp1 [hp2 [hp3 [hp4 [hp5 [hp6 [hp7 [hp8 hp9]]]]]]]]]
-  iDestruct (Entails.of_eq hq64_acc) with [hacc64]
-    as [ha0 [ha1 [ha2 [ha3 [ha4 [ha5 [ha6 [ha7 [ha8 ha9]]]]]]]]]
-  v2_steps_flat
-  mb_br true, decide
-  iDestruct (Entails.of_eq hq64_pow.symm) with [ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 ha8 ha9] as hacc64
-  iDestruct (Entails.of_eq hq392.symm) with [hp0 hp1 hp2 hp3 hp4 hp5 hp6 hp7 hp8 hp9] as hpowPts
-  iMod (bupd_ptsTo_uninit (ab 0 + 392#64) (ed51Bytes powPt) 160 (EdwardsDefs.length_ed51Bytes powPt))
-    with [hpowPts] as hu392
-  iDestruct (Entails.of_eq (uninit448_eq_b6 (ab 0)).symm) with [hu224 hu392 hu552] as hscr
-  iApply (mulBase_even_loop_ok sret bpPtr scalarPtr dqScalar sBytes ds tabs
-    hbp_bnd htabs hds_len hds_bnds haff_sel hadd_aff hmul ab hab Qpost Qtail
-    32 0 powPt rfl (by decide) hpow hQ)
-  iSplitL []; · iExact hctx
-  dsimp only [mbState]; iFrame
+    rwa [show iterEdDouble 4 (edZSmul (oddRadix16Sum ds 32) edBasepoint) =
+      edZSmul (16 * oddRadix16Sum ds 32 + evenRadix16Sum ds 0) edBasepoint by
+      rw [iterEdDouble_edZSmul 4 _ edOnCurve_edBasepoint]; simp [evenRadix16Sum]] at hpow_raw
+  mb_copy_ed51 powPt, acc, (ab 0 + 392#64), (ab 0 + 64#64), h392, h64_pow
+  prog_enter; prog_steps_block
+  refine Entails.trans (by rw [h392, h64_pow]; sep_perm : _ ⊢
+    (ptsToUninit (ab 0 + 224#64) 168 ∗ ptsTo (ab 0 + 392#64) .full (ed51Bytes powPt) ∗ ptsToUninit (ab 0 + 552#64) 120) ∗
+    (ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes powPt) ∗
+     ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs) ∗ ptsToUninit sret 160 ∗
+     ptsTo scalarPtr dqScalar sBytes)) ?_
+  refine Entails.trans (sepConj_mono_left _ (bupd_join_448_b6 (ab 0) powPt))
+    (Entails.trans (by dsimp only [mbState]; sep_perm)
+      (mulBase_even_loop_ok ab hab sret bpPtr scalarPtr dqScalar sBytes ds tabs hds_len Qtail
+        hbp_bnd htabs hds_bnds 32 0 powPt rfl (by decide) hpow))
 
-include hbp_bnd htabs hds_len hds_bnds hpow2 haff_sel hadd_aff hmul in
-private theorem mulBase_odd_loop_ok (ab : VDec.IR.AllocaId → BitVec 64)
-    (hab : (ab 0).toNat + 672 ≤ Arm64.USER_VA_LIMIT) (Qpost Qtail : List VDec.IR.Val → SepProp) :
+private theorem mulBase_odd_loop_ok :
     ∀ (rem j : Nat) (acc : Ed51Point), j + rem = 32 → 0 < rem →
       Ed51Valid acc (edZSmul (oddRadix16Sum ds j) edBasepoint) →
-      (Qpost [] = mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint)) →
-      (ctx ∗ mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc) ⊢
-      VDec.V2.wpBlock onExit (mulBaseCfg pl) edwardsMulBaseIR ab Qpost 3
-        [VDec.IR.Val.i64 (BitVec.ofNat 64 (2 * j)), VDec.IR.Val.i64 960#64,
-         VDec.IR.Val.i64 bpPtr, VDec.IR.Val.i64 sret] Qtail := by
+      mbState ab sret bpPtr scalarPtr dqScalar sBytes ds tabs acc ⊢
+      mbWpBlk onExit pl ab (mbPost ab sret scalarPtr dqScalar sBytes (edZSmul (radix16Eval ds) edBasepoint))
+        Qtail 2 [.int .w64 sret, .int .w64 bpPtr, .int .w64 (ab 0 + 232#64), .int .w64 (ab 0),
+          .int .w64 (BitVec.ofNat 64 (2 * j)), .int .w64 (ab 0 + 392#64), .int .w64 960#64, .int .w64 (ab 0 + 672#64)] := by
   intro rem; induction rem with
   | zero => intro _ _ _ hpos; omega
   | succ rem' ih =>
-    intro j acc hjrem hpos hacc hQ
+    intro j acc hjrem hpos hacc
     have hj : j < 32 := by omega
     dsimp only [mbState]
-    iStart as [#hctx [hds [hacc64 [hscr [hbp [hsret hsc]]]]]]
-    v2_enter_blk edwardsMulBase_ir_3
-    mb_br true, (rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_zero])
-    v2_enter_blk edwardsMulBase_ir_2
-    v2_steps_flat
-    mb_br false, (rw [ofNat64_add1 (2 * j) (by omega), subFlags64_eq64_iff (2 * j + 1) (by omega),
-      decide_eq_false (by omega : ¬(2 * j + 1 = 64))])
-    rw [ofNat64_add1 (2 * j) (by omega)]
-    v2_enter_blk edwardsMulBase_ir_3
-    mb_br false, (rw [BitVec.getLsbD_ofNat]; simp [Nat.testBit_zero])
-    v2_enter_blk edwardsMulBase_ir_4
-    v2_steps_flat
-    mb_br false, exact subFlags64_cs_lt (2 * j + 1) (by omega)
-    subst d0; rw [ofNat64_lsr1 (2 * j + 1) (by omega), show (2 * j + 1) / 2 = j by omega]
-    v2_enter_blk edwardsMulBase_ir_5
-    iApply (mulBase_digit_step_ok sret bpPtr ds tabs hbp_bnd htabs hds_len haff_sel hadd_aff hmul
-      ab hab j (2 * j + 1) acc (oddRadix16Sum ds j)
-      hj (by omega) (hds_bnds (2 * j + 1) (by omega)) hacc
-      (ptsToUninit sret 160 ∗ ptsTo scalarPtr dqScalar sBytes) _ ?_)
-    · iSplitL []; · iExact hctx
-      iFrame
-    intro nextAcc env' hnextAcc he0 he36 he64 he66 he67
+    prog_enter; prog_steps_block
+    prog_branch_false by exact bv64_add1_eq64_false (2 * j) (by omega)
+    rw [bv64_add1 (2 * j) (by omega)]
+    prog_enter; prog_steps_block
+    prog_branch_false by exact bv64_odd_and1_eq0_false j hj
+    prog_enter; prog_steps_block
+    prog_branch_false by exact bv64_ule64_false (2 * j + 1) (by omega)
+    rw [bv64_lshr1 (2 * j + 1) (by omega), show (2 * j + 1) / 2 = j by omega]
+    prog_enter
+    mb_digit_step ab, hab, sret, bpPtr, scalarPtr, dqScalar, sBytes, ds, tabs, hbp_bnd, htabs, hds_len,
+      j, (2 * j + 1), acc, (oddRadix16Sum ds j), hj,
+      (hds_bnds (2 * j + 1) (by omega)), hacc, nextAcc, hnextAcc
     have hnextAcc' : Ed51Valid nextAcc (edZSmul (oddRadix16Sum ds (j + 1)) edBasepoint) := by
       simpa [oddRadix16Sum] using hnextAcc
     cases rem' with
     | zero =>
       have hj31 : j = 31 := by omega
       subst hj31
-      refine VDec.V2.wpTermG_condBr (A := VDec.V2.arm64V2Arch) (fun ht => by
-        dsimp only [VDec.IR.evalCond] at ht; rw [he0] at ht
-        rw [ofNat64_add1 (2 * 31 + 1) (by decide), subFlags64_ne64_iff 64 (by decide)] at ht; cases ht)
-        (fun _ => ?_)
-      dsimp only [VDec.IR.envGetList, List.map]; rw [he64, he66]
-      iStart as [#hctx [[hsret hsc] [hds [hacc64 [hscr hbp]]]]]
-      iApply (mulBase_b6_ok sret bpPtr scalarPtr dqScalar sBytes ds tabs
-        hbp_bnd htabs hds_len hds_bnds hpow2 haff_sel hadd_aff hmul ab hab Qpost Qtail nextAcc hnextAcc' hQ)
-      iSplitL []; · iExact hctx
-      dsimp only [mbState]; iFrame
+      prog_branch_false by decide
+      exact Entails.trans (by dsimp only [mbState]; sep_perm)
+        (mulBase_b6_ok ab hab sret bpPtr scalarPtr dqScalar sBytes ds tabs hds_len Qtail
+          hbp_bnd htabs hds_bnds nextAcc hnextAcc')
     | succ rem'' =>
-      refine VDec.V2.wpTermG_condBr (A := VDec.V2.arm64V2Arch) (fun _ => ?_) (fun hf => by
-        dsimp only [VDec.IR.evalCond] at hf; rw [he0] at hf
-        rw [ofNat64_add1 (2 * j + 1) (by omega), subFlags64_ne64_iff (2 * j + 2) (by omega),
-            decide_eq_true (by omega : 2 * j + 2 ≠ 64)] at hf; cases hf)
-      dsimp only [VDec.IR.envGetList, List.map]
-      rw [he36, he67, he66, he64, ofNat64_add1 (2 * j + 1) (by omega),
-          show 2 * j + 1 + 1 = 2 * (j + 1) by omega]
-      iStart as [#hctx [[hsret hsc] [hds [hacc64 [hscr hbp]]]]]
-      iApply (ih (j + 1) nextAcc (by omega) (by omega) hnextAcc' hQ)
-      iSplitL []; · iExact hctx
-      dsimp only [mbState]; iFrame
+      prog_branch_true by simp [bne, bv64_add1_eq64_false (2 * j + 1) (by omega)]
+      rw [bv64_add1 (2 * j + 1) (by omega), show 2 * j + 1 + 1 = 2 * (j + 1) by omega]
+      prog_enter; prog_steps_block
+      prog_branch_true by exact bv64_even_and1_eq0_true (j + 1) (by omega)
+      exact Entails.trans (by dsimp only [mbState]; sep_perm) (ih (j + 1) nextAcc (by omega) (by omega) hnextAcc')
 
 end MulBaseBlocks
 
 /-! ## 4. Main Exported Contract -/
 
 /-- `AbiCallOk` contract for `EdwardsBasepointTable::mul_base`. -/
-theorem edwards_basepoint_table_mul_base_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem edwards_basepoint_table_mul_base_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (outPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom pl)
@@ -839,160 +781,108 @@ theorem edwards_basepoint_table_mul_base_atom_ok {onExit : ProcessOutcome → Pr
       (edwardsBasepointTableMulBaseSpec
         (pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id)
         outPtr scalarPtr dqScalar sBytes) := by
-  obtain ⟨tabs, htabs_bytes, htabs⟩ := hBpTab
   have hpow2_ok : ∀ dst src dIn p Q k,
       AbiCallOk onExit (pl.symAddr edwardsMulByPow2Sym) ctx (edwardsMulByPow2Spec dst src dIn p Q k) :=
     fun dst src dIn p Q k => by rw [hsym_pow2]; exact edwards_mul_by_pow_2_atom_ok dst src dIn p Q k hcode_pow2 hven_pow2 hdouble hmul
   have hradix_ok : ∀ dst src dq x,
       AbiCallOk onExit (pl.atomAddr radix16Atom.id) ctx (scalarAsRadix16Spec dst src dq x) :=
     fun dst src dq x => AbiCallOk.mono_ctx hcode_radix16 (scalar_as_radix_16_atom_ok onExit pl dst src dq x)
-  let cfg := mulBaseCfg pl
-  let callees := VDec.V2.v2CalleeEnv onExit cfg
-  let hints' : VDec.Lift.FnHints :=
-    { edwardsMulBaseHints with layout := { edwardsMulBaseHints.layout with maxCalleeStack := 928 } }
+  have hLinked := mulBase_linked hcode hven (mulBase_extSound hradix_ok haff_sel hadd_aff hmul hpow2_ok)
   let spec0 := edwardsBasepointTableMulBaseSpec (pl.atomAddr bpTableAtom.id) outPtr scalarPtr dqScalar sBytes
-  let irSpec : BitVec 64 → VDec.IR.IRCallSpec := fun _ =>
-    { pre := fun args => match args with
-        | [.i64 sret, .i64 a0, .i64 a1] =>
-          ctx ∗
-          ⌜sret = outPtr ∧ a0 = pl.atomAddr bpTableAtom.id ∧ a1 = scalarPtr ∧
-            sBytes.length = 32 ∧ leBytesToNat sBytes < 2 ^ 255 ∧
-            outPtr.toNat + 160 ≤ 2 ^ 64 ∧ scalarPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
-          ptsToUninit outPtr 160 ∗ ptsTo scalarPtr dqScalar sBytes
+  let topSpec : V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun args => match args with
+        | [.int .w64 sret, .int .w64 a0, .int .w64 a1] => spec0.pre { x8 := sret, x0 := a0, x1 := a1 }
         | _ => ⌜False⌝
-      post := fun _ rv =>
-        if cfg.validRets rv then
-          (sepExists fun out : Ed51Point =>
-            ⌜Ed51Valid out (edSmul (leBytesToNat sBytes) edBasepoint)⌝ ∗
-            ptsTo outPtr .full (ed51Bytes out)) ∗
-          ptsTo scalarPtr dqScalar sBytes
-        else sepExists fun R : SepProp => R }
-  let bridgeAbi : AbiSpec := { stackNeed := 1696, pre := fun rb => ctx ∗ spec0.pre rb, post := spec0.post }
-  have hdec' : VDec.Lift.checkFnDecompiledGotAt mulBaseAtom edwardsMulBaseMachCFG hints' edwardsMulBaseIR .sysv = true :=
-    VDec.V2.checkFnDecompiledGotAt_of_checkFnDecompiled
-      (VDec.Lift.checkFnDecompiled_withMaxCalleeStack 928 edwardsMulBase_decompiled) rfl
-  have hcalleesOn := v2CalleeEnv_calleeAbiEnvOn_mulBase (onExit := onExit) (pl := pl) (ctx := ctx) hven
-  let entryBin : VDec.Lift.FnBlockInHint :=
-    { spOff := 0
-      symLocs := [(.gpr 19#5, .savedCallee .x19), (.gpr 20#5, .savedCallee .x20),
-        (.gpr 21#5, .savedCallee .x21), (.gpr 22#5, .savedCallee .x22),
-        (.gpr 23#5, .savedCallee .x23), (.gpr 24#5, .savedCallee .x24),
-        (.gpr 25#5, .savedCallee .x25), (.gpr 26#5, .savedCallee .x26),
-        (.gpr 27#5, .savedCallee .x27), (.gpr 28#5, .savedCallee .x28),
-        (.gpr 29#5, .savedCallee .x29), (.gpr 30#5, .savedCallee .x30)]
-      ssaLocs := [(.gpr 8#5, .i64), (.gpr 0#5, .i64), (.gpr 1#5, .i64)]
-      hasFlags := false }
-  have hbridge : VDec.Lift.FnAbiBridgeSp hints' entryBin irSpec bridgeAbi .sysv :=
-    { stackEq := rfl
-      pre_ok := fun rb0 =>
-        Entails.trans (pure_sepConj_intro_left ⟨rfl, rfl, rfl, trivial⟩ Entails.rfl)
-          (sepExists_intro (fun a => ⌜VDec.Lift.valsMatchEntryLocs rb0 entryBin.ssaLocs a⌝ ∗
-            (irSpec rb0.sp).pre a) [.i64 rb0.x8, .i64 rb0.x0, .i64 rb0.x1])
-      post_ok := fun _ _ _ rv _ _ hr => by cases rv with | nil => exact Entails.rfl | cons _ _ => exact False.elim hr }
-  have hbp_len : bpTableAtom.bytes.length = bpTableAtom.size := by
-    rw [← htabs_bytes]; unfold basepointRadix16TableBytes
-    rw [EdwardsMulMath.length_flatMap_const _ _ 960 (fun t ht => by
-      obtain ⟨k, hk, hget⟩ := List.mem_iff_getElem.mp ht
-      have hgetD : tabs.getD k [] = t := by simp [List.getD, List.getElem?_eq_getElem hk, hget]
-      rw [← hgetD]; exact length_affineNielsTableBytes_of_table8 (htabs.2 k (by have := htabs.1; omega))), htabs.1]
-    rfl
-  have hirOk : ∀ sp0 : BitVec 64,
-      VDec.IR.IRFnOkWith (VDec.IR.AllocaBaseBoundsOk edwardsMulBaseIR.allocas)
-        edwardsMulBaseIR callees (irSpec sp0) := fun sp0 ab args hab => by
-    have hwp : ((irSpec sp0).pre args ∗ VDec.IR.allocasUninit ab edwardsMulBaseIR.allocas 0) ⊢
-        VDec.V2.wpBlock onExit cfg edwardsMulBaseIR ab
-          (fun rv => (irSpec sp0).post args rv ∗ VDec.IR.allocasUninit ab edwardsMulBaseIR.allocas 0)
-          edwardsMulBaseIR.entry args (fun rv => (irSpec sp0).post args rv) := by
-      dsimp only [irSpec]; split
-      · rename_i sret a0 a1
-        dsimp only [VDec.IR.allocasUninit, edwardsMulBaseIR]
-        have hab672 : (ab 0).toNat + 672 ≤ Arm64.USER_VA_LIMIT := (hab 0 672 rfl).2
-        iStart as [[#hctx [%hp [hsret hsc]]] [hu672 _hemp]]
-        rcases hp with ⟨rfl, rfl, rfl, hs_len, hs_lt, _hout_bnd, hscalar_bnd⟩
-        iDestruct (Entails.trans hro_bp (roDataAtomLoaded_ptsTo_bounds (atom := bpTableAtom) (pl := pl) rfl hbp_len))
-          with [#hctx] as [%hbp_p hbp]
-        iDestruct (Entails.trans hro_one (roDataAtomLoaded_ptsTo_bounds
-          (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom) (pl := pl) rfl (by decide)))
-          with [#hctx] as [%_hro_p hro]
-        have hro_addr : pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.id =
-            VDec.V2.arm64V2Arch.symAddr cfg 5 + BitVec.ofInt 64 0 := by
-          change pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.id =
-            (pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.id + 0#64) + BitVec.ofInt 64 0
-          rw [BitVec.add_zero, show (BitVec.ofInt 64 0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero]
-        iDestruct (Entails.of_eq (show ptsTo (pl.atomAddr bpTableAtom.id) .discarded bpTableAtom.bytes =
-            ptsTo (pl.atomAddr bpTableAtom.id) .discarded (basepointRadix16TableBytes tabs) by rw [← htabs_bytes]))
-          with [hbp] as hbp
-        iDestruct (Entails.of_eq (show ptsTo (pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.id) .discarded
-              lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.bytes =
-            ptsTo (VDec.V2.arm64V2Arch.symAddr cfg 5 + BitVec.ofInt 64 0) .discarded (fe51Bytes fe51One) by
-              rw [lanon_0Atom_bytes_eq, hro_addr])) with [hro] as hro
-        iDestruct (CurveV2Defs.fe51Bytes_split_q _ .discarded fe51One) with [hro] as [hro0 [hro1 _hro2]]
-        iDestruct (uninit672_split_b0 (ab 0)) with [hu672]
-          as [hu0 [[hu64 [hu96 [hu104 [hu120 hu136]]]] [[hu144 [hu176 [hu184 [hu200 hu216]]]] hscr]]]
-        v2_enter_blk edwardsMulBase_ir_0
-        v2_steps_flat
-        iApply (wpOps_call_abi_void (.c 2 0 0 .sysv) regsC2
-          (scalarAsRadix16Spec (ab 0) a1 dqScalar sBytes)
-          (show cfg.symAddr 4 = pl.atomAddr radix16Atom.id from BitVec.add_zero _)
-          (by mulBase_chk) (fun rb => by dsimp only [scalarAsRadix16Spec, regsC2]; rw [c2_readArgs]; exact Entails.rfl)
-          (fun _ _ => Entails.rfl) (hradix_ok _ _ _ _) (Nat.le_refl _))
-        iSplitL []; · iExact hctx
-        iSplitL [hu0 hsc]
-        · dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, regsC2, CallSpec.a64,
-            CallSpec.listGetD, scalarAsRadix16Spec]
-          iSplitL []; · iPureIntro; exact ⟨rfl, rfl, hs_len, by simpa using ab_slot_bnd hab672 (off := 0) (sz := 64), hscalar_bnd⟩
-          iFrame
-        dsimp only [scalarAsRadix16Spec]
-        iIntros [hds hsc]
-        v2_steps_flat
-        mb_br true, decide
-        have hzero := ptsTo_ed51_fe51EdZero_16 (ab 0 + 64#64) .full
-        simp only [BitVec.add_assoc, BitVec.reduceAdd] at hzero
-        iDestruct (Entails.of_eq hzero)
-          with [hu64_0 hu64_1 hu96 hu104 hu120 hu136 hu144_0 hu144_1 hu176 hu184 hu200 hu216] as hacc64
-        obtain ⟨hds_len, hds_bnds, hds_eval⟩ :=
-          scalarAsRadix16_props hs_len (byte31_lt_128_of_leBytesToNat_lt_two_pow_255 hs_len hs_lt)
-        let ds := scalarAsRadix16 sBytes
-        have hsmul_eq : edZSmul (radix16Eval ds) edBasepoint = edSmul (leBytesToNat sBytes) edBasepoint := by
-          rw [hds_eval, edZSmul_eq_edSmul (by omega) edOnCurve_edBasepoint]
-        have hQ :
-            ((if cfg.validRets [] = true then
-                (sepExists fun out : Ed51Point =>
-                    ⌜Ed51Valid out (edSmul (leBytesToNat sBytes) edBasepoint)⌝ ∗
-                    ptsTo sret .full (ed51Bytes out)) ∗ ptsTo a1 dqScalar sBytes
-              else sepExists fun R : SepProp => R) ∗
-              VDec.IR.allocasUninit ab edwardsMulBaseIR.allocas 0) =
-            ((sepExists fun out : Ed51Point =>
-                ⌜Ed51Valid out (edZSmul (radix16Eval ds) edBasepoint)⌝ ∗ ptsTo sret .full (ed51Bytes out)) ∗
-              ptsTo a1 dqScalar sBytes) ∗ ptsToUninit (ab 0) 672 ∗ emp := by
-          dsimp only [VDec.IR.allocasUninit, edwardsMulBaseIR]
-          rw [show cfg.validRets [] = true from rfl]; simp only [↓reduceIte, hsmul_eq]
-        iApply (mulBase_odd_loop_ok sret (pl.atomAddr bpTableAtom.id) a1 dqScalar sBytes ds tabs
-          (by have hsz : bpTableAtom.size = 30720 := rfl; have := hbp_p.2; omega) htabs hds_len hds_bnds
-          hpow2_ok haff_sel hadd_aff hmul ab hab672 _ _ 32 0 fe51EdZero
-          rfl (by decide) (by simpa [oddRadix16Sum, edZSmul] using fe51EdZero_valid) hQ)
-        iSplitL []; · iExact hctx
-        dsimp only [mbState]; iFrame
-      · exact AtomSep.pure_sepConj_elim_left False.elim
-    refine VDec.IR.IRReaches.mono_posts (fun _ => Entails.rfl)
-      (fun rv => by dsimp only [edwardsMulBaseIR, irSpec]; cases cfg.validRets rv <;> exact Entails.rfl)
-      (VDec.V2.wpBlock_sound hwp)
-  have habi := VDec.Lift.liftFnAtom_sound_tail_gotAt_sp_on
-    (fun _ => VDec.IR.AllocaBaseBoundsOk edwardsMulBaseIR.allocas)
-    mulBaseAtom edwardsMulBaseMachCFG hints' edwardsMulBaseIR (fun _ => callees)
-    irSpec bridgeAbi entryBin hcode (fun _ ht => by cases ht) hdec' edwardsMulBase_all64 rfl
-    (fun sp0 => (hcalleesOn.toTail (by decide)).toSp _ sp0) hbridge
-    (fun sp0 hvalid hcap _ hva i sz hi =>
-      ⟨(VDec.Lift.allocaBaseOf_nonNull hvalid (by decide) hcap hi).2, hva i sz hi⟩)
-    hirOk (fun _ => VDec.V2.v2CalleeEnv_calleeAddrOk)
-  rw [show (BitVec.ofNat 64 edwardsMulBaseMachCFG.entryOff) = 0#64 from rfl, BitVec.add_zero] at habi
-  rw [AbiCallOk.def_iff] at habi ⊢
-  intro rb cap hsp hcap
-  refine AtomSep.Reaches.mono_pre ?_ (habi rb cap hsp hcap)
-  refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
-  dsimp only [bridgeAbi, spec0]; simp only [sepConj_assoc]
-  rw [AtomSep.sepConj_left_comm ctx (AtomSep.regsOwn rb),
-      AtomSep.sepConj_left_comm ctx (AtomSep.StackBelow rb.sp cap)]
-  exact Entails.rfl
+      post := fun _ rets => match rets with
+        | [] => spec0.post {} {}
+        | _ => ⌜False⌝ }
+  have hAbi := abiCallOk_of_wpProgCall_ctx (sym := mulBaseSym) (ccId := 0) (cc := edwardsMulBase_cc)
+    (tp := 0#64) (spec := topSpec) hLinked rfl rfl ?_
+  · exact AbiCallOk.conseq
+      (by dsimp [spec0, edwardsBasepointTableMulBaseSpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, mulBaseStackOf]; decide)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hAbi
+  · intro args
+    obtain ⟨tabs, htabs_bytes, htabs⟩ := hBpTab
+    have hbp_len : bpTableAtom.bytes.length = bpTableAtom.size := by
+      rw [← htabs_bytes]; unfold basepointRadix16TableBytes
+      rw [length_flatMap_const _ _ 960 (fun t ht => by
+        obtain ⟨k, hk, hget⟩ := List.mem_iff_getElem.mp ht
+        have hgetD : tabs.getD k [] = t := by simp [List.getD, List.getElem?_eq_getElem hk, hget]
+        rw [← hgetD]; exact length_affineNielsTableBytes_of_table8 (htabs.2 k (by have := htabs.1; omega))), htabs.1]
+      rfl
+    refine wpProgCall_enter (A := arm64V4Arch) (P := mulBaseProg) (sym := mulBaseSym) (mf := mulBaseMidFn) rfl rfl fun ab _ => ?_
+    dsimp only [topSpec, mulBaseMidFn]
+    split
+    · rename_i sret bpPtr scPtr
+      dsimp only [spec0, edwardsBasepointTableMulBaseSpec, List.map]
+      have hro_bp' := Entails.trans hro_bp (roDataAtomLoaded_ptsTo_bounds (atom := bpTableAtom) (pl := pl) rfl hbp_len)
+      rw [← htabs_bytes] at hro_bp'
+      have hro_one' := Entails.trans hro_one (roDataAtomLoaded_ptsTo_bounds (atom := oneAtom) (pl := pl) rfl (by decide))
+      rw [lanon_0Atom_bytes_eq, fe51Bytes_ptsTo16_eq] at hro_one'
+      have hall_eq : midAllocaRes arm64V4Arch.logic edwardsMulBase_l2.allocas ab =
+          (⌜(ab 0).toNat + 672 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 672 ∗ emp) := by
+        rw [show edwardsMulBase_l2.allocas = [{ size := 672, align := 16 }] from rfl, midAllocaRes_arm64_eq, allocaRes_singleton]
+      refine Entails.trans (sepConj_mono (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hro_bp' hro_one'))) (Entails.of_eq hall_eq)) ?_
+      refine Entails.trans (by sep_perm : _ ⊢
+        ⌜(pl.atomAddr bpTableAtom.id).toNat % bpTableAtom.align.max 1 = 0 ∧ (pl.atomAddr bpTableAtom.id).toNat + bpTableAtom.size ≤ 2 ^ 48⌝ ∗
+        ⌜(pl.atomAddr oneAtom.id).toNat % oneAtom.align.max 1 = 0 ∧ (pl.atomAddr oneAtom.id).toNat + oneAtom.size ≤ 2 ^ 48⌝ ∗
+        ⌜sret = outPtr ∧ bpPtr = pl.atomAddr bpTableAtom.id ∧ scPtr = scalarPtr ∧
+          sBytes.length = 32 ∧ leBytesToNat sBytes < 2 ^ 255 ∧ outPtr.toNat + 160 ≤ 2 ^ 64 ∧ scalarPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
+        ⌜(ab 0).toNat + 672 ≤ 2 ^ 64⌝ ∗
+        ptsToUninit outPtr 160 ∗ ptsTo scalarPtr dqScalar sBytes ∗ ptsToUninit (ab 0) 672 ∗
+        ptsTo (pl.atomAddr bpTableAtom.id) .discarded (basepointRadix16TableBytes tabs) ∗
+        ptsTo (pl.atomAddr oneAtom.id) .discarded (Arm64.leBytes128 (fe51One.l1 ++ fe51One.l0)) ∗
+        ptsTo (pl.atomAddr oneAtom.id + 16#64) .discarded (Arm64.leBytes128 (fe51One.l3 ++ fe51One.l2)) ∗
+        ptsToU64 (pl.atomAddr oneAtom.id + 32#64) .discarded fe51One.l4 ∗ emp) ?_
+      refine pure_sepConj_elim_left fun hbp_p => pure_sepConj_elim_left fun _ =>
+        pure_sepConj_elim_left fun ⟨rfl, hbp_eq, rfl, hs_len, hs_lt, _, hscalar_bnd⟩ =>
+        pure_sepConj_elim_left fun hab672 => ?_
+      change _ ⊢ wpFnTerm _ _ _ _ _ _
+        (mbPost ab sret scPtr dqScalar sBytes (edSmul (leBytesToNat sBytes) edBasepoint))
+        (mbPost ab sret scPtr dqScalar sBytes (edSmul (leBytesToNat sBytes) edBasepoint)) _ _
+      prog_alloca_split (ab 0) into [64, 608]
+      prog_enter; prog_steps_block
+      let F0 : SepProp :=
+        ptsToUninit sret 160 ∗ ptsToUninit (ab 0 + 64#64) 608 ∗
+        ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs) ∗
+        ptsTo (pl.atomAddr oneAtom.id) .discarded (Arm64.leBytes128 (fe51One.l1 ++ fe51One.l0)) ∗
+        ptsTo (pl.atomAddr oneAtom.id + 16#64) .discarded (Arm64.leBytes128 (fe51One.l3 ++ fe51One.l2))
+      refine wpProgOps_call_ext_gpr0 (nArgs := 2) (xs := [ab 0, scPtr]) (F := F0)
+        rfl (Or.inl ⟨rfl, rfl, ab 0, scPtr, dqScalar, sBytes, rfl⟩) rfl rfl ?_ ?_
+      · dsimp only [scalarAsRadix16Spec]
+        refine Entails.trans (by dsimp only [F0]; rw [hbp_eq]; sep_perm : _ ⊢
+          (ptsToUninit (ab 0) 64 ∗ ptsTo scPtr dqScalar sBytes) ∗
+          (F0 ∗ (ptsToU64 (pl.atomAddr oneAtom.id + 32#64) .discarded fe51One.l4 ∗ emp)))
+          (sepConj_mono
+            (pure_sepConj_intro_left ⟨rfl, rfl, hs_len, by simpa using slot_bnd_of_le hab672 (off := 0) (sz := 64) (by decide), hscalar_bnd⟩ Entails.rfl)
+            (Entails.trans (sepConj_mono_right F0 (affine_elim _)) (by sep_perm)))
+      dsimp only [scalarAsRadix16Spec, F0]
+      prog_alloca_split (ab 0 + 64#64) into [16, 16, 8, 16, 16, 8, 16, 16, 8, 16, 16, 8, 448]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      prog_steps_block
+      prog_enter; prog_steps_block
+      simp only [ProofLib.V4.Tactics.val_encodeLE_w128, ProofLib.V4.Tactics.val_encodeLE_w64]
+      have hzero := ptsTo_ed51_fe51EdZero_16 (ab 0 + 64#64) .full
+      simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64] at hzero
+      obtain ⟨hds_len, hds_bnds, hds_eval⟩ :=
+        scalarAsRadix16_props hs_len (byte31_lt_128_of_leBytesToNat_lt_two_pow_255 hs_len hs_lt)
+      let ds := scalarAsRadix16 sBytes
+      rw [← show edZSmul (radix16Eval ds) edBasepoint = edSmul (leBytesToNat sBytes) edBasepoint by
+        rw [hds_eval, edZSmul_eq_edSmul (by omega) edOnCurve_edBasepoint]]
+      refine Entails.trans (by rw [← hzero]; sep_perm : _ ⊢
+        (ptsToUninit (ab 0 + 224#64) 448 ∗ ptsTo (ab 0) .full ds ∗ ptsTo (ab 0 + 64#64) .full (ed51Bytes fe51EdZero) ∗
+         ptsTo bpPtr .discarded (basepointRadix16TableBytes tabs) ∗ ptsToUninit sret 160 ∗ ptsTo scPtr dqScalar sBytes) ∗
+        (ptsTo (pl.atomAddr oneAtom.id) .discarded (Arm64.leBytes128 (fe51One.l1 ++ fe51One.l0)) ∗
+         ptsTo (pl.atomAddr oneAtom.id + 16#64) .discarded (Arm64.leBytes128 (fe51One.l3 ++ fe51One.l2)))) ?_
+      refine Entails.trans (sepConj_mono_right _ (affine_elim _))
+        (Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 224#64) 448 ∗ _)
+          (Entails.trans (sepConj_mono_left _ (bupd_intro _))
+            (Entails.trans (by dsimp only [mbState]; sep_perm)
+              (mulBase_odd_loop_ok ab hab672 sret bpPtr scPtr dqScalar sBytes ds tabs hds_len _
+                (by rw [hbp_eq]; exact show _ + 30720 ≤ 2 ^ 48 from hbp_p.2)
+                htabs hds_bnds 32 0 fe51EdZero rfl (by decide)
+                (by simpa [oddRadix16Sum, edZSmul] using fe51EdZero_valid)))))
+    · exact Entails.trans (by sep_perm : (ctx ∗ ⌜False⌝) ∗ _ ⊢ ⌜False⌝ ∗ (ctx ∗ _)) (pure_sepConj_elim_left False.elim)
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase

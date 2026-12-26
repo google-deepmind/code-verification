@@ -1540,7 +1540,7 @@ theorem eqOnAnsAt_simMPrimAdv_of_restrictHonest_ki {Pt : Type} [DecidableEq Pt] 
   let TgtSpec := unifSpec + _root_.MainSecurity.specAnsAt (keyIndSpec S) ansK
   let evalHonestMPrim :
       QueryImpl (unifSpec + Computational.Proofs.WordRAM.Link.TransducerLink1.specHonest W_chal honestW)
-        (OracleComp TgtSpec)
+        (OracleComp TgtSpec) := QueryImpl.mk fun
     | .inl u => (query (spec := TgtSpec) (.inl u) : OracleComp TgtSpec (unifSpec.Range u))
     | .inr (.inl (.inl p)) =>
         (fun x : { a // MonadAttach.CanReturn (_root_.SignalPqxdh.primImpl MP.P p) a } =>
@@ -1566,7 +1566,8 @@ theorem eqOnAnsAt_simMPrimAdv_of_restrictHonest_ki {Pt : Type} [DecidableEq Pt] 
       simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK)
         (simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) Y) =
       simulateQ evalHonestMPrim (simulateQ (restrictHonest honestW) Y) := fun Y => by
-    rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]; congr 1; funext q
+    rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]; congr 1
+    apply QueryImpl.ext; intro q
     rcases q with u | ((p | p) | kq)
     · simp [QueryImpl.compose, simMPrimAdv, restrictAnsAt, restrictHonest, evalHonestMPrim]
     · simp only [QueryImpl.compose, simMPrimAdv, restrictHonest, simulateQ_map,
@@ -1608,7 +1609,7 @@ theorem wireEval_compKindIso_eq_eval {Pt : Type} [DecidableEq Pt] [Zero Pt]
   have h1 : (simMPrimAdv ℓ Pt MP (keyIndSpec S)) ∘ₛ
       (compKindIso S ℓ Pt (mpArgsOfBundle MP) w hw).impl =
       (mpArgsOfBundle MP).sim (keyIndSpec S) ∘ₛ wireBridge (compKindIface S ℓ Pt (mpArgsOfBundle MP) w hw) := by
-    funext q; rcases q with u | ⟨g, x⟩
+    apply QueryImpl.ext; intro q; rcases q with u | ⟨g, x⟩
     · simp [QueryImpl.compose, WireIso.impl, wireBridge,
         Computational.Proofs.WordRAM.Form1.Composition.HaltedCompiledInst.simMPrimAdv_eq_sim MP (keyIndSpec S)]; rfl
     · simp only [QueryImpl.compose, WireIso.impl, compKindIso, wireBridge,
@@ -2203,7 +2204,7 @@ theorem castKi_restrict {S : Setup} {ans₁ ans₂ : KeyIndQuery S → ℕ}
         simulateQ castKi (simulateQ (restrictAnsAt (spec := keyIndSpec S) ans₁) c) =
           simulateQ (restrictAnsAt (spec := keyIndSpec S) ans₂) c := by
   intro spec1 spec2
-  let castKi : QueryImpl spec1 (OracleComp spec2)
+  let castKi : QueryImpl spec1 (OracleComp spec2) := QueryImpl.mk fun
     | .inl u => query (spec := spec2) (.inl u)
     | .inr kq =>
         if h : kq = .revealDhSecrets then
@@ -2246,7 +2247,13 @@ theorem castKi_restrict {S : Setup} {ans₁ ans₂ : KeyIndQuery S → ℕ}
         rw [simulateQ_query_bind]
         change (castKi (.inr kq)) >>=
           (fun u => simulateQ castKi (simulateQ (restrictAnsAt (spec := keyIndSpec S) ans₁) (mx u.1))) = _
-        dsimp only [castKi]; simp only [hNotRev, ↓reduceDIte, bind_assoc, pure_bind]
+        have hCastR : castKi (.inr kq) =
+            (if h : kq = .revealDhSecrets then
+              pure ⟨KeyIndResponse.noneResp, h ▸ hNone⟩
+            else
+              query (spec := spec2) (.inr kq) >>= fun x =>
+                pure ⟨x.1, by unfold ShortAnsAt at *; rw [hEq kq h]; exact x.2⟩) := rfl
+        rw [hCastR]; simp only [hNotRev, ↓reduceDIte, bind_assoc, pure_bind]
         refine bind_congr fun a => ih a.1 ?_
         have ha1 : ShortAnsAt (keyIndSpec S) ans₁ kq a.1 := by
           unfold ShortAnsAt at *; rw [hEq kq hNotRev]; exact a.2

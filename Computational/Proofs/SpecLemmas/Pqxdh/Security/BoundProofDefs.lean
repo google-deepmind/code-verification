@@ -15,7 +15,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline
 public import LibsignalBinary.Specifications.SignalPqxdh.Model
 public import Computational.Specifications.Pqxdh.Game
 public import Computational.Specifications.Assumptions.Assumptions
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.CryptoFoundations.SecExp.Measure
 

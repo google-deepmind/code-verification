@@ -279,9 +279,8 @@ theorem ghostAndSemMatchSetup_gClean23209 {interp : ExternInterpretation}
 private theorem ofByteArray_toUTF8_eq (s : String) :
     ofByteArray s.toUTF8 = utf8HwBytes s := by
   unfold ofByteArray utf8HwBytes
-  conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, ← String.utf8Encode_toList, List.utf8Encode_eq_toByteArray,
+    List.toList_data_toByteArray]
 
 theorem gamma_gClean23209_rands (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) :
     gamma interp S gClean23209 (tRnd 0 32) = hbSetup.aliceId ∧
@@ -453,11 +452,11 @@ theorem gamma_gClean23209_o1 {interp : ExternInterpretation} {S : OpaqueSymbolSe
 private theorem cert_trWire_23209_beq :
     (trWireBytes pqAddrFast canonicalVariation
       { version := (4 : UInt8).toNat
-        ratchetKey := dhsAPub_23209
+        ratchetKey := Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real.pSent23209.inner.senderRatchetKey.bytes.toList
         counter := (0 : UInt32).toNat
         previousCounter := (0 : UInt32).toNat
-        ciphertext := ct0_23209 }
-      pqMsg1_23209 == wire1_23209) = true := by
+        ciphertext := Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real.pSent23209.inner.ciphertext }
+      Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real.pSent23209.inner.pqRatchet == wire1_23209) = true := by
   rfl_kernel
 
 theorem trWireBytes_23209_eq :
@@ -467,12 +466,26 @@ theorem trWireBytes_23209_eq :
         counter := (0 : UInt32).toNat
         previousCounter := (0 : UInt32).toNat
         ciphertext := ct0_23209 }
-      pqMsg1_23209 = wire1_23209 :=
-  beq_iff_eq.mp cert_trWire_23209_beq
+      pqMsg1_23209 = wire1_23209 := by
+  obtain ⟨_, _, _, _, _, _, _, hrk, _, _, hct, hpq, _, _⟩ := cert_pSent23209_props
+  rw [← hrk, ← hct, ← hpq]
+  exact beq_iff_eq.mp cert_trWire_23209_beq
 
 private theorem cert_cipher_iv_lens :
     (cipherKey0_23209.length == 32) && decide (16 ≤ iv0_23209.length) = true := by
-  rfl_kernel
+  have hck : cipherKey0_23209.length = 32 := by
+    unfold cipherKey0_23209
+      Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real.candCipherKey
+      Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hkdfBlock1Fast
+    exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length _ _
+  have hiv : iv0_23209.length = 32 := by
+    unfold iv0_23209
+      Symbolic.BugInjection.Proofs.NaturalRealCommon.SpqrCert23209Real.candIv
+      Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hkdfBlock3Fast
+    simp only [Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak.forceListBV8_eq]
+    exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length _ _
+  rw [hck, hiv]
+  rfl
 
 theorem gamma_gClean23209_enc1 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp)

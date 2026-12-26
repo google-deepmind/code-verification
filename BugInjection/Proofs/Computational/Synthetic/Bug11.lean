@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.Mallocng
 import LibsignalBinary.Proofs.Crypto.BundleSpec

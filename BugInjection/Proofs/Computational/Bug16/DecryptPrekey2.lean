@@ -20,6 +20,7 @@ import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2e
 import LibsignalBinary.Proofs.Cli.MainBridge1
+import BugInjection.Proofs.Computational.PrekeyReject.MdpKit
 
 /-!
 # `Synthetic/Bug16` `message_decrypt_prekey::{closure#0}` Phase 2 (`+0x36e8 → +0x1784`)
@@ -44,7 +45,7 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   StackBelow Reaches regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
-  fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right
+  fdCredit fsTreeOwn stdoutStream stderrStream emp_sepConj sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim pure_sepConj_elim_left sepImp_intro ptsTo_append
 )
 open AtomSep.ObjLink (LinkPlacement)
@@ -105,24 +106,23 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (relocHead_sessionStructure spli
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   SimdV10To15Eq simdV10To15Eq_step BoxedFutRawOwn boxedFut16Self_to_raw boxedFut32Ptr3_to_raw
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs MdpArgsBlock regs_eq_of_fields simdV10To15Eq_upd sepImp_mp_swap
-  reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
-  leBytes32_word32_exact split_tail40_for_exit
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b (
-  readSlice_7_0_4 readSlice_7_3_4 readSlice_8_1_4 readSlice_8_4_4
-  writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32 trunc8_zext64
-  orr_wzr_trunc32 obtain_bytes7 rustBoxSlice_ptr_lens
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap leBytes32_word32_exact)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (split_tail40_for_exit)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b (obtain_bytes7 rustBoxSlice_ptr_lens)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2e (
-  leBytes128_pair32_eq readSlice_0_32 reloc_kemKeyPair reloc_optKeyPair
-  split_id_kp_sret_1 split_ptsTo65_qwords4_u8 pksm_lens_bob
-  reaches_forget_recipientParams_keep_kem pack_recipientParams
+  reloc_kemKeyPair reloc_optKeyPair
+  split_id_kp_sret_1 split_ptsTo65_qwords4_u8 pksm_lens_bob pack_recipientParams
+)
+open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  regs_eq_of_fields simdV10To15Eq_upd reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
+  readSlice_7_0_4 readSlice_7_3_4 readSlice_8_1_4 readSlice_8_4_4
+  writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32 trunc8_zext64 orr_wzr_trunc32
+  leBytes128_pair32_eq readSlice_0_32 reaches_forget_recipientParams_keep_kem
   word128_leBytes128_pair_0 word128_leBytes128_pair_16
 )
 open BugInjection.Proofs.Computational.Bug16.StoreSession (
-  Bug16WritePre bug16WriteEntries
+  Bug16WritePre bug16WriteTree
   bug16StoreSessionPhys bug16StoreSessionSlots bug16StoreSessionStackNeed
   bug16StoreSessionPollSpec bug16StoreSessionPollSpec_frameX16 bug16StoreSessionPollSpec_frameX30
 )
@@ -530,7 +530,12 @@ private theorem b16_stage_and_bob_10bc_ok
     ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey kpkPub kpkSec none
     (isSameAccountBool ourIk lName pm.identityKey rName) pad6 (by bv_omega) hl6
   simp only [BitVec.add_assoc, BitVec.reduceAdd] at hpack_rp
-  refine b16_apply hpack_rp (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl) ?_
+  refine b16_apply hpack_rp (by
+    dsimp only [ptsToU64, ptsToU8]
+    rw [show BitVec.truncate 8 (if isSameAccountBool ourIk lName pm.identityKey rName = true then 1#64 else 0#64) =
+      (if isSameAccountBool ourIk lName pm.identityKey rName = true then 1#8 else 0#8) by
+      cases isSameAccountBool ourIk lName pm.identityKey rName <;> decide]
+    sep_frame; exact Entails.rfl) ?_
   sep_rw [Entails.of_eq (b16_split_pair (spF + 0x78#64) wMid0 (a.futPtr + 0x3a8#64) (spF + 0x80#64)),
     Entails.of_eq hpb8.symm]
   b16_forget [bupd_u64 (spF + 0x78#64), bupd_u64 (spF + 0x98#64),
@@ -584,7 +589,7 @@ stages `RecipientParamsOwn`, and runs `initialize_bob_session = Ok(bobSd0)`. -/
 theorem b16_phase2a_id_kp_and_bob_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre) (a : MdpFrontArgs)
     {rb0 r4 : MachineRegs} {rem pa4 sa4 : Nat} {dqCt dqL dqR dqIdOwn dqFs : Dfrac}
-    {entries : FsPath → Option FsEntry} {chIdOwn : DirChanges}
+    {tree : FsTree} {chIdOwn : DirChanges}
     {lName rName : List (BitVec 8)} {lDev rDev : BitVec 8}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {ourIk : IdentityKey} {ourIdSk : PrivateKey} {ourSpkKp : KeyPair}
@@ -593,8 +598,8 @@ theorem b16_phase2a_id_kp_and_bob_ok
     (hrem : 1184 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack + pops.callStack ≤ rem)
     (hpa4 : mallocPhysCost 16 + sops.keyPollPhys + pops.callPhys ≤ pa4)
     (hsa4 : mallocSlotsCost 16 + sops.keyPollSlots + pops.callSlots ≤ sa4)
-    (hv_id : DirValidRead entries [] chIdOwn idKeyPairFileBytes)
-    (hid_eval : evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk))
+    (hv_id : DirValidRead tree [] chIdOwn idKeyPairFileBytes)
+    (hid_eval : evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk))
     (hkp : pm.kyberPayload = some kp)
     (hallowMlKem : pops.allowMlKem) (hdecTerm : Kyber1024DecapsTerminates kpkSec)
     (hbobPre : pops.bobPre ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey kp.ciphertext none)
@@ -619,7 +624,7 @@ theorem b16_phase2a_id_kp_and_bob_ok
           CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
           PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗ Frame) post) :
+          openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa5 sa5 ∗ Frame) post) :
     Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id + 0x36e8#64)
       (ctx ∗ regsOwn r4 ∗ StackBelow (rb0.sp - 0xd10#64) rem ∗
         KeyPairAt (a.futPtr + 0x3a8#64) .full ourSpkKp ∗
@@ -628,7 +633,7 @@ theorem b16_phase2a_id_kp_and_bob_ok
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa4 sa4 ∗ Frame) post := by
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa4 sa4 ∗ Frame) post := by
   let spF := rb0.sp - 0xd10#64
   rcases hcore with ⟨hsp, hx19, hx20, hx29, hsimd4⟩
   have hfut_lt : a.futPtr.toNat + 0x7e8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -676,7 +681,7 @@ theorem b16_phase2a_id_kp_and_bob_ok
   sym_steps to 0x0c; sym_step; sym_bind_regs rCallIP
   have hsimdCIP : SimdV10To15Eq rb0 rCallIP := simdV10To15Eq_upd hsimdId
   refine b16_blr (rb := rCallIP) (cap := rem)
-    (d.poll_get_id_kp_ok (spF + 0x410#64) rId.x0 a.identityStorePtr dqIdOwn dqFs entries chIdOwn
+    (d.poll_get_id_kp_ok (spF + 0x410#64) rId.x0 a.identityStorePtr dqIdOwn dqFs tree chIdOwn
       (pa4 - mallocPhysCost 16) (sa4 - mallocSlotsCost 16))
     hspF_al (by dsimp [getIdentityKeyPairPollSpec]; omega)
     (by dsimp only [getIdentityKeyPairPollSpec]
@@ -746,15 +751,15 @@ promotes `bobSd1` into `SessionRecordRawOwn` (`[]`, `some bobSd1`), and frees `K
 theorem b16_phase2b_bob_and_promote_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre) (a : MdpFrontArgs)
     {rb0 r5 : MachineRegs} {rem pa5 sa5 : Nat} {dqCt dqIdOwn dqFs : Dfrac}
-    {entries : FsPath → Option FsEntry} {chIdOwn : DirChanges}
+    {tree : FsTree} {chIdOwn : DirChanges}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {kpkPub kpkSec : List (BitVec 8)} {bobSd0 : ProtoSessionData} {localRegId : BitVec 32}
     (ha : Bug16MdpArgsValid a) (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3344 ≤ rb0.sp.toNat)
     (hrem : 1184 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack + pops.callStack ≤ rem)
     (hpa5 : mallocPhysCost 16 + sops.pollPhys + pops.callPhys ≤ pa5)
     (hsa5 : mallocSlotsCost 16 + sops.pollSlots + pops.callSlots ≤ sa5)
-    (hv_reg : DirValidRead entries [] chIdOwn regIdFileBytes)
-    (hreg_eval : evalGetLocalRegId entries chIdOwn = some localRegId)
+    (hv_reg : DirValidRead tree [] chIdOwn regIdFileBytes)
+    (hreg_eval : evalGetLocalRegId tree.entries chIdOwn = some localRegId)
     (hkp : pm.kyberPayload = some kp) (hopk_none : pm.preKeyId = none)
     (hacb : pops.archiveCurrBounded none) (hprom_prev : pops.promotePrev [] none = [])
     (hcore : B16CoreRegs rb0 r5 a)
@@ -775,14 +780,14 @@ theorem b16_phase2b_bob_and_promote_ok
           P2bBody pl a (rb0.sp - 0xd10#64) pm.signedPreKeyId ∗
           PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa6 sa6 ∗ Frame) post) :
+          openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa6 sa6 ∗ Frame) post) :
     Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id + 0x1244#64)
       (ctx ∗ regsOwn r5 ∗ StackBelow (rb0.sp - 0xd10#64) rem ∗
         SessionRecordRawOwn m.Block (a.futPtr + 0xe0#64) .full [] none ∗
         P2aBody pl m.Block a (rb0.sp - 0xd10#64) kpkPub kpkSec bobSd0 ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗ Frame) post := by
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa5 sa5 ∗ Frame) post := by
   let spF := rb0.sp - 0xd10#64
   rcases hcore with ⟨hsp, hx19, hx20, hx29, hsimd5⟩
   have hfut_lt : a.futPtr.toNat + 0x7e8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -870,7 +875,7 @@ theorem b16_phase2b_bob_and_promote_ok
   sym_steps to 0x10; sym_step; sym_bind_regs rCallLP
   have hsimdCLP : SimdV10To15Eq rb0 rCallLP := simdV10To15Eq_upd hsimdLr
   refine b16_blr (rb := rCallLP) (cap := rem)
-    (d.poll_get_local_reg_ok (spF + 0x410#64) rLr.x0 a.identityStorePtr dqIdOwn dqFs entries chIdOwn
+    (d.poll_get_local_reg_ok (spF + 0x410#64) rLr.x0 a.identityStorePtr dqIdOwn dqFs tree chIdOwn
       (pa5 - mallocPhysCost 16) (sa5 - mallocSlotsCost 16))
     hspF_al (by dsimp [getLocalRegistrationIdPollSpec]; omega)
     (by dsimp only [getLocalRegistrationIdPollSpec]
@@ -887,7 +892,7 @@ theorem b16_phase2b_bob_and_promote_ok
         ptsToU64 (spF + 0x430#64) .full (word64OfBytesLE (tail36.drop 20) 0) ∗
         ptsToU64 (spF + 0x438#64) .full (word64OfBytesLE (tail36.drop 28) 0)) := by
     rw [show (spF + 0x410#64) + 12#64 = spF + 0x41c#64 by bv_omega,
-      LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.split_ptsTo_word32 (spF + 0x41c#64) (n := 32) htl36,
+      LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1.split_ptsTo_word32 (spF + 0x41c#64) (n := 32) htl36,
       show (spF + 0x41c#64) + 4#64 = spF + 0x420#64 by bv_omega,
       split_ptsTo_word64 (spF + 0x420#64) (n := 24) (by simp [htl36]),
       show (spF + 0x420#64) + 8#64 = spF + 0x428#64 by bv_omega, List.drop_drop,
@@ -993,8 +998,8 @@ to `fsEntries .full` before message decryption**! -/
 theorem b16_phase2c_drop_ppi_and_store_session_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre) (a : MdpFrontArgs)
     {rb0 r6 : MachineRegs} {rem pa6 sa6 : Nat} {dqR : Dfrac}
-    {entries : FsPath → Option FsEntry} {rName : List (BitVec 8)} {rDev : BitVec 8}
-    {bobSd1 : ProtoSessionData} {serBytes : List (BitVec 8)} {kpkId spkId : BitVec 32}
+    {tree : FsTree} {rName : List (BitVec 8)} {rDev : BitVec 8}
+    {bobSd1 : ProtoSessionData} {serBytes outBs errBs : List (BitVec 8)} {kpkId spkId : BitVec 32}
     (ha : Bug16MdpArgsValid a) (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3344 ≤ rb0.sp.toNat)
     (hrem : 48 + m.mallocStackNeed + m.freeStackNeed + bug16StoreSessionStackNeed m ≤ rem)
     (hpa6 : mallocPhysCost 32 + bug16StoreSessionPhys sops.sessPollPhys ≤ pa6)
@@ -1002,7 +1007,7 @@ theorem b16_phase2c_drop_ppi_and_store_session_ok
     (hrn_len : rName.length ≤ 8180)
     (hsess_bnd : sops.sessSerBounded [] (some bobSd1))
     (hsess_enc : sops.sessEnc [] (some bobSd1) = some serBytes)
-    (hwrite_pre : Bug16WritePre entries sessionsDirBytes (addressTextBytes rName rDev) serBytes)
+    (hwrite_pre : Bug16WritePre tree sessionsDirBytes (addressTextBytes rName rDev) serBytes)
     (hcst8_ro : ctx ⊢ ptsTo (pl.atomAddr cst8Atom.id) .discarded sessionsDirBytes)
     (hcst8_bnd : (pl.atomAddr cst8Atom.id).toNat + sessionsDirBytes.length ≤ 2 ^ 64)
     (hcore : B16CoreRegs rb0 r6 a)
@@ -1017,13 +1022,14 @@ theorem b16_phase2c_drop_ppi_and_store_session_ok
       r7.x25 = (rb0.sp - 0xd10#64) + 0x3a0#64 → r7.x27 = a.cxPtr →
       r7.x28 = (rb0.sp - 0xd10#64) + 0x210#64 →
       let addrTxt := addressTextBytes rName rDev
-      let dirtyEntries := bug16WriteEntries entries sessionsDirBytes addrTxt serBytes
+      let dirtyTree := bug16WriteTree tree sessionsDirBytes addrTxt serBytes
       Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id + 0x1784#64)
         (ctx ∗ regsOwn r7 ∗ StackBelow (rb0.sp - 0xd10#64) rem ∗
           P2cState pl m.Block a (rb0.sp - 0xd10#64) bobSd1 ∗
           CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
           DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full [(addrTxt, serBytes)] ∗
-          openatCap ∗ fsEntries .full dirtyEntries ∗ m.Heap pa7 sa7 ∗ Frame) post) :
+          openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full dirtyTree ∗ m.Heap pa7 sa7 ∗ Frame) post) :
     Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id + 0x161c#64)
       (ctx ∗ regsOwn r6 ∗ StackBelow (rb0.sp - 0xd10#64) rem ∗
         MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗
@@ -1034,7 +1040,8 @@ theorem b16_phase2c_drop_ppi_and_store_session_ok
         P2bBody pl a (rb0.sp - 0xd10#64) spkId ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full [] ∗
-        openatCap ∗ fsEntries .full entries ∗ m.Heap pa6 sa6 ∗ Frame) post := by
+        openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+        fsTreeOwn .full tree ∗ m.Heap pa6 sa6 ∗ Frame) post := by
   let spF := rb0.sp - 0xd10#64
   rcases hcore with ⟨hsp, hx19, hx20, hx29, hsimd6⟩
   have hfut_lt : a.futPtr.toNat + 0x7e8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -1091,7 +1098,7 @@ theorem b16_phase2c_drop_ppi_and_store_session_ok
   refine b16_blr (rb := rCallSP) (cap := rem)
     (d.bug16_poll_store_session_ok (spF + 0x410#64) rSt.x0 a.sessionStorePtr
       (pl.atomAddr cst8Atom.id) a.remoteAddrPtr (a.futPtr + 0xe0#64)
-      .discarded dqR .full entries sessionsDirBytes rName rDev [] (some bobSd1) serBytes
+      .discarded dqR .full tree sessionsDirBytes rName rDev [] (some bobSd1) serBytes outBs errBs
       (pa6 - mallocPhysCost 32) (sa6 - mallocSlotsCost 32))
     hspF_al (by dsimp [bug16StoreSessionPollSpec]; omega)
     (by dsimp only [bug16StoreSessionPollSpec]

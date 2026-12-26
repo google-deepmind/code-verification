@@ -95,7 +95,9 @@ theorem pprimePaperRel_init_b {Key St Msg Coins C : Type}
 theorem corrImplShiftedPaper_zero_eq_corrImplPaper {St Msg C : Type} :
     corrImplShiftedPaper (St := St) (Msg := Msg) (C := C) 0 =
       DeliverForge.corrImplPaper := by
-  funext P s
+  apply QueryImpl.ext
+  intro P
+  funext s
   unfold corrImplShiftedPaper DeliverForge.corrImplPaper
   simp [afterCorrShifted_zero_eq_afterCorr]
 

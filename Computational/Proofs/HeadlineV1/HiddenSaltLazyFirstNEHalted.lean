@@ -94,7 +94,7 @@ theorem stepKemFailDeliver_cand_eq {F : ShaCompress} (K : MlKem) (tr : KemFailTr
     dsimp only
     cases hr : CryptoVerification.LibsignalSpqrV1.States.recv K (tr.st Q) m with
     | error _ => rfl
-    | ok out => dsimp only; split_ifs <;> (try cases tr.c) <;> rfl
+    | ok out => dsimp only; split_ifs <;> cases tr.c <;> rfl
 
 
 /-! ## Simulator state reassociation -/
@@ -603,7 +603,8 @@ and uncountable function spaces (`epExp : ℕ → BitVec 256`, `winBefore : ℕ 
     QueryImpl
       (unifSpec + SM.spec (GhostState (List (BitVec 8))) (Plain ℓ) (BitVec 512)
         (List (BitVec 8)))
-      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ)
+      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ) where
+  toFun
   | .inr (.inl (.inl (.inr (Q, w)))) => do
     let ⟨sC, ⟨g, fl, dead⟩, tr⟩ ← get
     let r := simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, (g, false))

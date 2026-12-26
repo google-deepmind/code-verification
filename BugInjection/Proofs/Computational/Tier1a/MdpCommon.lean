@@ -9,11 +9,9 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.VDec.IR.Focus
+public import ProofLib.Arm64
 public meta import Lean
-public meta import ProofLib
-public meta import ProofLib.VDec.IR.Focus
+public meta import ProofLib.Arm64
 public meta import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
@@ -107,12 +105,11 @@ open LibsignalBinary.Proofs.Cli.HandshakeClone0 (
   ProtoChainCloneBounded ofNat64_add_one_ne_zero
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (exit_mdpSub)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
-  ptsToU32_regIds_eq regIdWord
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
+  MdpArgs sepImp_mp_swap split_ptsTo_word32
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs regs_eq_of_fields sepImp_mp_swap split_ptsTo_word32
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
+  MdpArgsBlock ptsToU32_regIds_eq regIdWord
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (
   split_ptsTo_word16
@@ -209,32 +206,124 @@ theorem mdp_bupd_entails_eq_right {P Q1 Q2 : SepProp}
 theorem mdp_bupd_entails_of_eq_intro {P Q : SepProp} (heq : P = Q) : P ⊢ |==> Q :=
   Entails.trans (Entails.of_eq heq) (AtomSep.bupd_intro Q)
 
+/-- Auxiliary sequential uninitialized-slot list starting at `base + BitVec.ofNat 64 off`. -/
+@[expose] def mdpAllocaSlotsUninitAux (base : BitVec 64) (off : Nat) : List Nat → SepProp
+  | [] => emp
+  | [sz] => ptsToUninit (base + BitVec.ofNat 64 off) sz
+  | sz :: s2 :: rest =>
+      ptsToUninit (base + BitVec.ofNat 64 off) sz ∗
+        mdpAllocaSlotsUninitAux base (off + sz) (s2 :: rest)
+
+/-- Split `base` into contiguous uninitialized slots without a redundant `+ 0#64` or trailing `emp`. -/
+@[expose] def mdpAllocaSlotsUninit (base : BitVec 64) : List Nat → SepProp
+  | [] => emp
+  | [sz] => ptsToUninit base sz
+  | sz :: s2 :: rest =>
+      ptsToUninit base sz ∗ mdpAllocaSlotsUninitAux base sz (s2 :: rest)
+
+private theorem mdpAllocaSlotsUninitAux_cons (base : BitVec 64) (off sz : Nat) (rest : List Nat) :
+    mdpAllocaSlotsUninitAux base off (sz :: rest) =
+      (ptsToUninit (base + BitVec.ofNat 64 off) sz ∗ mdpAllocaSlotsUninitAux base (off + sz) rest) := by
+  cases rest with
+  | nil => simp [mdpAllocaSlotsUninitAux, sepConj_emp]
+  | cons _ _ => rfl
+
+private theorem mdpAllocaSlotsUninit_eq_aux (base : BitVec 64) (sizes : List Nat) :
+    mdpAllocaSlotsUninit base sizes = mdpAllocaSlotsUninitAux base 0 sizes := by
+  cases sizes with
+  | nil => rfl
+  | cons sz rest =>
+      cases rest with
+      | nil => simp [mdpAllocaSlotsUninit, mdpAllocaSlotsUninitAux]
+      | cons _ _ => simp [mdpAllocaSlotsUninit, mdpAllocaSlotsUninitAux]
+
+private theorem mdp_ptsToUninit_split_slotsAux (base : BitVec 64) (off : Nat) (sizes : List Nat)
+    (hbound : sizes.sum ≤ 2 ^ 64) :
+    ptsToUninit (base + BitVec.ofNat 64 off) sizes.sum =
+      mdpAllocaSlotsUninitAux base off sizes := by
+  induction sizes generalizing off with
+  | nil => simp [mdpAllocaSlotsUninitAux, ptsToUninit_zero]
+  | cons sz rest ih =>
+      simp only [List.sum_cons] at hbound ⊢
+      rw [mdpAllocaSlotsUninitAux_cons, ptsToUninit_add hbound]
+      have haddr : base + BitVec.ofNat 64 off + BitVec.ofNat 64 sz =
+          base + BitVec.ofNat 64 (off + sz) := by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [haddr, ih (off + sz) (by omega)]
+
+private theorem mdp_ptsToUninit_split_slots (base : BitVec 64) (total : Nat) (sizes : List Nat)
+    (htotal : total = sizes.sum) (hbound : total ≤ 2 ^ 64) :
+    ptsToUninit base total = mdpAllocaSlotsUninit base sizes := by
+  subst htotal
+  rw [mdpAllocaSlotsUninit_eq_aux]
+  simpa using mdp_ptsToUninit_split_slotsAux base 0 sizes hbound
+
+private theorem mdp_ptsToUninit_reclaim_slots (base : BitVec 64) (total : Nat) (sizes : List Nat)
+    (htotal : total = sizes.sum) (hbound : total ≤ 2 ^ 64) :
+    mdpAllocaSlotsUninit base sizes ⊢ ptsToUninit base total :=
+  Entails.of_eq (mdp_ptsToUninit_split_slots base total sizes htotal hbound).symm
+
+theorem mdp_ptsToU128_to_uninit (addr : BitVec 64) (v : BitVec 128) :
+    ptsToU128 addr .full v ⊢ |==> ptsToUninit addr 16 :=
+  AtomSep.stackFrame_ptsTo_to_uninit_len (AtomSep.Pure.leBytes128_length v)
+
+theorem mdp_ptsToU16_to_uninit (addr : BitVec 64) (v : BitVec 16) :
+    ptsToU16 addr .full v ⊢ |==> ptsToUninit addr 2 :=
+  AtomSep.stackFrame_ptsTo_to_uninit_len (AtomSep.Pure.leBytes16_length v)
+
+theorem mdp_ptsToU8_to_uninit (addr : BitVec 64) (b : BitVec 8) :
+    ptsToU8 addr .full b ⊢ |==> ptsToUninit addr 1 :=
+  ptsTo_uninit_of_full addr [b]
+
 theorem reaches_uninit_split_slots {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R flatP : SepProp} {base : BitVec 64} {total : Nat} {sizes : List Nat}
     {post : BitVec 64 → SepProp}
     (htotal : total = sizes.sum) (hbound : total ≤ 2 ^ 64)
     (hpull : P ⊢ ptsToUninit base total ∗ R)
-    (hflat : VDec.IR.allocaSlotsUninit base sizes ∗ R = flatP)
+    (hflat : mdpAllocaSlotsUninit base sizes ∗ R = flatP)
     (hnext : Reaches onExit pc flatP post) : Reaches onExit pc P post := by
   refine Reaches.mono_pre (Entails.trans hpull ?_) hnext
-  rw [VDec.IR.ptsToUninit_split_slots base total sizes htotal hbound, hflat]
+  rw [mdp_ptsToUninit_split_slots base total sizes htotal hbound, hflat]
   exact Entails.rfl
 
 theorem reaches_reclaim_slots {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} {base : BitVec 64} {total : Nat} {sizes : List Nat}
     {post : BitVec 64 → SepProp}
     (htotal : total = sizes.sum) (hbound : total ≤ 2 ^ 64)
-    (hent : P ⊢ |==> (VDec.IR.allocaSlotsUninit base sizes ∗ R))
+    (hent : P ⊢ |==> (mdpAllocaSlotsUninit base sizes ∗ R))
     (hnext : Reaches onExit pc (ptsToUninit base total ∗ R) post) :
     Reaches onExit pc P post := by
   refine Reaches.bupd_left (Entails.trans hent (AtomSep.bupd_mono ?_)) hnext
-  exact sepConj_mono_left R (VDec.IR.ptsToUninit_reclaim_slots base total sizes htotal hbound)
+  exact sepConj_mono_left R (mdp_ptsToUninit_reclaim_slots base total sizes htotal hbound)
 
 theorem reaches_forget_u128 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (p : BitVec 64) (v : BitVec 128) {post : BitVec 64 → SepProp}
     (hperm : P ⊢ ptsToU128 p .full v ∗ R)
     (hk : Reaches onExit pc (ptsToUninit p 16 ∗ R) post) : Reaches onExit pc P post :=
   reaches_forget_ptsTo_len p 16 rfl (by dsimp only [ptsToU128] at hperm; exact hperm) hk
+
+abbrev MdpFrontArgs := MdpArgs
+
+theorem regs_eq_of_fields (r r' : MachineRegs)
+    (h0 : r.x0 = r'.x0 := by rfl) (h1 : r.x1 = r'.x1 := by rfl)
+    (h2 : r.x2 = r'.x2 := by rfl) (h3 : r.x3 = r'.x3 := by rfl)
+    (h4 : r.x4 = r'.x4 := by rfl) (h5 : r.x5 = r'.x5 := by rfl)
+    (h6 : r.x6 = r'.x6 := by rfl) (h7 : r.x7 = r'.x7 := by rfl)
+    (h8 : r.x8 = r'.x8 := by rfl) (h9 : r.x9 = r'.x9 := by rfl)
+    (h10 : r.x10 = r'.x10 := by rfl) (h11 : r.x11 = r'.x11 := by rfl)
+    (h12 : r.x12 = r'.x12 := by rfl) (h13 : r.x13 = r'.x13 := by rfl)
+    (h14 : r.x14 = r'.x14 := by rfl) (h15 : r.x15 = r'.x15 := by rfl)
+    (h16 : r.x16 = r'.x16 := by rfl) (h17 : r.x17 = r'.x17 := by rfl)
+    (h18 : r.x18 = r'.x18 := by rfl) (h19 : r.x19 = r'.x19 := by rfl)
+    (h20 : r.x20 = r'.x20 := by rfl) (h21 : r.x21 = r'.x21 := by rfl)
+    (h22 : r.x22 = r'.x22 := by rfl) (h23 : r.x23 = r'.x23 := by rfl)
+    (h24 : r.x24 = r'.x24 := by rfl) (h25 : r.x25 = r'.x25 := by rfl)
+    (h26 : r.x26 = r'.x26 := by rfl) (h27 : r.x27 = r'.x27 := by rfl)
+    (h28 : r.x28 = r'.x28 := by rfl) (h29 : r.x29 = r'.x29 := by rfl)
+    (h30 : r.x30 = r'.x30 := by rfl) (hsp : r.sp = r'.sp := by rfl)
+    (hp : r.pstate = r'.pstate := by rfl) (hf : r.fpsr = r'.fpsr := by rfl)
+    (hs : r.simd = r'.simd := by rfl) : regsOwn r = regsOwn r' := by
+  cases r; cases r'; dsimp only at *; subst_vars; rfl
 
 public meta section
 
@@ -448,7 +537,7 @@ private partial def flattenNormSlots (baseExpr root : Expr) (baseOff : Nat)
           mkSepConjCongr rawAtom niceAtom frameR frameR hSlot (mkEqReflE sepPropTy frameR))
       | s2 :: rest =>
         let (flatRest, hRest) ← go (idx + 1) (off + sz) (s2 :: rest)
-        let rawRest := mkApp3 (mkConst ``VDec.IR.allocaSlotsUninitAux) baseExpr
+        let rawRest := mkApp3 (mkConst ``mdpAllocaSlotsUninitAux) baseExpr
           (mkNatLit (off + sz)) (mkNatListE (s2 :: rest))
         let lhs := mkSepConjE (mkSepConjE rawAtom rawRest) frameR
         let mid := mkSepConjE rawAtom (mkSepConjE rawRest frameR)
@@ -628,11 +717,11 @@ private def classifyReclaimAtom? (a : Expr) :
             (mkApp2 (mkConst ``AtomSep.ptsToUninit) slotAddr (mkNatLit sz))
             (mkCongrE bv64Ty sepPropTy cellAddr slotAddr f hAddr))
   for (fn, sz, lem) in #[
-      (``AtomSep.ptsToU128, 16, ``VDec.IR.ptsToU128_to_uninit),
-      (``AtomSep.ptsToU64, 8, ``VDec.IR.ptsToU64_to_uninit),
-      (``AtomSep.ptsToU32, 4, ``VDec.IR.ptsToU32_to_uninit),
-      (``AtomSep.ptsToU16, 2, ``VDec.IR.ptsToU16_to_uninit),
-      (``AtomSep.ptsToU8, 1, ``VDec.IR.ptsToU8_to_uninit)] do
+      (``AtomSep.ptsToU128, 16, ``mdp_ptsToU128_to_uninit),
+      (``AtomSep.ptsToU64, 8, ``AtomSep.ptsToU64_to_uninit),
+      (``AtomSep.ptsToU32, 4, ``AtomSep.ptsToU32_to_uninit),
+      (``AtomSep.ptsToU16, 2, ``mdp_ptsToU16_to_uninit),
+      (``AtomSep.ptsToU8, 1, ``mdp_ptsToU8_to_uninit)] do
     if ac.isAppOfArity fn 3 then
       if ← isFullDfracM (ac.getArg! 1) then
         let cellAddr := ac.getArg! 0
@@ -642,7 +731,7 @@ private def classifyReclaimAtom? (a : Expr) :
       let (cellAddr, bs) := (ac.getArg! 0, ac.getArg! 2)
       if let some (sz, hLen) ← inferByteListLen? bs then
         return some (cellAddr, sz, mkRew cellAddr sz
-          (mkApp4 (mkConst ``VDec.IR.ptsTo_to_uninit_len) cellAddr bs (mkNatLit sz) hLen))
+          (mkApp4 (mkConst ``AtomSep.stackFrame_ptsTo_to_uninit_len) cellAddr bs (mkNatLit sz) hLen))
   return none
 
 private def combineReclaimBupds : List (Expr × Expr × Expr) → Expr
@@ -725,7 +814,7 @@ def symReclaimCore (baseStx : Syntax) (totalStx? : Option Syntax) : TacticM Unit
   let (sizesExpr, totalExpr) := (mkNatListE sizes, mkNatLit totalNat)
   let some hBound := mkNatLe2Pow64 totalNat | throwError "sym_reclaim: total {totalNat} exceeds 2^64"
   let (matchedExpr, frameR, hPullEq) ← pullAtomListEqM P (matchedTriples.map (·.1))
-  let slotsPacked := mkApp2 (mkConst ``VDec.IR.allocaSlotsUninit) baseExpr sizesExpr
+  let slotsPacked := mkApp2 (mkConst ``mdpAllocaSlotsUninit) baseExpr sizesExpr
   let hEnt := mkApp5 (mkConst ``AtomSep.Entails.trans)
     P (mkSepConjE matchedExpr frameR)
     (mkApp (mkConst ``AtomSep.bupd) (mkSepConjE slotsPacked frameR))
@@ -879,7 +968,7 @@ def symRegsCore (extraStx : Array Syntax) : TacticM Unit := do
   let simdE := mkApp (mkConst ``AtomSep.MachineRegs.simd) r
   let r' := mkAppN (mkConst ``AtomSep.MachineRegs.mk) (vals ++ #[pstateE, fpsrE, simdE])
   let hRegs := mkAppN
-    (mkConst ``LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.regs_eq_of_fields)
+    (mkConst ``regs_eq_of_fields)
     (#[r, r'] ++ prfs ++
       #[mkEqReflE (← inferType pstateE) pstateE,
         mkEqReflE (← inferType fpsrE) fpsrE,
@@ -1299,15 +1388,85 @@ theorem mdp_drop_glue_session_structure_ok {onExit : ProcessOutcome → Prop} {p
     (abiCallOk_of_twin_entry (m := mdpDropSsRemap) (aSrc := handshakeDropGlueSessionStructureAtom)
       (aDst := dropSessionStructureAtom) (by decide) hok)
 
+class SepJoin (A B : SepProp) (C : outParam SepProp) where eq : A ∗ B = C
+instance (priority := 100) sepJoin_emp_l {B : SepProp} : SepJoin emp B B := ⟨emp_sepConj B⟩
+instance (priority := 90) sepJoin_emp_r {A : SepProp} : SepJoin A emp A := ⟨sepConj_emp A⟩
+instance (priority := 10) sepJoin_def {A B : SepProp} : SepJoin A B (A ∗ B) := ⟨rfl⟩
+
+class HasCtx (ctx P : SepProp) where dup : P ⊢ ctx ∗ P
+instance (priority := 100) hasCtx_self {ctx : SepProp} [SepPersistent ctx] : HasCtx ctx ctx :=
+  ⟨Entails.of_eq (pers_dup ctx)⟩
+instance (priority := 90) hasCtx_l {ctx A B : SepProp} [h : HasCtx ctx A] : HasCtx ctx (A ∗ B) :=
+  ⟨Entails.trans (sepConj_mono_left B h.dup) (Entails.of_eq (sepConj_assoc ctx A B))⟩
+instance (priority := 80) hasCtx_r {ctx A B : SepProp} [h : HasCtx ctx B] : HasCtx ctx (A ∗ B) :=
+  ⟨Entails.trans (sepConj_mono_right A h.dup) (by sep_perm)⟩
+
+class StripMdpSub (ctx P : SepProp) (Q : outParam SepProp) where entails : P ⊢ Q
+instance (priority := 100) stripMdpSub_sep {ctx A B A' B' C : SepProp}
+    [ha : StripMdpSub ctx A A'] [hb : StripMdpSub ctx B B'] [hj : SepJoin A' B' C] :
+    StripMdpSub ctx (A ∗ B) C := ⟨hj.eq ▸ sepConj_mono ha.entails hb.entails⟩
+instance (priority := 90) stripMdpSub_ctx {ctx : SepProp} : StripMdpSub ctx ctx emp :=
+  ⟨by sep_cancel⟩
+instance (priority := 90) stripMdpSub_atom {ctx : SepProp} {a : CodeAtom} {p : LinkPlacement} :
+    StripMdpSub ctx (CodeAtomLoaded a p) emp := ⟨by sep_cancel⟩
+instance (priority := 90) stripMdpSub_emp {ctx : SepProp} : StripMdpSub ctx emp emp :=
+  ⟨Entails.rfl⟩
+instance (priority := 90) stripMdpSub_disc64 {ctx : SepProp} {p v : BitVec 64} :
+    StripMdpSub ctx (ptsToU64 p .discarded v) emp := ⟨by dsimp only [ptsToU64]; sep_cancel⟩
+instance (priority := 89) stripMdpSub_disc {ctx : SepProp} {p : BitVec 64} {bs : List (BitVec 8)} :
+    StripMdpSub ctx (ptsTo p .discarded bs) emp := ⟨by sep_cancel⟩
+instance (priority := 10) stripMdpSub_keep {ctx P : SepProp} : StripMdpSub ctx P P :=
+  ⟨Entails.rfl⟩
+
+theorem exit_mdpSub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (ctx : SepProp) {P Q : SepProp} {post : BitVec 64 → SepProp} {pcSub : BitVec 64}
+    (targetOff : BitVec 64)
+    (hpc : pcSub = pl.atomAddr messageDecryptPrekeyClosureAtom.id + targetOff)
+    [hd : HasCtx ctx P] [hs : StripMdpSub ctx P Q]
+    (hk : Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + targetOff)
+      (ctx ∗ Q) post) : Reaches onExit pcSub P post := by
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hd.dup (sepConj_mono_right ctx hs.entails)) hk
+
 theorem exit_outerSub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (ctx : SepProp) {P Q : SepProp} {post : BitVec 64 → SepProp}
     {pcSub : BitVec 64} (targetOff : BitVec 64)
     (hpc : pcSub = pl.atomAddr handshakeDecryptPrekeyAtom.id + targetOff)
-    [hd : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1.HasCtx ctx P]
-    [hs : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1.StripMdpSub ctx P Q]
+    [hd : HasCtx ctx P]
+    [hs : StripMdpSub ctx P Q]
     (hk : Reaches onExit (pl.atomAddr handshakeDecryptPrekeyAtom.id + targetOff)
       (ctx ∗ Q) post) : Reaches onExit pcSub P post := by
   rw [hpc]; exact Reaches.mono_pre (Entails.trans hd.dup (sepConj_mono_right ctx hs.entails)) hk
+
+theorem simdV10To15Eq_upd {r0 r1 r2 : MachineRegs} (h1 : SimdV10To15Eq r0 r1)
+    (h10 : r2.simd.v10 = r1.simd.v10 := by rfl) (h11 : r2.simd.v11 = r1.simd.v11 := by rfl)
+    (h12 : r2.simd.v12 = r1.simd.v12 := by rfl) (h13 : r2.simd.v13 = r1.simd.v13 := by rfl)
+    (h14 : r2.simd.v14 = r1.simd.v14 := by rfl) (h15 : r2.simd.v15 = r1.simd.v15 := by rfl) :
+    SimdV10To15Eq r0 r2 := by
+  rcases h1 with ⟨e10, e11, e12, e13, e14, e15⟩
+  exact ⟨by rw [h10]; exact e10, by rw [h11]; exact e11, by rw [h12]; exact e12,
+    by rw [h13]; exact e13, by rw [h14]; exact e14, by rw [h15]; exact e15⟩
+
+theorem reaches_step_sub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (ctx : SepProp) [SepPersistent ctx] (subAtom : CodeAtom) (startOff : Nat)
+    (r : MachineRegs) (spF : BitVec 64) (rem : Nat)
+    {pcStart pcEnd : BitVec 64} {Pre Frame : SepProp} {post : BitVec 64 → SepProp}
+    (hframe : Pre ⊢ ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+      regsOwn r ∗ StackBelow spF rem) ∗ Frame)
+    (hstep : ∀ [SepPersistent (CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx)],
+      Reaches onExit pcStart
+        ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+          regsOwn r ∗ StackBelow spF rem)
+        (fun pc' => ⌜pc' = pcEnd⌝ ∗ ∃ₛ r', ⌜CalleeSavedPreserved r r'⌝ ∗ regsOwn r' ∗ StackBelow spF rem))
+    (hcont : ∀ r', CalleeSavedPreserved r r' →
+      Reaches onExit pcEnd ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+        regsOwn r' ∗ StackBelow spF rem ∗ Frame) post) :
+    Reaches onExit pcStart Pre post := by
+  let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
+  have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem) ∗ (c ∗ Frame) :=
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+  refine Reaches.mono_pre hframe' (Reaches.bind (Reaches.frame (c ∗ Frame) (@hstep inferInstance)) fun pc' => ?_)
+  sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
+  exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
 
 local macro "def_vt_slot" nm:ident vt:ident off:term:arg sym:ident : command => `(
   theorem $nm {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ StoresTraitVtablesLoaded pl) :
@@ -1329,18 +1488,18 @@ macro "mdp_bind_call" rb0:term:arg hsimdIn:term:arg r:ident hcs:ident hsimdOut:i
   `(tactic| (
     sym_bind_regs $r:ident; have $hcs:ident := ‹CalleeSavedPreserved _ _›
     have $hsimdOut:ident : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.SimdV10To15Eq $rb0 $r :=
-      LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.simdV10To15Eq_upd
+      BugInjection.Proofs.Computational.Tier1a.MdpCommon.simdV10To15Eq_upd
         (LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.simdV10To15Eq_step $hsimdIn $hcs)))
 
 macro "mdp_bind_upd" rb0:term:arg hsimdIn:term:arg r:ident hsimdOut:ident : tactic =>
   `(tactic| (
     sym_bind_regs $r:ident
     have $hsimdOut:ident : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.SimdV10To15Eq $rb0 $r :=
-      LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.simdV10To15Eq_upd $hsimdIn))
+      BugInjection.Proofs.Computational.Tier1a.MdpCommon.simdV10To15Eq_upd $hsimdIn))
 
 macro "exit_mdp_to " c:term:max targetOff:term : tactic =>
   `(tactic| (
-    apply exit_mdpSub $c $targetOff
+    apply BugInjection.Proofs.Computational.Tier1a.MdpCommon.exit_mdpSub $c $targetOff
     on_goal 1 => (
       dsimp only [shiftAtomPl, shiftAtomAddr]
       simp only [BEq.rfl, ↓reduceIte, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.reduceAdd]
@@ -1368,7 +1527,7 @@ macro "mdp_fut_drop_noop" pl:term:arg ctx:term:arg subAtom:term:arg off:term:arg
     rPre:term:arg spF:term:arg rem:term:arg hspF_al:term:arg
     callOff:num endOff:term:arg hnoop:term:arg
     rD:ident hcsD:ident : tactic => `(tactic|
-  refine LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b.reaches_step_sub
+  refine BugInjection.Proofs.Computational.Tier1a.MdpCommon.reaches_step_sub
     $ctx $subAtom $off $rPre $spF $rem
     (pcEnd := (shiftAtomPl $pl messageDecryptPrekeyClosureAtom.id
       ($subAtom).id $off).atomAddr ($subAtom).id + $endOff)
@@ -1437,7 +1596,7 @@ macro "mdp_clone_vec" m:term:arg rb0:term:arg hpl:term:arg hrt:term:arg
   sym_call (liftMdpSymOk $subAtom $off (($hrts).rust_no_alloc_shim_ok $hrt))
   sym_bind_regs rS_; have $hcsS:ident := ‹CalleeSavedPreserved _ _›
   have hsimdS_ : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.SimdV10To15Eq $rb0 rS_ :=
-    LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.simdV10To15Eq_upd
+    BugInjection.Proofs.Computational.Tier1a.MdpCommon.simdV10To15Eq_upd
       (LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.simdV10To15Eq_step $hsimdIn $hcsS)
   sym_steps
   have hal_p : 1 ≤ (BitVec.ofNat 64 ($bs).length).toNat ∧
@@ -1451,7 +1610,7 @@ macro "mdp_clone_vec" m:term:arg rb0:term:arg hpl:term:arg hrt:term:arg
   sym_call (liftMdpSymOk $subAtom $off (($hrts).rust_alloc_ok $m $pa $sa $hrt $hm))
   sym_bind_regs $rA:ident; have $hcsA:ident := ‹CalleeSavedPreserved _ _›
   have hsimdA_ : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.SimdV10To15Eq $rb0 $rA :=
-    LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.simdV10To15Eq_upd
+    BugInjection.Proofs.Computational.Tier1a.MdpCommon.simdV10To15Eq_upd
       (LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.simdV10To15Eq_step hsimdS_ $hcsA)
   rw [$hlenMod:term]
   refine Reaches.assert_pure
@@ -1471,7 +1630,7 @@ macro "mdp_clone_vec" m:term:arg rb0:term:arg hpl:term:arg hrt:term:arg
   sym_call (liftMdpSymOk $subAtom $off (mdp_memcpy_uninit_ok .full $bs $hpl $hrt))
   sym_bind_regs $rM:ident; have $hcsM:ident := ‹CalleeSavedPreserved _ _›
   have $hsimdOut:ident : LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.SimdV10To15Eq $rb0 $rM :=
-    LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.simdV10To15Eq_upd
+    BugInjection.Proofs.Computational.Tier1a.MdpCommon.simdV10To15Eq_upd
       (LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0.simdV10To15Eq_step hsimdA_ $hcsM)))
 
 /-! ## 4. Half-Borrow `PreKeyRecord` Helpers -/
@@ -1552,6 +1711,25 @@ theorem vec_borrow_half (block : BitVec 64 → Nat → SepProp)
     rw [pure_eq_emp ⟨hhdr, hle, hc63, hne, hbnd⟩, emp_sepConj, ← hbody]
     dsimp only [ptsToU64]; sep_perm
   exact Entails.trans (by sep_perm) (sepConj_mono_left _ hpack)
+
+theorem reaches_forget_vec_to_opt {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
+    (block : BitVec 64 → Nat → SepProp) (bufPtr : BitVec 64) (bs : List (BitVec 8)) (cap : Nat)
+    {post : BitVec 64 → SepProp} (hle : bs.length ≤ cap) (hbnd : bufPtr.toNat + cap ≤ 2 ^ 64)
+    (hperm : P ⊢ (ptsTo bufPtr .full bs ∗ VecTailOwn block bufPtr bs.length cap) ∗ R)
+    (hk : Reaches onExit pc (OptBlockOwn block bufPtr cap ∗ R) post) : Reaches onExit pc P post := by
+  refine Reaches.mono_pre hperm ?_; dsimp only [VecTailOwn]; dsimp only [OptBlockOwn] at hk
+  cases cap with
+  | zero =>
+    have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    subst hnil; simp only [↓reduceIte, AtomSep.ptsTo_nil, emp_sepConj] at hk ⊢; exact hk
+  | succ c =>
+    simp only [Nat.succ_ne_zero, ↓reduceIte] at hk ⊢
+    refine reaches_forget_ptsTo_len bufPtr (bs := bs) bs.length rfl (by sep_frame; exact Entails.rfl) ?_
+    have hm : (ptsToUninit bufPtr bs.length ∗
+        ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (c + 1 - bs.length)) =
+        ptsToUninit bufPtr (c + 1) := by
+      rw [← AtomSep.ptsToUninit_add (by omega), Nat.add_sub_of_le hle]
+    exact Reaches.mono_pre (by sep_rw [Entails.of_eq hm]; sep_perm) hk
 
 theorem reaches_vec_unborrow_to_opt {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {P R : SepProp} (block : BitVec 64 → Nat → SepProp)
@@ -2215,7 +2393,7 @@ theorem mdp_pksm_pko_lens (block : BitVec 64 → Nat → SepProp)
   unfold PreKeySignalMessageOwn
   refine sepExists_elim fun pad7 => pure_sepConj_elim_left fun ⟨h248, hl7⟩ => ?_
   rw [hkp]
-  refine Entails.trans (by sep_frame; try exact Entails.rfl :
+  refine Entails.trans (by sep_frame; exact Entails.rfl :
     _ ⊢ OptKyberPayloadOwn block (ctPtr + 0x90#64) dqCt (some kp) ∗ _) ?_
   dsimp only [OptKyberPayloadOwn]
   refine sepExists_mul_elim fun pad4 => pure_mul_elim fun ⟨h24, hl4⟩ => ?_

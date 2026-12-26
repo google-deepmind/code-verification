@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -24,7 +24,7 @@ public import LibsignalBinary.Proofs.Cli.MainExecStartup2
 public import LibsignalBinary.Proofs.Cli.MainExecStartup
 public import BugInjection.Proofs.Computational.Tier1b.MutantStartup
 public import BugInjection.Proofs.Computational.Tier1b.PanicFmtAny
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Arbitrary-Banner `SIGABRT` Panic Contract & Whole-Process Abort Adequacy (`NatTail.AnyBannerAbort`)
@@ -47,10 +47,10 @@ open Arm64.Process (
 open AtomSep (
   AbiCallOk AbiSpec BssDataAtomInit CalleeSavedPreserved CodeAtomLoaded Dfrac Entails
   ExecAt GName MachineRegs RODataAtomLoaded RWDataAtomInit Reaches SepPersistent SepProp
-  VaGranularity emp false_elim fsEntries fullStateWorldAt memPool ptsTo ptsToU8 ptsToU32
+  VaGranularity emp false_elim fsEntries fullStateWorldTreeAt memPool ptsTo ptsToU8 ptsToU32
   ptsTo_append pure_sepConj_intro_left sepConj_elim_left sepConj_mono_left sepExists_elim
   sepExists_intro sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn stackBelow_shrink
-  stderrStream stdoutStream stdioOutFdEntry fdOwn tpidrOwn elf_loadState_adequacy_at
+  stderrStream stdoutStream stdioOutFdEntry fdOwn tpidrOwn elf_loadState_adequacy_fsTree_at
 )
 open AtomSep.ObjLink (LinkPlacement)
 open AtomSep.Process (execveArgvPtr execveAuxvPtr)
@@ -116,7 +116,7 @@ open BugInjection.Proofs.Computational.Tier1b.PanicFmtAny (
 /-- Arbitrary-banner `SIGABRT` abort precondition matching an exact stderr `banner`. -/
 abbrev AnyBannerAbortPre (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (tp : BitVec 64) (banner : List (BitVec 8)) : SepProp :=
-  PanicHookAbortPreBanner onExit pl tp banner
+  |==> PanicHookAbortPreBanner onExit pl tp banner
 
 /-- Arbitrary-banner spec for `core::panicking::panic_const::panic_const_sub_overflow`. -/
 @[expose] def anyBannerPanicConstSubSpec (stackNeed : Nat) (locPtr : BitVec 64)
@@ -171,10 +171,12 @@ theorem anyBanner_panic_const_sub_ok {onExit : ProcessOutcome → Prop} {pl : Li
     htp htid hlse henv his_zero
   change AbiCallOk onExit _ ctx (Tier1b.PanicFmtAny.panicFmtArgsSpec 1680
     (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id) 67#64 locPtr
-    (locHold locPtr fileBytes line col ∗ AnyBannerAbortPre onExit pl tp banner)) at hpfmt
+    (locHold locPtr fileBytes line col ∗ PanicHookAbortPreBanner onExit pl tp banner)) at hpfmt
   refine reaches_ent_sub (by sep_cancel; exact Entails.rfl)
     (stackBelow_shrink (need := 16 + (192 + 1680)) (by unfold PANIC_HOOK_STACK at hst; omega)) ?_
   refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) habort ?_
+  dsimp only [AnyBannerAbortPre]
+  sym_bupd
   refine reaches_ent_sub (A := PanicLocationAt locPtr fileBytes line col)
     (B := locHold locPtr fileBytes line col) (by sep_cancel; exact Entails.rfl) Entails.rfl ?_
   let ctx_sub := ctx ∗ PanicLocationAt locPtr fileBytes line col
@@ -216,6 +218,9 @@ theorem anyBannerAbortPre_of_cliAbortPre {onExit : ProcessOutcome → Prop} {pl 
     sep_frame
   dsimp only [CliAbortPre, CliAbortEnv, AnyBannerAbortPre, PanicHookAbortPreBanner]
   apply sepExists_elim; intro curEntries
+  refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.bupd_frame_l _ _)) ?_
+  refine Entails.trans (AtomSep.bupd_frame_l _ _) ?_
+  refine AtomSep.bupd_mono ?_
   refine Entails.trans ?_ (sepExists_intro _ Dfrac.full)
   refine Entails.trans ?_ (sepExists_intro _ (fun _ => ({} : Arm64.SigAction)))
   refine Entails.trans ?_ (sepExists_intro _ 0#64)
@@ -274,14 +279,14 @@ instance instSepPersistentAnyBannerCoreLoaded (pl : LinkPlacement)
     let tp := copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
     let mainCtx := CliMainStartupCtx m ExtraLoaded sp0 i phdrAddr entryAddr tp phnum
       lseFlag featWord
-    let entries0 := (initFsState (cliProcessInputs i)).entries
+    let tree0 := (initFsState (cliProcessInputs i)).tree
     ∃ (mainSpec : AbiSpec) (R_keep : SepProp),
       mainSpec.stackNeed ≤ 6283264 ∧
       AbiCallOk onExit (pl.symAddr cliMainSym) mainCtx mainSpec ∧
       (∀ rb0 : MachineRegs,
         rb0.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
         rb0.x1 = execveArgvPtr sp0 →
-        CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗
+        CliMainSpatialPre pl m sp0 i tree0 vg.initSupply ∗
           CliAbortEnv pl tp tdataBytes ⊢ mainSpec.pre rb0 ∗ R_keep) ∧
       (∀ rb0 rb' : MachineRegs, CalleeSavedPreserved rb0 rb' →
         rb0.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
@@ -319,8 +324,8 @@ theorem cli_mutant_abort_runsTo_gib2 {elf : ElfImage} {i : Inputs}
   have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
   obtain ⟨hb_min, hb_lim⟩ := brk_bounds_of_wellFormed hwf' hentry hpl.entry_ge_mmap_min hbrk
   let muslDeps := cliMuslAllocDepsGib2 onExit hpl.cliAll hpl.sym_errno
-  have hexec : fullStateWorldAt .gib2 s0 ⊢ ExecAt onExit elf.entry := by
-    rw [← AtomSep.sepConj_emp (fullStateWorldAt .gib2 s0)]
+  have hexec : fullStateWorldTreeAt .gib2 s0 ⊢ ExecAt onExit elf.entry := by
+    rw [← AtomSep.sepConj_emp (fullStateWorldTreeAt .gib2 s0)]
     exact BugInjection.Proofs.Computational.Tier1b.MutantStartup.cli_mutant_start_execAt_core .gib2
       (finalOut := []) (finalEntries := (initFsState (cliProcessInputs i)).entries)
       (outerPost := fun _ => ⌜False⌝)
@@ -355,7 +360,7 @@ theorem cli_mutant_abort_runsTo_gib2 {elf : ElfImage} {i : Inputs}
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
       USER_VA_LIMIT
     decide
-  exact ⟨s0, hload, elf_loadState_adequacy_at .gib2 htop rfl hload hexec⟩
+  exact ⟨s0, hload, elf_loadState_adequacy_fsTree_at .gib2 htop rfl hload hexec⟩
 
 /-! ## 4. Disjoint `ProcessRunsTo` Contradiction → `cliRun elf i = none` -/
 

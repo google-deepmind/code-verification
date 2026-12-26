@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow
 import LibsignalBinary.Proofs.Protocol.PoolAlloc1
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4d
 import GeneratedLean.RuntimeAtoms
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Pooled `malloc` / `rust_alloc` & `realloc` / `rust_realloc` Contracts (`Protocol.PoolAlloc5c1a`)

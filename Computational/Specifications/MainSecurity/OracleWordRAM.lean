@@ -232,7 +232,7 @@ def RAMMacros.none : RAMMacros := ⟨fun _ _ => pure Option.none, fun _ => 0⟩
 /-- Coin queries of a macro, forwarded as `.inl` (`unifSpec`) queries of `unifSpec + spec`. -/
 def ramLiftCoins {ι : Type} (spec : OracleSpec ι) :
     QueryImpl unifSpec (OracleComp (unifSpec + spec)) :=
-  fun u => (query (spec := unifSpec + spec) (.inl u) :
+  QueryImpl.mk fun u => (query (spec := unifSpec + spec) (.inl u) :
     OracleComp (unifSpec + spec) (unifSpec.Range u))
 
 /-- One instruction of `p` at word size `w` with macro table `M`, in
@@ -493,7 +493,8 @@ structure TargetWireBridge {ιW ιT : Type} (W_chal : OracleSpec ιW) (T : Oracl
 
 /-- Combined `QueryImpl` on `unifSpec + W_chal` induced by an external `TargetWireBridge`. -/
 def TargetWireBridge.toQueryImpl {ιW ιT : Type} {W_chal : OracleSpec ιW} {T : OracleSpec ιT}
-    (b : TargetWireBridge W_chal T) : QueryImpl (unifSpec + W_chal) (OracleComp T)
+    (b : TargetWireBridge W_chal T) : QueryImpl (unifSpec + W_chal) (OracleComp T) where
+  toFun
   | .inl u => b.fwdUnif u
   | .inr q => b.fwdChal q
 

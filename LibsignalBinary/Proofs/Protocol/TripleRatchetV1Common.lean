@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.VDec
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -70,8 +69,6 @@ open LibsignalBinary.Proofs.Protocol.TripleRatchet4 (
   protoRemoteIkDecode RemoteIkExactResultOwn sessionStateRemoteIkExactSpec
   keyToBytes32_bytesToKey32
 )
-open VDec.IR (AllocaId CalleeEnv)
-open VDec.Lift (abiCallSpec abiCallSpecSret)
 
 /-! ## 1. Pure BitVec & Byte-Slice Helpers -/
 
@@ -226,7 +223,8 @@ public theorem trunc32_pack_lo (a b : BitVec 32) :
 
 public theorem trunc32_pack_hi (a b : BitVec 32) :
     BitVec.truncate 32 ((BitVec.zeroExtend 64 a ||| BitVec.zeroExtend 64 b <<< 32) >>> 32) = b := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate_eq_setWidth, hi]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [BitVec.truncate_eq_setWidth, hi, show 32 + i < 64 by omega, show i < 64 by omega]
 
 public theorem trunc32_or1_shl32 (w : BitVec 32) :
     BitVec.truncate 32 (1#64 ||| BitVec.zeroExtend 64 w <<< 32) = 1#32 := by simp
@@ -257,27 +255,6 @@ public theorem clampScalarBytes_ofFn (f : Fin 32 → BitVec 8) :
         else if i.val = 31 then (f 31 &&& 127#8) ||| 64#8
         else f i) := by
   dsimp only [clampScalarBytes, List.ofFn, list_ofFn_32]; simp
-
-macro "ir_join_key" spl:term "," addr:term "," f:term "," heq:term : tactic => `(tactic| (
-  have _hjk := ($spl:term $addr:term .full $f:term).symm
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.ptsToU128, ← $heq:term] at _hjk
-  ir_sep_rw [_hjk]; clear _hjk))
-
-macro "ir_join_clamped" spl:term "," addr:term "," f:term "," heq:term : tactic => `(tactic| (
-  have _hjk := ($spl:term $addr:term .full (fun i : Fin 32 =>
-    if i.val = 0 then $f 0 &&& 248#8
-    else if i.val = 31 then ($f 31 &&& 127#8) ||| 64#8
-    else $f i)).symm
-  rw [← clampScalarBytes_ofFn, ← $heq:term] at _hjk
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.ptsToU128, Fin.val_zero,
-    Fin.val_one, Fin.val_ofNat, Nat.reduceEqDiff, ↓reduceIte] at _hjk
-  ir_sep_rw [_hjk]; clear _hjk))
-
-macro "ir_join_hkdf_key" spl:term "," addr:term "," f:term "," h32:term "," heq:term : tactic => `(tactic| (
-  have _hjk := ($spl:term $addr:term .full $f:term).symm
-  rw [← $heq:term, ← keyToBytes32_bytesToKey32 $h32:term] at _hjk
-  simp only [BitVec.add_assoc, BitVec.reduceAdd] at _hjk
-  ir_sep_rw [_hjk]; clear _hjk))
 
 public theorem list_eq_len7 {bs : List (BitVec 8)} (h : bs.length = 7) :
     ∃ b0 b1 b2 b3 b4 b5 b6, bs = [b0, b1, b2, b3, b4, b5, b6] := by
@@ -375,25 +352,6 @@ public theorem ptsTo_split_7b_hi (p : BitVec 64) (dq : Dfrac) (b0 b1 b2 b3 b4 b5
 public theorem ptsTo_split_7b_uninit_lo (p : BitVec 64) :
     ptsToUninit p 7 = (ptsToUninit p 4 ∗ ptsToUninit (p + 4#64) 3) := by
   rw [← ptsToUninit_add (by decide)]
-
-macro "ir_copy_7b_uninit" src:term "," dst:term "," f:term : tactic => `(tactic| (
-  ir_sep_rw [ptsTo_split_7b_lo $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_steps
-  ir_sep_rw [← ptsTo_split_7b_lo $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_sep_rw [ptsTo_split_7b_hi $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_sep_rw [ptsTo_split_7b_uninit_lo $dst]
-  ir_steps))
-
-macro "ir_copy_7b_mat" src:term "," dst:term "," f:term : tactic => `(tactic| (
-  ir_materialize_uninit $dst, _u7, _hu7
-  rcases list_eq_len7 _hu7 with ⟨_u0, _u1, _u2, _u3, _u4, _u5, _u6, _heq⟩
-  rw [_heq]
-  ir_sep_rw [ptsTo_split_7b_lo $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_steps
-  ir_sep_rw [← ptsTo_split_7b_lo $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_sep_rw [ptsTo_split_7b_hi $src .full ($f 0) ($f 1) ($f 2) ($f 3) ($f 4) ($f 5) ($f 6)]
-  ir_sep_rw [ptsTo_split_7b_lo $dst .full _u0 _u1 _u2 _u3 _u4 _u5 _u6]
-  ir_steps))
 
 public theorem ptsTo_split_11q (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (h176 : bs.length = 176) :
     ptsTo p dq bs =
@@ -536,7 +494,7 @@ public theorem ptsTo_join_b36_pl40 (p : BitVec 64) (u0 : BitVec 32) (u1 : BitVec
       ptsToU64 (p + 14#64) .full u3 ∗ ptsTo (p + 22#64) .full pad18) =
       ptsTo p .full (leBytes32 u0 ++ leBytes16 u1 ++ leBytes64 u2 ++ leBytes64 u3 ++ pad18) := by
   dsimp only [ptsToU32, AtomSep.ptsToU16, ptsToU64]; simp only [← sepConj_assoc]
-  repeat' (rw [ptsTo_join_step (by simp) (by simp [h18])]; try simp only [List.append_assoc])
+  repeat' rw [ptsTo_join_step (by simp) (by simp [h18])]
 
 public theorem ptsTo_join_spe40 (p w0 w1 w2 : BitVec 64) (w3 : BitVec 16)
     (tail14 : List (BitVec 8)) (h14 : tail14.length = 14) :
@@ -544,7 +502,7 @@ public theorem ptsTo_join_spe40 (p w0 w1 w2 : BitVec 64) (w3 : BitVec 16)
       AtomSep.ptsToU16 (p + 24#64) .full w3 ∗ ptsTo (p + 26#64) .full tail14) =
       ptsTo p .full (leBytes64 w0 ++ leBytes64 w1 ++ leBytes64 w2 ++ leBytes16 w3 ++ tail14) := by
   dsimp only [ptsToU64, AtomSep.ptsToU16]; simp only [← sepConj_assoc]
-  repeat' (rw [ptsTo_join_step (by simp) (by simp [h14])]; try simp only [List.append_assoc])
+  repeat' rw [ptsTo_join_step (by simp) (by simp [h14])]
 
 /-! ## 3. `RustVecU8Own`, `CurvePubKeyResultOwn`, & `SessionStructureOwn` Helpers -/
 
@@ -705,106 +663,7 @@ public theorem curvePubKeyResultOwn_forget_err (p : BitVec 64) (e : SignalProtoc
     dsimp only [ptsToU64]; sep_perm
   | _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (AtomSep.pure_sepConj_elim_left False.elim)
 
-/-! ## 4. Generic `wpOps` Call Wrappers & `AbiCallOk` Combinators -/
-
-section WpOpsCalls
-variable {callees : CalleeEnv} {ab : AllocaId → BitVec 64} {rest : List VDec.IR.Op}
-  {env : List VDec.IR.Val} {P R : SepProp} {k : List VDec.IR.Val → SepProp → Prop}
-
-local macro "wp_call0" hcall:ident "," abi:term "," preL:term "," postL:term "," sp:term ","
-    has:term "," hp:term "," hpull:ident "," hnext:ident : tactic => `(tactic| (
-  have _hargs := $has
-  refine VDec.IR.wpOps_call0 $hcall
-    (by dsimp only [$abi:term]; rw [_hargs, $preL:term]; dsimp only [$sp:term]
-        refine Entails.trans $hpull ?_; rw [pure_eq_emp $hp, emp_sepConj]; sep_perm)
-    (by dsimp only [$abi:term]; rw [_hargs, $postL:term]; dsimp only [$sp:term]
-        exact VDec.IR.wpOps.conseq (by sep_perm) $hnext)))
-
-public theorem wpOps_forget_vec_data (buf : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
-    (hle : bs.length ≤ cap) (hbnd : buf.toNat + cap ≤ 2 ^ 64)
-    (hpull : P ⊢ ptsTo buf .full bs ∗ ptsToUninit (buf + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (ptsToUninit buf cap ∗ R) k) :
-    VDec.IR.wpOps callees ab rest env P k := by
-  have hf : (ptsTo buf .full bs ∗ ptsToUninit (buf + BitVec.ofNat 64 bs.length) (cap - bs.length)) ⊢
-      |==> ptsToUninit buf cap :=
-    Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full buf bs))
-      (Entails.trans (bupd_frame_r _ _) (bupd_mono (by
-        rw [← ptsToUninit_add (addr := buf) (m := bs.length) (n := cap - bs.length) (by omega),
-            Nat.add_sub_of_le hle]; exact Entails.rfl)))
-  exact VDec.IR.wpOps.conseq
-    (Entails.trans (Entails.trans hpull (Entails.of_eq (sepConj_assoc _ _ _).symm))
-      (Entails.trans (sepConj_mono_left R hf) (bupd_frame_r _ _)))
-    (VDec.IR.wpOps.bupd hnext)
-
-public theorem wpOps_call_dealloc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {m : MallocngIface onExit pl} (symId a0 a1 a2 : Nat) (ptr : BitVec 64) (req pa sa : Nat)
-    (hcall : callees.hasCall symId
-      (abiCallSpec 3 0 (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed)))
-    (ha0 : VDec.IR.envGet env a0 = .i64 ptr) (ha1 : VDec.IR.envGet env a1 = .i64 (BitVec.ofNat 64 req))
-    (ha2 : VDec.IR.envGet env a2 = .i64 1#64) (hptr : ptr ≠ 0#64)
-    (hpull : P ⊢ ptsToUninit ptr req ∗ m.Block ptr req ∗ m.Heap pa sa ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (m.Heap pa sa ∗ R) k) :
-    VDec.IR.wpOps callees ab (.call symId [a0, a1, a2] 0 :: rest) env P k := by
-  wp_call0 hcall, abiCallSpec, VDec.Lift.abiCallPre_3, VDec.Lift.abiCallPost_0, freeBlockNoRefundSpec,
-    (show VDec.IR.envGetList env [a0, a1, a2] = [.i64 ptr, .i64 (BitVec.ofNat 64 req), .i64 1#64] by
-      simp [VDec.IR.envGetList, ha0, ha1, ha2]), ⟨rfl, hptr⟩, hpull, hnext
-
-public theorem wpOps_call_deser_gen (symId aSret aPtr aLen : Nat) (sretPtr slicePtr : BitVec 64)
-    (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (hcall : callees.hasCall symId (abiCallSpecSret 2 0 (publicKeyDeserializeSpec sretPtr slicePtr dqSlice bs)))
-    (ha0 : VDec.IR.envGet env aSret = .i64 sretPtr) (ha1 : VDec.IR.envGet env aPtr = .i64 slicePtr)
-    (ha2 : VDec.IR.envGet env aLen = .i64 (BitVec.ofNat 64 bs.length))
-    (hpure : bs.length < 2 ^ 63 ∧ sretPtr.toNat + 40 ≤ 2 ^ 64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64)
-    (hpull : P ⊢ ptsToUninit sretPtr 40 ∗ ptsTo slicePtr dqSlice bs ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env
-      (CurvePubKeyResultOwn sretPtr .full (PublicKey.deserialize bs) ∗ ptsTo slicePtr dqSlice bs ∗ R) k) :
-    VDec.IR.wpOps callees ab (.call symId [aSret, aPtr, aLen] 0 :: rest) env P k := by
-  wp_call0 hcall, abiCallSpecSret, VDec.Lift.abiCallPreSret_2, VDec.Lift.abiCallPostSret_0, publicKeyDeserializeSpec,
-    (show VDec.IR.envGetList env [aSret, aPtr, aLen] = [.i64 sretPtr, .i64 slicePtr, .i64 (BitVec.ofNat 64 bs.length)] by
-      simp [VDec.IR.envGetList, ha0, ha1, ha2]), ⟨rfl, rfl, rfl, hpure⟩, hpull, hnext
-
-public theorem wpOps_call_remik_gen {pl : LinkPlacement} {block : BitVec 64 → Nat → SepProp}
-    (symId aSret aSelf : Nat) (remSret statePtr : BitVec 64) (sdAfter : ProtoSessionData)
-    (hcall : callees.hasCall symId
-      (abiCallSpecSret 1 0 (sessionStateRemoteIkExactSpec pl block remSret statePtr .full sdAfter 176)))
-    (ha0 : VDec.IR.envGet env aSret = .i64 remSret) (ha1 : VDec.IR.envGet env aSelf = .i64 statePtr)
-    (hpure : remSret.toNat % 8 = 0 ∧ remSret.toNat + 56 ≤ 2 ^ 64 ∧ sdAfter.remoteIdentityPublic.length < 2 ^ 63)
-    (hpull : P ⊢ ptsToUninit remSret 56 ∗ SessionStructureOwn block statePtr .full sdAfter ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env
-      (RemoteIkExactResultOwn pl remSret .full (protoRemoteIkDecode sdAfter.remoteIdentityPublic) ∗
-        SessionStructureOwn block statePtr .full sdAfter ∗ R) k) :
-    VDec.IR.wpOps callees ab (.call symId [aSret, aSelf] 0 :: rest) env P k := by
-  wp_call0 hcall, abiCallSpecSret, VDec.Lift.abiCallPreSret_1, VDec.Lift.abiCallPostSret_0, sessionStateRemoteIkExactSpec,
-    (show VDec.IR.envGetList env [aSret, aSelf] = [.i64 remSret, .i64 statePtr] by
-      simp [VDec.IR.envGetList, ha0, ha1]), ⟨rfl, rfl, hpure⟩, hpull, hnext
-
-public theorem wpOps_call_drop_spe_gen (symId a0 : Nat) (selfPtr : BitVec 64) (tag : Nat) (payload40 : List (BitVec 8))
-    (hcall : callees.hasCall symId (abiCallSpec 1 1 (dropGlueSpeCopySpec selfPtr tag payload40)))
-    (ha0 : VDec.IR.envGet env a0 = .i64 selfPtr)
-    (hpure : selfPtr.toNat + 48 ≤ 2 ^ 64 ∧ tag ≤ 27 ∧ isSpeCopyTag tag = true ∧ payload40.length = 40)
-    (hpull : P ⊢ ptsToU64 selfPtr .full (speTagBaseWord + BitVec.ofNat 64 tag) ∗ ptsTo (selfPtr + 8#64) .full payload40 ∗ R)
-    (hnext : ∀ r0 : BitVec 64, VDec.IR.wpOps callees ab rest (.i64 r0 :: env) (ptsToUninit selfPtr 48 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.call symId [a0] 1 :: rest) env P k := by
-  have hargs : VDec.IR.envGetList env [a0] = [.i64 selfPtr] := by simp [VDec.IR.envGetList, ha0]
-  refine VDec.IR.wpOps_call1 hcall
-    (by dsimp only [abiCallSpec]; rw [hargs, VDec.Lift.abiCallPre_1]; dsimp only [dropGlueSpeCopySpec]
-        refine Entails.trans hpull ?_; rw [pure_eq_emp ⟨rfl, hpure⟩, emp_sepConj]; sep_perm)
-    fun r0 => by
-      dsimp only [abiCallSpec]; rw [hargs, VDec.Lift.abiCallPost_1]; dsimp only [dropGlueSpeCopySpec]
-      exact VDec.IR.wpOps.conseq (by sep_perm) (hnext r0)
-
-public theorem wpOps_call_drop_vc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {m : MallocngIface onExit pl} (symId a0 : Nat) (hdrPtr : BitVec 64) (chs : List ProtoChainData) (pa sa : Nat)
-    (hcall : callees.hasCall symId
-      (abiCallSpec 1 0 (dropGlueVecChainSpec m.Heap m.Block hdrPtr chs pa sa m.freeStackNeed)))
-    (ha0 : VDec.IR.envGet env a0 = .i64 hdrPtr)
-    (hpull : P ⊢ VecProtoChainOwn m.Block hdrPtr .full chs ∗ m.Heap pa sa ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (ptsToUninit hdrPtr 24 ∗ m.Heap pa sa ∗ R) k) :
-    VDec.IR.wpOps callees ab (.call symId [a0] 0 :: rest) env P k := by
-  wp_call0 hcall, abiCallSpec, VDec.Lift.abiCallPre_1, VDec.Lift.abiCallPost_0, dropGlueVecChainSpec,
-    (show VDec.IR.envGetList env [a0] = [.i64 hdrPtr] by simp [VDec.IR.envGetList, ha0]), rfl, hpull, hnext
-
-end WpOpsCalls
+/-! ## 4. `AbiCallOk` Combinators -/
 
 public theorem abiCallOk_absorb_pers {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx F : SepProp} [SepPersistent ctx] [SepPersistent F] {spec : AbiSpec}
@@ -837,34 +696,5 @@ public theorem remote_ik_spec_lift_exact {onExit : ProcessOutcome → Prop} {pl 
     · cases hemp : sd.remoteIdentityPublic.isEmpty <;>
         simp only [Bool.false_eq_true, ↓reduceIte, hik, Except.map] <;> exact Entails.rfl
 
-private theorem packArgsAux_cons_i64 {r out : AtomSep.MachineRegs} {i n : Nat}
-    {xs : List VDec.IR.Val} (h : VDec.Lift.packArgsAux r i (n + 1) xs = some out) :
-    ∃ (a : BitVec 64) (ys : List VDec.IR.Val) (r' : AtomSep.MachineRegs),
-      xs = .i64 a :: ys ∧ VDec.Lift.packArgsAux r' (i + 1) n ys = some out := by
-  rcases xs with _ | ⟨v, ys⟩; · simp [VDec.Lift.packArgsAux] at h
-  cases v with | i64 a => exact ⟨a, ys, _, rfl, h⟩ | _ => simp [VDec.Lift.packArgsAux] at h
-
-private theorem packArgsAux_zero_nil {r out : AtomSep.MachineRegs} {i : Nat}
-    {xs : List VDec.IR.Val} (h : VDec.Lift.packArgsAux r i 0 xs = some out) : xs = [] := by
-  cases xs with | nil => rfl | cons _ _ => simp [VDec.Lift.packArgsAux] at h
-
-public theorem packArgsSret_1_some {args : List VDec.IR.Val} {regs : AtomSep.MachineRegs}
-    (h : VDec.Lift.packArgsSret 1 args = some regs) : ∃ a0 a1 : BitVec 64, args = [.i64 a0, .i64 a1] := by
-  rcases args with _ | ⟨v0, _⟩; · simp [VDec.Lift.packArgsSret] at h
-  cases v0 with
-  | i64 a0 => obtain ⟨a1, _, _, rfl, h1⟩ := packArgsAux_cons_i64 h; rw [packArgsAux_zero_nil h1]; exact ⟨a0, a1, rfl⟩
-  | _ => simp [VDec.Lift.packArgsSret] at h
-
-public theorem packArgsSret_5_some {args : List VDec.IR.Val} {regs : AtomSep.MachineRegs}
-    (h : VDec.Lift.packArgsSret 5 args = some regs) :
-    ∃ a0 a1 a2 a3 a4 a5 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5] := by
-  rcases args with _ | ⟨v0, _⟩; · simp [VDec.Lift.packArgsSret] at h
-  cases v0 with
-  | i64 a0 =>
-    obtain ⟨a1, _, _, rfl, h1⟩ := packArgsAux_cons_i64 h; obtain ⟨a2, _, _, rfl, h2⟩ := packArgsAux_cons_i64 h1
-    obtain ⟨a3, _, _, rfl, h3⟩ := packArgsAux_cons_i64 h2; obtain ⟨a4, _, _, rfl, h4⟩ := packArgsAux_cons_i64 h3
-    obtain ⟨a5, _, _, rfl, h5⟩ := packArgsAux_cons_i64 h4; rw [packArgsAux_zero_nil h5]
-    exact ⟨a0, a1, a2, a3, a4, a5, rfl⟩
-  | _ => simp [VDec.Lift.packArgsSret] at h
 
 end LibsignalBinary.Proofs.Protocol.TripleRatchetV1Common

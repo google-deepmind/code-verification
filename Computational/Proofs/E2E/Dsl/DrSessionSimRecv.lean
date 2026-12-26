@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.E2E.Dsl.DrSessionSimHooks -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedBinaryLinkV1
+import Computational.Proofs.E2E.Dsl.ClampsLossless
 public import Computational.Proofs.E2E.Dsl.SmReachInvParty -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.TablesHonest -- proof-setup: allow-public-import
 
@@ -28,43 +29,36 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.E2E.Dsl.DrSessionSimRecv
 
-open OracleSpec OracleComp
-open ReductionDsl (Sig Ty Var Env Ops Iface Expr Comp bits)
-open CryptoGames (Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.HKDF (bytesToKey32)
+open Computational.Proofs.E2E.Dsl.ClampsLossless (e2ePureOps_eval_signalMsgParse_lossless)
+open Computational.Proofs.E2E.Dsl.DrSessionSimHooks (SpqrDslHooks advanceSingleChainC
+  advanceSingleChainC_cost_le advanceSingleChainC_eval_iterate advanceSingleChainC_queries
+  boolToParty_partyToBool_eq chainAdvStepFn_iterate_eq_advanceChain chainKey_messageKeys_seed_len
+  cost_expectedAddrsE_le cost_findChainWithIdx5E_le cost_getDZero5E_le cost_pushEvict5E_le
+  cost_replaceFirstChain5E_le cost_sessionVersionEffE cost_takeSkippedFromListE_le
+  decodeMsgKey_encodeMsgKey decodeRecvChains_encodeRecvChains decodeSenderChain
+  decodeSenderChain_encodeSenderChain encodeChainKey encodeMsgKey encodeRecvChain encodeSenderChain
+  eval_expectedAddrsE eval_findChainWithIdx5E eval_getDZero5E eval_pushEvict5E
+  eval_replaceFirstChain5E eval_sessionVersionEffE eval_takeSkippedFromListE expectedAddrsE
+  findChainWithIdx5E getDZero5E ghostJoinEval_eq_of_le ghostSplitEval_eq_of_le gpCEps gpEp gpIsB
+  gpLocId gpMk gpPqSt gpPrevCtr gpRcs gpRemId gpRk gpSc gpVer privateKey_roundtrip pushEvict5E
+  replaceFirstChain5E salt_roundtrip sessionVersionEffE storeSkipped_trim_eq_take2000
+  takeSkippedFromListE)
+open Computational.Proofs.E2E.Dsl.SmReachInvParty (PartyReachInv)
+open Computational.Proofs.E2E.Dsl.TablesHonest (cost_e2eCryptoOp cost_e2ePureOp e2eCryptoOp
+  e2ePureOp eval_e2eCryptoOp eval_e2ePureOp)
 open CryptoGames.HMAC (keyToBytes32)
-open CryptoGames.Ratchet (keyToBytesVec32 padOrTruncatePlain)
-open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey IdentityKey KeyPair ChainKey
-  MessageKeyGenerator SenderChain ReceiverChain RatchetState TripleRatchet SessionState GhostState
-  MessageType SignalProtocolError SignalMessage maxReceiverChains maxForwardJumps rootCreateChain
-  aesCbcDecrypt liftE Mut)
+open CryptoGames.LibsignalSession (ChainKey Crypto GhostState IdentityKey KeyPair
+  MessageKeyGenerator Mut PrivateKey PublicKey RatchetState ReceiverChain SessionState ShaCompress
+  SignalMessage SignalProtocolError TripleRatchet aesCbcDecrypt liftE maxForwardJumps
+  maxReceiverChains rootCreateChain zoom)
+open CryptoGames.Ratchet (padOrTruncatePlain)
+open CryptoVerification.E2E (Bytes paramsIdsWithSpqr sessionSchemeFixedSpk)
+open CryptoVerification.E2E.Costed (B BV128 BV256 E2ECryptoOp E2EPureOp GhostStT IdKey PK PlainT
+  U32 U8 drRecvChainT drSenderChainT e2eCryptoOps e2eOps e2eSig ghostPartsT ghostSplitEval
+  partyToBool signalParsedT)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
-open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
-open CryptoVerification.E2E (Bytes serializedPartyAddresses paramsIdsWithSpqr
-  sessionSchemeFixedSpk keyToBytes32_bytesToKey32)
-open CryptoVerification.E2E.Costed (e2eSig B U8 U32 BV128 BV256 IdKey PK PlainT GhostStT
-  drSenderChainT drRecvChainT ghostPartsT signalHdrT signalParsedT E2EPureOp E2ECryptoOp
-  e2ePureOps e2eCryptoOps e2eOps ghostSplitEval ghostJoinEval partyToBool boolToParty)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp e2eCryptoOp eval_e2ePureOp
-  cost_e2ePureOp eval_e2eCryptoOp cost_e2eCryptoOp)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (e2ePureOps_eval_signalMsgParse_lossless)
-open Computational.Proofs.E2E.Dsl.SmReachInvParty (PartyReachInv)
-open Computational.Proofs.E2E.Dsl.DrSessionSimHooks (SpqrDslHooks encodeChainKey decodeChainKey
-  encodeMsgKey decodeMsgKey decodeMsgKey_encodeMsgKey encodeSenderChain decodeSenderChain
-  decodeSenderChain_encodeSenderChain encodeRecvChain decodeRecvChain
-  decodeRecvChains_encodeRecvChains privateKey_roundtrip salt_roundtrip boolToParty_partyToBool_eq
-  chainKey_messageKeys_seed_len ghostSplitEval_eq_of_le ghostJoinEval_eq_of_le gpIsB gpVer gpLocId
-  gpRemId gpRk gpPrevCtr gpPend gpEp gpCEps gpSc gpRcs gpPqSt gpMk expectedAddrsE
-  eval_expectedAddrsE cost_expectedAddrsE_le sessionVersionEffE eval_sessionVersionEffE
-  cost_sessionVersionEffE pushEvict5E eval_pushEvict5E cost_pushEvict5E_le getDZero5E
-  eval_getDZero5E cost_getDZero5E_le findChainWithIdx5E eval_findChainWithIdx5E
-  cost_findChainWithIdx5E_le replaceFirstChain5E eval_replaceFirstChain5E
-  cost_replaceFirstChain5E_le takeSkippedFromListE eval_takeSkippedFromListE
-  cost_takeSkippedFromListE_le advanceSingleChainC advanceSingleChainC_queries
-  advanceSingleChainC_cost_le advanceSingleChainC_eval_iterate chainAdvStepFn_iterate_eq_advanceChain
-  storeSkipped_trim_eq_take2000)
+open ReductionDsl (Comp Env Expr Iface Ty bits)
 
 section RecvProgram
 
@@ -175,25 +169,12 @@ theorem cost_drRecvDhStepE_le {Γ : List (Ty S)}
     (rcCoinsE : Expr OO Γ BV256) :
     (drRecvDhStepE partsE theirE rcCoinsE).cost ≤
       partsE.cost + theirE.cost + rcCoinsE.cost + 550 := by
-  let Γinner : List (Ty S) :=
-    .prod BV256 BV256 ::
-    .prod PK BV256 ::
-    .prod BV256 BV256 ::
-    drSenderChainT ::
-    .prod ghostPartsT (.prod PK BV256) :: Γ
-  let topI : Expr OO Γinner (.prod ghostPartsT (.prod PK BV256)) :=
-    .var (.succ (.succ (.succ (.succ .zero))))
-  let zeroI : Expr OO Γinner U32 := e2ePureOp (.u32Lit 0#32) .unit
-  have hp1 := cost_pushEvict5E_le
-    (gpRcs (.fst topI))
-    (.pair (.fst (.snd topI)) (.pair (.some (.pair (.snd .v2) zeroI)) .nil))
-  have hp2 := cost_pushEvict5E_le
-    (gpCEps (.fst topI))
-    (.add (gpEp (.fst topI)) (.nat 1))
   have hb1 : bits 1 = 1 := by decide
-  simp only [drRecvDhStepE, topI, zeroI, gpSc, gpRk, gpRcs, gpEp, gpCEps, Expr.cost,
+  simp only [drRecvDhStepE, gpSc, gpRk, gpRcs, gpEp, gpCEps, Expr.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, cost_e2ePureOp, cost_e2eCryptoOp,
-    E2EPureOp.cost, E2ECryptoOp.cost, hb1] at hp1 hp2 ⊢
+    E2EPureOp.cost, E2ECryptoOp.cost, hb1]
+  grw [cost_pushEvict5E_le, cost_pushEvict5E_le]
+  simp only [Expr.cost, cost_e2ePureOp, E2EPureOp.cost]
   omega
 
 @[expose] def drRecvChainSetupE {Γ : List (Ty S)}
@@ -229,22 +210,10 @@ theorem cost_drRecvChainSetupE_le {Γ : List (Ty S)}
     (rcCoinsE : Expr OO Γ BV256) :
     (drRecvChainSetupE partsE theirE rcCoinsE).cost ≤
       partsE.cost + theirE.cost + rcCoinsE.cost + 800 := by
-  have hfind := cost_findChainWithIdx5E_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (gpRcs (.fst .v0) : Expr OO (.prod ghostPartsT (.prod PK BV256) :: Γ) (.list drRecvChainT))
-    (.fst (.snd .v0))
-  have hdh := cost_drRecvDhStepE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst .v1 : Expr OO (.prod .nat (.opt drRecvChainT) ::
-      .prod ghostPartsT (.prod PK BV256) :: Γ) ghostPartsT)
-    (.fst (.snd .v1)) (.snd (.snd .v1))
-  have hget := cost_getDZero5E_le
-    (gpCEps (.fst .v3) : Expr OO (.prod BV256 U32 :: drRecvChainT ::
-      .prod .nat (.opt drRecvChainT) ::
-      .prod ghostPartsT (.prod PK BV256) :: Γ) (.list .nat))
-    (.fst .v2)
   simp only [drRecvChainSetupE, gpRk, gpPrevCtr, gpSc, gpRcs, gpEp, gpCEps, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfind hdh hget ⊢
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  grw [cost_findChainWithIdx5E_le, cost_drRecvDhStepE_le, cost_getDZero5E_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def drRecvTakeSkippedE {Γ : List (Ty S)}
@@ -274,22 +243,9 @@ theorem cost_drRecvTakeSkippedE_le {Γ : List (Ty S)}
     (activeE : Expr OO Γ (drChainActiveT ℓ)) :
     (drRecvTakeSkippedE theirE msgCtrE rcs1E activeE).cost ≤
       theirE.cost + msgCtrE.cost + rcs1E.cost + activeE.cost + 44300 := by
-  have htake := cost_takeSkippedFromListE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.snd (.snd (.snd .v0)) :
-      Expr OO (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ)
-        (.list (.prod BV256 U32)))
-    (.snd (.fst .v0))
-  have hrep := cost_replaceFirstChain5E_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.snd .v2) :
-      Expr OO (.prod BV256 U32 ::
-        .prod (.opt (.prod BV256 U32)) (.list (.prod BV256 U32)) ::
-        .prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ)
-        (.list drRecvChainT))
-    (.fst (.fst .v2))
-    (.pair (.fst (.fst .v2)) (.pair (.some (.fst (.snd (.snd .v2)))) (.snd .v1)))
-  simp only [drRecvTakeSkippedE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at htake hrep ⊢
+  simp only [drRecvTakeSkippedE, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
+  grw [cost_takeSkippedFromListE_le, cost_replaceFirstChain5E_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def drRecvAfterAdvE {Γ : List (Ty S)}
@@ -317,16 +273,9 @@ theorem cost_drRecvAfterAdvE_le {Γ : List (Ty S)}
     (advPairE : Expr OO Γ (drChainActiveT ℓ)) :
     (drRecvAfterAdvE theirE rcs1E advPairE).cost ≤
       theirE.cost + rcs1E.cost + advPairE.cost + 220 := by
-  have hrep := cost_replaceFirstChain5E_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.snd .v1) :
-      Expr OO (.prod (.prod BV256 U32) BV256 ::
-        .prod PK (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ)
-        (.list drRecvChainT))
-    (.fst .v1)
-    (.pair (.fst .v1) (.pair (.some (.fst .v0)) (.snd (.snd (.snd .v1)))))
-  simp only [drRecvAfterAdvE, Expr.cost, Expr.v0, Expr.v1, cost_e2eCryptoOp,
-    E2ECryptoOp.cost] at hrep ⊢
+  simp only [drRecvAfterAdvE, Expr.cost, Expr.v0, Expr.v1, cost_e2eCryptoOp, E2ECryptoOp.cost]
+  grw [cost_replaceFirstChain5E_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def drRecvConsumeC {ι : Type} {T : OracleSpec ι} (I : Iface S T) {Γ : List (Ty S)}
@@ -374,26 +323,11 @@ theorem drRecvConsumeC_cost_le {ι : Type} {T : OracleSpec ι} (I : Iface S T) {
     (drRecvConsumeC (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I theirE msgCtrE rcs1E activeE).cost ≤
       theirE.cost + msgCtrE.cost + rcs1E.cost + activeE.cost + 1000500 := by
-  have hskip := cost_drRecvTakeSkippedE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.fst .v0) :
-      Expr OO (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ) PK)
-    (.snd (.fst .v0)) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hadv := advanceSingleChainC_cost_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) I
-    (.fst (.snd (.snd .v0)) :
-      Expr OO (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ)
-        (.prod BV256 U32))
-    (.snd (.snd (.snd .v0))) (.snd (.fst .v0))
-  have hafter := cost_drRecvAfterAdvE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.fst .v2) :
-      Expr OO (drChainActiveT ℓ :: .opt (drChainActiveT ℓ) ::
-        .prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)) :: Γ) PK)
-    (.fst (.snd .v2)) .v0
   have hb : bits 25000 = 15 := by decide
   simp only [drRecvConsumeC, Comp.cost, Expr.cost, Expr.v0, Expr.v2, cost_e2ePureOp,
-    E2EPureOp.cost, hb] at hskip hadv hafter ⊢
+    E2EPureOp.cost, hb]
+  grw [cost_drRecvTakeSkippedE_le, advanceSingleChainC_cost_le, cost_drRecvAfterAdvE_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def drRecvFinishE {Γ : List (Ty S)}
@@ -462,19 +396,12 @@ theorem cost_drRecvFinishE_le {Γ : List (Ty S)}
     (drRecvFinishE cE partsE remIdE msgCtrE msgCtE midE consOutE pqOutE).cost ≤
       cE.cost + partsE.cost + remIdE.cost + msgCtrE.cost + msgCtE.cost +
         midE.cost + consOutE.cost + pqOutE.cost + 550 + 7 * (ℓ / 32 + 1) := by
-  have hexp := cost_expectedAddrsE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (gpIsB (.snd (.fst .v1)) :
-      Expr OO (.prod BV256 (.prod BV256 (.prod BV128 U32)) ::
-        .prod (.prod (B 32) ghostPartsT)
-          (.prod (.prod IdKey (.prod U32 (B 32)))
-            (.prod (drRatchetMidT ℓ)
-              (.prod (.prod (.prod BV256 U32) (.list drRecvChainT))
-                (.prod (B 32) (.opt BV256))))) :: Γ) .bool)
   have hb1 : bits 1 = 1 := by decide
   simp only [drRecvFinishE, gpIsB, gpVer, gpLocId, gpRemId, gpMk, Expr.cost,
     Expr.v0, Expr.v1, Expr.v2, cost_e2ePureOp, cost_e2eCryptoOp,
-    E2EPureOp.cost, E2ECryptoOp.cost, hb1] at hexp ⊢
+    E2EPureOp.cost, E2ECryptoOp.cost, hb1]
+  grw [cost_expectedAddrsE_le]
+  simp only [Expr.cost]
   omega
 
 /-- `ReductionDsl` simulator for `Params.receive` and `sessionSchemeFixedSpk.receive`. -/
@@ -527,41 +454,10 @@ theorem drReceiveC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} (I : Iface S T) {Γ : List (Ty S)}
     (e : Expr OO Γ (.prod GhostStT (.prod (B 32) BV256))) :
     (drReceiveC hooks I e).cost ≤ e.cost + 5104000 + 8 * (ℓ / 32 + 1) := by
-  let tIn : Ty S := .prod GhostStT (.prod (B 32) BV256)
-  let tPreVal : Ty S := .prod ghostPartsT (.prod IdKey (drRecvMsgT ℓ))
-  let tSetVal : Ty S := .prod (drRatchetMidT ℓ) (drChainActiveT ℓ)
-  let tConsVal : Ty S := .prod (.prod BV256 U32) (.list drRecvChainT)
-  let tPqVal : Ty S := .prod (B 32) (.opt BV256)
-  have hpre := cost_drRecvPreE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst .v0 : Expr OO (tIn :: Γ) GhostStT) (.fst (.snd .v0))
-  have hset := cost_drRecvChainSetupE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst .v0 : Expr OO (tPreVal :: tIn :: Γ) ghostPartsT)
-    (.fst (.snd (.snd .v0))) (.snd (.snd .v1))
-  have hcons := drRecvConsumeC_cost_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) I
-    (.fst (.snd (.snd .v1)) : Expr OO (tSetVal :: tPreVal :: tIn :: Γ) PK)
-    (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.fst .v0)))))
-    (.snd .v0)
-  have hpq := hooks.recvC_cost I
-    (.pair (gpPqSt (.fst .v3)) (.snd (.snd (.snd (.snd (.snd .v3))))) :
-      Expr OO (tConsVal :: drRecvConsumeOutT ℓ :: tSetVal :: tPreVal :: tIn :: Γ)
-        (.prod (B 32) (B 32)))
-  let Γfin : List (Ty S) :=
-    tPqVal :: .opt tPqVal :: tConsVal :: drRecvConsumeOutT ℓ :: tSetVal :: tPreVal :: tIn :: Γ
-  have hfin := cost_drRecvFinishE_le (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))) : Expr OO Γfin (B 32))
-    (.fst (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))
-    (.fst (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero))))))))
-    (.fst (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero))))))))))
-    (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ (.succ .zero)))))))))))
-    (.fst (.var (.succ (.succ (.succ (.succ .zero))))))
-    .v2 .v0
-  simp only [drReceiveC, gpPqSt, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hpre hset hcons hpq hfin ⊢
+  simp only [drReceiveC, gpPqSt, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  grw [cost_drRecvPreE_le, cost_drRecvChainSetupE_le, drRecvConsumeC_cost_le,
+    hooks.recvC_cost, cost_drRecvFinishE_le]
+  simp only [Expr.cost]
   omega
 
 /-! ## Model `Mut.exec` and ratchet structural lemmas -/
@@ -573,37 +469,61 @@ private theorem mut_exec_bind_m {σ α β : Type} (m : Mut σ α) (f : α → Mu
       | (.ok a, s') => (f a).exec s' := by
   unfold Mut.exec
   rw [ExceptT.run_bind, StateT.run_bind]
-  rcases StateT.run (ExceptT.run m) s with ⟨err | val, s'⟩ <;> rfl
+  rcases StateT.run (ExceptT.run m) s with ⟨err | val, s'⟩
+  · rfl
+  · rfl
+
+private theorem mut_exec_get_bind {σ α : Type} (f : σ → Mut σ α) (s : σ) :
+    (get >>= f).exec s = (f s).exec s := rfl
+
+private theorem mut_exec_pure_bind {σ α β : Type} (a : α) (f : α → Mut σ β) (s : σ) :
+    (pure a >>= f).exec s = (f a).exec s := rfl
 
 private theorem mut_exec_zoom_m {σ τ α : Type} (proj : σ → τ) (inj : σ → τ → σ)
     (m : Mut τ α) (s : σ) :
-    (CryptoGames.LibsignalSession.zoom proj inj m).exec s =
+    (zoom proj inj m).exec s =
       match m.exec (proj s) with
       | (.error e, t') => (.error e, inj s t')
       | (.ok a, t') => (.ok a, inj s t') := by
-  unfold CryptoGames.LibsignalSession.zoom
+  unfold zoom
+  rw [mut_exec_get_bind]
+  rcases m.exec (proj s) with ⟨_ | _, _⟩
+  · rfl
+  · rfl
+
+private theorem mut_exec_liftE_bind {σ α β : Type} (x : Except SignalProtocolError α)
+    (f : α → Mut σ β) (s : σ) :
+    (liftE x >>= f).exec s =
+      match x with
+      | .error e => (.error e, s)
+      | .ok a => (f a).exec s := by
   rw [mut_exec_bind_m]
-  have hg : (get : Mut σ σ).exec s = (.ok s, s) := rfl
-  rw [hg]
-  dsimp only
-  rcases hm : m.exec (proj s) with ⟨err | val, t'⟩ <;> rfl
+  cases x with
+  | error _ => rfl
+  | ok _ => rfl
 
 private theorem tripleFromSessionState_exec {PQ : Type} [Inhabited PQ] (s : SessionState PQ) :
     TripleRatchet.fromSessionState.exec s =
       match s.remoteIdentity with
       | none =>
         (.error (.invalidSessionStructure .missingRemoteIdentity),
-         { s with receiverChains := [], pqRatchetState := default })
+         { s with
+           receiverChains := []
+           pqRatchetState := default })
       | some rem =>
         (.ok ⟨⟨s.rootKey, s.senderChain, s.receiverChains, s.previousCounter, maxForwardJumps⟩,
               s.pqRatchetState, s.localIdentity, rem⟩,
-         { s with receiverChains := [], pqRatchetState := default }) := by
-  rcases s with ⟨sv, lid, _ | rem, rk, pc, sc, rcs, ppk, pqs⟩ <;> rfl
+         { s with
+           receiverChains := []
+           pqRatchetState := default }) := by
+  rcases s with ⟨sv, lid, _ | rem, rk, pc, sc, rcs, ppk, pqs⟩
+  · rfl
+  · rfl
 
 private theorem rootCreateChain_index_zero (C' : Crypto) (rk : BitVec 256) (their : PublicKey)
-    (our : CryptoGames.LibsignalSession.PrivateKey) {rk' : BitVec 256} {ck : ChainKey}
+    (our : PrivateKey) {rk' : BitVec 256} {ck : ChainKey}
     (h : rootCreateChain C' rk their our = .ok (rk', ck)) :
-    ck.index = 0 := by
+    ck = ⟨ck.key, 0⟩ := by
   unfold rootCreateChain at h
   cases hcc : CryptoGames.Ratchet.createChain C'.F C'.X rk their.bytes our.bytes with
   | none =>
@@ -614,359 +534,6 @@ private theorem rootCreateChain_index_zero (C' : Crypto) (rk : BitVec 256) (thei
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
     rcases h with ⟨_, rfl⟩
     rfl
-
-private theorem dhRatchetStep_exec (C' : Crypto) (their : PublicKey) (coins : BitVec 256)
-    (r : RatchetState) :
-    (RatchetState.dhRatchetStep C' their coins).exec r =
-      match r.senderChain with
-      | none => (.error (.invalidSessionStructure .missingSenderChain), r)
-      | some sc =>
-        match rootCreateChain C' r.rootKey their sc.ratchetKey.privateKey with
-        | .error e => (.error e, { r with rootKey := 0 })
-        | .ok (rk1, rck) =>
-          let newKp := KeyPair.generate C' coins
-          match rootCreateChain C' rk1 their newKp.privateKey with
-          | .error e => (.error e, { r with rootKey := 0 })
-          | .ok (rk2, sck) =>
-            (.ok rck,
-             { r with
-               previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
-               rootKey := rk2
-               receiverChains :=
-                 RatchetState.evictReceiverChains (r.receiverChains ++ [⟨their, some rck, []⟩])
-               senderChain := some ⟨newKp, sck⟩ }) := by
-  rcases r with ⟨rk, _ | sc, rcs, pc, mfj⟩
-  · rfl
-  · unfold RatchetState.dhRatchetStep
-    rw [mut_exec_bind_m]
-    have hg : (get : Mut RatchetState RatchetState).exec ⟨rk, some sc, rcs, pc, mfj⟩ =
-        (.ok ⟨rk, some sc, rcs, pc, mfj⟩, ⟨rk, some sc, rcs, pc, mfj⟩) := rfl
-    rw [hg]
-    dsimp only
-    rw [mut_exec_bind_m]
-    have htake : RatchetState.takeRootKey.exec ⟨rk, some sc, rcs, pc, mfj⟩ =
-        (.ok rk, ⟨0, some sc, rcs, pc, mfj⟩) := rfl
-    rw [htake]
-    dsimp only
-    rw [mut_exec_bind_m]
-    rcases h1 : rootCreateChain C' rk their sc.ratchetKey.privateKey with e1 | ⟨rk1, rck⟩
-    · rfl
-    · dsimp only [liftE]
-      have hp1 : (pure (rk1, rck) : Mut RatchetState _).exec ⟨0, some sc, rcs, pc, mfj⟩ =
-          (.ok (rk1, rck), ⟨0, some sc, rcs, pc, mfj⟩) := rfl
-      rw [hp1]
-      dsimp only
-      rw [mut_exec_bind_m]
-      rcases h2 : rootCreateChain C' rk1 their (KeyPair.generate C' coins).privateKey with
-        e2 | ⟨rk2, sck⟩ <;> rfl
-
-private theorem ensureReceiverChain_exec (C' : Crypto) (their : PublicKey) (coins : BitVec 256)
-    (r : RatchetState) :
-    (RatchetState.ensureReceiverChain C' their coins).exec r =
-      match r.findReceiverChainIndex their with
-      | some idx =>
-        match r.receiverChains[idx]? with
-        | none => (.error .panic, r)
-        | some c =>
-          match c.chainKey with
-          | none => (.error (.invalidSessionStructure .missingReceiverChainKey), r)
-          | some ck => (.ok ck, r)
-      | none => (RatchetState.dhRatchetStep C' their coins).exec r := by
-  unfold RatchetState.ensureReceiverChain
-  rw [mut_exec_bind_m]
-  have hg : (get : Mut RatchetState RatchetState).exec r = (.ok r, r) := rfl
-  rw [hg]
-  dsimp only
-  rw [mut_exec_bind_m]
-  dsimp only [RatchetState.findReceiverChainKey]
-  cases hf : r.findReceiverChainIndex their with
-  | none => rfl
-  | some idx =>
-    dsimp only
-    cases hget : r.receiverChains[idx]? with
-    | none => rfl
-    | some c =>
-      dsimp only
-      cases c.chainKey <;> rfl
-
-private theorem takeSkippedKey_exec (their : PublicKey) (ctr : BitVec 32) (r : RatchetState) :
-    (RatchetState.takeSkippedKey their ctr).exec r =
-      match r.findReceiverChainIndex their with
-      | none => (.ok none, r)
-      | some idx =>
-        match r.receiverChains[idx]? with
-        | none => (.error .panic, r)
-        | some c =>
-          match c.messageKeys.findIdx? (fun mk => mk.counter == ctr) with
-          | none => (.ok none, r)
-          | some pos =>
-            match c.messageKeys[pos]? with
-            | none => (.error .panic, r)
-            | some key =>
-              (.ok (some key),
-               { r with receiverChains :=
-                   r.receiverChains.set idx { c with messageKeys := c.messageKeys.eraseIdx pos } }) := by
-  unfold RatchetState.takeSkippedKey
-  rw [mut_exec_bind_m]
-  have hg : (get : Mut RatchetState RatchetState).exec r = (.ok r, r) := rfl
-  rw [hg]
-  dsimp only
-  cases r.findReceiverChainIndex their with
-  | none => rfl
-  | some idx =>
-    dsimp only
-    cases r.receiverChains[idx]? with
-    | none => rfl
-    | some c =>
-      dsimp only
-      cases c.messageKeys.findIdx? (fun mk => mk.counter == ctr) with
-      | none => rfl
-      | some pos =>
-        dsimp only
-        cases c.messageKeys[pos]? <;> rfl
-
-private theorem consumeMessageKey_exec (F : ShaCompress) (their : PublicKey) (ck : ChainKey)
-    (ctr : BitVec 32) (mt : MessageType) (r : RatchetState) :
-    (RatchetState.consumeMessageKey F their ck ctr mt).exec r =
-      if ctr < ck.index then
-        match (RatchetState.takeSkippedKey their ctr).exec r with
-        | (.error e, r') => (.error e, r')
-        | (.ok none, r') => (.error (.duplicatedMessage ck.index ctr), r')
-        | (.ok (some k), r') => (.ok k, r')
-      else
-        let jump := (ctr - ck.index).toNat
-        if r.maxForwardJumps < jump then
-          (.error (.invalidMessage mt .tooFarInFuture), r)
-        else
-          match (RatchetState.advanceChain F their ctr jump ck).exec r with
-          | (.error e, rOut) => (.error e, rOut)
-          | (.ok ckOut, rOut) =>
-            match ckOut.nextChainKey F with
-            | .error e => (.error e, rOut)
-            | .ok ckNext =>
-              match (RatchetState.setReceiverChainKey their ckNext).exec rOut with
-              | (.error e, r2) => (.error e, r2)
-              | (.ok (), r2) => (.ok (ckOut.messageKeys F), r2) := by
-  unfold RatchetState.consumeMessageKey
-  by_cases hlt : ctr < ck.index
-  · simp only [hlt, ↓reduceIte]
-    rw [mut_exec_bind_m]
-    rcases (RatchetState.takeSkippedKey their ctr).exec r with ⟨e | (_ | k), r'⟩ <;> rfl
-  · simp only [hlt, ↓reduceIte]
-    rw [mut_exec_bind_m]
-    have hg : (get : Mut RatchetState RatchetState).exec r = (.ok r, r) := rfl
-    rw [hg]
-    dsimp only
-    by_cases hj : r.maxForwardJumps < (ctr - ck.index).toNat
-    · simp only [hj, ↓reduceIte]
-      rfl
-    · simp only [hj, ↓reduceIte]
-      rw [mut_exec_bind_m]
-      rcases (RatchetState.advanceChain F their ctr (ctr - ck.index).toNat ck).exec r with
-        ⟨e1 | ckOut, rOut⟩
-      · rfl
-      · dsimp only
-        rw [mut_exec_bind_m]
-        rcases ckOut.nextChainKey F with e2 | ckNext
-        · rfl
-        · dsimp only [liftE]
-          have hp2 : (pure ckNext : Mut RatchetState ChainKey).exec rOut = (.ok ckNext, rOut) := rfl
-          rw [hp2]
-          dsimp only
-          rw [mut_exec_bind_m]
-          rcases (RatchetState.setReceiverChainKey their ckNext).exec rOut with ⟨e3 | ⟨⟩, r2⟩ <;> rfl
-
-private theorem tripleDecrypt_exec {PQ PQC : Type} (C' : Crypto)
-    (spqr : CryptoGames.LibsignalSession.Spqr PQ PQC)
-    (expected : Option Bytes) (msg : SignalMessage) (mt : MessageType) (coins : BitVec 256)
-    (tr : TripleRatchet PQ) :
-    (TripleRatchet.decrypt C' spqr expected msg mt coins).exec tr =
-      match (RatchetState.ensureReceiverChain C' msg.senderRatchetKey coins).exec tr.ratchet with
-      | (.error e, r1) => (.error e, { tr with ratchet := r1 })
-      | (.ok ck, r1) =>
-        match (RatchetState.consumeMessageKey C'.F msg.senderRatchetKey ck msg.counter mt).exec r1 with
-        | (.error e, r2) => (.error e, { tr with ratchet := r2 })
-        | (.ok mkg, r2) =>
-          if spqr.recvPanics tr.pqrState msg.pqRatchet then
-            (.error .panic, { tr with ratchet := r2 })
-          else
-            match spqr.recv tr.pqrState msg.pqRatchet with
-            | .error true => (.error .invalidState, { tr with ratchet := r2 })
-            | .error false => (.error (.invalidMessage mt .pqRatchet), { tr with ratchet := r2 })
-            | .ok (newPq, pqKey) =>
-              let mks := mkg.generateKeys C'.F pqKey
-              if !(msg.verifyMacWithAddresses C'.F expected tr.remoteIdentityKey
-                    tr.localIdentityKey mks.macKey) then
-                (.error (.invalidMessage mt .macFailed), { tr with ratchet := r2 })
-              else
-                match aesCbcDecrypt C'.D mks.cipherKey mks.iv msg.ciphertext with
-                | none => (.error (.invalidMessage mt .badCiphertext), { tr with ratchet := r2 })
-                | some pt => (.ok pt, { tr with ratchet := r2, pqrState := newPq }) := by
-  unfold TripleRatchet.decrypt TripleRatchet.onRatchet
-  rw [mut_exec_bind_m, mut_exec_zoom_m]
-  rcases (RatchetState.ensureReceiverChain C' msg.senderRatchetKey coins).exec tr.ratchet with
-    ⟨e1 | ck, r1⟩
-  · rfl
-  · dsimp only
-    rw [mut_exec_bind_m, mut_exec_zoom_m]
-    rcases (RatchetState.consumeMessageKey C'.F msg.senderRatchetKey ck msg.counter mt).exec r1 with
-      ⟨e2 | mkg, r2⟩
-    · rfl
-    · dsimp only
-      rw [mut_exec_bind_m]
-      have hg : (get : Mut (TripleRatchet PQ) (TripleRatchet PQ)).exec { tr with ratchet := r2 } =
-          (.ok { tr with ratchet := r2 }, { tr with ratchet := r2 }) := rfl
-      rw [hg]
-      dsimp only
-      by_cases hpan : spqr.recvPanics tr.pqrState msg.pqRatchet
-      · simp only [hpan, ↓reduceIte]
-        rfl
-      · simp only [hpan, Bool.false_eq_true, ↓reduceIte, pure_bind]
-        rcases spqr.recv tr.pqrState msg.pqRatchet with (_ | _) | ⟨newPq, pqKey⟩
-        · rfl
-        · rfl
-        · dsimp only
-          by_cases hmac : !(msg.verifyMacWithAddresses C'.F expected tr.remoteIdentityKey
-              tr.localIdentityKey (mkg.generateKeys C'.F pqKey).macKey)
-          · simp only [hmac, ↓reduceIte]
-            rfl
-          · simp only [hmac, Bool.false_eq_true, ↓reduceIte]
-            rcases aesCbcDecrypt C'.D (mkg.generateKeys C'.F pqKey).cipherKey
-                (mkg.generateKeys C'.F pqKey).iv msg.ciphertext with _ | pt <;> rfl
-
-private theorem tryDecryptWithState_exec {PQ PQC : Type} [Inhabited PQ] (C' : Crypto)
-    (spqr : CryptoGames.LibsignalSession.Spqr PQ PQC)
-    (expected : Option Bytes) (msg : SignalMessage) (mt : MessageType) (coins : BitVec 256)
-    (s : SessionState PQ) :
-    (SessionState.tryDecryptWithState C' spqr expected msg mt coins).exec s =
-      match TripleRatchet.fromSessionState.exec s with
-      | (.error e, s1) => (.error e, s1)
-      | (.ok tr0, s1) =>
-        match (TripleRatchet.decrypt C' spqr expected msg mt coins).exec tr0 with
-        | (.error e, _) => (.error e, s1)
-        | (.ok pt, tr1) =>
-          (.ok pt, (tr1.applyToSessionState s1).clearUnacknowledgedPreKeyMessage) := by
-  unfold SessionState.tryDecryptWithState
-  rw [mut_exec_bind_m]
-  rcases TripleRatchet.fromSessionState.exec s with ⟨e1 | tr0, s1⟩
-  · rfl
-  · dsimp only
-    rw [mut_exec_bind_m]
-    rcases (TripleRatchet.decrypt C' spqr expected msg mt coins).exec tr0 with ⟨e2 | pt, tr1⟩
-    · rfl
-    · dsimp only [liftE]
-      have hp : (pure pt : Mut (SessionState PQ) Bytes).exec s1 = (.ok pt, s1) := rfl
-      rw [hp]
-      dsimp only
-      rw [mut_exec_bind_m]
-      rfl
-
-private theorem findIdx?_eq_some_get {α : Type} (p : α → Bool) :
-    ∀ (l : List α) {i : ℕ}, l.findIdx? p = some i → ∃ x, l[i]? = some x ∧ p x = true
-  | [], _, h => nomatch h
-  | x :: xs, i, h => by
-    simp only [List.findIdx?_cons] at h
-    cases hp : p x
-    · rw [hp] at h
-      rcases Option.mem_map.mp h with ⟨j, hj, rfl⟩
-      rcases findIdx?_eq_some_get p xs hj with ⟨y, hy, hpy⟩
-      exact ⟨y, hy, hpy⟩
-    · rw [hp] at h
-      injection h with hi
-      subst hi
-      exact ⟨x, rfl, hp⟩
-
-private theorem findIdx?_eq_none_forall {α : Type} (p : α → Bool) :
-    ∀ (l : List α), l.findIdx? p = none → ∀ x ∈ l, p x = false
-  | [], _, _, hx => nomatch hx
-  | a :: as, h, x, hx => by
-    simp only [List.findIdx?_cons] at h
-    cases hp : p a
-    · rw [hp] at h
-      have hnone : as.findIdx? p = none := by
-        cases hf : as.findIdx? p with
-        | none => rfl
-        | some j => rw [hf] at h; cases h
-      rcases List.mem_cons.mp hx with rfl | hmem
-      · exact hp
-      · exact findIdx?_eq_none_forall p as hnone x hmem
-    · rw [hp] at h
-      cases h
-
-private theorem findIdx?_map_eq {α β : Type} (f : α → β) (p : β → Bool) :
-    ∀ (l : List α), (l.map f).findIdx? p = l.findIdx? (fun x => p (f x))
-  | [] => rfl
-  | x :: xs => by
-    simp only [List.map_cons, List.findIdx?_cons]
-    cases p (f x) <;> simp [findIdx?_map_eq f p xs]
-
-private theorem set_map_eq {α β : Type} (f : α → β) :
-    ∀ (l : List α) (i : ℕ) (v : α), (l.map f).set i (f v) = (l.set i v).map f
-  | [], _, _ => rfl
-  | _ :: _, 0, _ => rfl
-  | x :: xs, i + 1, v => congrArg (f x :: ·) (set_map_eq f xs i v)
-
-private theorem eraseIdx_map_eq {α β : Type} (f : α → β) :
-    ∀ (l : List α) (i : ℕ), (l.map f).eraseIdx i = (l.eraseIdx i).map f
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | x :: xs, i + 1 => congrArg (f x :: ·) (eraseIdx_map_eq f xs i)
-
-private theorem set_eq_self_of_getElem? {α : Type} :
-    ∀ (l : List α) (i : ℕ) (x : α), l[i]? = some x → l.set i x = l
-  | [], _, _, h => nomatch h
-  | a :: as, 0, x, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    subst h
-    rfl
-  | a :: as, i + 1, x, h => by
-    simp only [List.getElem?_cons_succ] at h
-    exact congrArg (a :: ·) (set_eq_self_of_getElem? as i x h)
-
-private theorem mem_set_or_aux {α : Type} :
-    ∀ (l : List α) (i : ℕ) (x y : α), y ∈ l.set i x → y = x ∨ y ∈ l
-  | [], _, _, _, hy => nomatch hy
-  | _ :: as, 0, x, y, hy => by
-    rcases List.mem_cons.mp hy with rfl | hmem
-    · exact Or.inl rfl
-    · exact Or.inr (List.mem_cons_of_mem _ hmem)
-  | a :: as, i + 1, x, y, hy => by
-    rcases List.mem_cons.mp hy with rfl | hmem
-    · exact Or.inr List.mem_cons_self
-    · rcases mem_set_or_aux as i x y hmem with rfl | hmem'
-      · exact Or.inl rfl
-      · exact Or.inr (List.mem_cons_of_mem a hmem')
-
-private theorem mem_eraseIdx_aux {α : Type} :
-    ∀ (l : List α) (i : ℕ) {y : α}, y ∈ l.eraseIdx i → y ∈ l
-  | [], _, _, hy => nomatch hy
-  | _ :: as, 0, _, hy => List.mem_cons_of_mem _ hy
-  | a :: as, i + 1, y, hy => by
-    rcases List.mem_cons.mp hy with rfl | hmem
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem a (mem_eraseIdx_aux as i hmem)
-
-private theorem mem_take_aux {α : Type} :
-    ∀ (n : ℕ) (l : List α) {y : α}, y ∈ l.take n → y ∈ l
-  | 0, _, _, hy => nomatch hy
-  | _ + 1, [], _, hy => nomatch hy
-  | n + 1, a :: as, y, hy => by
-    rcases List.mem_cons.mp hy with rfl | hmem
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem a (mem_take_aux n as hmem)
-
-private theorem drop_append_of_le {α : Type} :
-    ∀ (l r : List α) (k : ℕ), k ≤ l.length → (l ++ r).drop k = l.drop k ++ r
-  | l, _, 0, _ => by simp
-  | [], _, k + 1, hk => by simp at hk
-  | _ :: xs, r, k + 1, hk =>
-    drop_append_of_le xs r k (Nat.le_of_succ_le_succ hk)
-
-private theorem mem_of_mem_drop_aux {α : Type} :
-    ∀ (l : List α) (k : ℕ) {x : α}, x ∈ l.drop k → x ∈ l
-  | _, 0, _, hx => hx
-  | [], _ + 1, _, hx => nomatch hx
-  | _ :: xs, k + 1, _, hx => List.mem_cons_of_mem _ (mem_of_mem_drop_aux xs k hx)
 
 private theorem findIdx?_append_singleton_of_forall_false {α : Type} (p : α → Bool) (y : α)
     (hy : p y = true) :
@@ -987,16 +554,14 @@ private theorem findIdx?_evict_pushed (rcs : List ReceiverChain) (their : Public
     ∃ idx, rcs1.findIdx? (fun c => c.senderRatchetKey == their) = some idx ∧
       rcs1[idx]? = some rcNew := by
   intro rcNew rcs1
-  have hk_le : (rcs.length + 1) - 5 ≤ rcs.length := by omega
   have hrcs1_eq : rcs1 = rcs.drop ((rcs.length + 1) - 5) ++ [rcNew] := by
     dsimp only [rcs1, RatchetState.evictReceiverChains, maxReceiverChains]
     simp only [List.length_append, List.length_singleton]
-    exact drop_append_of_le rcs [rcNew] ((rcs.length + 1) - 5) hk_le
+    exact List.drop_append_of_le_length (by omega)
   have hall_false : ∀ c ∈ rcs.drop ((rcs.length + 1) - 5), (c.senderRatchetKey == their) = false :=
-    fun c hc => findIdx?_eq_none_forall _ rcs hnone c (mem_of_mem_drop_aux rcs _ hc)
-  have hrcNew : (rcNew.senderRatchetKey == their) = true := beq_self_eq_true their
+    fun c hc => List.findIdx?_eq_none_iff.mp hnone c (List.mem_of_mem_drop hc)
   obtain ⟨h1, h2⟩ := findIdx?_append_singleton_of_forall_false
-    (fun c : ReceiverChain => c.senderRatchetKey == their) rcNew hrcNew
+    (fun c : ReceiverChain => c.senderRatchetKey == their) rcNew (beq_self_eq_true their)
     (rcs.drop ((rcs.length + 1) - 5)) hall_false
   exact ⟨(rcs.drop ((rcs.length + 1) - 5)).length, by rw [hrcs1_eq]; exact h1,
     by rw [hrcs1_eq]; exact h2⟩
@@ -1007,31 +572,15 @@ private theorem findIdx?_set_same_srk (rcs : List ReceiverChain) (their : Public
     (hget : rcs[i]? = some rc)
     (hsrk : rc'.senderRatchetKey = rc.senderRatchetKey) :
     (rcs.set i rc').findIdx? (fun c => c.senderRatchetKey == their) = some i := by
-  induction rcs generalizing i with
-  | nil => simp at hfind
-  | cons hd tl ih =>
-    cases i with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
-      subst hget
-      simp only [List.set_cons_zero, List.findIdx?_cons, hsrk] at hfind ⊢
-      cases hhd : hd.senderRatchetKey == their
-      · rw [hhd] at hfind
-        rcases Option.mem_map.mp hfind with ⟨j, _, hj⟩
-        omega
-      · rfl
-    | succ j =>
-      simp only [List.getElem?_cons_succ] at hget
-      simp only [List.findIdx?_cons, List.set_cons_succ] at hfind ⊢
-      cases hhd : hd.senderRatchetKey == their
-      · rw [hhd] at hfind
-        rcases Option.mem_map.mp hfind with ⟨k, hk, hk_eq⟩
-        have hkj : k = j := by omega
-        subst hkj
-        rw [ih hk hget]
-        simp
-      · rw [hhd] at hfind
-        cases hfind
+  obtain ⟨hi, hti, hlt⟩ := List.findIdx?_eq_some_iff_getElem.mp hfind
+  rw [List.getElem?_eq_getElem hi, Option.some.injEq] at hget
+  subst hget
+  refine List.findIdx?_eq_some_iff_getElem.mpr ⟨?_, ?_, ?_⟩
+  · simp [hi]
+  · simpa [hsrk] using hti
+  · intro j hj
+    rw [List.getElem_set_ne (Nat.ne_of_gt hj)]
+    exact hlt j hj
 
 private theorem advanceChain_preserves_slot (F : ShaCompress) (their : PublicKey)
     (counter : BitVec 32) :
@@ -1049,31 +598,42 @@ private theorem advanceChain_preserves_slot (F : ShaCompress) (their : PublicKey
           rcOut.senderRatchetKey = their ∧
           (∀ mk ∈ rcOut.messageKeys, mk.seed.length = 32) ∧
           rOut = { r with receiverChains := r.receiverChains.set chainIdx rcOut } := by
+  have hbase : ∀ (ck : ChainKey) (r : RatchetState) (chainIdx : ℕ) (rc : ReceiverChain),
+      r.findReceiverChainIndex their = some chainIdx →
+      r.receiverChains[chainIdx]? = some rc →
+      rc.senderRatchetKey = their →
+      (∀ mk ∈ rc.messageKeys, mk.seed.length = 32) →
+      ∀ {ckOut : ChainKey} {rOut : RatchetState},
+        ((.ok ck : Except SignalProtocolError ChainKey), r) = (.ok ckOut, rOut) →
+        ∃ rcOut : ReceiverChain,
+          rOut.findReceiverChainIndex their = some chainIdx ∧
+          rOut.receiverChains[chainIdx]? = some rcOut ∧
+          rcOut.senderRatchetKey = their ∧
+          (∀ mk ∈ rcOut.messageKeys, mk.seed.length = 32) ∧
+          rOut = { r with receiverChains := r.receiverChains.set chainIdx rcOut } := by
+    intro ck r chainIdx rc hfind hget hsrk hseed ckOut rOut hexec
+    injection hexec with _ hr
+    subst hr
+    obtain ⟨hlt, hget'⟩ := List.getElem?_eq_some_iff.mp hget
+    refine ⟨rc, hfind, hget, hsrk, hseed, ?_⟩
+    subst hget'
+    simp [List.set_getElem_self]
   intro fuel
   induction fuel with
   | zero =>
-    intro ck r chainIdx rc hfind hget hsrk _ hseed ckOut rOut hexec
-    change (Except.ok ck, r) = (Except.ok ckOut, rOut) at hexec
-    injection hexec with _ hr
-    subst hr
-    exact ⟨rc, hfind, hget, hsrk, hseed,
-      by simp [set_eq_self_of_getElem? r.receiverChains chainIdx rc hget]⟩
+    intro ck r chainIdx rc hfind hget hsrk _ hseed _ _ hexec
+    exact hbase ck r chainIdx rc hfind hget hsrk hseed hexec
   | succ fuel ih =>
     intro ck r chainIdx rc hfind hget hsrk hmk_le hseed ckOut rOut hexec
     unfold RatchetState.advanceChain at hexec
     by_cases hlt : ck.index < counter
     · simp only [hlt, ↓reduceIte] at hexec
-      let keys1 := (ck.messageKeys F :: rc.messageKeys).take 2000
-      let rc1 : ReceiverChain := { rc with messageKeys := keys1 }
+      let rc1 : ReceiverChain := { rc with messageKeys := (ck.messageKeys F :: rc.messageKeys).take 2000 }
       let r1 : RatchetState := { r with receiverChains := r.receiverChains.set chainIdx rc1 }
-      have hstore : (RatchetState.storeSkippedKey their (ck.messageKeys F)).exec r =
-          (.ok (), r1) := by
+      have hstore :
+          (RatchetState.storeSkippedKey their (ck.messageKeys F)).exec r = (.ok (), r1) := by
         unfold RatchetState.storeSkippedKey
-        rw [mut_exec_bind_m]
-        have hg : (get : Mut RatchetState RatchetState).exec r = (.ok r, r) := rfl
-        rw [hg]
-        dsimp only
-        rw [hfind]
+        rw [mut_exec_get_bind, hfind]
         dsimp only
         rw [hget]
         dsimp only
@@ -1081,94 +641,100 @@ private theorem advanceChain_preserves_slot (F : ShaCompress) (their : PublicKey
         rfl
       rw [mut_exec_bind_m, hstore] at hexec
       dsimp only at hexec
-      rw [mut_exec_bind_m] at hexec
+      rw [mut_exec_liftE_bind] at hexec
       rcases hnext : ck.nextChainKey F with err | ck'
       · rw [hnext] at hexec
         cases hexec
       · rw [hnext] at hexec
-        dsimp only [liftE] at hexec
-        have hp : (pure ck' : Mut RatchetState ChainKey).exec r1 = (.ok ck', r1) := rfl
-        rw [hp] at hexec
-        dsimp only at hexec
-        have hlt_len : chainIdx < r.receiverChains.length :=
-          (List.getElem?_eq_some_iff.mp hget).1
         have hget1 : r1.receiverChains[chainIdx]? = some rc1 :=
-          List.getElem?_set_self hlt_len
+          List.getElem?_set_self (List.getElem?_eq_some_iff.mp hget).1
         have hfind1 : r1.findReceiverChainIndex their = some chainIdx :=
           findIdx?_set_same_srk r.receiverChains their rc1 hfind hget rfl
-        have hmk1_le : rc1.messageKeys.length ≤ 2000 :=
-          List.length_take_le 2000 _
-        have hseed1 : ∀ mk ∈ rc1.messageKeys, mk.seed.length = 32 := by
-          intro mk hmk
-          rcases List.mem_cons.mp (mem_take_aux 2000 _ hmk) with rfl | hmem
-          · exact chainKey_messageKeys_seed_len F ck
-          · exact hseed mk hmem
+        have hseed1 : ∀ mk ∈ rc1.messageKeys, mk.seed.length = 32 := fun mk hmk =>
+          (List.mem_cons.mp (List.mem_of_mem_take hmk)).elim
+            (fun h => h ▸ chainKey_messageKeys_seed_len F ck) (hseed mk)
         obtain ⟨rcOut, hfO, hgO, hsO, hseedO, hrO⟩ :=
-          ih ck' r1 chainIdx rc1 hfind1 hget1 hsrk hmk1_le hseed1 hexec
+          ih ck' r1 chainIdx rc1 hfind1 hget1 hsrk (List.length_take_le 2000 _) hseed1 hexec
         refine ⟨rcOut, hfO, hgO, hsO, hseedO, ?_⟩
         rw [hrO]
         dsimp only [r1]
         simp [List.set_set]
     · simp only [hlt, ↓reduceIte] at hexec
-      change (Except.ok ck, r) = (Except.ok ckOut, rOut) at hexec
-      injection hexec with _ hr
-      subst hr
-      exact ⟨rc, hfind, hget, hsrk, hseed,
-        by simp [set_eq_self_of_getElem? r.receiverChains chainIdx rc hget]⟩
+      exact hbase ck r chainIdx rc hfind hget hsrk hseed hexec
 
 /-! ## Evaluation agreement with `Params.receive` -/
 
-@[reducible] private def envCons (t : Ty S) {Γ : List (Ty S)} (x : t.denote) (ρ : Env Γ) :
-    Env (t :: Γ) :=
-  Env.cons x ρ
+private theorem e2ePureOp_eval_u32ToNat (v : BitVec 32) :
+    E2EPureOp.eval ℓ .u32ToNat v = v.toNat := rfl
 
-private theorem eval_drRecvPreE {Γ : List (Ty S)}
-    (gE : Expr OO Γ GhostStT) (cE : Expr OO Γ (B 32)) (ρ : Env Γ)
-    (hg : PartyReachInv C K (gE.eval ρ)) :
-    (drRecvPreE gE cE).eval ρ =
-      match SignalMessage.tryFrom protoSignalCodec (cE.eval ρ) with
-      | .error _ => none
-      | .ok msg =>
-        if (gE.eval ρ).session.version.toNat ≠ msg.messageVersion.toNat then none
-        else
-          match (gE.eval ρ).session.remoteIdentity with
-          | none => none
-          | some rem =>
-            some (ghostSplitEval (ℓ := ℓ) (gE.eval ρ),
-              (rem, (msg.senderRatchetKey, (msg.counter, (msg.ciphertext, msg.pqRatchet))))) := by
-  have hparse := e2ePureOps_eval_signalMsgParse_lossless ℓ (cE.eval ρ)
-  change E2EPureOp.eval ℓ .signalMsgParse (cE.eval ρ) = _ at hparse
-  have hsplitOp :
-      E2EPureOp.eval ℓ .ghostStateSplit (gE.eval ρ) =
-        (partyToBool (gE.eval ρ).party,
-         ((gE.eval ρ).session.sessionVersion,
-          ((gE.eval ρ).session.localIdentity,
-           ((gE.eval ρ).session.remoteIdentity,
-            ((gE.eval ρ).session.rootKey,
-             ((gE.eval ρ).session.previousCounter,
-              ((gE.eval ρ).session.pendingPreKey,
-               ((gE.eval ρ).epoch,
-                ((gE.eval ρ).chainEpochs,
-                 ((gE.eval ρ).session.senderChain.map (encodeSenderChain (ℓ := ℓ)),
-                  ((gE.eval ρ).session.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
-                   (gE.eval ρ).session.pqRatchetState))))))))))) :=
-    ghostSplitEval_eq_of_le (ℓ := ℓ) hg.receiverChains_le_five
-  have hsplit := ghostSplitEval_eq_of_le (ℓ := ℓ) hg.receiverChains_le_five
-  simp only [drRecvPreE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, eval_e2ePureOp]
-  rw [hparse]
-  rcases SignalMessage.tryFrom protoSignalCodec (cE.eval ρ) with _ | msg
-  · rfl
-  · dsimp only
-    rw [hsplitOp, hsplit]
-    dsimp only [gpVer, gpRemId, SessionState.version]
-    simp only [eval_sessionVersionEffE, E2EPureOp.eval, Expr.eval, Env.get,
-      decide_eq_true_eq, ne_eq]
-    by_cases hv :
-        (if (gE.eval ρ).session.sessionVersion = 0 then (2 : BitVec 32)
-         else (gE.eval ρ).session.sessionVersion).toNat = msg.messageVersion.toNat
-    · simp only [hv, not_true_eq_false, ↓reduceIte]
-      cases (gE.eval ρ).session.remoteIdentity <;> rfl
-    · simp only [hv, not_false_eq_true, ↓reduceIte]
+private theorem e2ePureOp_eval_u8ToNat (v : BitVec 8) :
+    E2EPureOp.eval ℓ .u8ToNat v = v.toNat := rfl
+
+private theorem e2ePureOp_eval_u32Lit (v : BitVec 32) (u : Unit) :
+    E2EPureOp.eval ℓ (.u32Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u32Eq (p : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Eq p = (p.1 == p.2) := by
+  rcases p with ⟨_, _⟩; rfl
+
+private theorem e2ePureOp_eval_u32Lt (p : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Lt p = decide (p.1 < p.2) := by
+  rcases p with ⟨_, _⟩; rfl
+
+private theorem e2ePureOp_eval_u32Sub (p : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Sub p = p.1 - p.2 := by
+  rcases p with ⟨_, _⟩; rfl
+
+private theorem e2ePureOp_eval_ghostStateJoin
+    (parts : (E2EPureOp.dom ℓ .ghostStateJoin).denote) :
+    E2EPureOp.eval ℓ .ghostStateJoin parts =
+      CryptoVerification.E2E.Costed.ghostJoinEval parts := rfl
+
+private theorem e2eCryptoOp_eval_sessionRootCreateChain
+    (x : (E2ECryptoOp.dom ℓ .sessionRootCreateChain).denote) :
+    E2ECryptoOp.eval ℓ P C K .sessionRootCreateChain x =
+      match rootCreateChain C x.1 x.2.1 ⟨CryptoGames.Ratchet.keyToBytesVec32 x.2.2⟩ with
+      | .ok (rk', ck) => some (rk', ck.key)
+      | .error _ => none := by
+  rcases x with ⟨_, _, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_sessionKeyPairGen (coins : BitVec 256) :
+    E2ECryptoOp.eval ℓ P C K .sessionKeyPairGen coins =
+      let kp := KeyPair.generate C coins
+      (kp.publicKey, CryptoGames.HKDF.bytesToKey32 kp.privateKey.bytes.toList) := rfl
+
+private theorem e2eCryptoOp_eval_chainStep
+    (x : (E2ECryptoOp.dom ℓ .chainStep).denote) :
+    E2ECryptoOp.eval ℓ P C K .chainStep x =
+      let ckObj : ChainKey := { key := x.1, index := x.2 }
+      match ChainKey.nextChainKey C.F ckObj with
+      | .ok ckNext =>
+        let mkGen := ChainKey.messageKeys C.F ckObj
+        some ((ckNext.key, ckNext.index), CryptoGames.HKDF.bytesToKey32 mkGen.seed)
+      | .error _ => none := by
+  rcases x with ⟨_, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_deriveMsgKeys
+    (x : (E2ECryptoOp.dom ℓ .deriveMsgKeys).denote) :
+    E2ECryptoOp.eval ℓ P C K .deriveMsgKeys x =
+      let saltVec? : CryptoGames.HKDF.Salt := x.2.2.map CryptoGames.Ratchet.keyToBytesVec32
+      let mks := MessageKeyGenerator.generateKeys C.F ⟨keyToBytes32 x.1, x.2.1⟩ saltVec?
+      (mks.cipherKey, (mks.macKey, (mks.iv, mks.counter))) := by
+  rcases x with ⟨_, _, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_signalMsgVerifyMac
+    (x : (E2ECryptoOp.dom ℓ .signalMsgVerifyMac).denote) :
+    E2ECryptoOp.eval ℓ P C K .signalMsgVerifyMac x =
+      match SignalMessage.tryFrom protoSignalCodec x.1 with
+      | .ok m => m.verifyMacWithAddresses C.F x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2
+      | .error _ => false := by
+  rcases x with ⟨_, _, _, _, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_aes256CbcDec
+    (x : (E2ECryptoOp.dom ℓ .aes256CbcDec).denote) :
+    E2ECryptoOp.eval ℓ P C K .aes256CbcDec x =
+      (aesCbcDecrypt C.D x.1 x.2.1 x.2.2).map (padOrTruncatePlain ℓ) := by
+  rcases x with ⟨_, _, _⟩; rfl
 
 private theorem eval_drRecvChainSetupE {Γ : List (Ty S)}
     (partsE : Expr OO Γ ghostPartsT) (theirE : Expr OO Γ PK) (rcCoinsE : Expr OO Γ BV256)
@@ -1208,172 +774,115 @@ private theorem eval_drRecvChainSetupE {Γ : List (Ty S)}
   intro their rc r0
   have hrc5 := hg.receiverChains_le_five
   have hsplit := ghostSplitEval_eq_of_le (ℓ := ℓ) hrc5
-  rw [ensureReceiverChain_exec]
-  dsimp only [r0, RatchetState.findReceiverChainIndex]
-  let ρ1 := envCons (.prod ghostPartsT (.prod PK BV256)) (partsE.eval ρ, (their, rc)) ρ
-  have hrcs_eval :
-      (gpRcs (.fst (.v0 : Expr OO _ _))).eval ρ1 =
-        g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ)) := by
-    simp [ρ1, gpRcs, Expr.eval, Expr.v0, Env.get, hparts, hsplit]
-  have hfind_eval := eval_findChainWithIdx5E
+  unfold RatchetState.ensureReceiverChain
+  rw [mut_exec_get_bind, mut_exec_liftE_bind]
+  dsimp only [RatchetState.findReceiverChainKey, r0, RatchetState.findReceiverChainIndex]
+  let ρ1 : Env (.prod ghostPartsT (.prod PK BV256) :: Γ) :=
+    Env.cons (partsE.eval ρ, (their, rc)) ρ
+  have hfind := eval_findChainWithIdx5E
     (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
     (gpRcs (.fst .v0)) (.fst (.snd .v0)) ρ1
-    (by rw [hrcs_eval]; simpa using hrc5)
-  have hth_eval : (Expr.fst (Expr.snd (.v0 : Expr OO _ _))).eval ρ1 = their := rfl
-  rw [hrcs_eval, hth_eval, findIdx?_map_eq] at hfind_eval
-  have hpred_eq :
-      (fun x : ReceiverChain => (encodeRecvChain (ℓ := ℓ) x).1 == their) =
-      (fun x : ReceiverChain => x.senderRatchetKey == their) := rfl
-  rw [hpred_eq] at hfind_eval
+    (by simp [ρ1, gpRcs, Expr.eval, Expr.v0, Env.get, hparts, hsplit, hrc5])
+  simp only [ρ1, gpRcs, Expr.eval, Expr.v0, Env.get, hparts, hsplit, List.findIdx?_map,
+    Function.comp_def, encodeRecvChain] at hfind
+  set lhs := (drRecvChainSetupE partsE theirE rcCoinsE).eval ρ with hlhs
+  simp only [drRecvChainSetupE, Expr.eval, hparts, hsplit] at hlhs
   cases hidx0 : g.session.receiverChains.findIdx? (fun c => c.senderRatchetKey == their) with
   | some i =>
-    rw [hidx0] at hfind_eval
-    dsimp only at hfind_eval
-    obtain ⟨rcAct, hgetAct, hsrkBool⟩ := findIdx?_eq_some_get _ g.session.receiverChains hidx0
+    rw [hidx0] at hfind
+    obtain ⟨hi, hsrkBool, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hidx0
+    let rcAct := g.session.receiverChains[i]
+    have hgetAct : g.session.receiverChains[i]? = some rcAct := List.getElem?_eq_getElem hi
     have hsrk : rcAct.senderRatchetKey = their := beq_iff_eq.mp hsrkBool
-    have hgetMap :
-        (g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ)))[i]? =
-          some (encodeRecvChain (ℓ := ℓ) rcAct) := by
-      simp [hgetAct]
-    rw [hgetMap] at hfind_eval
-    have hsetup_some :
-        (drRecvChainSetupE partsE theirE rcCoinsE).eval ρ =
-          match rcAct.chainKey with
-          | none => none
-          | some ck =>
-            some ((g.session.rootKey,
-                   (g.session.previousCounter,
-                    (g.session.senderChain.map (encodeSenderChain (ℓ := ℓ)),
-                     (g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
-                      (g.epoch, (g.chainEpochs.getD i 0, g.chainEpochs)))))),
-                  ((ck.key, ck.index), rcAct.messageKeys.map encodeMsgKey)) := by
-      simp only [drRecvChainSetupE, Expr.eval]
-      change (let v := (findChainWithIdx5E (ℓ := ℓ) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (gpRcs (.fst .v0)) (.fst (.snd .v0))).eval ρ1; _) = _
-      rw [hfind_eval]
-      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, encodeRecvChain]
-      rcases hck : rcAct.chainKey with _ | ck
-      · rfl
-      · simp only [Option.map, encodeChainKey]
-        have hcEps_len : g.chainEpochs.length ≤ 5 := by rw [hg.aligned]; exact hrc5
-        let ρ4 :=
-          envCons (.prod BV256 U32) (ck.key, ck.index)
-            (envCons drRecvChainT (encodeRecvChain (ℓ := ℓ) rcAct)
-              (envCons (.prod .nat (.opt drRecvChainT))
-                (i, some (encodeRecvChain (ℓ := ℓ) rcAct)) ρ1))
-        have hceps_eval :
-            (getDZero5E (O' := OO) (gpCEps (.fst .v3)) (.fst .v2)).eval ρ4 =
-            g.chainEpochs.getD i 0 := by
-          rw [eval_getDZero5E _ _ ρ4
-            (by simp [ρ4, ρ1, envCons, gpCEps, Expr.eval, Expr.v3, Env.get, hparts, hsplit,
-              hcEps_len])]
-          simp [ρ4, ρ1, envCons, gpCEps, Expr.eval, Expr.v2, Expr.v3, Env.get, hparts, hsplit]
-        simp only [Expr.v2, Expr.v3, ρ4, ρ1, envCons, encodeRecvChain, hck, Option.map,
-          encodeChainKey, their, rc] at hceps_eval
-        rw [hceps_eval]
-        simp only [gpRk, gpPrevCtr, gpSc, gpRcs, gpEp, gpCEps,
-          Expr.eval, Env.get, hparts, hsplit]
-        rfl
+    simp only [List.getElem?_map, hgetAct, Option.map_some] at hfind
     dsimp only
-    rw [hgetAct, hsetup_some]
+    rw [hgetAct]
     dsimp only
+    dsimp only [gpRcs, Expr.v0, their, rc] at hfind hlhs
+    rw [hfind] at hlhs
+    simp only [Expr.eval, Env.get] at hlhs
     rcases hck : rcAct.chainKey with _ | ck
-    · rfl
-    · dsimp only
-      have hact_mem : rcAct ∈ g.session.receiverChains := List.mem_of_getElem? hgetAct
-      refine ⟨i, rcAct, g.epoch, g.chainEpochs.getD i 0, g.chainEpochs, rfl,
-        hidx0, hgetAct, hsrk, hck, hg.messageKeys_le_2000 rcAct hact_mem, hrc5,
+    · simp only [encodeRecvChain, hck, Option.map_none] at hlhs
+      exact hlhs
+    · simp only [encodeRecvChain, encodeChainKey, hck, Option.map_some] at hlhs
+      rw [eval_getDZero5E _ _ _ (by
+        simp [gpCEps, Expr.eval, Expr.v3, Env.get, hg.aligned, hrc5])] at hlhs
+      simp only [gpRk, gpPrevCtr, gpSc, gpEp, gpCEps, Expr.eval, Expr.v2, Expr.v3,
+        Env.get] at hlhs
+      refine ⟨i, rcAct, g.epoch, g.chainEpochs.getD i 0, g.chainEpochs, hlhs,
+        hidx0, hgetAct, hsrk, hck,
+        hg.messageKeys_le_2000 rcAct (List.mem_of_getElem? hgetAct), hrc5,
         hg.messageKeySeed_eq, rfl, ?_⟩
       intro len2 hlen2
       simp [hlen2, hg.aligned]
   | none =>
-    let v0 :=
-      (findChainWithIdx5E (ℓ := ℓ) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (gpRcs (.fst .v0)) (.fst (.snd .v0))).eval ρ1
-    rw [hidx0] at hfind_eval
-    change v0.2 = none at hfind_eval
+    rw [hidx0] at hfind
+    dsimp only [ρ1, hparts, hsplit, their, rc] at hfind
     have hv0 :
-        (findChainWithIdx5E (ℓ := ℓ) (P := P) (C := C) (K := K)
-          (decT := decT) (encT := encT) (gpRcs (.fst .v0)) (.fst (.snd .v0))).eval ρ1 =
-          (v0.1, none) :=
-      Prod.ext rfl hfind_eval
-    have hsetup_none :
-        (drRecvChainSetupE partsE theirE rcCoinsE).eval ρ =
-          (drRecvDhStepE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            (.fst .v1) (.fst (.snd .v1)) (.snd (.snd .v1))).eval
-            (envCons (.prod .nat (.opt drRecvChainT)) (v0.1, none) ρ1) := by
-      simp only [drRecvChainSetupE, Expr.eval]
-      change (let v := (findChainWithIdx5E (ℓ := ℓ) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (gpRcs (.fst .v0)) (.fst (.snd .v0))).eval ρ1; _) = _
-      rw [hv0]
-      rfl
-    rw [dhRatchetStep_exec, hsetup_none]
+        (findChainWithIdx5E (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+          (gpRcs (.fst .v0)) (.fst (.snd .v0))).eval
+          (Env.cons (t := .prod ghostPartsT (.prod PK BV256))
+            ((partyToBool g.party, _), (theirE.eval ρ, rcCoinsE.eval ρ)) ρ) = (_, none) :=
+      Prod.ext rfl hfind
+    dsimp only [gpRcs, Expr.v0] at hv0 hlhs
+    rw [hv0] at hlhs
+    dsimp only at hlhs ⊢
+    simp only [drRecvDhStepE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
+      gpSc, gpRk, gpRcs, gpEp, gpCEps] at hlhs
+    unfold RatchetState.dhRatchetStep
+    rw [mut_exec_get_bind]
     dsimp only
-    simp only [drRecvDhStepE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, envCons,
-      ρ1, hparts, hsplit, gpSc, gpRk, gpRcs, gpEp, gpCEps]
     rcases hsc : g.session.senderChain with _ | sc
-    · rfl
-    · dsimp only [Option.map]
-      simp only [eval_e2eCryptoOp, E2ECryptoOp.eval, Expr.eval, Env.get]
-      have hpriv1 :
-          (⟨keyToBytesVec32 (encodeSenderChain (ℓ := ℓ) sc).1.2⟩ :
-            CryptoGames.LibsignalSession.PrivateKey) =
-          sc.ratchetKey.privateKey := by
-        dsimp only [encodeSenderChain]
-        exact privateKey_roundtrip sc.ratchetKey.privateKey
-      rw [hpriv1]
+    · rw [hsc] at hlhs
+      exact hlhs
+    · rw [hsc] at hlhs
+      dsimp +zetaHave only
+      have htrk :
+          RatchetState.takeRootKey.exec
+            ⟨g.session.rootKey, some sc, g.session.receiverChains,
+             g.session.previousCounter, maxForwardJumps⟩ =
+          (.ok g.session.rootKey,
+           ⟨0, some sc, g.session.receiverChains,
+            g.session.previousCounter, maxForwardJumps⟩) := rfl
+      rw [mut_exec_bind_m, htrk]
+      dsimp only
+      rw [mut_exec_liftE_bind]
+      simp only [Option.map_some, eval_e2eCryptoOp, e2eCryptoOp_eval_sessionRootCreateChain,
+        e2eCryptoOp_eval_sessionKeyPairGen, Expr.eval, Env.get,
+        encodeSenderChain, privateKey_roundtrip] at hlhs
       rcases hrc1 : rootCreateChain C g.session.rootKey their sc.ratchetKey.privateKey with
         _ | ⟨rk1, rck⟩
-      · rfl
-      · dsimp only
-        simp only [privateKey_roundtrip]
+      · rw [hrc1] at hlhs
+        exact hlhs
+      · rw [hrc1] at hlhs
+        dsimp +zetaHave only at hlhs ⊢
+        rw [mut_exec_liftE_bind]
         rcases hrc2 : rootCreateChain C rk1 their (KeyPair.generate C rc).privateKey with
           _ | ⟨rk2, sck⟩
-        · rfl
-        · dsimp only
-          have hrck0 : rck = ⟨rck.key, 0⟩ := by
-            have hz := rootCreateChain_index_zero C g.session.rootKey their
-              sc.ratchetKey.privateKey hrc1
-            cases rck; subst hz; rfl
-          have hsck0 : sck = ⟨sck.key, 0⟩ := by
-            have hz := rootCreateChain_index_zero C rk1 their
-              (KeyPair.generate C rc).privateKey hrc2
-            cases sck; subst hz; rfl
-          let newKp := KeyPair.generate C rc
+        · rw [hrc2] at hlhs
+          exact hlhs
+        · rw [hrc2] at hlhs
+          dsimp +zetaHave only at hlhs ⊢
+          have hrck0 := rootCreateChain_index_zero C g.session.rootKey their
+            sc.ratchetKey.privateKey hrc1
+          have hsck0 := rootCreateChain_index_zero C rk1 their
+            (KeyPair.generate C rc).privateKey hrc2
           let rcNew : ReceiverChain := ⟨their, some rck, []⟩
           let rcs1 := RatchetState.evictReceiverChains (g.session.receiverChains ++ [rcNew])
           obtain ⟨chainIdx, hfind1, hget1⟩ :=
             findIdx?_evict_pushed g.session.receiverChains their rck hrc5 hidx0
-          let ρdh :=
-            envCons (.prod BV256 BV256) (rk2, sck.key)
-              (envCons (.prod PK BV256)
-                (newKp.publicKey, bytesToKey32 newKp.privateKey.bytes.toList)
-                (envCons (.prod BV256 BV256) (rk1, rck.key)
-                  (envCons drSenderChainT (encodeSenderChain (ℓ := ℓ) sc)
-                    (envCons (.prod ghostPartsT (.prod PK BV256))
-                      (ghostSplitEval (ℓ := ℓ) g, (their, rc))
-                      (envCons (.prod .nat (.opt drRecvChainT))
-                        (v0.1, none)
-                        ρ1)))))
-          have hpush_rcs := eval_pushEvict5E
-            (gpRcs (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) : Expr OO _ _)
-            (.pair (.fst (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))
-              (.pair (.some (.pair (.snd .v2) (e2ePureOp (.u32Lit 0#32) .unit))) .nil))
-            ρdh
-            (by simp [ρdh, envCons, gpRcs, Expr.eval, Env.get, hsplit]; exact hrc5)
-          have hpush_ceps := eval_pushEvict5E
-            (gpCEps (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) : Expr OO _ _)
-            (.add (gpEp (.fst (.var (.succ (.succ (.succ (.succ .zero))))))) (.nat 1))
-            ρdh
-            (by simp [ρdh, envCons, gpCEps, Expr.eval, Env.get, hsplit, hg.aligned]; exact hrc5)
+          rw [eval_pushEvict5E _ _ _ (by simp [Expr.eval, Env.get, hrc5]),
+            eval_pushEvict5E _ _ _ (by simp [Expr.eval, Env.get, hg.aligned, hrc5])] at hlhs
+          simp only [Expr.eval, Env.get, eval_e2ePureOp, e2ePureOp_eval_u32Lit,
+            e2ePureOp_eval_u32Eq, e2ePureOp_eval_u32Sub, beq_iff_eq,
+            List.length_map] at hlhs
           have hrcs1_len : rcs1.length ≤ 5 := by
-            dsimp only [rcs1, RatchetState.evictReceiverChains, maxReceiverChains]
-            simp only [List.length_drop, List.length_append, List.length_singleton]
+            simp only [rcs1, RatchetState.evictReceiverChains, maxReceiverChains,
+              List.length_drop, List.length_append, List.length_singleton]
             omega
           have hrcs1_seed : ∀ rc' ∈ rcs1, ∀ mk ∈ rc'.messageKeys, mk.seed.length = 32 := by
             intro rc' hrc' mk hmk
-            have hmem := mem_of_mem_drop_aux (g.session.receiverChains ++ [rcNew]) _ hrc'
-            rcases List.mem_append.mp hmem with h_old | h_new
+            rcases List.mem_append.mp (List.mem_of_mem_drop hrc') with h_old | h_new
             · exact hg.messageKeySeed_eq rc' h_old mk hmk
             · simp only [List.mem_singleton] at h_new
               subst h_new
@@ -1381,72 +890,15 @@ private theorem eval_drRecvChainSetupE {Γ : List (Ty S)}
           refine ⟨chainIdx, rcNew, g.epoch + 1, g.epoch + 1,
             (g.chainEpochs ++ [g.epoch + 1]).drop ((g.chainEpochs.length + 1) - 5),
             ?_, hfind1, hget1, rfl, rfl, by simp [rcNew], hrcs1_len, hrcs1_seed, rfl, ?_⟩
-          · change some _ = some _
-            simp only [ρdh, ρ1, envCons, gpRcs, gpEp, gpCEps, Expr.v2, hparts, hsplit,
-              hsc, Option.map, newKp] at hpush_rcs hpush_ceps
-            rw [hpush_rcs, hpush_ceps]
-            simp only [Expr.eval, Env.get, eval_e2ePureOp, E2EPureOp.eval, beq_iff_eq]
-            have hsc_idx : (encodeSenderChain (ℓ := ℓ) sc).2.2 = sc.chainKey.index := rfl
-            have hnew_sc :
-                ((newKp.publicKey, bytesToKey32 newKp.privateKey.bytes.toList), (sck.key, 0#32)) =
-                  encodeSenderChain (ℓ := ℓ) ⟨newKp, sck⟩ := by
-              rw [hsck0]; rfl
-            have hnew_rc :
-                (their, (some (rck.key, 0#32), ([] : List (BitVec 256 × BitVec 32)))) =
-                  encodeRecvChain (ℓ := ℓ) rcNew := by
-              dsimp only [rcNew, encodeRecvChain, encodeChainKey]
-              rw [hrck0]; rfl
-            have hmap_evict :
-                (g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ)) ++
-                  [encodeRecvChain (ℓ := ℓ) rcNew]).drop
-                    (((g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ))).length + 1) - 5) =
-                rcs1.map (encodeRecvChain (ℓ := ℓ)) := by
-              simp [rcs1, RatchetState.evictReceiverChains, maxReceiverChains,
-                List.map_drop, List.map_append]
-            rw [hsc_idx, hnew_sc, hnew_rc, hmap_evict]
-            have hrck_idx : rck.index = 0#32 := by rw [hrck0]; rfl
-            rw [hrck_idx]
-            rfl
+          · rw [hlhs, hrck0, hsck0]
+            simp [their, rc, rcNew, RatchetState.evictReceiverChains, maxReceiverChains,
+              List.map_drop, List.map_append, encodeSenderChain, encodeRecvChain, encodeChainKey]
           · intro len2 hlen2
-            refine ⟨rfl, rfl, ?_⟩
-            dsimp only [RatchetState.evictReceiverChains, maxReceiverChains] at hlen2
-            simp only [List.length_drop, List.length_append, List.length_singleton] at hlen2
-            have hsub_eq :
-                (g.chainEpochs ++ [g.epoch + 1]).length - len2 =
-                  (g.chainEpochs.length + 1) - 5 := by
-              simp only [List.length_append, List.length_singleton, hlen2, hg.aligned]
-              omega
-            rw [hsub_eq]
-
-private theorem advanceSingleChainC_eval_eq_advanceChain {ι : Type} {T : OracleSpec ι}
-    (I : Iface S T) {Γ : List (Ty S)}
-    (ckInit : Expr OO Γ (.prod BV256 U32))
-    (mksInit : Expr OO Γ (.list (.prod BV256 U32)))
-    (targetCtr : Expr OO Γ U32) (ρ : Env Γ)
-    (their : PublicKey) (ck : ChainKey) (r : RatchetState) (chainIdx : ℕ) (rc : ReceiverChain)
-    (hckInit : ckInit.eval ρ = (ck.key, ck.index))
-    (hmksInit : mksInit.eval ρ = rc.messageKeys.map encodeMsgKey)
-    (hle : ck.index ≤ targetCtr.eval ρ)
-    (hj_le : (targetCtr.eval ρ - ck.index).toNat ≤ 25000)
-    (hfind : r.findReceiverChainIndex their = some chainIdx)
-    (hget : r.receiverChains[chainIdx]? = some rc)
-    (hmk_le : rc.messageKeys.length ≤ 2000) :
-    (advanceSingleChainC (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      I ckInit mksInit targetCtr).eval ρ =
-      pure (
-        match (RatchetState.advanceChain C.F their (targetCtr.eval ρ)
-            (targetCtr.eval ρ - ck.index).toNat ck).exec r with
-        | (.ok ckOut, rOut) =>
-          match rOut.receiverChains[chainIdx]? with
-          | some rcOut => some ((ckOut.key, ckOut.index), rcOut.messageKeys.map encodeMsgKey)
-          | none => none
-        | (.error _, _) => none) := by
-  refine Eq.trans (advanceSingleChainC_eval_iterate I ckInit mksInit targetCtr ρ)
-    (congrArg pure ?_)
-  rw [hckInit, hmksInit]
-  exact chainAdvStepFn_iterate_eq_advanceChain C.F their (targetCtr.eval ρ)
-    (targetCtr.eval ρ - ck.index).toNat 25000 ck r chainIdx rc
-    hle (BitVec.toNat_sub_of_le hle).symm hj_le hfind hget hmk_le
+            simp only [RatchetState.evictReceiverChains, maxReceiverChains, List.length_drop,
+              List.length_append, List.length_singleton] at hlen2
+            refine ⟨rfl, rfl, congrArg (List.drop · _) ?_⟩
+            simp only [List.length_append, List.length_singleton, hlen2, hg.aligned]
+            omega
 
 private theorem drRecvConsumeC_eval {ι : Type} {T : OracleSpec ι} (I : Iface S T)
     {Γ : List (Ty S)}
@@ -1479,143 +931,114 @@ private theorem drRecvConsumeC_eval {ι : Type} {T : OracleSpec ι} (I : Iface S
       r2.senderChain = r1.senderChain := by
   set their := theirE.eval ρ with htheir_def
   set ctr := msgCtrE.eval ρ with hctr_def
-  have hact_mem : rcAct ∈ r1.receiverChains := List.mem_of_getElem? hget
-  have hact_seed : ∀ mk ∈ rcAct.messageKeys, mk.seed.length = 32 := hr1_seed rcAct hact_mem
+  have hact_seed : ∀ mk ∈ rcAct.messageKeys, mk.seed.length = 32 :=
+    hr1_seed rcAct (List.mem_of_getElem? hget)
   have hfind_enc :
       (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ))).findIdx?
         (fun c => c.1 == their) = some chainIdx := by
-    rw [findIdx?_map_eq]
+    rw [List.findIdx?_map]
     exact hfind
-  rw [consumeMessageKey_exec]
+  set lhs := (drRecvConsumeC (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+    I theirE msgCtrE rcs1E activeE).eval ρ with hlhs
+  unfold RatchetState.consumeMessageKey
   simp only [drRecvConsumeC, Comp.eval, Expr.eval, Expr.v0, Env.get, pure_bind,
-    eval_e2ePureOp, E2EPureOp.eval, ← htheir_def, ← hctr_def, hrcs1, hact, decide_eq_true_eq]
+    eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32ToNat, e2ePureOp_eval_u32Sub,
+    ← htheir_def, ← hctr_def, hrcs1, hact,
+    decide_eq_true_eq] at hlhs
   by_cases hlt : ctr < ck.index
-  · simp only [hlt, ↓reduceIte]
-    rw [takeSkippedKey_exec, hfind]
+  · simp only [hlt, ↓reduceIte] at hlhs ⊢
+    rw [mut_exec_bind_m]
+    unfold RatchetState.takeSkippedKey
+    rw [mut_exec_get_bind, hfind]
     dsimp only
     rw [hget]
     dsimp only
-    let valT : (Ty.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ))).denote :=
-      ((their, ctr),
-       (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
+    simp only [drRecvTakeSkippedE, Expr.eval, Expr.v0, Env.get] at hlhs
+    let topV : ((PK.denote × U32.denote) ×
+        (List (drRecvChainT (ℓ := ℓ)).denote × (drChainActiveT ℓ).denote)) :=
+      ((their, ctr), (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
         ((ck.key, ck.index), rcAct.messageKeys.map encodeMsgKey)))
-    let ρt := envCons (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ))) valT ρ
-    let ρt2 := envCons (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ))) valT ρt
-    have htake := eval_takeSkippedFromListE
+    have hts := eval_takeSkippedFromListE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      (.snd (.snd (.snd .v0))) (.snd (.fst .v0)) ρt2
-      (by simp only [ρt2, valT, envCons, Expr.eval, Expr.v0, Env.get, List.length_map]; exact hmk_le)
-    have hmks_eval :
-        (Expr.snd (Expr.snd (Expr.snd (.v0 : Expr OO _ _)))).eval ρt2 =
-          rcAct.messageKeys.map encodeMsgKey := rfl
-    have hctr_eval : (Expr.snd (Expr.fst (.v0 : Expr OO _ _))).eval ρt2 = ctr := rfl
-    rw [hmks_eval, hctr_eval, findIdx?_map_eq] at htake
-    have hpred_mk :
-        (fun x : MessageKeyGenerator => (encodeMsgKey x).2 == ctr) =
-        (fun x : MessageKeyGenerator => x.counter == ctr) := rfl
-    rw [hpred_mk] at htake
+      (.snd (.snd (.snd .v0))) (.snd (.fst .v0))
+      (Env.cons (t := .prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ))) topV
+        (Env.cons (t := .prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ))) topV ρ))
+      (by simp [topV, Expr.eval, Expr.v0, Env.get, hmk_le])
+    simp only [topV, Expr.eval, Expr.v0, Env.get, List.findIdx?_map, Function.comp_def,
+      encodeMsgKey] at hts
     cases hpos : rcAct.messageKeys.findIdx? (fun mk => mk.counter == ctr) with
     | none =>
-      dsimp only
-      rw [hpos] at htake
-      dsimp only [Expr.v0, ρt2, ρt, valT, envCons] at htake
-      simp only [drRecvTakeSkippedE, Expr.eval, Expr.v0, Env.get]
-      rw [htake]
+      rw [hpos] at hts
+      rw [hts] at hlhs
+      exact hlhs
     | some pos =>
-      rw [hpos] at htake
-      dsimp only at htake
-      obtain ⟨key, hkey_get, _⟩ := findIdx?_eq_some_get _ rcAct.messageKeys hpos
-      have hkey_map : (rcAct.messageKeys.map encodeMsgKey)[pos]? = some (encodeMsgKey key) := by
-        simp [hkey_get]
-      rw [hkey_map] at htake
-      dsimp only [Expr.v0, ρt2, ρt, valT, envCons] at htake ⊢
-      rw [hkey_get]
+      obtain ⟨hpos_lt, _, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hpos
+      let key := rcAct.messageKeys[pos]
+      have hkey_get : rcAct.messageKeys[pos]? = some key := List.getElem?_eq_getElem hpos_lt
+      rw [hpos] at hts
+      rw [hts] at hlhs
       dsimp only
-      let ρrep :=
-        envCons (.prod BV256 U32) (encodeMsgKey key)
-          (envCons (.prod (.opt (.prod BV256 U32)) (.list (.prod BV256 U32)))
-            (some (encodeMsgKey key), (rcAct.messageKeys.map encodeMsgKey).eraseIdx pos) ρt2)
-      have hrep := eval_replaceFirstChain5E
-        (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.fst (.snd .v2)) (.fst (.fst .v2))
-        (.pair (.fst (.fst .v2)) (.pair (.some (.fst (.snd (.snd .v2)))) (.snd .v1)))
-        ρrep
-        (by simp only [ρrep, ρt2, valT, envCons, Expr.eval, Expr.v2, Env.get, List.length_map]; exact hr1_le)
-        (by simp only [ρrep, ρt2, valT, envCons, Expr.eval, Expr.v2, Env.get]; exact hfind_enc)
+      rw [hkey_get]
+      simp only [List.getElem?_map, hkey_get, Option.map_some] at hlhs
+      dsimp only at hlhs ⊢
+      rw [eval_replaceFirstChain5E _ _ _ _
+        (by simp [Expr.eval, Expr.v2, Env.get, hr1_le])
+        (by simpa [Expr.eval, Expr.v2, Env.get] using hfind_enc)] at hlhs
+      simp only [Expr.eval, Expr.v1, Expr.v2, Env.get] at hlhs
       let rcUpd : ReceiverChain := { rcAct with messageKeys := rcAct.messageKeys.eraseIdx pos }
       have hnew_enc :
           (their, (some (ck.key, ck.index), (rcAct.messageKeys.map encodeMsgKey).eraseIdx pos)) =
             encodeRecvChain (ℓ := ℓ) rcUpd := by
         dsimp only [rcUpd, encodeRecvChain, encodeChainKey]
-        rw [eraseIdx_map_eq, ← hsrk, hck]
+        rw [List.eraseIdx_map, ← hsrk, hck]
         rfl
-      have hkey_mem : key ∈ rcAct.messageKeys := List.mem_of_getElem? hkey_get
-      refine ⟨?_, hact_seed key hkey_mem, List.length_set, ?_, rfl, rfl, rfl⟩
-      · simp only [drRecvTakeSkippedE, Expr.eval, Expr.v0, Env.get]
-        rw [htake]
-        dsimp only [Expr.v0, Expr.v1, Expr.v2, Env.get]
-        refine congrArg pure (congrArg some (Prod.ext rfl ?_))
-        dsimp only [Expr.v0, Expr.v1, Expr.v2, ρrep, ρt2, ρt, valT, envCons] at hrep
-        rw [hrep]
-        simp only [Expr.eval, Env.get]
-        rw [hnew_enc, set_map_eq]
-      · intro rc' hrc' mk hmk
-        rcases mem_set_or_aux r1.receiverChains chainIdx rcUpd rc' hrc' with rfl | h_old
-        · exact hact_seed mk (mem_eraseIdx_aux rcAct.messageKeys pos hmk)
-        · exact hr1_seed rc' h_old mk hmk
-  · simp only [hlt, ↓reduceIte, hmfj]
+      rw [hnew_enc, ← List.map_set] at hlhs
+      refine ⟨hlhs, hact_seed key (List.mem_of_getElem? hkey_get), List.length_set, ?_, rfl, rfl, rfl⟩
+      intro rc' hrc' mk hmk
+      rcases List.mem_or_eq_of_mem_set hrc' with h_old | rfl
+      · exact hr1_seed rc' h_old mk hmk
+      · exact hact_seed mk (List.mem_of_mem_eraseIdx hmk)
+  · simp only [hlt, ↓reduceIte] at hlhs ⊢
+    rw [mut_exec_get_bind]
+    simp only [hmfj]
     by_cases hj : 25000 < (ctr - ck.index).toNat
-    · simp only [hj, ↓reduceIte]
-    · simp only [hj, ↓reduceIte]
+    · simp only [hj, ↓reduceIte] at hlhs ⊢
+      exact hlhs
+    · simp only [hj, ↓reduceIte] at hlhs ⊢
       have hle_ck : ck.index ≤ ctr := BitVec.not_lt.mp hlt
-      have hj_le : (ctr - ck.index).toNat ≤ 25000 := Nat.le_of_not_lt hj
-      let ρadv := envCons (.prod (.prod PK U32) (.prod (.list drRecvChainT) (drChainActiveT ℓ)))
-        ((their, ctr),
-         (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
-          ((ck.key, ck.index), rcAct.messageKeys.map encodeMsgKey))) ρ
-      have hadv := advanceSingleChainC_eval_eq_advanceChain
-        (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I
-        (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0))) (.snd (.fst .v0)) ρadv
-        their ck r1 chainIdx rcAct rfl rfl hle_ck hj_le hfind hget hmk_le
-      have hctr_adv : (Expr.snd (Expr.fst (.v0 : Expr OO _ _))).eval ρadv = ctr := rfl
-      rw [hctr_adv] at hadv
+      rw [advanceSingleChainC_eval_iterate] at hlhs
+      simp only [Expr.eval, Env.get] at hlhs
+      rw [chainAdvStepFn_iterate_eq_advanceChain C.F their ctr (ctr - ck.index).toNat 25000 ck r1
+          chainIdx rcAct hle_ck (BitVec.toNat_sub_of_le hle_ck).symm (Nat.le_of_not_lt hj)
+          hfind hget hmk_le,
+        pure_bind] at hlhs
+      rw [mut_exec_bind_m]
       rcases hadv_ex : (RatchetState.advanceChain C.F their ctr (ctr - ck.index).toNat ck).exec r1 with
-        ⟨err | ckOut, rOut⟩
-      · rw [hadv_ex] at hadv
-        dsimp only at hadv ⊢
-        change ((advanceSingleChainC (ℓ := ℓ) (P := P) (C := C) (K := K)
-          (decT := decT) (encT := encT) I (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-          (.snd (.fst .v0))).eval ρadv >>= _) = pure none
-        rw [hadv, pure_bind]
-      · rw [hadv_ex] at hadv
-        dsimp only at hadv ⊢
+        ⟨err | ⟨ckKey, ckIdx⟩, rOut⟩
+      · rw [hadv_ex] at hlhs
+        exact hlhs
+      · rw [hadv_ex] at hlhs
+        dsimp only at hlhs ⊢
+        rw [mut_exec_liftE_bind]
         obtain ⟨rcOut, hfOut, hgOut, hsrkOut, hseedOut, hrOut_eq⟩ :=
           advanceChain_preserves_slot C.F their ctr (ctr - ck.index).toNat ck r1 chainIdx rcAct
             hfind hget hsrk hmk_le hact_seed hadv_ex
-        rcases hnext : ckOut.nextChainKey C.F with _ | ckNext
-        · dsimp only
-          change ((advanceSingleChainC (ℓ := ℓ) (P := P) (C := C) (K := K)
-            (decT := decT) (encT := encT) I (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-            (.snd (.fst .v0))).eval ρadv >>= _) = pure none
-          rw [hadv, pure_bind, hgOut]
-          dsimp only [Expr.v0, Expr.v2, Env.get]
-          simp only [drRecvAfterAdvE, Expr.eval, Expr.v0, Expr.v1, Env.get,
-            eval_e2eCryptoOp, E2ECryptoOp.eval]
-          have hckOut_eq : ({ key := ckOut.key, index := ckOut.index } : ChainKey) = ckOut := by
-            cases ckOut; rfl
-          rw [hckOut_eq, hnext]
-        · dsimp only
+        rw [hgOut] at hlhs
+        simp only [drRecvAfterAdvE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get,
+          eval_e2eCryptoOp, e2eCryptoOp_eval_chainStep] at hlhs
+        rcases hnext : (⟨ckKey, ckIdx⟩ : ChainKey).nextChainKey C.F with _ | ckNext
+        · rw [hnext] at hlhs
+          exact hlhs
+        · rw [hnext] at hlhs
+          dsimp only at hlhs ⊢
+          rw [mut_exec_bind_m]
           have hset_exec :
               (RatchetState.setReceiverChainKey their ckNext).exec rOut =
                 (.ok (),
                  { rOut with receiverChains :=
                      rOut.receiverChains.set chainIdx { rcOut with chainKey := some ckNext } }) := by
             unfold RatchetState.setReceiverChainKey
-            rw [mut_exec_bind_m]
-            have hg : (get : Mut RatchetState RatchetState).exec rOut = (.ok rOut, rOut) := rfl
-            rw [hg]
-            dsimp only
-            rw [hfOut]
+            rw [mut_exec_get_bind, hfOut]
             dsimp only
             rw [hgOut]
             rfl
@@ -1626,81 +1049,26 @@ private theorem drRecvConsumeC_eval {ι : Type} {T : OracleSpec ι} (I : Iface S
               rOut.receiverChains.set chainIdx rcFinal =
                 r1.receiverChains.set chainIdx rcFinal := by
             rw [hrOut_eq]
-            dsimp only
             exact List.set_set rcOut
-          let ρafter :=
-            envCons (.prod (.prod BV256 U32) BV256)
-              ((ckNext.key, ckNext.index), bytesToKey32 (ckOut.messageKeys C.F).seed)
-              (envCons (.prod PK (.prod (.list drRecvChainT) (drChainActiveT ℓ)))
-                (their,
-                 (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
-                  ((ckOut.key, ckOut.index), rcOut.messageKeys.map encodeMsgKey)))
-                (envCons (drChainActiveT ℓ)
-                  ((ckOut.key, ckOut.index), rcOut.messageKeys.map encodeMsgKey)
-                  (envCons (.opt (drChainActiveT ℓ))
-                    (some ((ckOut.key, ckOut.index), rcOut.messageKeys.map encodeMsgKey))
-                    ρadv)))
-          have hrep := eval_replaceFirstChain5E
-            (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            (.fst (.snd .v1)) (.fst .v1)
-            (.pair (.fst .v1) (.pair (.some (.fst .v0)) (.snd (.snd (.snd .v1)))))
-            ρafter
-            (by simp only [ρafter, envCons, Expr.eval, Expr.v1, Env.get, List.length_map]; exact hr1_le)
-            (by simp only [ρafter, envCons, Expr.eval, Expr.v1, Env.get]; exact hfind_enc)
+          rw [eval_replaceFirstChain5E _ _ _ _
+            (by simp [Expr.eval, Env.get, hr1_le])
+            (by simpa [Expr.eval, Expr.v1, Env.get] using hfind_enc)] at hlhs
+          simp only [Expr.eval, Env.get] at hlhs
           have hfinal_enc :
               (their, (some (ckNext.key, ckNext.index), rcOut.messageKeys.map encodeMsgKey)) =
                 encodeRecvChain (ℓ := ℓ) rcFinal := by
-            dsimp only [rcFinal, encodeRecvChain, encodeChainKey]
-            rw [← hsrkOut]
-            rfl
-          refine ⟨?_, chainKey_messageKeys_seed_len C.F ckOut, ?_, ?_, ?_, ?_, ?_⟩
-          · change ((advanceSingleChainC (ℓ := ℓ) (P := P) (C := C) (K := K)
-              (decT := decT) (encT := encT) I (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-              (.snd (.fst .v0))).eval ρadv >>= _) = _
-            rw [hadv, pure_bind, hgOut]
-            dsimp only [Expr.v0, Expr.v2, Env.get]
-            simp only [drRecvAfterAdvE, Expr.eval, Expr.v0, Expr.v1, Env.get,
-              eval_e2eCryptoOp, E2ECryptoOp.eval]
-            have hckOut_eq : ({ key := ckOut.key, index := ckOut.index } : ChainKey) = ckOut := by
-              cases ckOut; rfl
-            rw [hckOut_eq, hnext]
-            refine congrArg pure (congrArg some (Prod.ext rfl ?_))
-            dsimp only [Expr.v0, Expr.v1, ρafter, ρadv, envCons] at hrep ⊢
-            rw [hrep]
-            simp only [Expr.eval, Env.get]
-            rw [hfinal_enc, set_map_eq, hr2_rcs]
+            simp [rcFinal, encodeRecvChain, encodeChainKey, ← hsrkOut]
+          rw [hfinal_enc, ← List.map_set, ← hr2_rcs] at hlhs
+          refine ⟨hlhs, chainKey_messageKeys_seed_len C.F ⟨ckKey, ckIdx⟩, ?_, ?_, ?_, ?_, ?_⟩
           · rw [hr2_rcs, List.length_set]
           · intro rc' hrc' mk hmk
             rw [hr2_rcs] at hrc'
-            rcases mem_set_or_aux r1.receiverChains chainIdx rcFinal rc' hrc' with rfl | h_old
-            · exact hseedOut mk hmk
+            rcases List.mem_or_eq_of_mem_set hrc' with h_old | rfl
             · exact hr1_seed rc' h_old mk hmk
+            · exact hseedOut mk hmk
           · rw [hrOut_eq]
           · rw [hrOut_eq]
           · rw [hrOut_eq]
-
-private theorem eval_deriveMsgKeys_op (x : (E2ECryptoOp.dom ℓ .deriveMsgKeys).denote) :
-    E2ECryptoOp.eval ℓ P C K .deriveMsgKeys x =
-      let mks := MessageKeyGenerator.generateKeys C.F ⟨keyToBytes32 x.1, x.2.1⟩
-        (x.2.2.map keyToBytesVec32)
-      (mks.cipherKey, (mks.macKey, (mks.iv, mks.counter))) := by
-  rcases x with ⟨_, _, _⟩; rfl
-
-private theorem eval_signalMsgVerifyMac_op
-    (x : (E2ECryptoOp.dom ℓ .signalMsgVerifyMac).denote) :
-    E2ECryptoOp.eval ℓ P C K .signalMsgVerifyMac x =
-      match SignalMessage.tryFrom protoSignalCodec x.1 with
-      | .ok m => m.verifyMacWithAddresses C.F x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2
-      | .error _ => false := by
-  rcases x with ⟨_, _, _, _, _⟩; rfl
-
-private theorem eval_expectedAddrsE_eq_prm {Γ} (isB : Expr OO Γ .bool) (ρ : Env Γ)
-    (idA idB : IdentityKey) :
-    (expectedAddrsE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) isB).eval ρ =
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB).expectedAddrs
-        (boolToParty (isB.eval ρ)) := by
-  rw [eval_expectedAddrsE]
-  cases boolToParty (isB.eval ρ) <;> rfl
 
 theorem drReceiveC_eval_core (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} (I : Iface S T) {Γ : List (Ty S)}
@@ -1753,31 +1121,48 @@ theorem drReceiveC_eval_core (hooks : SpqrDslHooks ℓ P C K decT encT)
                             (t, (msg.counter.toNat + 1, pt)))) := by
   rcases he : e.eval ρ with ⟨g, ⟨c, rc⟩⟩
   rw [he] at hg
-  let spqr := spqrV1SessionUniformCoins C.F K
-  let prm := paramsIdsWithSpqr C spqr idA idB
-  have hprmCodec : prm.codec = protoSignalCodec := rfl
-  have hprmC : prm.C = C := rfl
-  have hprmSpqr : prm.spqr = spqr := rfl
-  let tIn : Ty S := .prod GhostStT (.prod (B 32) BV256)
-  let tPreVal : Ty S := .prod ghostPartsT (.prod IdKey (drRecvMsgT ℓ))
-  let tSetVal : Ty S := .prod (drRatchetMidT ℓ) (drChainActiveT ℓ)
-  let tConsVal : Ty S := .prod (.prod BV256 U32) (.list drRecvChainT)
+  dsimp only at hg
+  have hparse : E2EPureOp.eval ℓ .signalMsgParse c = _ := e2ePureOps_eval_signalMsgParse_lossless ℓ c
+  have hsplit := ghostSplitEval_eq_of_le (ℓ := ℓ) hg.receiverChains_le_five
+  have hsplitOp : E2EPureOp.eval ℓ .ghostStateSplit g = _ := hsplit
   simp only [drReceiveC, Comp.eval, Expr.eval, pure_bind, he]
+  change _ =
+    pure (match SignalMessage.tryFrom protoSignalCodec c with
+      | .error _ => none
+      | .ok msg => _)
   have hpre :
-      (drRecvPreE (.fst .v0) (.fst (.snd .v0))).eval (envCons tIn (g, (c, rc)) ρ) =
-        match SignalMessage.tryFrom protoSignalCodec c with
-        | .error _ => none
-        | .ok msg =>
-          if g.session.version.toNat ≠ msg.messageVersion.toNat then none
-          else
-            match g.session.remoteIdentity with
-            | none => none
-            | some rem =>
-              some (ghostSplitEval (ℓ := ℓ) g,
-                (rem, (msg.senderRatchetKey, (msg.counter, (msg.ciphertext, msg.pqRatchet))))) :=
-    eval_drRecvPreE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      (.fst .v0) (.fst (.snd .v0)) (envCons tIn (g, (c, rc)) ρ) hg
-  rw [hpre, hprmCodec, hprmC, hprmSpqr]
+      (drRecvPreE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+        (.fst .v0) (.fst (.snd .v0))).eval
+        (Env.cons (t := .prod GhostStT (.prod (B 32) BV256)) (g, (c, rc)) ρ) =
+      match SignalMessage.tryFrom protoSignalCodec c with
+      | .error _ => none
+      | .ok msg =>
+        if g.session.version.toNat ≠ msg.messageVersion.toNat then none
+        else
+          match g.session.remoteIdentity with
+          | none => none
+          | some rem =>
+            some (ghostSplitEval (ℓ := ℓ) g,
+              (rem, (msg.senderRatchetKey, (msg.counter, (msg.ciphertext, msg.pqRatchet))))) := by
+    simp only [drRecvPreE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, eval_e2ePureOp]
+    rw [hparse]
+    rcases SignalMessage.tryFrom protoSignalCodec c with _ | msg
+    · rfl
+    · dsimp only
+      rw [hsplitOp, hsplit]
+      simp only [gpVer, gpRemId, SessionState.version, eval_sessionVersionEffE,
+        e2ePureOp_eval_u32ToNat, e2ePureOp_eval_u8ToNat,
+        Expr.eval, Env.get, decide_eq_true_eq, ne_eq]
+      by_cases hv :
+          (if g.session.sessionVersion = 0 then (2 : BitVec 32)
+           else g.session.sessionVersion).toNat = msg.messageVersion.toNat
+      · simp only [hv, not_true_eq_false, ↓reduceIte]
+        cases g.session.remoteIdentity with
+        | none => rfl
+        | some _ => rfl
+      · simp only [hv, not_false_eq_true, ↓reduceIte]
+  rw [hpre]
+  simp only [Expr.eval, Expr.v0, Env.get]
   rcases htry : SignalMessage.tryFrom protoSignalCodec c with _ | msg
   · rfl
   · dsimp only
@@ -1787,123 +1172,113 @@ theorem drReceiveC_eval_core (hooks : SpqrDslHooks ℓ P C K decT encT)
       rcases hrem : g.session.remoteIdentity with _ | remId
       · rfl
       · dsimp only
-        let preVal : tPreVal.denote :=
+        rw [show (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB).C = C from rfl,
+          show (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB).spqr =
+            spqrV1SessionUniformCoins C.F K from rfl]
+        let ρPre := Env.cons (t := .prod ghostPartsT (.prod IdKey (drRecvMsgT ℓ)))
           (ghostSplitEval (ℓ := ℓ) g,
-           (remId, (msg.senderRatchetKey, (msg.counter, (msg.ciphertext, msg.pqRatchet)))))
-        let ρ2 := envCons tPreVal preVal (envCons tIn (g, (c, rc)) ρ)
+            (remId, (msg.senderRatchetKey, (msg.counter, (msg.ciphertext, msg.pqRatchet)))))
+          (Env.cons (t := .prod GhostStT (.prod (B 32) BV256)) (g, (c, rc)) ρ)
         have hsetup := eval_drRecvChainSetupE
           (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          (.fst .v0) (.fst (.snd (.snd .v0))) (.snd (.snd .v1)) ρ2 hg rfl
-        have hth2 : (Expr.fst (Expr.snd (Expr.snd (.v0 : Expr OO _ _)))).eval ρ2 =
-            msg.senderRatchetKey := rfl
-        have hrc2 : (Expr.snd (Expr.snd (.v1 : Expr OO _ _))).eval ρ2 = rc := rfl
-        dsimp only at hsetup
-        let r0 : RatchetState :=
-          ⟨g.session.rootKey, g.session.senderChain, g.session.receiverChains,
-           g.session.previousCounter, maxForwardJumps⟩
-        rcases hens : (RatchetState.ensureReceiverChain C msg.senderRatchetKey rc).exec r0 with
-          ⟨_ | ck, r1⟩
-        · rw [hth2, hrc2, hens] at hsetup
+          (.fst .v0) (.fst (.snd (.snd .v0))) (.snd (.snd .v1)) ρPre hg rfl
+        dsimp only [ρPre, Expr.eval, Expr.v0, Expr.v1] at hsetup
+        simp only [Env.get] at hsetup
+        dsimp only [Expr.v1]
+        rcases hens : (RatchetState.ensureReceiverChain C msg.senderRatchetKey rc).exec
+            ⟨g.session.rootKey, g.session.senderChain, g.session.receiverChains,
+             g.session.previousCounter, maxForwardJumps⟩ with ⟨_ | ck, r1⟩
+        · rw [hens] at hsetup
           rw [hsetup]
-        · rw [hth2, hrc2, hens] at hsetup
+        · rw [hens] at hsetup
           obtain ⟨chainIdx, rcAct, cur', tOut, cEps', hset_eq, hfind1, hget1, hsrk1, hck1,
             hmk1_le, hr1_le, hr1_seed, hmfj1, hepochs⟩ := hsetup
           rw [hset_eq]
-          dsimp only
-          let setVal : tSetVal.denote :=
+          dsimp only [Expr.v1]
+          let ρSetup := Env.cons (t := .prod (drRatchetMidT ℓ) (drChainActiveT ℓ))
             ((r1.rootKey,
               (r1.previousCounter,
                (r1.senderChain.map (encodeSenderChain (ℓ := ℓ)),
                 (r1.receiverChains.map (encodeRecvChain (ℓ := ℓ)),
                  (cur', (tOut, cEps')))))),
-             ((ck.key, ck.index), rcAct.messageKeys.map encodeMsgKey))
-          let ρ3 := envCons tSetVal setVal ρ2
+             ((ck.key, ck.index), rcAct.messageKeys.map encodeMsgKey)) ρPre
           have hcons := drRecvConsumeC_eval
             (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I
-            (.fst (.snd (.snd .v1)))
-            (.fst (.snd (.snd (.snd .v1))))
-            (.fst (.snd (.snd (.snd (.fst .v0)))))
-            (.snd .v0)
-            ρ3 rfl rfl hfind1 hget1 hsrk1 hck1 hmk1_le hr1_le hr1_seed hmfj1
-          have hth3 : (Expr.fst (Expr.snd (Expr.snd (.v1 : Expr OO _ _)))).eval ρ3 =
-              msg.senderRatchetKey := rfl
-          have hctr3 : (Expr.fst (Expr.snd (Expr.snd (Expr.snd (.v1 : Expr OO _ _))))).eval ρ3 =
-              msg.counter := rfl
+            (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
+            (.fst (.snd (.snd (.snd (.fst .v0))))) (.snd .v0) ρSetup
+            rfl rfl hfind1 hget1 hsrk1 hck1 hmk1_le hr1_le hr1_seed hmfj1
+          dsimp only [ρSetup, ρPre, Expr.eval, Expr.v0, Expr.v1] at hcons
+          simp only [Env.get] at hcons
           rcases hcmk :
               (RatchetState.consumeMessageKey C.F msg.senderRatchetKey ck msg.counter .whisper).exec
                 r1 with ⟨_ | mkg, r2⟩
-          · rw [hth3, hctr3, hcmk] at hcons
-            dsimp only at hcons ⊢
+          · rw [hcmk] at hcons
             rw [hcons, pure_bind]
-            rfl
-          · rw [hth3, hctr3, hcmk] at hcons
+          · rw [hcmk] at hcons
             obtain ⟨hcons_eq, hmkg_seed, hr2_len, hr2_seed, hr2_rk, hr2_pc, hr2_sc⟩ := hcons
-            rw [hcons_eq]
-            simp only [pure_bind, Expr.eval, Expr.v0, Env.get]
-            have hsplit := ghostSplitEval_eq_of_le (ℓ := ℓ) hg.receiverChains_le_five
-            let consVal : tConsVal.denote :=
+            rw [hcons_eq, pure_bind]
+            let ρCons := Env.cons (t := .prod (.prod BV256 U32) (.list drRecvChainT))
               (encodeMsgKey mkg, r2.receiverChains.map (encodeRecvChain (ℓ := ℓ)))
-            let ρ4 := envCons tConsVal consVal (envCons (drRecvConsumeOutT ℓ) (some consVal) ρ3)
-            let pqArgE :
-              Expr OO (tConsVal :: drRecvConsumeOutT ℓ :: tSetVal :: tPreVal :: tIn :: Γ)
-                (.prod (B 32) (B 32)) :=
-              .pair (gpPqSt (.fst .v3)) (.snd (.snd (.snd (.snd (.snd .v3)))))
-            have hpqArg : pqArgE.eval ρ4 = (g.session.pqRatchetState, msg.pqRatchet) := by
-              simp [pqArgE, ρ4, ρ3, ρ2, envCons, preVal, gpPqSt, Expr.eval, Expr.v3, Env.get,
-                hsplit]
-            have hpq_eval := hooks.recvC_eval I pqArgE ρ4 (by rw [hpqArg]; exact hg.topTight)
-            rw [hpqArg] at hpq_eval
-            change ((hooks.recvC I pqArgE).eval ρ4 >>= _) = _
-            rw [hpq_eval]
-            dsimp only [spqr] at *
+              (Env.cons (t := drRecvConsumeOutT ℓ)
+                (some (encodeMsgKey mkg, r2.receiverChains.map (encodeRecvChain (ℓ := ℓ))))
+                ρSetup)
+            have hpq := hooks.recvC_eval I
+              (.pair (gpPqSt (.fst .v3)) (.snd (.snd (.snd (.snd (.snd .v3)))))) ρCons
+              (by simp [ρCons, ρSetup, ρPre, gpPqSt, Expr.eval, Expr.v3, Env.get, hsplit, hg.topTight])
+            simp only [ρCons, ρSetup, ρPre, gpPqSt, Expr.eval, Expr.v3, Env.get] at hpq
+            conv_rhs at hpq => simp only [hsplit]
+            dsimp only [gpPqSt, Expr.v3]
+            rw [hpq]
             by_cases hpan :
                 (spqrV1SessionUniformCoins C.F K).recvPanics g.session.pqRatchetState msg.pqRatchet
             · simp [hpan, pure_bind]
-            · have hpan_f :
-                  (spqrV1SessionUniformCoins C.F K).recvPanics g.session.pqRatchetState
-                    msg.pqRatchet = false :=
-                Bool.eq_false_iff.mpr hpan
-              simp only [hpan_f, Bool.false_eq_true, ↓reduceIte]
-              rcases hspqr_r :
-                  (spqrV1SessionUniformCoins C.F K).recv g.session.pqRatchetState msg.pqRatchet with
+            · simp only [Bool.eq_false_iff.mpr hpan, Bool.false_eq_true, ↓reduceIte]
+              rcases (spqrV1SessionUniformCoins C.F K).recv g.session.pqRatchetState msg.pqRatchet with
                 _ | ⟨newPq, pqKey⟩
               · simp [pure_bind]
-              · simp only [pure_bind, drRecvFinishE, gpIsB, gpVer, gpLocId, gpRemId, gpMk,
-                  Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, eval_e2ePureOp, eval_e2eCryptoOp,
-                  eval_deriveMsgKeys_op, eval_signalMsgVerifyMac_op,
-                  eval_expectedAddrsE_eq_prm (idA := idA) (idB := idB),
-                  E2EPureOp.eval, hsplit, htry, boolToParty_partyToBool_eq]
-                have hgen_eq :
-                    ({ seed := keyToBytes32 (encodeMsgKey mkg).1
-                       counter := (encodeMsgKey mkg).2 } : MessageKeyGenerator) = mkg :=
-                  decodeMsgKey_encodeMsgKey hmkg_seed
-                rw [salt_roundtrip pqKey, hgen_eq]
-                have hr2_le5 : r2.receiverChains.length ≤ 5 := by
-                  rw [hr2_len]; exact hr1_le
-                have hrcs2_len :
-                    (r2.receiverChains.map (encodeRecvChain (ℓ := ℓ))).length ≤ 5 := by
-                  simpa using hr2_le5
+              · have haddr :
+                    (expectedAddrsE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+                      (.bool (partyToBool g.party))).eval Env.nil =
+                      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB).expectedAddrs
+                        g.party := by
+                  rw [eval_expectedAddrsE]
+                  simp only [Expr.eval, boolToParty_partyToBool_eq]
+                  cases g.party with
+                  | A => rfl
+                  | B => rfl
+                rw [eval_expectedAddrsE] at haddr
+                simp only [Expr.eval, boolToParty_partyToBool_eq] at haddr
+                simp only [pure_bind, drRecvFinishE, eval_expectedAddrsE, gpIsB, gpVer, gpLocId,
+                  gpRemId, gpMk, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, eval_e2ePureOp,
+                  eval_e2eCryptoOp, e2ePureOp_eval_ghostStateJoin, e2ePureOp_eval_u32ToNat,
+                  e2eCryptoOp_eval_deriveMsgKeys, e2eCryptoOp_eval_signalMsgVerifyMac,
+                  e2eCryptoOp_eval_aes256CbcDec, hsplit, htry,
+                  boolToParty_partyToBool_eq, haddr]
+                rw [salt_roundtrip pqKey,
+                  show (⟨keyToBytes32 (encodeMsgKey mkg).1, (encodeMsgKey mkg).2⟩ :
+                      MessageKeyGenerator) = mkg from
+                    decodeMsgKey_encodeMsgKey hmkg_seed]
                 have hsc_dec :
                     (r1.senderChain.map (encodeSenderChain (ℓ := ℓ))).map decodeSenderChain =
                       r2.senderChain := by
                   rw [hr2_sc]
-                  cases r1.senderChain <;> simp [decodeSenderChain_encodeSenderChain]
+                  cases r1.senderChain with
+                  | none => rfl
+                  | some _ => simp [decodeSenderChain_encodeSenderChain]
                 obtain ⟨hcur, htOut, hcEps⟩ := hepochs r2.receiverChains.length hr2_len
-                cases hmac :
-                  msg.verifyMacWithAddresses C.F
+                cases msg.verifyMacWithAddresses C.F
                     ((paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB).expectedAddrs
                       g.party)
-                    remId g.session.localIdentity (mkg.generateKeys C.F pqKey).macKey
-                · simp
-                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                  rcases haes :
-                      E2ECryptoOp.eval ℓ P C K .aes256CbcDec
-                        ((mkg.generateKeys C.F pqKey).cipherKey,
-                         ((mkg.generateKeys C.F pqKey).iv, msg.ciphertext)) with _ | pt
+                    remId g.session.localIdentity (mkg.generateKeys C.F pqKey).macKey with
+                | false => simp
+                | true =>
+                  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                  rcases aesCbcDecrypt C.D (mkg.generateKeys C.F pqKey).cipherKey
+                      (mkg.generateKeys C.F pqKey).iv msg.ciphertext with _ | pt
                   · rfl
-                  · dsimp only
-                    refine congrArg pure (congrArg some ?_)
-                    rw [ghostJoinEval_eq_of_le _ _ _ _ _ _ _ _ _ _ _ _ hrcs2_len,
+                  · refine congrArg pure (congrArg some ?_)
+                    rw [ghostJoinEval_eq_of_le _ _ _ _ _ _ _ _ _ _ _ _
+                        (by simpa [hr2_len] using hr1_le),
                       boolToParty_partyToBool_eq,
                       decodeRecvChains_encodeRecvChains r2.receiverChains hr2_seed,
                       hsc_dec, ← hr2_rk, ← hr2_pc, hrem, hcur, htOut, hcEps]
@@ -1922,7 +1297,7 @@ theorem drReceiveC_eval_params (hooks : SpqrDslHooks ℓ P C K decT encT)
           fun (g', t, idx, ptBytes) => (g', (t, (idx, padOrTruncatePlain ℓ ptBytes)))) := by
   rw [drReceiveC_eval_core hooks I e ρ idA idB hg]
   congr 1
-  rcases he : e.eval ρ with ⟨g, ⟨c, rc⟩⟩
+  rcases e.eval ρ with ⟨g, ⟨c, rc⟩⟩
   dsimp only
   set prm := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
   have hprmD : prm.C.D = C.D := rfl
@@ -1932,35 +1307,47 @@ theorem drReceiveC_eval_params (hooks : SpqrDslHooks ℓ P C K decT encT)
   · dsimp only [Option.map]
     by_cases hver : g.session.version.toNat = msg.messageVersion.toNat
     · simp only [hver, ne_eq, not_true_eq_false, ↓reduceIte]
-      rw [tryDecryptWithState_exec]
+      unfold SessionState.tryDecryptWithState
+      rw [mut_exec_bind_m]
       rcases TripleRatchet.fromSessionState.exec g.session with ⟨_ | tr0, s1⟩
       · rfl
       · dsimp only
-        rw [tripleDecrypt_exec]
+        rw [mut_exec_bind_m]
+        unfold TripleRatchet.decrypt TripleRatchet.onRatchet
+        rw [mut_exec_bind_m, mut_exec_zoom_m]
         rcases (RatchetState.ensureReceiverChain prm.C msg.senderRatchetKey rc).exec tr0.ratchet with
           ⟨_ | ck, r1⟩
         · rfl
         · dsimp only
+          rw [mut_exec_bind_m, mut_exec_zoom_m]
           rcases (RatchetState.consumeMessageKey prm.C.F msg.senderRatchetKey ck msg.counter
               .whisper).exec r1 with ⟨_ | mkg, r2⟩
           · rfl
           · dsimp only
+            rw [mut_exec_get_bind]
             by_cases hpan : prm.spqr.recvPanics tr0.pqrState msg.pqRatchet
             · simp only [hpan, ↓reduceIte]
+              rfl
             · simp only [hpan, Bool.false_eq_true, ↓reduceIte]
               rcases prm.spqr.recv tr0.pqrState msg.pqRatchet with (_ | _) | ⟨newPq, pqKey⟩
               · rfl
               · rfl
               · dsimp only
+                rw [mut_exec_pure_bind]
                 by_cases hmac :
                     !(msg.verifyMacWithAddresses prm.C.F (prm.expectedAddrs g.party)
                         tr0.remoteIdentityKey tr0.localIdentityKey
                         (mkg.generateKeys prm.C.F pqKey).macKey)
                 · simp only [hmac, ↓reduceIte]
-                · simp only [hmac, Bool.false_eq_true, ↓reduceIte, E2ECryptoOp.eval]
+                  rfl
+                · simp only [hmac, Bool.false_eq_true, ↓reduceIte, e2eCryptoOp_eval_aes256CbcDec]
                   rw [← hprmD]
                   rcases aesCbcDecrypt prm.C.D (mkg.generateKeys prm.C.F pqKey).cipherKey
-                      (mkg.generateKeys prm.C.F pqKey).iv msg.ciphertext with _ | ptBytes <;> rfl
+                      (mkg.generateKeys prm.C.F pqKey).iv msg.ciphertext with _ | ptBytes
+                  · rfl
+                  · dsimp only [liftE]
+                    rw [mut_exec_bind_m]
+                    rfl
     · simp only [hver, ne_eq, not_false_eq_true, ↓reduceIte]
 
 /-- `Comp.eval` agreement of `drReceiveC` with `sessionSchemeFixedSpk.receive` under `PartyReachInv`. -/

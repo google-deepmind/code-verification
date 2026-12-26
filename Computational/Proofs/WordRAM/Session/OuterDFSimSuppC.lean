@@ -232,7 +232,7 @@ theorem gsupp_withBaseSmp {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι
     gsupp (withBaseSmp J) A oa = gsupp J A oa := by
   have hg : Computational.Proofs.WordRAM.Compile.Interface.ansGuard (withBaseSmp J) A =
       Computational.Proofs.WordRAM.Compile.Interface.ansGuard J A :=
-    funext fun q => by rcases q with u | ⟨g, x⟩ <;> rfl
+    QueryImpl.ext fun q => by rcases q with u | ⟨g, x⟩ <;> rfl
   unfold gsupp; rw [hg]; rfl
 
 /-- Public restatement of `Fig8Compile.sessReSampFn_support_sub`. -/

@@ -251,14 +251,16 @@ def SessPrimArgs.impl (P : SessPrimArgs ℓ Pt) : QueryImpl (sessPrimSpec ℓ Pt
 
 /-- Answer primitive queries by `P.impl`; forward coins and `W` queries unchanged. -/
 def SessPrimArgs.simAdv (P : SessPrimArgs ℓ Pt) (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (sessPrimSpec ℓ Pt + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (sessPrimSpec ℓ Pt + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec u))
   | .inr (.inl p) => liftM (P.impl p)
   | .inr (.inr t) => (query (spec := unifSpec + W) (.inr t) : OracleComp (unifSpec + W) (W t))
 
 /-- Answer primitive queries by `P.impl`; forward coins unchanged. -/
 def SessPrimArgs.simCoin (P : SessPrimArgs ℓ Pt) :
-    QueryImpl (unifSpec + sessPrimSpec ℓ Pt) ProbComp
+    QueryImpl (unifSpec + sessPrimSpec ℓ Pt) ProbComp where
+  toFun
   | .inl u => (query (spec := unifSpec) u : ProbComp (unifSpec u))
   | .inr p => P.impl p
 

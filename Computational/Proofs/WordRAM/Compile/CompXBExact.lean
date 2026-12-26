@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Compile.CompCompile  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.GsuppFiniteA  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.CostAlg.RedHonest  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Exact extra time and its honest reachable-state bound (`CompXBExact`) -/
 

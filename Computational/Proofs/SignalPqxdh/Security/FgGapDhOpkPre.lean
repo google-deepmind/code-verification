@@ -75,15 +75,16 @@ theorem pqxdhKeyIndFgPreImpl_opkMono {S : Setup} (useDh1 : Bool)
     `targetIdx`, `vSk` as the OPK secret of OPK slot `targetOpkIdx`. -/
 @[expose] def pqxdhKeyIndFgPreImplOpk (targetIdx targetOpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
-  | .genOPK u j o => liftFgBase (fgPreGenOPK targetOpkIdx optVsk S P u j o)
-  | q => pqxdhKeyIndFgPreImpl false targetIdx (noSpkIdx S) optUsk none S P q
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
+    | .genOPK u j o => liftFgBase (fgPreGenOPK targetOpkIdx optVsk S P u j o)
+    | q => pqxdhKeyIndFgPreImpl false targetIdx (noSpkIdx S) optUsk none S P q
 
 theorem pqxdhKeyIndFgPreImplOpk_none_eq {S : Setup} (targetIdx targetOpkIdx : ℕ)
     (optUsk : Option Bytes) (P : Primitives) :
     pqxdhKeyIndFgPreImplOpk targetIdx targetOpkIdx optUsk none S P =
       pqxdhKeyIndFgPreImpl false targetIdx (noSpkIdx S) optUsk none S P :=
-  funext fun q => by cases q <;> rfl
+  QueryImpl.ext fun q => by cases q <;> rfl
 
 @[expose] def hasFiredOpk (S : Setup) (oIdx : ℕ) (hst : KeyIndFgCutoffState S) : Prop :=
   ∃ (u₀ : Fin S.N_id) (j₀ : Fin S.N_recv) (o₀ : Fin S.N_opk),

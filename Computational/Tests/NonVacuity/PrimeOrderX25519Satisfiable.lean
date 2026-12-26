@@ -761,7 +761,7 @@ theorem session_hypotheses_satisfiable_prime_order (ℓ : ℕ) (hℓ : ℓ < 10 
     dh25519_commutes, libX25519Rel_c25519, decT25519_encT25519, encT25519_inj,
     encT25519_ne_dummyKey, dh25519_zero, dh25519_kerUniform,
     show 2 * (1 + 1) + 25002 < 2 ^ 32 by decide,
-    dh25519_base_fiber_prob_le, fun _ _ => trivial⟩
+    dh25519_base_fiber_prob_le, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 /-- Instantiates `SessionSecure (Pt := Pt25519) ℓ` with the prime-order witness at
 `δ = (1 : ℝ≥0∞) / 2 ^ 250`. -/
@@ -789,7 +789,7 @@ theorem sessionSecure_prime_order_instantiable (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
     decT25519_encT25519 encT25519_ne_dummyKey dh25519_zero dh25519_kerUniform
     1 1 (by decide) ((1 : ℝ≥0∞) / 2 ^ 250) dh25519_base_fiber_prob_le
     (pure ()) (fun _ => bhIdKeyOf []) (fun _ => bhIdKeyOf []) (fun _ => 0)
-    (fun _ => sessionNoopAdv ℓ) (fun _ _ => trivial)⟩
+    (fun _ => sessionNoopAdv ℓ) (fun _ _ => OracleComp.isQueryBoundP_pure _ _ _)⟩
 
 /-- Joint satisfiability of the hypotheses of `LibsignalCliPqSecure` with
 `2 ^ 251 < Fintype.card Pt`, `δ_kem = 0`, and `δ = (1 : ℝ≥0∞) / 2 ^ 250`. -/
@@ -960,7 +960,11 @@ theorem libsignalCliPqSecure_prime_order_instantiable
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
   have hA0 : CliGameAdversaryPerInstanceBounded A0 b1 1 (fun _ => 1) :=
-    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial, fun _ _ => trivial⟩
+    ⟨⟨OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _⟩,
+      OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   rcases hMain (pqModelRun X25519 W25519) X25519 W25519 (cliSpecPq_pqModelRun X25519 W25519)
       bhEncaps1Total_W25519 c25519_D_E modelPrims_X25519_cwfδ 0 modelPrims_X25519_kemCorrectWith_zero
       dh25519 encPt25519 encT25519 decT25519 1 hℓ

@@ -22,7 +22,7 @@ import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tracker-Halted Promoted `CostedReduction`s for Hop 2
@@ -231,13 +231,13 @@ private theorem simulateQ_flattenStateT {ι : Type} {ospec : OracleSpec.{0, 0} �
     {S₁ S₂ α : Type} {M : Type → Type} [Monad M] [LawfulMonad M]
     (impl : QueryImpl ospec (StateT S₁ (StateT S₂ M)))
     (oa : OracleComp ospec α) (s₁ : S₁) (s₂ : S₂) :
-    (simulateQ (fun q => flattenStateT (impl q)) oa).run (s₁, s₂) =
+    (simulateQ (QueryImpl.mk fun q => flattenStateT (impl q)) oa).run (s₁, s₂) =
       (fun z => (z.1.1, (z.1.2, z.2))) <$> (((simulateQ impl oa).run s₁).run s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
   | pure _ => simp [flattenStateT]
   | query_bind q k ih =>
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_eq, StateT.run_bind, flattenStateT, StateT.run_mk,
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query,
+      OracleQuery.cont_query, id_eq, StateT.run_bind, flattenStateT, StateT.run_mk,
       map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
     exact bind_congr fun z => by
       simpa only [flattenStateT, map_eq_bind_pure_comp, Function.comp_def] using ih z.1.1 z.1.2 z.2
@@ -283,7 +283,7 @@ theorem hop2GameTrackRed_eval
   let so : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (StateT ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
         KemFailSessionTrack C.F Bytes) (Hop2Comp Pt)) :=
-    fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')
+    QueryImpl.mk fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')
   let enc := hop2BridgeHaltedEnc C (ℓ := ℓ) (Pt := Pt) s chall
   let Inv : ℕ → (GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
       KemFailSessionTrack C.F Bytes → Prop :=
@@ -336,7 +336,7 @@ theorem hop2GameTrackRed_eval
           Prod.map id enc <$> (mStep >>= fun z => pure (z.1.1, (z.1.2, z.2)))
         simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
         exact bind_congr fun out => congrArg pure (Prod.ext (e2eSessionCodec_rdec_liftVal_smRenc Pt sq out.1.1) rfl)
-      · dsimp only [so, flattenStateT] at hr
+      · dsimp only [so, QueryImpl.mk_apply, flattenStateT] at hr
         simp only [StateT.run_mk, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
         rcases hr with ⟨z, hz, rfl⟩
         have hz' := hstep.2 z hz
@@ -360,7 +360,7 @@ theorem hop2GameTrackRed_eval
       idx := fun Q => match Q with | .A => some 1 | .B => some 0
       coins := fun Q => match Q with | .A => alice | .B => x }
   let tr₀ : TrackS := (initKemFailTrack P.C.F pqr, [])
-  change ((simulateQ (fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')) A).run
+  change ((simulateQ (QueryImpl.mk fun q' => flattenStateT (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb q')) A).run
         ((initSt, aux0), tr₀) >>= fun z => pure z.2.1.2.bad) =
       (((simulateQ (hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s hyb) A).run (initSt, aux0)).run tr₀ >>=
         fun z => pure z.1.2.2.bad)
@@ -440,7 +440,7 @@ private theorem spkHop2PrgProgHaltedTier1_eval (ℓ q qep k : ℕ) (s : BitVec 2
       (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
         (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
           (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k)
-      (fun I => pure ((extractPRF C.F encPt).tag chall.1 I)) (fun _ => A) (s, chall),
+      (QueryImpl.mk fun I => pure ((extractPRF C.F encPt).tag chall.1 I)) (fun _ => A) (s, chall),
     redCoinToPrf_hop2GameTrackRed_prgCoinMode C K Dh encPt encT decT idA idB lam q qep k,
     hop2GameTrackRed_eval C K Dh encPt encT decT idA idB lam
       (prgLiftedMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)

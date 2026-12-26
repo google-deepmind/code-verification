@@ -22,7 +22,7 @@ import Std.Tactic.BVDecide.Normalize.BitVec
 public import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Composed FS-AEAD bound for short public parts

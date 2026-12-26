@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
 import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Cryptographic and wire-format lemmas for session correctness

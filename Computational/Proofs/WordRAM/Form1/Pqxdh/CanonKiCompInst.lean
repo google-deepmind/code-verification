@@ -183,7 +183,7 @@ structure CanonKeyIndKernelSimHT (S : Setup) (b : QueryBudget) (w cap : Nat) (hw
 private abbrev KiGoodT {w : ℕ} (hw : 0 < w) (nAns : ℕ) : ImplClass (PrimBaseSpec + sigAndDdhSpec) :=
   let Js := reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw)
   fun σ chal s =>
-    (CoinUnif (fun m => Js.fwdU m) chal ∧
+    (CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
       ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s) ∧
     DeclGood σ chal s
 

@@ -747,12 +747,14 @@ theorem multiSessEndWinProb_eq_zero_of_hpIdeal {Pt : Type} [DecidableEq Pt]
 section IdealPubRunner
 
 @[expose] def pubMultiTag {Pt : Type} {ℓ : ℕ} (s : ℕ) : QueryImpl
-    (unifSpec + FSAdSpec Pt ℓ) (OracleComp (unifSpec + multiSessSpec (FSAdSpec Pt ℓ)))
+    (unifSpec + FSAdSpec Pt ℓ) (OracleComp (unifSpec + multiSessSpec (FSAdSpec Pt ℓ))) where
+  toFun
   | .inl n => query (spec := unifSpec + multiSessSpec (FSAdSpec Pt ℓ)) (.inl n)
   | .inr q => query (spec := unifSpec + multiSessSpec (FSAdSpec Pt ℓ)) (.inr ⟨s, q⟩)
 
 @[expose] def pubMultiImpl {Pt : Type} {ℓ : ℕ} : QueryImpl (PubMultiSpec Pt ℓ)
-    (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec (FSAdSpec Pt ℓ))))
+    (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec (FSAdSpec Pt ℓ)))) where
+  toFun
   | .inl n => StateT.lift (query (spec := unifSpec + multiSessSpec (FSAdSpec Pt ℓ)) (.inl n))
   | .inr ⟨s, q⟩ => StateT.mk fun st => do
       let r ← simulateQ (pubMultiTag s)
@@ -760,6 +762,18 @@ section IdealPubRunner
           (AD := Header Pt) (M := Plain ℓ)
           (fun c : CT32 => lPubOf protoSignalCodec c.2) (.inr q)).run (st s))
       return (r.1, Function.update st s r.2)
+
+private theorem pubMultiImpl_inl {Pt : Type} {ℓ : ℕ} (n : ℕ) :
+    pubMultiImpl (Pt := Pt) (ℓ := ℓ) (.inl n) =
+      StateT.lift (query (spec := unifSpec + multiSessSpec (FSAdSpec Pt ℓ)) (.inl n)) := rfl
+
+private theorem pubMultiImpl_inr {Pt : Type} {ℓ : ℕ} (s : ℕ) (q : (FSPubSpec Pt ℓ).Domain) :
+    pubMultiImpl (Pt := Pt) (ℓ := ℓ) (.inr ⟨s, q⟩) = StateT.mk fun st => do
+      let r ← simulateQ (pubMultiTag s)
+        ((_root_.CryptoGames.FSAEAD.pubRedImpl (SS := SS256) (RS := RS256)
+          (AD := Header Pt) (M := Plain ℓ)
+          (fun c : CT32 => lPubOf protoSignalCodec c.2) (.inr q)).run (st s))
+      return (r.1, Function.update st s r.2) := rfl
 
 abbrev idealSessImpl {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (N : ℕ) (la : Bool) :=
@@ -866,7 +880,7 @@ theorem runPubIdeal_coinsE_support {Vγ T VR VSg VRg M E HS : Type} (n : ℕ)
   simp only [coinsE, stateT_lift_run] at hv
   change v ∈ support (runPubIdeal C ℓ encT idOf N false
     (query (spec := PubMultiSpec Pt ℓ) (.inl n) >>= fun u => Pure.pure (u, es)) rc σ) at hv
-  simp only [runPubIdeal, simulateQ_bind, pubMultiImpl, StateT.run_bind, stateT_lift_run,
+  simp only [runPubIdeal, simulateQ_bind, pubMultiImpl_inl, StateT.run_bind, stateT_lift_run,
     simulateQ_HasQuery_query, idealSessImpl, sessLift_inl, QueryImpl.liftTarget_apply,
     QueryImpl.ofLift_apply, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
     simulateQ_pure, StateT.run_pure, MonadAttach.mem_support_bind, support_pure,
@@ -995,7 +1009,8 @@ theorem runPubIdeal_query_inr_eq (la : Bool) (sIdx : ℕ) (q₀ : (FSPubSpec Pt 
       fun v => pure (((v.1.1, hs), Function.update rc sIdx v.1.2), v.2)) := by
   unfold runPubIdeal pubTagRun
   rw [query_eq_liftM, simulateQ_query_bind]
-  dsimp only [pubMultiImpl, OracleQuery.input_query, OracleQuery.cont_query]
+  dsimp only [OracleQuery.input_query, OracleQuery.cont_query]
+  rw [pubMultiImpl_inr]
   simp [StateT.run_mk, map_eq_bind_pure_comp]
 
 theorem pubTag_tr_eq (la : Bool) (s₀ : ℕ) (hdr : Header Pt) (pm : MsgPub ℓ)
@@ -1107,14 +1122,14 @@ theorem PubLaSafe.any {α : Type} (x : OracleComp (PubMultiSpec Pt ℓ) α) :
     intro rc σ hσ z hz
     rcases t with n | ⟨s₀, q⟩
     · simp only [runPubIdeal, simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-        OracleQuery.cont_query, id_map, pubMultiImpl, StateT.run_bind, stateT_lift_run,
+        OracleQuery.cont_query, id_map, pubMultiImpl_inl, StateT.run_bind, stateT_lift_run,
         simulateQ_HasQuery_query, idealSessImpl, sessLift_inl, QueryImpl.liftTarget_apply,
         QueryImpl.ofLift_apply, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
         MonadAttach.mem_support_bind] at hz
       rcases hz with ⟨u, _, hzu⟩
       exact ih u rc σ hσ z hzu
     · simp only [runPubIdeal, simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-        OracleQuery.cont_query, id_map, pubMultiImpl, StateT.run_bind, StateT.run_mk,
+        OracleQuery.cont_query, id_map, pubMultiImpl_inr, StateT.run_bind, StateT.run_mk,
         bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hz
       rcases hz with ⟨v, hv, hzv⟩
       exact ih v.1.1 (Function.update rc s₀ v.1.2) v.2
@@ -1193,7 +1208,7 @@ theorem CoinOnly.sampleT {T₀ : Type} [SampleableType T₀] :
   | query_bind t0 r ih =>
     intro rc σ z hz
     rw [liftComp_bind, liftComp_liftM_query, lift_inl_query_eq] at hz
-    simp only [runPubIdeal, simulateQ_bind, pubMultiImpl, StateT.run_bind, stateT_lift_run,
+    simp only [runPubIdeal, simulateQ_bind, pubMultiImpl_inl, StateT.run_bind, stateT_lift_run,
       simulateQ_HasQuery_query, idealSessImpl, sessLift_inl, QueryImpl.liftTarget_apply,
       QueryImpl.ofLift_apply, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
       MonadAttach.mem_support_bind] at hz

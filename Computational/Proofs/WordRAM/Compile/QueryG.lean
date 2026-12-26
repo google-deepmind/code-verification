@@ -13,8 +13,8 @@ public import Computational.Proofs.WordRAM.Compile.CompGen  -- proof-setup: allo
 public import Computational.Proofs.WordRAM.Compile.Codec  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.RamLib.Instr  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.DslWordCodecProofs  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # The `query` primitive: serialize, `query`, guard, deserialize (not trusted) -/
 

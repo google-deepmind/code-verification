@@ -15,7 +15,7 @@ public import LibsignalBinary.Proofs.Common.PoolPotentialCoreRatchet -- proof-se
 public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2e -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2g -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Common.PoolPotentialCore
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Spatial `RatchetPoolHeap`, `mkRatchetPoolIface`, & Prepend/Trim Bridge (`Protocol.PoolAllocRatchet2`)

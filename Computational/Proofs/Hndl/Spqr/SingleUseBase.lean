@@ -781,13 +781,14 @@ theorem simulateQ_simulateQ {ι₀ ι₁ : Type} {spec₀ : OracleSpec.{0, 0} ι
     {spec₁ : OracleSpec.{0, 0} ι₁} {m : Type → Type} [Monad m] [LawfulMonad m]
     (outer : QueryImpl spec₁ m) (inner : QueryImpl spec₀ (OracleComp spec₁))
     {α : Type} (oa : OracleComp spec₀ α) :
-    simulateQ outer (simulateQ inner oa) = simulateQ (fun q => simulateQ outer (inner q)) oa := by
+    simulateQ outer (simulateQ inner oa) =
+      simulateQ (QueryImpl.mk fun q => simulateQ outer (inner q)) oa := by
   induction oa using OracleComp.inductionOn with
   | pure a => simp
   | query_bind t k ih =>
     simp only [simulateQ_bind]
     have hq : simulateQ outer (simulateQ inner (liftM (OracleSpec.query t))) =
-        simulateQ (fun q => simulateQ outer (inner q)) (liftM (OracleSpec.query t)) := by
+        simulateQ (QueryImpl.mk fun q => simulateQ outer (inner q)) (liftM (OracleSpec.query t)) := by
       simp [OracleSpec.query]
     rw [hq]
     exact bind_congr fun u => ih u
@@ -1012,7 +1013,7 @@ theorem isQueryBoundP_query_bind {ι α : Type} {spec : OracleSpec.{0, 0} ι}
     (n : ℕ) :
     OracleComp.IsQueryBoundP (query (spec := spec) t >>= mx) p n ↔
       (¬ p t ∨ 0 < n) ∧ ∀ u, OracleComp.IsQueryBoundP (mx u) p (if p t then n - 1 else n) :=
-  Iff.rfl
+  OracleComp.isQueryBoundP_query_bind_iff p t mx n
 
 theorem isQueryBoundP_simulateQ_run_zero {ι₀ ι₁ σ α : Type}
     {spec₀ : OracleSpec.{0, 0} ι₀} {spec₁ : OracleSpec.{0, 0} ι₁}

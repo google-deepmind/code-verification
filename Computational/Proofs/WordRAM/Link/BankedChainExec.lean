@@ -818,11 +818,22 @@ section FoldSubAndBase
 
 /-- Lift a pure game computation `OracleComp (unifSpec + G)` into `unifSpec + (Prim + G)`. -/
 @[expose] def liftGameToPrim {ιP ιG : Type} (Prim : OracleSpec ιP) (G : OracleSpec ιG) :
-    QueryImpl (unifSpec + G) (OracleComp (unifSpec + (Prim + G)))
+    QueryImpl (unifSpec + G) (OracleComp (unifSpec + (Prim + G))) where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec + (Prim + G)) (.inl u) :
       OracleComp (unifSpec + (Prim + G)) (unifSpec.Range u))
   | .inr gq => (OracleSpec.query (spec := unifSpec + (Prim + G)) (.inr (.inr gq)) :
       OracleComp (unifSpec + (Prim + G)) (G.Range gq))
+
+private theorem liftGameToPrim_inl {ιP ιG : Type} (Prim : OracleSpec ιP) (G : OracleSpec ιG) (u : ℕ) :
+    liftGameToPrim Prim G (.inl u) =
+      (OracleSpec.query (spec := unifSpec + (Prim + G)) (.inl u) :
+        OracleComp (unifSpec + (Prim + G)) (unifSpec.Range u)) := rfl
+
+private theorem liftGameToPrim_inr {ιP ιG : Type} (Prim : OracleSpec ιP) (G : OracleSpec ιG) (gq : G.Domain) :
+    liftGameToPrim Prim G (.inr gq) =
+      (OracleSpec.query (spec := unifSpec + (Prim + G)) (.inr (.inr gq)) :
+        OracleComp (unifSpec + (Prim + G)) (G.Range gq)) := rfl
 
 theorem simulateQ_simPrimAdv_liftGameToPrim {ιP ιG : Type} {Prim : OracleSpec ιP}
     {G : OracleSpec ιG} {α : Type} (primImpl : QueryImpl Prim ProbComp)
@@ -831,8 +842,10 @@ theorem simulateQ_simPrimAdv_liftGameToPrim {ιP ιG : Type} {Prim : OracleSpec 
   induction oa using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind q mx ih =>
-      rcases q with u | gq <;>
-        simp only [simulateQ_bind, simulateQ_spec_query, liftGameToPrim, simPrimAdv] <;>
+      rcases q with u | gq
+      · simp only [liftGameToPrim_inl, simulateQ_bind, simulateQ_spec_query]
+        exact bind_congr fun r => ih r
+      · simp only [liftGameToPrim_inr, simulateQ_bind, simulateQ_spec_query]
         exact bind_congr fun r => ih r
 
 theorem eqOnAnsAt_liftGameToPrim {ιP ιG : Type} {Prim : OracleSpec ιP} {G : OracleSpec ιG}
@@ -845,7 +858,7 @@ theorem eqOnAnsAt_liftGameToPrim {ιP ιG : Type} {Prim : OracleSpec ιP} {G : O
       (simulateQ (liftGameToPrim Prim G) oa₁)
       (simulateQ (liftGameToPrim Prim G) oa₂) := by
   let S_PG := unifSpec + specAnsAt (Prim + G) (ansBudgetSum bPrim ansG)
-  let emb : QueryImpl (unifSpec + specAnsAt G ansG) (OracleComp S_PG) := fun q => match q with
+  let emb : QueryImpl (unifSpec + specAnsAt G ansG) (OracleComp S_PG) := QueryImpl.mk fun q => match q with
     | .inl u => (OracleSpec.query (spec := S_PG) (.inl u) : OracleComp S_PG (unifSpec.Range u))
     | .inr gq =>
         (fun a : { x : (Prim + G).Range (.inr gq) // ShortAnsAt (Prim + G) (ansBudgetSum bPrim ansG) (.inr gq) x } =>
@@ -858,8 +871,25 @@ theorem eqOnAnsAt_liftGameToPrim {ιP ιG : Type} {Prim : OracleSpec ιP} {G : O
     | pure _ => simp
     | query_bind q mx ih =>
         rcases q with u | gq
-        · simp only [simulateQ_bind, simulateQ_spec_query, liftGameToPrim, restrictAnsAt, emb]; exact bind_congr fun r => ih r
-        · simp only [simulateQ_bind, simulateQ_spec_query, liftGameToPrim, restrictAnsAt, emb,
+        · simp only [liftGameToPrim_inl, simulateQ_bind, simulateQ_spec_query,
+            show restrictAnsAt (spec := Prim + G) (ansBudgetSum bPrim ansG) (.inl u) =
+              (OracleSpec.query (spec := S_PG) (.inl u) : OracleComp S_PG (unifSpec.Range u)) from rfl,
+            show restrictAnsAt (spec := G) ansG (.inl u) =
+              (OracleSpec.query (spec := unifSpec + specAnsAt G ansG) (.inl u) :
+                OracleComp (unifSpec + specAnsAt G ansG) (unifSpec.Range u)) from rfl,
+            show emb (.inl u) =
+              (OracleSpec.query (spec := S_PG) (.inl u) : OracleComp S_PG (unifSpec.Range u)) from rfl]
+          exact bind_congr fun r => ih r
+        · simp only [liftGameToPrim_inr, simulateQ_bind, simulateQ_spec_query,
+            show restrictAnsAt (spec := Prim + G) (ansBudgetSum bPrim ansG) (.inr (.inr gq)) =
+              Subtype.val <$> (OracleSpec.query (spec := S_PG) (.inr (.inr gq)) : OracleComp S_PG _) from rfl,
+            show restrictAnsAt (spec := G) ansG (.inr gq) =
+              Subtype.val <$> (OracleSpec.query (spec := unifSpec + specAnsAt G ansG) (.inr gq) :
+                OracleComp (unifSpec + specAnsAt G ansG) _) from rfl,
+            show emb (.inr gq) =
+              (fun a : { x : (Prim + G).Range (.inr gq) // ShortAnsAt (Prim + G) (ansBudgetSum bPrim ansG) (.inr gq) x } =>
+                (⟨a.1, (shortAnsAt_sum_inr_iff bPrim ansG gq a.1).1 a.2⟩ : { x : G.Range gq // ShortAnsAt G ansG gq x })) <$>
+              (OracleSpec.query (spec := S_PG) (.inr (.inr gq)) : OracleComp S_PG _) from rfl,
             map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind]
           exact bind_congr fun a =>
             ih (a : { x : (Prim + G).Range (.inr gq) //

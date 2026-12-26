@@ -56,9 +56,14 @@ private theorem Mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut 
       | (.ok a, s') => Mut.exec (f a) s'
       | (.error e, s') => (.error e, s') := by
   cases h : m s with | mk r s' =>
-    cases r <;>
-      (simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont,
-        StateT.run, ExceptT.run]; try rfl)
+    cases r with
+    | ok _ =>
+      simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont,
+        StateT.run, ExceptT.run]
+    | error _ =>
+      simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont,
+        StateT.run, ExceptT.run]
+      rfl
 
 private theorem Mut_exec_pure {σ α : Type} (a : α) (s : σ) :
     Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl

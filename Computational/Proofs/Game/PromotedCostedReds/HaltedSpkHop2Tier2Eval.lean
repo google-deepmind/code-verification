@@ -590,7 +590,7 @@ private theorem hop2GameTier2TrackRed_eval (hinj : Function.Injective encT) (h�
   let so : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (StateT ((GameState (GhostState Bytes) (Plain ℓ) Bytes × Hop2Aux Pt) ×
         KemFailSessionTrack C.F Bytes) (Hop2Comp Pt)) :=
-    fun q' => uncurryStateT (hop2ImplTrackHalted (ℓ := ℓ) Pspqr K Dh encT decT qep s hyb q')
+    QueryImpl.mk fun q' => uncurryStateT (hop2ImplTrackHalted (ℓ := ℓ) Pspqr K Dh encT decT qep s hyb q')
   rw [eval_eq_simulateQ_of_rel
     (R := hop2GameTier2TrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam M qep k)
     (Rel := Hop2Tier2TrackSimRel C K encT s chall)
@@ -637,7 +637,7 @@ theorem spkHop2PrgProgHaltedTier2_eval (ℓ q qep k : ℕ) (s : BitVec 256)
   simp only [spkHop2PrgProgHaltedTier2, hℓ, hk16, and_self, ↓reduceIte,
     spkHop2PrgProgHaltedTier2Real]
   let P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
-  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := fun I =>
+  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := QueryImpl.mk fun I =>
     (pure ((extractPRF P.C.F encPt).tag chall.1 I) : ProbComp (BitVec 256))
   rw [eval_redCoinToPrf _ prfReal, redCoinToPrf_hop2GameTier2TrackRed_prgCoinMode,
     hop2GameTier2TrackRed_eval C K Dh encPt encT decT idA idB lam hinj hℓ

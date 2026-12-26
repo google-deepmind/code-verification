@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -52,12 +52,15 @@ import LibsignalBinary.Proofs.Cli.IoBase
 import LibsignalBinary.Proofs.Cli.Io
 import LibsignalBinary.Proofs.Cli.Parse
 import LibsignalBinary.Proofs.Cli.MainExecParse1
+import LibsignalBinary.Proofs.Cli.MainExecMain2
+import LibsignalBinary.Proofs.Cli.MainExecMain3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.Handshake
 import LibsignalBinary.Proofs.Cli.Ratchet
 import LibsignalBinary.Proofs.Cli.MainRun
 import LibsignalBinary.Proofs.Cli.MainExec
 import LibsignalBinary.Proofs.Cli.MainExecKeygenTop
+import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge
 
 /-!
@@ -79,7 +82,7 @@ open Arm64
 open Arm64.Process (ElfImage ProcessInputs ProcessOutcome STACK_BASE_MIN bytesOfString initFsState)
 open AtomSep (
   SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs AbiCallOk Reaches StackBelow
-  memPool emp regsOwn stdinStream fdCredit stdoutStream stderrStream fsEntries cStringOfBytes
+  memPool emp regsOwn stdinStream fdCredit fdCredit_add stdoutStream stderrStream fsTreeOwn cStringOfBytes
   false_elim pure_elim pure_intro pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro
   sepExists_elim sepConj_emp sepConj_mono sepConj_mono_right sepExists_sepConj_left
 )
@@ -143,24 +146,28 @@ open LibsignalBinary.Proofs.Cli.MainRunDefs (
   CLI_RUN_FIXED_PHYS CLI_RUN_FIXED_SLOTS cliRunDom cliRunEval cliRunPhys cliRunSlots cliRunStack
 )
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (CliArgvCstrsOwn)
+open LibsignalBinary.Proofs.Cli.MainExecMain2 (CoinsTreeValid)
+open LibsignalBinary.Proofs.Cli.MainExecMain3 (cliMainWillPanic)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
   COMMIT_PHYS COMMIT_SLOTS MAIN_MALFORMED_PHYS MAIN_MALFORMED_SLOTS
-  commitStoresEntries mainStackNeed MainCalleeDeps
+  commitStoresTree mainStackNeed MainCalleeDeps
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   CliStartupPlacement cliMainSym cliMuslAllocDepsGib2 cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
+  fsViewOfEntries fsView_eq_fsViewOfEntries
   SampleNttStuckAdequacyDet sampleNttStuckAdequacyDet_holds
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliAbortTidEnv CliAbortRunEnv CliAbortPre
-  cliAbortTidEnv_to_runEnv cliAbortRunEnv_with_fsEntries
+  cliAbortTidEnv_to_runEnv cliAbortRunEnv_with_fsTree
   CliMainStartupCtx CliMainSpatialPre
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (
   cliShaHwStorageInv cliMkMallocngGib2Raw cliMkMallocngGib2
   cli_elf_run_plain_adequacy_of_main_gib2 cli_elf_runsTo_of_main_gib2
 )
+open LibsignalBinary.Proofs.Cli.MainBridge1 (StdFsTree ValidComp)
 open LibsignalBinary.Proofs.Cli.MainBridge5 (CliProtocolFullLawsFor)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
   defaultHrmModelOps mainValidPhys_default_le mainValidSlots_default_le
@@ -205,92 +212,98 @@ private theorem list_getElem_congr {α : Type} {l1 l2 : List α} (h : l1 = l2) (
 
 private theorem vacuous_cliRun_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (rstk : Nat)
-    (sr cp sp ip np : BitVec 64) (di df dt : Dfrac) (ent : FsPath → Option FsEntry)
+    (sr cp sp ip np : BitVec 64) (di df dt : Dfrac) (tree : FsTree)
     (c : ExtDepsTypes.CliCallVal) (st : ExtDepsTypes.StoresState)
     (inp tp : List (BitVec 8)) (pa sa : Nat) :
     AbiCallOk onExit (pl.atomAddr HrmSpecs.cliRunAtom.id) ctx
       (HrmSpecs.cliRunSpec m (fun _ _ _ _ _ => False) (fun _ _ _ _ _ => .err)
-        (fun _ => 0) (fun _ => 0) rstk emp sr cp sp ip np di df dt ent c st inp tp pa sa) := by
+        (fun _ => 0) (fun _ => 0) rstk emp sr cp sp ip np di df dt tree c st inp tp pa sa) := by
   apply AbiCallOk.of_exact_stack; intro rb _; dsimp only [HrmSpecs.cliRunSpec]
   exact ParseAlloc.reaches_pure_4th fun ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hf, _, _⟩ =>
     False.elim hf
 
+private theorem coinsTreeValid_of_initFsState (i : Inputs) (coins : List (BitVec 8))
+    (hcoins : (initFsState (cliProcessInputs i)).entries
+      (normalizePath (cStringOfBytes MainExec.coinsPathBytes)) = some (.file coins)) :
+    CoinsTreeValid (initFsState (cliProcessInputs i)).tree (some coins) := by
+  have hstd : StdFsTree (initFsState (cliProcessInputs i)).tree := StdFsTree.initFsState _
+  have hstr : cStringOfBytes MainExec.coinsPathBytes = "coins" := by decide
+  have hnorm : normalizePath (cStringOfBytes MainExec.coinsPathBytes) = ["coins"] := by decide
+  have hvc : ValidComp "coins" := ⟨by decide, by decide, by decide, by decide, by decide⟩
+  have hent : (initFsState (cliProcessInputs i)).tree.entries ["coins"] = some (.file coins) := by
+    rw [← hnorm]; exact hcoins
+  have hnd : (initFsState (cliProcessInputs i)).tree.entries ["coins"] ≠ some .dir := by
+    rw [hent]; intro h; cases h
+  unfold CoinsTreeValid
+  dsimp only [Option.map]
+  rw [hnorm, hstr]
+  refine ⟨hent, ?_, (hstd.fsTreePathHasMode_file hent).1⟩
+  rw [hstd.resolveAtPath_single hvc hnd]; rfl
+
 private def cliExecTarget
     (re : (FsPath → Option FsEntry) → ExtDepsTypes.CliCallVal → ExtDepsTypes.StoresState →
       List (BitVec 8) → List (BitVec 8) → HrmSpecs.HrmEval (ExtDepsTypes.StoresState × List (BitVec 8)))
-    (cmd : Cmd) (entries0 : FsPath → Option FsEntry) (coins origStdin : List (BitVec 8)) :
-    List (BitVec 8) × (FsPath → Option FsEntry) × Bool :=
+    (cmd : Cmd) (tree0 : FsTree) (coins origStdin : List (BitVec 8)) :
+    List (BitVec 8) × FsTree × Bool :=
   match parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
-  | none => ([], entries0, false)
+  | none => ([], tree0, false)
   | some (pn, pd) =>
     if coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true then
-      if cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length then ([], entries0, false)
-      else match re entries0 (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
-        | .panic => ([], entries0, true)
-        | .err => ([], entries0, false)
-        | .ok (st', out) => (out, commitStoresEntries entries0 st', false)
-    else ([], entries0, false)
+      if cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length then ([], tree0, false)
+      else match re tree0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
+        | .panic => ([], tree0, true)
+        | .err => ([], tree0, false)
+        | .ok (st', out) => (out, commitStoresTree tree0 st', false)
+    else ([], tree0, false)
 
 private theorem cliAbort_pre_align
     (re : (FsPath → Option FsEntry) → ExtDepsTypes.CliCallVal → ExtDepsTypes.StoresState →
       List (BitVec 8) → List (BitVec 8) → HrmSpecs.HrmEval (ExtDepsTypes.StoresState × List (BitVec 8)))
     (cmd : Cmd) (hnot_kg : ∀ me n, cmd ≠ .keygen me n)
     (fs0 : FsState) (coins origStdin : List (BitVec 8))
-    {Q : Outcome → Prop} (hQ : Q (cliExecEval re cmd fs0 coins origStdin)) (abortEnv : SepProp) :
+    {Q : Outcome → Prop} (hQ : Q (cliExecEval re cmd fs0 coins origStdin))
+    {abortEnv : SepProp} (herr_stream : abortEnv ⊢ stderrStream []) :
     let v := validArgvOfCmd cmd
-    (if (cliExecTarget re cmd fs0.entries coins origStdin).2.2 then abortEnv else emp) ⊢
-      (match parseCliAddress uuidTryParse v.addrBytes with
-       | some (pn, pd) =>
-         if coins.length ≤ FILE_CAP ∧ MainExec.validWithinStdinCap v origStdin = true ∧
-             ¬ (MainExec.validIsSend v = true ∧ MainExec.MAX_SEND_PLAINTEXT < origStdin.length) ∧
-             (re fs0.entries (v.toCallVal pn pd) {} (MainExec.validEffInput v origStdin) coins).isPanic
-           then ⌜Q .aborted⌝ ∗ abortEnv else emp
-       | none => emp) := by
-  dsimp only; obtain ⟨_, hv_addr, hv_eff, hv_win, hv_send, hv_call⟩ := validArgvOfCmd_props cmd origStdin hnot_kg
-  rw [hv_addr, hv_win, hv_send, hv_eff]
-  cases haddr : parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
-  | none =>
-    simp only [cliExecTarget, haddr, Bool.false_eq_true, ↓reduceIte]
-    exact Entails.rfl
-  | some p =>
-    rcases p with ⟨pn, pd⟩
-    have ht_eq : (cliExecTarget re cmd fs0.entries coins origStdin).2.2 =
-        if coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true then
-          if cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length then false
-          else (re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins).isPanic
-        else false := by
-      simp only [cliExecTarget, haddr]
-      split_ifs with h1 h2
-      · rfl
-      · cases re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins <;> rfl
-      · rfl
-    rw [ht_eq]; dsimp only; rw [hv_call]
-    change _ ⊢ (if coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true ∧
-      ¬ (cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length) ∧
-      (re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins).isPanic = true
-      then ⌜Q .aborted⌝ ∗ abortEnv else emp)
-    unfold cliExecEval at hQ; rw [haddr] at hQ; dsimp only at hQ
-    by_cases hcap : coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true
-    · rcases hcap with ⟨hc1, hc2⟩
-      by_cases hover : cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length
-      · simp only [hc1, hc2, and_self, true_and, hover, not_true_eq_false, false_and, Bool.false_eq_true, ↓reduceIte]
-        exact Entails.rfl
-      · cases hre : re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
-        | panic =>
-          simp only [hc1, hc2, and_self, hover, ↓reduceIte, hre] at hQ
-          simp only [hc1, hc2, and_self, hover, not_false_eq_true, HrmSpecs.HrmEval.isPanic, ↓reduceIte]
-          exact pure_sepConj_intro_left hQ Entails.rfl
-        | err =>
-          simp only [hc1, hc2, and_self, true_and, hover, not_false_eq_true, HrmSpecs.HrmEval.isPanic, Bool.false_eq_true, ↓reduceIte]
-          exact Entails.rfl
-        | ok val =>
-          simp only [hc1, hc2, and_self, true_and, hover, not_false_eq_true, HrmSpecs.HrmEval.isPanic, Bool.false_eq_true, ↓reduceIte]
-          exact Entails.rfl
-    · have hnot : ¬ (coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true ∧
-          ¬ (cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length) ∧
-          (re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins).isPanic = true) :=
-        fun ⟨h1, h2, _⟩ => hcap ⟨h1, h2⟩
-      simp only [hcap, hnot, Bool.false_eq_true, ↓reduceIte]; exact Entails.rfl
+    abortEnv ⊢
+      (if cliMainWillPanic re v fs0.tree (some coins) origStdin
+        then ⌜Q .aborted⌝ ∗ abortEnv else stderrStream []) := by
+  dsimp only
+  obtain ⟨_, hv_addr, hv_eff, hv_win, hv_send, hv_call⟩ := validArgvOfCmd_props cmd origStdin hnot_kg
+  cases hpan : cliMainWillPanic re (validArgvOfCmd cmd) fs0.tree (some coins) origStdin with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact herr_stream
+  | true =>
+    simp only [↓reduceIte]
+    unfold cliMainWillPanic at hpan
+    dsimp only [Option.getD] at hpan
+    rw [hv_addr, hv_win, hv_send, hv_eff] at hpan
+    unfold cliExecEval at hQ
+    cases haddr : parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
+    | none => rw [haddr] at hpan; cases hpan
+    | some p =>
+      rcases p with ⟨pn, pd⟩
+      rw [haddr] at hpan; dsimp only at hpan; rw [hv_call] at hpan
+      rw [haddr] at hQ; dsimp only at hQ
+      simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff,
+        decide_eq_true_eq, decide_eq_false_iff_not] at hpan
+      rcases hpan with ⟨⟨⟨hc1, hc2⟩, hnover⟩, hreP⟩
+      have hnover' : ¬ (cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length) := by
+        intro ⟨hs, hgt⟩
+        rcases hnover with h1 | h2
+        · exact Bool.false_ne_true (h1.symm.trans hs)
+        · exact h2 hgt
+      simp only [hc1, hc2, and_self, hnover', ↓reduceIte] at hQ
+      cases hre : re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
+      | panic =>
+        rw [hre] at hQ
+        exact pure_sepConj_intro_left hQ Entails.rfl
+      | err =>
+        change (re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins).isPanic = true at hreP
+        rw [hre] at hreP; cases hreP
+      | ok val =>
+        change (re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins).isPanic = true at hreP
+        rw [hre] at hreP; cases hreP
 
 private theorem cliMainPost_align {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -298,108 +311,102 @@ private theorem cliMainPost_align {onExit : ProcessOutcome → Prop} {pl : LinkP
       List (BitVec 8) → List (BitVec 8) → HrmSpecs.HrmEval (ExtDepsTypes.StoresState × List (BitVec 8)))
     (rp rs : Nat → Nat) (cmd : Cmd) (hnot_kg : ∀ me n, cmd ≠ .keygen me n) (fs0 : FsState)
     (coins origStdin : List (BitVec 8)) (pa sa : Nat) (rbOut : MachineRegs)
-    {Q : Outcome → Prop} (hQ : Q (cliExecEval re cmd fs0 coins origStdin))
-    {abortEnv : SepProp} (herr_stream : abortEnv ⊢ stderrStream []) :
+    {Q : Outcome → Prop} (hQ : Q (cliExecEval re cmd fs0 coins origStdin)) :
     let v := validArgvOfCmd cmd
-    let t := cliExecTarget re cmd fs0.entries coins origStdin
-    (MainExec.cliMainPost m re rp rs v fs0.entries (some coins) origStdin [] pa sa rbOut ∗
-      emp ∗ (if t.2.2 then emp else abortEnv)) ⊢
+    let t := cliExecTarget re cmd fs0.tree coins origStdin
+    (MainExec.cliMainPost m re rp rs v fs0.tree (some coins) origStdin [] [] pa sa rbOut ∗
+      emp ∗ emp) ⊢
       ∃ₛ code : Nat,
         ⌜code < 256 ∧ rbOut.x0 = BitVec.ofNat 64 code ∧
-          Q (.exited code t.1 (fsView { fs0 with entries := t.2.1 }))⌝ ∗
-        stdoutStream t.1 ∗ stderrStream [] ∗ fsEntries .full t.2.1 := by
+          Q (.exited code t.1 (fsViewOfEntries t.2.1.entries))⌝ ∗
+        stdoutStream t.1 ∗ stderrStream [] ∗ fsTreeOwn .full t.2.1 := by
   dsimp only
   let bud (code : BitVec 64) (pa' sa' : Nat) : Prop :=
     pa - MainExec.mainValidPhys rp origStdin.length ≤ pa' ∧
     sa - MainExec.mainValidSlots rs origStdin.length ≤ sa' ∧ rbOut.x0 = code
-  have hmk : ∀ {Rest : SepProp} (code : Nat) (out : List (BitVec 8)) (ent : FsPath → Option FsEntry),
+  have hmk : ∀ {Rest : SepProp} (code : Nat) (out : List (BitVec 8)) (tr : FsTree),
       code < 256 → rbOut.x0 = BitVec.ofNat 64 code →
-      Q (.exited code out (fsView { fs0 with entries := ent })) →
-      (Rest ⊢ stdoutStream out ∗ stderrStream [] ∗ fsEntries .full ent) →
+      Q (.exited code out (fsView { fs0 with tree := tr })) →
+      (Rest ⊢ stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) →
       Rest ⊢ ∃ₛ c : Nat,
         ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
-          Q (.exited c out (fsView { fs0 with entries := ent }))⌝ ∗
-        stdoutStream out ∗ stderrStream [] ∗ fsEntries .full ent :=
-    fun code out ent hc hr hq hsp =>
-      Entails.trans hsp (Entails.trans
-        (pure_sepConj_intro_left (And.intro hc (And.intro hr hq)) Entails.rfl)
-        (sepExists_intro (fun c =>
-          ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
-            Q (.exited c out (fsView { fs0 with entries := ent }))⌝ ∗
-          stdoutStream out ∗ stderrStream [] ∗ fsEntries .full ent) code))
+          Q (.exited c out (fsViewOfEntries tr.entries))⌝ ∗
+        stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr := by
+    intro Rest code out tr hc hr hq hsp
+    have hfv : fsView { fs0 with tree := tr } = fsViewOfEntries tr.entries := fsView_eq_fsViewOfEntries _
+    rw [hfv] at hq
+    exact Entails.trans hsp (Entails.trans
+      (pure_sepConj_intro_left (And.intro hc (And.intro hr hq)) Entails.rfl)
+      (sepExists_intro (fun c =>
+        ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
+          Q (.exited c out (fsViewOfEntries tr.entries))⌝ ∗
+        stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) code))
   obtain ⟨_, hv_addr, hv_eff, hv_win, hv_send, hv_call⟩ := validArgvOfCmd_props cmd origStdin hnot_kg
   unfold MainExec.cliMainPost; unfold cliExecEval at hQ
   dsimp only [Option.getD, List.nil_append]
   rw [hv_addr, hv_eff, hv_win, hv_send]
   cases haddr : parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
   | none =>
-    have ht : cliExecTarget re cmd fs0.entries coins origStdin = ([], fs0.entries, false) := by
+    have ht : cliExecTarget re cmd fs0.tree coins origStdin = ([], fs0.tree, false) := by
       simp [cliExecTarget, haddr]
-    rw [ht]; rw [haddr] at hQ; dsimp only at hQ ⊢; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [ht]; rw [haddr] at hQ; dsimp only at hQ ⊢
     rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
     rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
-    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-    refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 2#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full fs0.entries)) ?_
-    exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 2 [] fs0.entries (by decide) hr0 hQ Entails.rfl
+    refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 2#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full fs0.tree)) ?_
+    exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 2 [] fs0.tree (by decide) hr0 hQ Entails.rfl
   | some p =>
     rcases p with ⟨pn, pd⟩; rw [haddr] at hQ; dsimp only at hQ ⊢; rw [hv_call]
     by_cases hcap : coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true
     · simp only [hcap.1, hcap.2, and_self, ↓reduceDIte, ↓reduceIte] at hQ ⊢
       by_cases hover : cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length
-      · have ht : cliExecTarget re cmd fs0.entries coins origStdin = ([], fs0.entries, false) := by
+      · have ht : cliExecTarget re cmd fs0.tree coins origStdin = ([], fs0.tree, false) := by
           simp [cliExecTarget, haddr, hcap.1, hcap.2, hover.1, hover.2]
         have hover2 : MainExec.MAX_SEND_PLAINTEXT < origStdin.length := hover.2
-        rw [ht]; simp only [hover.1, hover.2, hover2, and_self, ↓reduceIte, Bool.false_eq_true] at hQ ⊢
+        rw [ht]; simp only [hover.1, hover.2, hover2, and_self, ↓reduceIte] at hQ ⊢
         rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
         rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
         rw [sepExists_sepConj_left]; refine sepExists_elim fun cPtr => ?_
         rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-        refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-        refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 1#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full fs0.entries)) ?_
-        exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 1 [] fs0.entries (by decide) hr0 hQ Entails.rfl
+        refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 1#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full fs0.tree)) ?_
+        exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 1 [] fs0.tree (by decide) hr0 hQ Entails.rfl
       · have hnover' : ¬ (cmdIsSend cmd = true ∧ MainExec.MAX_SEND_PLAINTEXT < origStdin.length) := hover
         simp only [hover, hnover', ↓reduceIte] at hQ ⊢
-        cases hre : re fs0.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
+        rw [show fs0.entries = fs0.tree.entries from rfl] at hQ
+        cases hre : re fs0.tree.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
         | panic =>
-          have ht : (cliExecTarget re cmd fs0.entries coins origStdin).2.2 = true := by
-            simp [cliExecTarget, haddr, hcap.1, hcap.2, hover, hre]
-          rw [ht]; simp only [↓reduceIte]
-          exact Entails.trans (by sep_cancel : _ ⊢ ⌜False⌝) (false_elim _)
+          exact Entails.trans (AtomSep.sepConj_elim_left _ _) (false_elim _)
         | err =>
-          have ht : cliExecTarget re cmd fs0.entries coins origStdin = ([], fs0.entries, false) := by
+          have ht : cliExecTarget re cmd fs0.tree coins origStdin = ([], fs0.tree, false) := by
             simp [cliExecTarget, haddr, hcap.1, hcap.2, hover, hre]
-          rw [ht]; rw [hre] at hQ; dsimp only at hQ; simp only [Bool.false_eq_true, ↓reduceIte]
+          rw [ht]; rw [hre] at hQ; dsimp only at hQ
           rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun np' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun tp' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-          refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-          refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 1#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full fs0.entries)) ?_
-          exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 1 [] fs0.entries (by decide) hr0 hQ Entails.rfl
+          refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 1#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full fs0.tree)) ?_
+          exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 1 [] fs0.tree (by decide) hr0 hQ Entails.rfl
         | ok val =>
           rcases val with ⟨st', out⟩
-          have ht : cliExecTarget re cmd fs0.entries coins origStdin = (out, commitStoresEntries fs0.entries st', false) := by
+          have ht : cliExecTarget re cmd fs0.tree coins origStdin = (out, commitStoresTree fs0.tree st', false) := by
             simp [cliExecTarget, haddr, hcap.1, hcap.2, hover, hre]
-          rw [ht]; rw [hre] at hQ; dsimp only at hQ; simp only [Bool.false_eq_true, ↓reduceIte]
+          rw [ht]; rw [hre] at hQ; dsimp only at hQ
           rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun np' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun tp' => ?_
           rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-          refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-          refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 0#64 pa' sa'⌝ ∗ (stdoutStream out ∗ stderrStream [] ∗ fsEntries .full (commitStoresEntries fs0.entries st'))) ?_
+          refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 0#64 pa' sa'⌝ ∗ (stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full (commitStoresTree fs0.tree st'))) ?_
           exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ =>
-            hmk 0 out (commitStoresEntries fs0.entries st') (by decide) hr0 hQ Entails.rfl
-    · have ht : cliExecTarget re cmd fs0.entries coins origStdin = ([], fs0.entries, false) := by
+            hmk 0 out (commitStoresTree fs0.tree st') (by decide) hr0 hQ Entails.rfl
+    · have ht : cliExecTarget re cmd fs0.tree coins origStdin = ([], fs0.tree, false) := by
         simp [cliExecTarget, haddr, hcap]
-      rw [ht]; simp only [hcap, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at hQ ⊢
+      rw [ht]; simp only [hcap, ↓reduceDIte, ↓reduceIte] at hQ ⊢
       rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-      refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 2#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full fs0.entries)) ?_
-      exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 2 [] fs0.entries (by decide) hr0 hQ Entails.rfl
+      refine Entails.trans (by sep_cancel : _ ⊢ ⌜bud 2#64 pa' sa'⌝ ∗ (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full fs0.tree)) ?_
+      exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => hmk 2 [] fs0.tree (by decide) hr0 hQ Entails.rfl
 
 /-! ## 2. Master Whole-ELF Assembly Theorem (`cli_extended_elf_correct_of_deps`) -/
 
@@ -443,7 +450,7 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
   let target : Outcome := .exited 2 [] (fsView (initFsState (cliProcessInputs i)))
   have hrun_eq : cliRun elf i = some target := by
     refine (cli_elf_runsTo_of_main_gib2 (o := target)
-      (finalOut := []) (finalEntries := (initFsState (cliProcessInputs i)).entries)
+      (finalOut := []) (finalTree := (initFsState (cliProcessInputs i)).tree)
       hpl htls hwf hentry hphdr hphent hphnum hbrk hascii hfit hdirs hfiles (fun _ hl => hcarve hl)
       hloaded_static hloaded_cli hwritable fun s0 hload γ lseFlag featWord _ => ?_).2
     let m := cliMkMallocngGib2 hpl s0.sp i (· = target) phdrAddr phnum γ
@@ -456,7 +463,7 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
     have hv0 := cliInputs0_valid hascii hfit
     let pairs := transparentArgvPairs (cliInputs0 i)
     have hplen := transparentArgvPairs_cliInputs0_length i
-    let entries0 := (initFsState (cliProcessInputs i)).entries
+    let tree0 := (initFsState (cliProcessInputs i)).tree
     let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
     let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ emp) s0.sp i phdrAddr entryAddr tp phnum lseFlag featWord
     have hload_proj : mainCtx ⊢ LoadedCtx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
@@ -466,7 +473,7 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
         (Entails.trans hloaded_static (by unfold LibsignalCliStaticLoaded LibsignalCliCoreLoaded; sep_cancel))
     have hm_ctx : mainCtx ⊢ m.Ctx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
     refine ⟨_, false, CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries .full entries0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
+      fdCredit 1 ∗ fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
       fdCredit (FsState.maxOpenFds - 4), ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩, ?_,
       hmal_main i.argv m (execveArgvPtr s0.sp) pairs hload_proj hcli_ctx hrt_ctx hm_ctx h64, ?_, ?_⟩
     · dsimp only; unfold mainStackNeed
@@ -474,7 +481,7 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
     · intro rb_in hx0 hx1
       have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
         rw [hsp_eq]; exact transparent_argvPtr_tail_bound hv0
-      dsimp only [CliMainSpatialPre, pairs, entries0, VaGranularity.initSupply]
+      dsimp only [CliMainSpatialPre, pairs, tree0, VaGranularity.initSupply]
       simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
       conv => rhs; rw [AtomSep.sepConj_assoc]
       exact pure_sepConj_intro_left
@@ -489,19 +496,20 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
           ((⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
               m.Heap pa' sa') ∗
             (CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗ fdCredit 1 ∗
-              fsEntries .full entries0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
+              fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
               fdCredit (FsState.maxOpenFds - 4)) ∗
             CliAbortEnv pl tp tdataBytes) ⊢
           ⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
-            (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) := by
+            (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) := by
         dsimp only [CliAbortEnv]; sep_cancel
       refine Entails.trans hpure_p (pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => ?_)
       refine Entails.trans ?_ (sepExists_intro
         (fun code =>
           ⌜code < 256 ∧ rb_out.x0 = BitVec.ofNat 64 code ∧
-            Outcome.exited code [] (fsView { initFsState (cliProcessInputs i) with entries := entries0 }) = target⌝ ∗
-          stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) 2)
-      exact pure_sepConj_intro_left ⟨by decide, hr0, rfl⟩ Entails.rfl
+            Outcome.exited code [] (fsViewOfEntries tree0.entries) = target⌝ ∗
+          stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) 2)
+      exact pure_sepConj_intro_left ⟨by decide, hr0,
+        congrArg (Outcome.exited 2 []) (fsView_eq_fsViewOfEntries (initFsState (cliProcessInputs i))).symm⟩ Entails.rfl
   rw [hrun_eq]; dsimp only [target]; rw [fsView_initFsState]; rfl
 
 set_option maxHeartbeats 400000 in
@@ -627,29 +635,31 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
         address_ok := Stores1.cli_address_ok m hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hp_mal
         run_ok := fun sr cp sp ip np di df dt ent c st inp tp pa sa =>
           vacuous_cliRun_ok m rstkMax sr cp sp ip np di df dt ent c st inp tp pa sa }
+    unfold cliMainSym; rw [hpl.cliAll.cli.sym_main]
     exact MainExec.cli_exec_main_malformed_ok hdeps_mal argv0Ptr args pairs (2 ^ 30) 130800
-  have hkeygen := MainBridge.cli_bridge_keygen_for_ok
-    (fun addr n haddr hn t hcommit =>
-      MainExecKeygenTop.cli_keygen_exec_adequacy_of_link_gib2_for
+  have hkeygen_equiv := MainBridge.cli_bridge_keygen_for_inputsEquiv_ok
+    (fun addr n haddr hn t i heq hvis hload hcommit =>
+      MainExecKeygenTop.cli_keygen_exec_adequacy_of_link_gib2_for_inputsEquiv
         hpl htls hrt hwire hsymtab (MainExecKeygenTop.sampleNttStuckAdequacyKeygen_holds elf pl)
-        hwf hentry hphdr hphent hphnum hbrk hcarve hloaded_static hwritable addr haddr n hn t hcommit)
+        hwf hentry hphdr hphent hphnum hbrk hcarve hloaded_static hwritable
+        addr haddr n hn t i heq hvis hload hcommit)
   refine MainBridge.cliExtendedElfCorrect_of_exec_adequacy hlaws
     (handshakeInitPhys pops sops) (handshakeInitSlots pops sops)
     (fun n => Nat.max (handshakeDecPrekeyPhys pops sops n) (ratchetPhys pops sops n))
     (fun n => Nat.max (handshakeDecPrekeySlots pops sops n) (ratchetSlots pops sops n))
-    hrmStk hmal hkeygen MainBridge.dirReadEquiv_cliRun
+    hrmStk hmal hkeygen_equiv MainBridge.dirReadEquiv_cliRun
     fun i _peer _bundleDir cmd coins Q hargv hcmd hascii hfit hdirs hfiles _hstdin_le hcoins_ent hpre hQ => ?_
   have hnot_kg : ∀ me n, cmd ≠ .keygen me n := by
     intro me n hEq; rcases hcmd with h | h | h <;> rw [h] at hEq <;> cases hEq
   let fs0 := initFsState (cliProcessInputs i)
-  let t := cliExecTarget (cliRunEval hops) cmd fs0.entries coins i.stdin
+  let t := cliExecTarget (cliRunEval hops) cmd fs0.tree coins i.stdin
   let Q0 : Outcome → Prop := (· = cliExecEval (cliRunEval hops) cmd fs0 coins i.stdin)
   have hQ0 : Q0 (cliExecEval (cliRunEval hops) cmd fs0 coins i.stdin) := rfl
   suffices hres : CryptoVerification.SignalSession.OutcomeOrExcusedAbort
       (CryptoVerification.SignalSession.CliReachesSampleNttStuck elf)
       (CryptoVerification.SignalSession.cliRun elf) i Q0 by
     exact hres.imp (fun ⟨o, hrun, ho⟩ => ⟨o, hrun, ho ▸ hQ⟩) id
-  refine cli_elf_run_plain_adequacy_of_main_gib2 (P := Q0) (finalOut := t.1) (finalEntries := t.2.1)
+  refine cli_elf_run_plain_adequacy_of_main_gib2 (P := Q0) (finalOut := t.1) (finalTree := t.2.1)
     hpl htls hsymtab hadeq (fun _ _ h1 h2 => h1.trans h2.symm)
     hwf hentry hphdr hphent hphnum hbrk hascii hfit hdirs hfiles
     (fun _ hl => hcarve hl) hloaded_static hloaded_cli hwritable
@@ -694,12 +704,12 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
       (cliShaHwStorageInv pl)
   have hhs_c := Handshake.cliHandshakeContracts_ok m hpool_hs realCrypto.F realPqxdhPrims.K pops sops hops
     (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc hhrm_ctx hhinit_ctx htry_ctx hm_ctx
-    ext.protocol hs (cliAbortRunEnv_with_fsEntries abortTidEnv) rfl rfl rfl rfl
+    ext.protocol hs (cliAbortRunEnv_with_fsTree abortTidEnv) rfl rfl rfl rfl
     (Nat.le_refl _) (Nat.le_refl _) hstk_init (fun _ => Nat.le_max_left _ _) (fun _ => Nat.le_max_left _ _) hstk_dec
     (hevict := hlaws.dhRatchetEvict_eq) (hcommit := hlaws.commitSpqrState_eq) (hmlkem := hlaws.allow_ml_kem)
   have hrt_c := Ratchet.cliRatchetContracts_ok m hpool_rt realCrypto.F realPqxdhPrims.K pops sops hops
     (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc hhrm_ctx htry_ctx hm_ctx
-    ext.protocol hs (cliAbortRunEnv_with_fsEntries abortTidEnv) rfl rfl rfl rfl
+    ext.protocol hs (cliAbortRunEnv_with_fsTree abortTidEnv) rfl rfl rfl rfl
     (fun _ => Nat.le_max_right _ _) (fun _ => Nat.le_max_right _ _) hstk_rt
     (hevict := hlaws.dhRatchetEvict_eq) (hcommit := hlaws.commitSpqrState_eq) (hmlkem := hlaws.allow_ml_kem)
   have hrm : CliHrmContracts onExit pl mainCtx m hops (CliAbortRunEnv abortTidEnv) :=
@@ -718,13 +728,13 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
           hlaws.signalMsgTryFromDom_true hlaws.signalMsgTryFromEval_eq hlaws.allow_pksm_try_from }
   let v := validArgvOfCmd cmd
   let pairs := transparentArgvPairs (cliInputs0 i)
-  refine ⟨MainExec.cliMainSpec m (cliRunDom hops) (cliRunEval hops) (cliRunPhys pops hops)
+  refine ⟨MainExec.cliMainSpec m (MainExec.BoundedRunDom (cliRunDom hops)) (cliRunEval hops) (cliRunPhys pops hops)
       (cliRunSlots pops hops) (cliRunStack m pops hops) abortTidEnv (execveArgvPtr s0.sp) v pairs
-      fs0.entries (some coins) i.stdin [] (2 ^ 30) 130800,
-    t.2.2, emp, MainExec.cliMainSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _, ?_,
+      fs0.tree (some coins) i.stdin [] [] (2 ^ 30) 130800,
+    true, emp, MainExec.cliMainSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _, ?_,
     MainExec.cli_exec_main_ok hmain_deps
-      (execveArgvPtr s0.sp) v pairs fs0.entries (some coins) i.stdin []
-      (cliAbortTidEnv_to_runEnv abortTidEnv) (2 ^ 30) 130800,
+      (execveArgvPtr s0.sp) v pairs fs0.tree (some coins) i.stdin [] [] (2 ^ 30) 130800
+      (cliAbortTidEnv_to_runEnv abortTidEnv),
     ?_, ?_⟩
   · dsimp only [MainExec.cliMainSpec]; unfold mainStackNeed cliRunStack
     have := m.mallocStackNeed_le; have := m.reallocStackNeed_le; have := m.freeStackNeed_le
@@ -747,31 +757,48 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
     have hpre_v : ∀ pn pd, parseCliAddress uuidTryParse v.addrBytes = some (pn, pd) →
         coins.length ≤ FILE_CAP → MainExec.validWithinStdinCap v i.stdin = true →
         ¬ (MainExec.validIsSend v = true ∧ MainExec.MAX_SEND_PLAINTEXT < i.stdin.length) →
-        cliRunDom hops fs0.entries (v.toCallVal pn pd) {} (MainExec.validEffInput v i.stdin) coins ∧
+        MainExec.BoundedRunDom (cliRunDom hops) fs0.tree (v.toCallVal pn pd) {} (MainExec.validEffInput v i.stdin) coins ∧
         (∀ st' out, cliRunEval hops fs0.entries (v.toCallVal pn pd) {} (MainExec.validEffInput v i.stdin) coins =
-          .ok (st', out) → MainExec.CommitStoresValid fs0.entries st') := by
+          .ok (st', out) → MainExec.CommitStoresValid fs0.tree st') := by
       intro pn pd had hcf hwin hnover
       rw [hv_addr] at had; rw [hv_win] at hwin; rw [hv_send] at hnover; rw [hv_call, hv_eff]
-      exact hpre pn pd had hcf hwin hnover
+      have hEffCap : (cmdEffInput cmd i.stdin).length ≤ 2097152 := by
+        cases cmd with
+        | init _ _ => simp [cmdEffInput]
+        | send _ | recv _ =>
+          have hle : i.stdin.length ≤ STDIN_CAP := of_decide_eq_true hwin
+          dsimp only [STDIN_CAP] at hle
+          simp only [cmdEffInput]; exact Nat.le_trans hle (by decide)
+        | keygen me n => exact absurd rfl (hnot_kg me n)
+      obtain ⟨hdom, hcom⟩ := hpre pn pd had hcf hwin hnover
+      exact ⟨⟨hEffCap, hdom⟩, hcom⟩
+    have hCoinsTree : CoinsTreeValid fs0.tree (some coins) :=
+      coinsTreeValid_of_initFsState i coins hcoins_ent
     rw [sepConj_emp]; dsimp only [MainExec.cliMainSpec, Option.getD, CliMainSpatialPre, VaGranularity.initSupply]
+    simp only [↓reduceIte]
     refine pure_sepConj_intro_left
       ⟨hx0, hx1, hplen, hpbs, by rwa [hv_raw, ← hargv], by rwa [hv_raw, ← hargv], htail_bnd,
-        hcoins_ent, hpa_ok, hsa_ok, hpre_v⟩ ?_
-    have hab_al := cliAbort_pre_align (cliRunEval hops) cmd hnot_kg fs0 coins i.stdin hQ0 abortEnv
-    refine Entails.trans (sepConj_mono (Entails.trans (by sep_cancel : _ ⊢
+        hCoinsTree, hpa_ok, hsa_ok, hpre_v⟩ ?_
+    have hab_al := cliAbort_pre_align (cliRunEval hops) cmd hnot_kg fs0 coins i.stdin hQ0
+      (abortEnv := abortEnv) (by dsimp only [abortEnv, CliAbortEnv]; sep_cancel)
+    have hFdJoin : fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4) = fdCredit (FsState.maxOpenFds - 3) := by
+      rw [← fdCredit_add]; rfl
+    refine Entails.trans (sepConj_mono (Entails.trans (by sep_perm : _ ⊢
+      (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) ∗
       MainExec.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-        AtomSep.stdinStream i.stdin ∗ Crypto.Aes.CpuFeatures.AesHwStorageInv pl ∗ Spqr.Spec.SpqrWritableInit pl ∗ AtomSep.fdCredit 1 ∗
-        fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
-      (by sep_rw [Spqr.Gf16Accel.spqrOnceStorageInv_of_init pl]; dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
+        AtomSep.stdinStream i.stdin ∗ Crypto.Aes.CpuFeatures.AesHwStorageInv pl ∗ Spqr.Spec.SpqrWritableInit pl ∗
+        fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
+      (by rw [hFdJoin]; sep_rw [Spqr.Gf16Accel.spqrOnceStorageInv_of_init pl]; dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
         MainExec.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-          AtomSep.stdinStream i.stdin ∗ CliHwStorageInv pl ∗ AtomSep.fdCredit 1 ∗
-          fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
+          AtomSep.stdinStream i.stdin ∗ CliHwStorageInv pl ∗ fdCredit (FsState.maxOpenFds - 3) ∗
+          fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
     dsimp only [v, abortEnv, abortTidEnv, CliAbortTidEnv]
     repeat rw [AtomSep.sepConj_assoc]
     exact Entails.rfl
   · intro _ rb_out _ _ _
+    simp only [↓reduceIte]
     exact cliMainPost_align m (cliRunEval hops) (cliRunPhys pops hops) (cliRunSlots pops hops)
-      cmd hnot_kg fs0 coins i.stdin (2 ^ 30) 130800 rb_out hQ0 (by dsimp only [abortEnv, CliAbortEnv]; sep_cancel)
+      cmd hnot_kg fs0 coins i.stdin (2 ^ 30) 130800 rb_out hQ0
 
 /-- Turnkey `.gib2` link-level specialization of `cli_extended_elf_correct_of_deps` discharging
 `SampleNttStuckAdequacy`, `CliAllLoadedCtx`, `WireLoadedCtx`, `CliStoresTraitSymPlacement`, and

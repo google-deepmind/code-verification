@@ -47,7 +47,7 @@ lemma challMsgB_zero (blank : Msg → Msg) :
 @[expose] def challImplB (challMsg : ℕ → Option (Msg → Msg)) [SampleableType Coins] :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) ProbComp) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if s.win then return none
     let (coins, bad) ← (samIfNec r : ProbComp _)

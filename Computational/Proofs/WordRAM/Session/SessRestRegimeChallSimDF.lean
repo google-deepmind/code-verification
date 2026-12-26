@@ -31,7 +31,7 @@ import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
 import Computational.Proofs.WordRAM.Session.SessKitSOK
 import Computational.Proofs.WordRAM.Session.SessRestRegimeChallSim
 import Computational.Proofs.WordRAM.Session.SessRestRegimeChallSimEqCt
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Consolidated Deliver-Forge `#53` (`challSimDF`) Mirror-Simulator Proof (`SessRestRegimeChallSimDF`)

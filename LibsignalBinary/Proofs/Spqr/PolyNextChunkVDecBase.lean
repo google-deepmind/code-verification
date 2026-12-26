@@ -9,8 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.VDec
+public import ProofLib.Arm64
+public import ProofLib.Core.V5.MidProg.Rules
+public import ProofLib.Arm64.V4.Arm64Abi
+public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V4.Arm64ErasedBridges
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -27,17 +30,17 @@ public import LibsignalBinary.Proofs.Spqr.PolyEval -- proof-setup: allow-public-
 public import LibsignalBinary.Proofs.Spqr.PolyInterpPrep -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyInterp -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyNextChunkPure -- proof-setup: allow-public-import
-public import GeneratedLean.VDec.SpqrPolyNextChunkDecomp -- proof-setup: allow-public-import
+public import GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
 import GeneratedLean.SpqrAtoms
 
 /-!
-# SPQR v1.6.0 `PolyEncoder::next_chunk` VDec Base, Epilogue, `.polys` Loop, & `.points` Scan
+# SPQR v1.6.0 `PolyEncoder::next_chunk` V5 Base, Epilogue, & `.polys` Fast Path
 
-Provides the VDec callee environment (`pnCallees` / `pnCallees_ok`), dead-block list (`pnDeadBids`),
+Provides the ProofLib V5 `MidProg` / `Arm64EnvCtx` (`pnProg`, `pnExt`, `pnLower_ok`, `pnCtx`),
 pure cost/step helpers (`PolyEncoderNextChunkBound`, `evalListPhys`/`Slots`, `interpListPhys`/`Slots`,
 `chunkAtLoopVal_step`), `.rodata` extraction & SIMD slot invariants (`PnRodataSlots`, `SimdRegsOk`),
-the epilogue (`ir_epilogue_185`), `.polys` fast path (`ir_polys_loop_4`), install/swap (`ir_install_184`),
-and `.points` scan loop (`ir_points_scan_10`).
+the epilogue (`v5_epilogue_186`), and the `.polys` fast path (`v5_polys_loop_2`).
 -/
 
 set_option autoImplicit false
@@ -50,7 +53,7 @@ open Arm64
 open Arm64.Obj (pageSize)
 open Arm64.Process (ProcessOutcome pageAlignUp)
 open AtomSep (
-  AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
+  MachineRegs AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_zero ptsToUninit_add ptsTo_uninit_of_full
   sepConj_emp emp_sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -61,6 +64,7 @@ open AtomSep (
 )
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
+open AtomSep.ABI.V2 (CallSig FnSpecAt)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -70,7 +74,7 @@ open LibsignalBinary.Proofs.Spqr.Defs (
   gf16ListLeBytes gf16ListLeBytes_length ptListLeBytes
   PolyOwn PointOwn PolySliceOwn PointSliceOwn ChunkOwn
 )
-open LibsignalBinary.Proofs.Spqr.CpuCheck (SpqrCpuInitDeps onceCallSym)
+open LibsignalBinary.Proofs.Spqr.CpuCheck (SpqrCpuInitDeps onceCallSym storageAtom)
 open LibsignalBinary.Proofs.Spqr.Gf16Accel (SpqrOnceStorageInv
   gf16Mul2UnreducedAtom gf16Mul2UnreducedSpec gf16_mul2_unreduced_atom_ok
   spqrOnceCallUnpackedSpec spqr_once_call_unpacked_sym_ok)
@@ -110,79 +114,117 @@ open LibsignalBinary.Generated.Spqr (
   lanon_ee2a7c9dd87421076c4efda6f1cccc03_0Atom
   lanon_ee2a7c9dd87421076c4efda6f1cccc03_2Atom
 )
-open GeneratedLean.VDec.SpqrPolyNextChunkDecomp (
-  spqrPolyNextChunkMachCFG spqrPolyNextChunkHints spqrPolyNextChunkIR
-  spqrPolyNextChunk_decompiled spqrPolyNextChunk_all64
+open GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp (
+  spqrPolyNextChunk_cc spqrPolyNextChunk_ccTable spqrPolyNextChunk_hints
+  spqrPolyNextChunk_l2 spqrPolyNextChunk_lowerSoundWith_liveVeneers
 )
-open VDec.IR (CalleeEnv IRReaches Val)
-open VDec.Lift (calleeEnvOfList calleeAbiEnvOn_ofList calleeEntryOkOn_abi calleeEntryOkOn_abi_atom
-  calleeEntryOkOn_data abiCallSpec)
+open ProofLib.V4 (Val V4Fn V4CallSpec SymId CallConvId AllocaId BlockId)
+open ProofLib.Arm64.V4 (Arm64EnvCtx Arm64AtomCalleeDesc Arm64AbiLowerSoundTermNoTpidrWith
+  arm64V4Arch FrameChunksAbLayout AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg MidBlockCtx)
 
-/-! ## 1. IR Alias & Callee Environment -/
+/-! ## 1. V5 Program, External Environment, & Lowering Soundness -/
 
-abbrev pnIR : VDec.IR.IRFn := spqrPolyNextChunkIR
+@[expose] def pnEntrySym : SymId := 100
 
-theorem pnIR_allocas : pnIR.allocas = [1316] := rfl
-
-theorem pnLiveCallOffsets_subset :
-    ∀ off, off ∈ spqrPolyNextChunkMachCFG.liveCallOffsets →
-      off ∈ nextChunkCallOffsets := by
-  have hall : (spqrPolyNextChunkMachCFG.liveCallOffsets.all
-      fun o => nextChunkCallOffsets.contains o) = true := by decide +kernel
-  intro off hoff
-  exact List.contains_iff_mem.mp (List.all_eq_true.mp hall off hoff)
+@[expose] def pnProg : MidProg :=
+  MidProg.empty.add pnEntrySym {
+    cc := 0
+    fn := spqrPolyNextChunk_l2
+    abPred := FrameChunksAbLayout spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks
+  }
 
 @[expose] def pnMaxCalleeStack (allocSN deallocSN reallocSN hwcapStackNeed : Nat) : Nat :=
   464 + hwcapStackNeed + allocSN + reallocSN + deallocSN
 
-/-- Callee environment for `spqrPolyNextChunkIR` (symbols 0..31). -/
-@[expose] def pnCallees {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+def pnZeroRegs : MachineRegs := default
+
+@[expose] def pnRegsOfGpr (xs : List (BitVec 64)) : MachineRegs :=
+  { pnZeroRegs with
+    x0 := xs.getD 0 0#64
+    x1 := xs.getD 1 0#64
+    x2 := xs.getD 2 0#64
+    x3 := xs.getD 3 0#64
+    x4 := xs.getD 4 0#64
+    x5 := xs.getD 5 0#64
+    x6 := xs.getD 6 0#64
+    x7 := xs.getD 7 0#64 }
+
+@[expose] def pnV4GprSpec (ccId nArgs nRets : Nat) (abi : AbiSpec) : V4CallSpec SepProp :=
+  mkV4GprSpec ccId nArgs nRets
+    (fun xs => abi.pre (pnRegsOfGpr xs))
+    (fun xs rs => abi.post (pnRegsOfGpr xs) (pnRegsOfGpr rs))
+
+@[expose] def pnSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr rustNoAllocShimSym
+  | 1 => pl.symAddr rustAllocSym
+  | 2 => pl.atomAddr polyComputeAtAtom.id
+  | 4 => pl.atomAddr cst16_off280Atom.id
+  | 5 => pl.atomAddr cst16_off230Atom.id
+  | 6 => pl.atomAddr cst16_off250Atom.id
+  | 7 => pl.atomAddr cst8_off30Atom.id
+  | 8 => pl.atomAddr cst16_off260Atom.id
+  | 9 => pl.atomAddr cst16_off270Atom.id
+  | 10 => pl.atomAddr cst16_off290Atom.id
+  | 11 => pl.atomAddr cst16_off2a0Atom.id
+  | 12 => pl.atomAddr cst8_off28Atom.id
+  | 13 => pl.atomAddr cst16_off240Atom.id
+  | 14 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_192Atom.id
+  | 16 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_194Atom.id
+  | 17 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_191Atom.id
+  | 18 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_191Atom.id + 10#64
+  | 19 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_191Atom.id + 20#64
+  | 20 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_191Atom.id + 30#64
+  | 21 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_193Atom.id
+  | 22 => pl.symAddr rustDeallocSym
+  | 23 => pl.symAddr "memcpy"
+  | 24 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_234Atom.id
+  | 25 => pl.atomAddr storageAtom.id + 16#64
+  | 26 => pl.atomAddr storageAtom.id
+  | 27 => pl.atomAddr gf16Mul2UnreducedAtom.id
+  | 28 => pl.atomAddr storageAtom.id + 8#64
+  | 29 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_0Atom.id
+  | 30 => pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_2Atom.id
+  | 31 => pl.symAddr onceCallSym
+  | 34 => pl.atomAddr polyLagrangePrepAtom.id
+  | 35 => pl.atomAddr polyLagrangeCompAtom.id
+  | 36 => pl.atomAddr dropGluePoly16Atom.id
+  | 100 => pl.atomAddr polyEncoderNextChunkAtom.id
+  | s => match spqrPolyNextChunk_hints.callees.find? (fun d => d.sym == s) with
+         | some d => pl.resolveTarget d.target d.addend
+         | none => 0#64
+
+@[expose] def pnStackOf (allocSN deallocSN reallocSN hwcapStackNeed : Nat) : SymId → Nat
+  | 100 => spqrPolyNextChunk_hints.frameSize + pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed
+  | _ => pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed
+
+/-- External callee environment for `spqrPolyNextChunk_l2`. -/
+@[expose] def pnExt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (allocSN deallocSN reallocSN : Nat)
     (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapStackNeed : Nat) (hwcapInv : SepProp) : CalleeEnv :=
-  calleeEnvOfList pl spqrPolyNextChunkMachCFG.symSigs
-    [ -- 0: ___rust_alloc
-      fun s => ∃ pa sa, s = abiCallSpec 2 1 (rdlAllocSpec m.Heap m.Block pa sa allocSN),
-      -- 1: ___rust_dealloc
-      fun s => ∃ ptr req pa sa, s = abiCallSpec 3 0 (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa deallocSN),
-      -- 2: ___rust_no_alloc_shim_is_unstable_v2
-      fun s => s = abiCallSpec 0 0 rustNoAllocShimSpec,
-      -- 3: Once::call
-      fun s => ∃ closurePtr optSlotPtr,
-        s = abiCallSpec 5 0 (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-          0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv),
-      -- 4: RawVec<Poly>::grow_one (unreachable)
-      fun _ => False,
-      -- 5: RawVec<GF16>::grow_one (unreachable)
-      fun _ => False,
-      -- 6: RawVec<u8>::grow_one (unreachable)
-      fun _ => False,
-      -- 7: memcpy
-      fun s => ∃ dq srcBs, s = abiCallSpec 3 1 (memcpyUninitSpec dq srcBs),
-      -- 8: drop_glue<[Poly; 16]>
-      fun s => ∃ basePtr bss pa sa,
-        s = abiCallSpec 1 0 (dropGlueFlat16Spec m 2 basePtr bss pa sa deallocSN),
-      -- 9: Poly::compute_at
-      fun s => ∃ cP dq p x pa sa,
-        s = abiCallSpec 3 1 (polyComputeAtOnceInvSpec m cP dq p x pa sa
-          allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv),
-      -- 10: Poly::lagrange_interpolate_prepare
-      fun s => ∃ sretPtr ptsPtr dq pts pa sa,
-        s = abiCallSpec 3 1 (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa
-          allocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv),
-      -- 11: Poly::lagrange_interpolate_complete
-      fun s => ∃ coeffsPtr ptsPtr dq self pts i,
-        s = abiCallSpec 5 0 (polyLagrangeCompOnceInvSpec pl coeffsPtr ptsPtr dq self pts i
-          lseAddr dqLse lseFlag hwcapStackNeed hwcapInv),
-      -- 12: gf::accelerated::mul2_unreduced
-      fun s => s = abiCallSpec 3 2 gf16Mul2UnreducedSpec,
-      -- 13: gf::unaccelerated::mul (unreachable under PMULL hwcap 0x2319fb)
-      fun _ => False,
-      -- 14..31: rodata & STORAGE_0 data atoms
-      fun _ => False, fun _ => False, fun _ => False, fun _ => False, fun _ => False,
-      fun _ => False, fun _ => False, fun _ => False, fun _ => False, fun _ => False,
-      fun _ => False, fun _ => False, fun _ => False, fun _ => False, fun _ => False,
-      fun _ => False, fun _ => False, fun _ => False ]
+    (hwcapStackNeed : Nat) (hwcapInv : SepProp) : Arm64EnvCtx :=
+  { symAddr := pnSymAddr pl
+    callConvs := spqrPolyNextChunk_ccTable
+    callsInd := fun _ _ _ => False
+    calls := fun sym cc spec =>
+      match sym, cc with
+      | 0, 1 => spec = pnV4GprSpec 1 0 0 rustNoAllocShimSpec
+      | 1, 2 => ∃ pa sa, spec = pnV4GprSpec 2 2 1 (rdlAllocSpec m.Heap m.Block pa sa allocSN)
+      | 2, 3 => ∃ cP dq p x pa sa, spec = pnV4GprSpec 3 3 1 (polyComputeAtOnceInvSpec m cP dq p x pa sa
+          allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+      | 22, 6 => ∃ ptr req pa sa, spec = pnV4GprSpec 6 3 0 (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa deallocSN)
+      | 23, 3 => ∃ dq srcBs, spec = pnV4GprSpec 3 3 1 (memcpyUninitSpec dq srcBs)
+      | 27, 7 => spec = pnV4GprSpec 7 3 2 gf16Mul2UnreducedSpec
+      | 31, 8 => ∃ closurePtr optSlotPtr, spec = pnV4GprSpec 8 5 0
+          (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv)
+      | 34, 3 => ∃ sretPtr ptsPtr dq pts pa sa, spec = pnV4GprSpec 3 3 1
+          (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa allocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+      | 35, 8 => ∃ coeffsPtr ptsPtr dq self pts i, spec = pnV4GprSpec 8 5 0
+          (polyLagrangeCompOnceInvSpec pl coeffsPtr ptsPtr dq self pts i lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+      | 36, 5 => ∃ basePtr bss pa sa, spec = pnV4GprSpec 5 1 0
+          (dropGlueFlat16Spec m 2 basePtr bss pa sa deallocSN)
+      | _, _ => False }
 
 section CalleeHelpers
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -190,80 +232,97 @@ variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
   (hwcapStackNeed : Nat) (hwcapInv : SepProp)
 
-theorem pnCallees_alloc (pa sa : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 0
-      (abiCallSpec 2 1 (rdlAllocSpec m.Heap m.Block pa sa allocSN)) :=
-  ⟨pa, sa, rfl⟩
+theorem pnExt_noAlloc :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 0 1
+      (pnV4GprSpec 1 0 0 rustNoAllocShimSpec) := rfl
 
-theorem pnCallees_dealloc (ptr : BitVec 64) (req pa sa : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 1
-      (abiCallSpec 3 0 (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa deallocSN)) :=
-  ⟨ptr, req, pa, sa, rfl⟩
+theorem pnExt_alloc (pa sa : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 1 2
+      (pnV4GprSpec 2 2 1 (rdlAllocSpec m.Heap m.Block pa sa allocSN)) := ⟨pa, sa, rfl⟩
 
-theorem pnCallees_noAlloc :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 2
-      (abiCallSpec 0 0 rustNoAllocShimSpec) := rfl
-
-theorem pnCallees_once (closurePtr optSlotPtr : BitVec 64) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 3
-      (abiCallSpec 5 0 (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-        0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv)) :=
-  ⟨closurePtr, optSlotPtr, rfl⟩
-
-theorem pnCallees_memcpy (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 7
-      (abiCallSpec 3 1 (memcpyUninitSpec dq srcBs)) :=
-  ⟨dq, srcBs, rfl⟩
-
-theorem pnCallees_drop16 (basePtr : BitVec 64) (bss : List (List (BitVec 8))) (pa sa : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 8
-      (abiCallSpec 1 0 (dropGlueFlat16Spec m 2 basePtr bss pa sa deallocSN)) :=
-  ⟨basePtr, bss, pa, sa, rfl⟩
-
-theorem pnCallees_computeAt (cP : BitVec 64) (dq : Dfrac) (p : Poly) (x : GF16) (pa sa : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 9
-      (abiCallSpec 3 1 (polyComputeAtOnceInvSpec m cP dq p x pa sa
+theorem pnExt_computeAt (cP : BitVec 64) (dq : Dfrac) (p : Poly) (x : GF16) (pa sa : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 2 3
+      (pnV4GprSpec 3 3 1 (polyComputeAtOnceInvSpec m cP dq p x pa sa
         allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)) :=
   ⟨cP, dq, p, x, pa, sa, rfl⟩
 
-theorem pnCallees_lagrangePrep (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 10
-      (abiCallSpec 3 1 (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa
+theorem pnExt_dealloc (ptr : BitVec 64) (req pa sa : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 22 6
+      (pnV4GprSpec 6 3 0 (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa deallocSN)) :=
+  ⟨ptr, req, pa, sa, rfl⟩
+
+theorem pnExt_memcpy (dq : Dfrac) (srcBs : List (BitVec 8)) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 23 3
+      (pnV4GprSpec 3 3 1 (memcpyUninitSpec dq srcBs)) := ⟨dq, srcBs, rfl⟩
+
+theorem pnExt_mul2 :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 27 7
+      (pnV4GprSpec 7 3 2 gf16Mul2UnreducedSpec) := rfl
+
+theorem pnExt_once (closurePtr optSlotPtr : BitVec 64) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 31 8
+      (pnV4GprSpec 8 5 0 (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
+        0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv)) :=
+  ⟨closurePtr, optSlotPtr, rfl⟩
+
+theorem pnExt_lagrangePrep (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 34 3
+      (pnV4GprSpec 3 3 1 (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa
         allocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)) :=
   ⟨sretPtr, ptsPtr, dq, pts, pa, sa, rfl⟩
 
-theorem pnCallees_lagrangeComp (coeffsPtr ptsPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat) :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 11
-      (abiCallSpec 5 0 (polyLagrangeCompOnceInvSpec pl coeffsPtr ptsPtr dq self pts i
+theorem pnExt_lagrangeComp (coeffsPtr ptsPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 35 8
+      (pnV4GprSpec 8 5 0 (polyLagrangeCompOnceInvSpec pl coeffsPtr ptsPtr dq self pts i
         lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)) :=
   ⟨coeffsPtr, ptsPtr, dq, self, pts, i, rfl⟩
 
-theorem pnCallees_mul2 :
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).hasCall 12
-      (abiCallSpec 3 2 gf16Mul2UnreducedSpec) := rfl
-
-theorem pnCallees_symAddr_14 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 14 = pl.atomAddr cst16_off280Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_15 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 15 = pl.atomAddr cst16_off230Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_16 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 16 = pl.atomAddr cst16_off250Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_17 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 17 = pl.atomAddr cst8_off30Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_18 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 18 = pl.atomAddr cst16_off260Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_19 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 19 = pl.atomAddr cst16_off270Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_20 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 20 = pl.atomAddr cst16_off290Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_21 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 21 = pl.atomAddr cst16_off2a0Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_22 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 22 = pl.atomAddr cst8_off28Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_23 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 23 = pl.atomAddr cst16_off240Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_24 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 24 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_192Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_25 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 25 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_194Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_26 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 26 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_191Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_27 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 27 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_193Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_28 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 28 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_234Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_29 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 29 = pl.atomAddr LibsignalBinary.Proofs.Spqr.CpuCheck.storageAtom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_30 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 30 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_0Atom.id := BitVec.add_zero _
-theorem pnCallees_symAddr_31 : (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).symAddr 31 = pl.atomAddr lanon_ee2a7c9dd87421076c4efda6f1cccc03_2Atom.id := BitVec.add_zero _
+theorem pnExt_drop16 (basePtr : BitVec 64) (bss : List (List (BitVec 8))) (pa sa : Nat) :
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls 36 5
+      (pnV4GprSpec 5 1 0 (dropGlueFlat16Spec m 2 basePtr bss pa sa deallocSN)) :=
+  ⟨basePtr, bss, pa, sa, rfl⟩
 
 end CalleeHelpers
 
-theorem pnCallees_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private theorem pn_live_relocs_in_nextChunkCallOffsets :
+    polyEncoderNextChunkAtom.relocs.all (fun r =>
+      if r.kind == .call26 || r.kind == .jump26 then
+        if spqrPolyNextChunk_hints.blocks.any (fun b =>
+            !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) then
+          nextChunkCallOffsets.contains r.offset
+        else true
+      else true) = true := by decide +kernel
+
+theorem pnLiveVeneers_of_placement {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hpl : SpqrPolyNextChunkPlacement pl) :
+    ctx ⊢ AtomLiveVeneersLoaded polyEncoderNextChunkAtom spqrPolyNextChunk_hints pl := by
+  refine Entails.trans (by sep_cancel : ctx ⊢ emp) (atomLiveVeneersLoaded_of_relocs fun r hr hk hlive => ?_)
+  have hall := List.all_eq_true.mp pn_live_relocs_in_nextChunkCallOffsets r hr
+  have hk' : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hk with h | h <;> simp [h]
+  rcases hlive with ⟨b, hb_mem, hb_dead, hb_lo, hb_hi⟩
+  have hany : spqrPolyNextChunk_hints.blocks.any (fun b =>
+      !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+    List.any_eq_true.mpr ⟨b, hb_mem, by simp [hb_dead, hb_lo, hb_hi]⟩
+  simp only [hk', hany, ↓reduceIte] at hall
+  exact hpl.ven_next_chunk r.offset (List.contains_iff_mem.mp hall)
+
+private theorem fnSpecAt_pnV4 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {ccId nArgs nRets stackNeed : Nat}
+    {abi : AbiSpec} (hOk : AbiCallOk onExit entry ctx abi .sysv)
+    (hStack : abi.stackNeed ≤ stackNeed)
+    (hPre : ∀ rb : MachineRegs, abi.pre (pnRegsOfGpr (ProofLib.Arm64.V5.aapcs64GprVals nArgs rb)) ⊢ abi.pre rb :=
+      by exact fun _ => Entails.rfl)
+    (hPost : ∀ rb rb' : MachineRegs, abi.post rb rb' ⊢
+      abi.post (pnRegsOfGpr (ProofLib.Arm64.V5.aapcs64GprVals nArgs rb))
+        (pnRegsOfGpr (ProofLib.Arm64.V5.aapcs64GprVals nRets rb')) := by exact fun _ _ => Entails.rfl)
+    (hA : nArgs ≤ 8 := by decide) (hR : nRets ≤ 8 := by decide) :
+    ctx ⊢ FnSpecAt onExit entry
+      (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (CallSig.c nArgs nRets stackNeed .sysv)
+        (pnV4GprSpec ccId nArgs nRets abi)) :=
+  FnSpecAt.ofAbiCallOk hStack hPre hPost hOk hA hR
+
+theorem pnLower_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (allocSN deallocSN reallocSN : Nat)
     (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
@@ -272,17 +331,15 @@ theorem pnCallees_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hctx : ctx ⊢ SpqrPolyNextChunkCodeCtx pl)
     (hdeps : SpqrPolyExtDeps onExit pl ctx m allocSN deallocSN reallocSN)
     (hcpu : SpqrCpuInitDeps onExit pl ctx lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv) :
-    VDec.Lift.CalleeAbiEnvOn onExit polyEncoderNextChunkAtom pl ctx
-      (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
-      spqrPolyNextChunkMachCFG.symSigs
-      (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
-      (· ∈ spqrPolyNextChunkMachCFG.liveCallOffsets)
-      spqrPolyNextChunkMachCFG.sretSyms := by
-  have hnoVen : ∀ r ∈ polyEncoderNextChunkAtom.relocs,
-      r.offset ∈ spqrPolyNextChunkMachCFG.liveCallOffsets →
-      (r.kind = .call26 ∨ r.kind = .jump26) → ∀ t, r.target = t →
-      pl.veneerAt polyEncoderNextChunkAtom.id r.offset = none :=
-    fun r _ hlive _ _ _ => hpl.ven_next_chunk r.offset (pnLiveCallOffsets_subset r.offset hlive)
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr polyEncoderNextChunkAtom.id) ctx
+      (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+      spqrPolyNextChunk_cc
+      (spqrPolyNextChunk_hints.frameSize + pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
+      .sysv
+      (FrameChunksAbLayout spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks)
+      spqrPolyNextChunk_l2 := by
+  have hcode : ctx ⊢ CodeAtomLoaded polyEncoderNextChunkAtom pl :=
+    Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
   have hctx_eval : ctx ⊢ SpqrPolyEvalCodeCtx pl :=
     Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
   have hctx_interp : ctx ⊢ SpqrPolyInterpCodeCtx pl :=
@@ -291,63 +348,259 @@ theorem pnCallees_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx SpqrDropCodeCtx; sep_cancel)
   have hctx_mul2 : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl :=
     Entails.trans hctx_eval (by unfold SpqrPolyEvalCodeCtx Gf16CodeCtx; sep_cancel)
-  refine calleeAbiEnvOn_ofList fun i P hget => ?_
-  match i with
-  | 0 =>
-    cases hget
-    exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨pa, sa, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, rdlAllocSpec]; omega, hdeps.alloc_ok pa sa⟩
-  | 1 =>
-    cases hget
-    exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨ptr, req, pa, sa, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, freeBlockBudgetSpec]; omega, hdeps.dealloc_ok ptr req pa sa⟩
-  | 2 =>
-    cases hget
-    exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ hs => ⟨_, hs, {}, Nat.zero_le _, hdeps.shim_ok⟩
-  | 3 =>
-    cases hget
-    exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨cp, op, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, spqrOnceCallUnpackedSpec]; omega,
-        spqr_once_call_unpacked_sym_ok cp op lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv hcpu⟩
-  | 4 => cases hget; exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht) fun _ h => False.elim h
-  | 5 => cases hget; exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht) fun _ h => False.elim h
-  | 6 => cases hget; exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht) fun _ h => False.elim h
-  | 7 =>
-    cases hget
-    exact calleeEntryOkOn_abi rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨dq, srcBs, hs⟩ => ⟨_, hs, {}, Nat.zero_le _, hdeps.memcpy_ok dq srcBs⟩
-  | 8 =>
-    cases hget
-    exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨bp, bss, pa, sa, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, dropGlueFlat16Spec]; omega,
-        drop_glue_poly16_atom_ok m bp bss pa sa deallocSN hpl.drop hctx_drop hdeps.dealloc_ok⟩
-  | 9 =>
-    cases hget
-    exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨cP, dq, p, x, pa, sa, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, polyComputeAtOnceInvSpec]; omega,
-        poly_compute_at_atom_ok m cP dq p x pa sa allocSN deallocSN reallocSN lseAddr dqLse lseFlag
-          hwcapStackNeed hwcapInv hpl.eval hctx_eval hdeps hcpu⟩
-  | 10 =>
-    cases hget
-    exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨sp, pp, dq, pts, pa, sa, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, polyLagrangePrepRawOnceInvSpec]; omega,
-        poly_lagrange_prep_raw_atom_ok hpl.interp hctx_interp hdeps sp pp dq pts pa sa
-          lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu⟩
-  | 11 =>
-    cases hget
-    exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ ⟨cp, pp, dq, self, pts, i, hs⟩ => ⟨_, hs, {}, by dsimp [pnMaxCalleeStack, polyLagrangeCompOnceInvSpec]; omega,
-        poly_lagrange_comp_atom_ok hpl.interp hctx_interp cp pp dq self pts i
-          lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu⟩
-  | 12 =>
-    cases hget
-    exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht)
-      fun _ hs => ⟨_, hs, {}, Nat.zero_le _, gf16_mul2_unreduced_atom_ok hctx_mul2⟩
-  | 13 => cases hget; exact calleeEntryOkOn_abi_atom rfl (fun r hr hl hk ht => hnoVen r hr hl hk _ ht) fun _ h => False.elim h
-  | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 =>
-    cases hget; exact calleeEntryOkOn_data
-  | _ + 32 => simp at hget
+  refine spqrPolyNextChunk_lowerSoundWith_liveVeneers onExit pl ctx
+    (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+    (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
+    (fun _ => pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
+    hcode (pnLiveVeneers_of_placement hpl) (fun _ _ => Nat.le_refl _) ?_ ?_ ?_
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · -- sym 0, ccId 1: rustNoAllocShimSpec
+      dsimp only [pnExt] at hcall; subst hcall
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 0 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 0 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_sym_zero]
+        exact fnSpecAt_pnV4 hdeps.shim_ok (Nat.zero_le _)⟩
+    · -- sym 1, ccId 2: rdlAllocSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨pa, sa, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 2 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 2 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_sym_zero]
+        exact fnSpecAt_pnV4 (hdeps.alloc_ok pa sa) (by dsimp [pnMaxCalleeStack, rdlAllocSpec]; omega)⟩
+    · -- sym 2, ccId 3: polyComputeAtOnceInvSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨cP, dq, p, x, pa, sa, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_atom_zero]
+        exact fnSpecAt_pnV4
+          (poly_compute_at_atom_ok m cP dq p x pa sa allocSN deallocSN reallocSN lseAddr dqLse lseFlag
+            hwcapStackNeed hwcapInv hpl.eval hctx_eval hdeps hcpu)
+          (by dsimp [pnMaxCalleeStack, polyComputeAtOnceInvSpec]; omega)⟩
+    · -- sym 3: unreachable
+      exact False.elim hcall
+    · -- sym 15: unreachable
+      exact False.elim hcall
+    · -- sym 22, ccId 6: freeBlockBudgetSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨ptr, req, pa, sa, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 3 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 3 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_sym_zero]
+        exact fnSpecAt_pnV4 (hdeps.dealloc_ok ptr req pa sa) (by dsimp [pnMaxCalleeStack, freeBlockBudgetSpec]; omega)⟩
+    · -- sym 23, ccId 3: memcpyUninitSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨dq, srcBs, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_sym_zero]
+        exact fnSpecAt_pnV4 (hdeps.memcpy_ok dq srcBs) (Nat.zero_le _)⟩
+    · -- sym 27, ccId 7: gf16Mul2UnreducedSpec
+      dsimp only [pnExt] at hcall; subst hcall
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 3 2 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 3 2 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_atom_zero]
+        exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2) (Nat.zero_le _)⟩
+    · -- sym 31, ccId 8: spqrOnceCallUnpackedSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨cp, op, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 5 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_sym_zero]
+        exact fnSpecAt_pnV4
+          (spqr_once_call_unpacked_sym_ok cp op lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv hcpu)
+          (by dsimp [pnMaxCalleeStack, spqrOnceCallUnpackedSpec]; omega)⟩
+    · -- sym 32: unreachable
+      exact False.elim hcall
+    · -- sym 33: unreachable
+      exact False.elim hcall
+    · -- sym 34, ccId 3: polyLagrangePrepRawOnceInvSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨sp, pp, dq, pts, pa, sa, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_atom_zero]
+        exact fnSpecAt_pnV4
+          (poly_lagrange_prep_raw_atom_ok hpl.interp hctx_interp hdeps sp pp dq pts pa sa
+            lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu)
+          (by dsimp [pnMaxCalleeStack, polyLagrangePrepRawOnceInvSpec]; omega)⟩
+    · -- sym 35, ccId 8: polyLagrangeCompOnceInvSpec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨cp, pp, dq, self, pts, i, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 5 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_atom_zero]
+        exact fnSpecAt_pnV4
+          (poly_lagrange_comp_atom_ok hpl.interp hctx_interp cp pp dq self pts i
+            lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu)
+          (by dsimp [pnMaxCalleeStack, polyLagrangeCompOnceInvSpec]; omega)⟩
+    · -- sym 36, ccId 5: dropGlueFlat16Spec
+      dsimp only [pnExt] at hcall; rcases hcall with ⟨bp, bss, pa, sa, rfl⟩
+      have hcc_eq : calleeCc = ProofLib.Arm64.V4.aapcs64CallConv 1 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+      subst hcc_eq
+      have hsig_eq : sig = CallSig.c 1 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+        Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      exact ⟨rfl, by
+        rw [LinkPlacement.resolveTarget_atom_zero]
+        exact fnSpecAt_pnV4
+          (drop_glue_poly16_atom_ok m bp bss pa sa deallocSN hpl.drop hctx_drop hdeps.dealloc_ok)
+          (by dsimp [pnMaxCalleeStack, dropGlueFlat16Spec]; omega)⟩
+  · intro desc hmem
+    simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (dsimp only [pnExt, pnSymAddr];
+       first | (rw [LinkPlacement.resolveTarget_atom_zero]; rfl)
+             | (dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase];
+                rw [BitVec.add_zero]; rfl))
+  · intro desc hmem
+    simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (dsimp only [pnExt, pnSymAddr];
+       rw [LinkPlacement.resolveTarget_atom_zero, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]; rfl)
+
+theorem pnExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (allocSN deallocSN reallocSN : Nat)
+    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
+    (hwcapStackNeed : Nat) (hwcapInv : SepProp)
+    (hpl : SpqrPolyNextChunkPlacement pl)
+    (hctx : ctx ⊢ SpqrPolyNextChunkCodeCtx pl)
+    (hdeps : SpqrPolyExtDeps onExit pl ctx m allocSN deallocSN reallocSN)
+    (hcpu : SpqrCpuInitDeps onExit pl ctx lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv) :
+    ∀ (sym : SymId) (ccId : CallConvId) (cc : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc)
+      (sig : CallSig) (spec : V4CallSpec SepProp),
+      pnProg.fns sym = none →
+      (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).calls sym ccId spec →
+      (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).callConvs.lookup ccId = some cc →
+      ProofLib.Arm64.V4.callConvToCallSig? cc (pnStackOf allocSN deallocSN reallocSN hwcapStackNeed sym) .sysv = some sig →
+      ctx ⊢ FnSpecAt onExit (pnSymAddr pl sym) (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig spec) := by
+  have hctx_eval : ctx ⊢ SpqrPolyEvalCodeCtx pl :=
+    Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
+  have hctx_interp : ctx ⊢ SpqrPolyInterpCodeCtx pl :=
+    Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
+  have hctx_drop : ctx ⊢ CodeAtomLoaded dropGluePoly16Atom pl :=
+    Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx SpqrDropCodeCtx; sep_cancel)
+  have hctx_mul2 : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl :=
+    Entails.trans hctx_eval (by unfold SpqrPolyEvalCodeCtx Gf16CodeCtx; sep_cancel)
+  intro sym ccId cc sig spec _ hcall hcc hsig
+  dsimp only [pnExt] at hcall hcc
+  split at hcall
+  · subst hcall
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 0 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 0 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4 hdeps.shim_ok (Nat.zero_le _)
+  · rcases hcall with ⟨pa, sa, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 2 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 2 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4 (hdeps.alloc_ok pa sa) (by dsimp [pnMaxCalleeStack, rdlAllocSpec]; omega)
+  · rcases hcall with ⟨cP, dq, p, x, pa, sa, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4
+      (poly_compute_at_atom_ok m cP dq p x pa sa allocSN deallocSN reallocSN lseAddr dqLse lseFlag
+        hwcapStackNeed hwcapInv hpl.eval hctx_eval hdeps hcpu)
+      (by dsimp [pnMaxCalleeStack, polyComputeAtOnceInvSpec]; omega)
+  · rcases hcall with ⟨ptr, req, pa, sa, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 3 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4 (hdeps.dealloc_ok ptr req pa sa) (by dsimp [pnMaxCalleeStack, freeBlockBudgetSpec]; omega)
+  · rcases hcall with ⟨dq, srcBs, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4 (hdeps.memcpy_ok dq srcBs) (Nat.zero_le _)
+  · subst hcall
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 2 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 3 2 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4 (gf16_mul2_unreduced_atom_ok hctx_mul2) (Nat.zero_le _)
+  · rcases hcall with ⟨cp, op, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 5 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4
+      (spqr_once_call_unpacked_sym_ok cp op lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv hcpu)
+      (by dsimp [pnMaxCalleeStack, spqrOnceCallUnpackedSpec]; omega)
+  · rcases hcall with ⟨sp, pp, dq, pts, pa, sa, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 1 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 3 1 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4
+      (poly_lagrange_prep_raw_atom_ok hpl.interp hctx_interp hdeps sp pp dq pts pa sa
+        lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu)
+      (by dsimp [pnMaxCalleeStack, polyLagrangePrepRawOnceInvSpec]; omega)
+  · rcases hcall with ⟨cp, pp, dq, self, pts, i, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 5 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 5 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4
+      (poly_lagrange_comp_atom_ok hpl.interp hctx_interp cp pp dq self pts i
+        lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hcpu)
+      (by dsimp [pnMaxCalleeStack, polyLagrangeCompOnceInvSpec]; omega)
+  · rcases hcall with ⟨bp, bss, pa, sa, rfl⟩
+    have hcc_eq : cc = ProofLib.Arm64.V4.aapcs64CallConv 1 0 0 0 false := Option.some.inj (hcc.symm.trans rfl)
+    subst hcc_eq
+    have hsig_eq : sig = CallSig.c 1 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed) .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hsig_eq
+    exact fnSpecAt_pnV4
+      (drop_glue_poly16_atom_ok m bp bss pa sa deallocSN hpl.drop hctx_drop hdeps.dealloc_ok)
+      (by dsimp [pnMaxCalleeStack, dropGlueFlat16Spec]; omega)
+  · exact False.elim hcall
 
 /-! ## 2. Slice Focusing, Pure Cardinality/Cost Bounds & Chunk Step Helpers -/
 
@@ -622,7 +875,7 @@ theorem ptsToU128_to_uninit (addr : BitVec 64) (v : BitVec 128) :
     ptsToU128 addr .full v ⊢ |==> ptsToUninit addr 16 := by
   unfold ptsToU128; simpa [length_leBytes128] using ptsTo_uninit_of_full addr (leBytes128 v)
 
-/-! ## 3. RODATA Constants, SIMD Register Invariants, & Postcondition -/
+/-! ## 3. RODATA Constants, SIMD Register Invariants, & V5 Block Context -/
 
 theorem rodata_extract_bytes {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (atom : ObjDataAtom) (hro : ctx ⊢ RODataAtomLoaded atom pl)
@@ -632,62 +885,62 @@ theorem rodata_extract_bytes {pl : LinkPlacement} {ctx : SepProp} [SepPersistent
   Entails.trans (Entails.of_eq (pers_dup ctx))
     (sepConj_mono_right ctx (Entails.trans hro (roDataAtomLoaded_noRelocs hnorel hlen)))
 
-/-- Constants loaded in `B8` and stored in `ab 0` slots `36..324` (plus `ab 0 + 124 = selfPtr + 8`). -/
+/-- Constants loaded in `B8` and stored in `ab 0` slots `48..336` (plus `ab 0 + 136 = selfPtr + 8`). -/
 @[expose] def PnRodataSlots (a0 selfPtr : BitVec 64) : SepProp :=
-  ptsToU128 (a0 + 36#64) .full (word128OfBytesLE cst16_off240Atom.bytes 0) ∗
-  ptsToUninit (a0 + 52#64) 32 ∗
-  ptsToU128 (a0 + 84#64) .full (word128OfBytesLE cst16_off230Atom.bytes 0) ∗
-  ptsToUninit (a0 + 100#64) 8 ∗
-  ptsToU64 (a0 + 108#64) .full 2#64 ∗
-  ptsToUninit (a0 + 116#64) 8 ∗
-  ptsToU64 (a0 + 124#64) .full (selfPtr + 8#64) ∗
-  ptsToU128 (a0 + 132#64) .full (word128OfBytesLE cst16_off270Atom.bytes 0) ∗
-  ptsToU128 (a0 + 148#64) .full (word128OfBytesLE cst16_off260Atom.bytes 0) ∗
-  ptsToU128 (a0 + 164#64) .full (word128OfBytesLE cst16_off250Atom.bytes 0) ∗
-  ptsToUninit (a0 + 180#64) 8 ∗
-  ptsToU128 (a0 + 276#64) .full (word128OfBytesLE cst16_off2a0Atom.bytes 0) ∗
-  ptsToU128 (a0 + 292#64) .full (word128OfBytesLE cst16_off290Atom.bytes 0) ∗
-  ptsToU128 (a0 + 308#64) .full (word128OfBytesLE cst16_off280Atom.bytes 0)
+  ptsToU128 (a0 + 48#64) .full (word128OfBytesLE cst16_off240Atom.bytes 0) ∗
+  ptsToUninit (a0 + 64#64) 32 ∗
+  ptsToU128 (a0 + 96#64) .full (word128OfBytesLE cst16_off230Atom.bytes 0) ∗
+  ptsToUninit (a0 + 112#64) 8 ∗
+  ptsToU64 (a0 + 120#64) .full 2#64 ∗
+  ptsToUninit (a0 + 128#64) 8 ∗
+  ptsToU64 (a0 + 136#64) .full (selfPtr + 8#64) ∗
+  ptsToU128 (a0 + 144#64) .full (word128OfBytesLE cst16_off270Atom.bytes 0) ∗
+  ptsToU128 (a0 + 160#64) .full (word128OfBytesLE cst16_off260Atom.bytes 0) ∗
+  ptsToU128 (a0 + 176#64) .full (word128OfBytesLE cst16_off250Atom.bytes 0) ∗
+  ptsToUninit (a0 + 192#64) 8 ∗
+  ptsToU128 (a0 + 288#64) .full (word128OfBytesLE cst16_off2a0Atom.bytes 0) ∗
+  ptsToU128 (a0 + 304#64) .full (word128OfBytesLE cst16_off290Atom.bytes 0) ∗
+  ptsToU128 (a0 + 320#64) .full (word128OfBytesLE cst16_off280Atom.bytes 0)
 
 theorem pnRodataSlots_to_uninit (a0 selfPtr : BitVec 64) :
-    (PnRodataSlots a0 selfPtr ∗ ptsToUninit (a0 + 188#64) 88) ⊢
-      |==> ptsToUninit (a0 + 36#64) 288 := by
+    (PnRodataSlots a0 selfPtr ∗ ptsToUninit (a0 + 200#64) 88) ⊢
+      |==> ptsToUninit (a0 + 48#64) 288 := by
   unfold PnRodataSlots
-  have h1 := ptsToU128_to_uninit (a0 + 36#64) (word128OfBytesLE cst16_off240Atom.bytes 0)
-  have h2 := ptsToU128_to_uninit (a0 + 84#64) (word128OfBytesLE cst16_off230Atom.bytes 0)
-  have h3 := ptsToU64_to_uninit (a0 + 108#64) 2#64
-  have h4 := ptsToU64_to_uninit (a0 + 124#64) (selfPtr + 8#64)
-  have h5 := ptsToU128_to_uninit (a0 + 132#64) (word128OfBytesLE cst16_off270Atom.bytes 0)
-  have h6 := ptsToU128_to_uninit (a0 + 148#64) (word128OfBytesLE cst16_off260Atom.bytes 0)
-  have h7 := ptsToU128_to_uninit (a0 + 164#64) (word128OfBytesLE cst16_off250Atom.bytes 0)
-  have h8 := ptsToU128_to_uninit (a0 + 276#64) (word128OfBytesLE cst16_off2a0Atom.bytes 0)
-  have h9 := ptsToU128_to_uninit (a0 + 292#64) (word128OfBytesLE cst16_off290Atom.bytes 0)
-  have h10 := ptsToU128_to_uninit (a0 + 308#64) (word128OfBytesLE cst16_off280Atom.bytes 0)
+  have h1 := ptsToU128_to_uninit (a0 + 48#64) (word128OfBytesLE cst16_off240Atom.bytes 0)
+  have h2 := ptsToU128_to_uninit (a0 + 96#64) (word128OfBytesLE cst16_off230Atom.bytes 0)
+  have h3 := ptsToU64_to_uninit (a0 + 120#64) 2#64
+  have h4 := ptsToU64_to_uninit (a0 + 136#64) (selfPtr + 8#64)
+  have h5 := ptsToU128_to_uninit (a0 + 144#64) (word128OfBytesLE cst16_off270Atom.bytes 0)
+  have h6 := ptsToU128_to_uninit (a0 + 160#64) (word128OfBytesLE cst16_off260Atom.bytes 0)
+  have h7 := ptsToU128_to_uninit (a0 + 176#64) (word128OfBytesLE cst16_off250Atom.bytes 0)
+  have h8 := ptsToU128_to_uninit (a0 + 288#64) (word128OfBytesLE cst16_off2a0Atom.bytes 0)
+  have h9 := ptsToU128_to_uninit (a0 + 304#64) (word128OfBytesLE cst16_off290Atom.bytes 0)
+  have h10 := ptsToU128_to_uninit (a0 + 320#64) (word128OfBytesLE cst16_off280Atom.bytes 0)
   have hcomb :
-      (ptsToUninit (a0 + 36#64) 16 ∗ ptsToUninit (a0 + 52#64) 32 ∗
-       ptsToUninit (a0 + 84#64) 16 ∗ ptsToUninit (a0 + 100#64) 8 ∗
-       ptsToUninit (a0 + 108#64) 8 ∗ ptsToUninit (a0 + 116#64) 8 ∗
-       ptsToUninit (a0 + 124#64) 8 ∗ ptsToUninit (a0 + 132#64) 16 ∗
-       ptsToUninit (a0 + 148#64) 16 ∗ ptsToUninit (a0 + 164#64) 16 ∗
-       ptsToUninit (a0 + 180#64) 8 ∗ ptsToUninit (a0 + 188#64) 88 ∗
-       ptsToUninit (a0 + 276#64) 16 ∗ ptsToUninit (a0 + 292#64) 16 ∗
-       ptsToUninit (a0 + 308#64) 16) = ptsToUninit (a0 + 36#64) 288 := by
+      (ptsToUninit (a0 + 48#64) 16 ∗ ptsToUninit (a0 + 64#64) 32 ∗
+       ptsToUninit (a0 + 96#64) 16 ∗ ptsToUninit (a0 + 112#64) 8 ∗
+       ptsToUninit (a0 + 120#64) 8 ∗ ptsToUninit (a0 + 128#64) 8 ∗
+       ptsToUninit (a0 + 136#64) 8 ∗ ptsToUninit (a0 + 144#64) 16 ∗
+       ptsToUninit (a0 + 160#64) 16 ∗ ptsToUninit (a0 + 176#64) 16 ∗
+       ptsToUninit (a0 + 192#64) 8 ∗ ptsToUninit (a0 + 200#64) 88 ∗
+       ptsToUninit (a0 + 288#64) 16 ∗ ptsToUninit (a0 + 304#64) 16 ∗
+       ptsToUninit (a0 + 320#64) 16) = ptsToUninit (a0 + 48#64) 288 := by
     have mstep (off n k : Nat) (h : n + k ≤ 2 ^ 64) :
         (ptsToUninit (a0 + BitVec.ofNat 64 off) n ∗ ptsToUninit (a0 + BitVec.ofNat 64 (off + n)) k) =
         ptsToUninit (a0 + BitVec.ofNat 64 off) (n + k) := by
       rw [← bv_add_ofNat_add, ← ptsToUninit_add h]
     simp only [← sepConj_assoc]
-    rw [mstep 36 16 32 (by decide), mstep 36 48 16 (by decide), mstep 36 64 8 (by decide),
-        mstep 36 72 8 (by decide), mstep 36 80 8 (by decide), mstep 36 88 8 (by decide),
-        mstep 36 96 16 (by decide), mstep 36 112 16 (by decide), mstep 36 128 16 (by decide),
-        mstep 36 144 8 (by decide), mstep 36 152 88 (by decide), mstep 36 240 16 (by decide),
-        mstep 36 256 16 (by decide), mstep 36 272 16 (by decide)]
+    rw [mstep 48 16 32 (by decide), mstep 48 48 16 (by decide), mstep 48 64 8 (by decide),
+        mstep 48 72 8 (by decide), mstep 48 80 8 (by decide), mstep 48 88 8 (by decide),
+        mstep 48 96 16 (by decide), mstep 48 112 16 (by decide), mstep 48 128 16 (by decide),
+        mstep 48 144 8 (by decide), mstep 48 152 88 (by decide), mstep 48 240 16 (by decide),
+        mstep 48 256 16 (by decide), mstep 48 272 16 (by decide)]
   have bstep : ∀ {A B A' B' : SepProp}, (A ⊢ |==> A') → (B ⊢ |==> B') → (A ∗ B ⊢ |==> (A' ∗ B')) :=
     fun hA hB => Entails.trans (sepConj_mono hA hB) (bupd_sepConj _ _)
   have hb := bstep h1 (bstep h2 (bstep h3 (bstep h4 (bstep h5 (bstep h6 (bstep h7
-    (bstep h8 (bstep h9 (bstep h10 (bupd_intro (ptsToUninit (a0 + 52#64) 32 ∗
-      ptsToUninit (a0 + 100#64) 8 ∗ ptsToUninit (a0 + 116#64) 8 ∗
-      ptsToUninit (a0 + 180#64) 8 ∗ ptsToUninit (a0 + 188#64) 88)))))))))))
+    (bstep h8 (bstep h9 (bstep h10 (bupd_intro (ptsToUninit (a0 + 64#64) 32 ∗
+      ptsToUninit (a0 + 112#64) 8 ∗ ptsToUninit (a0 + 128#64) 8 ∗
+      ptsToUninit (a0 + 192#64) 8 ∗ ptsToUninit (a0 + 200#64) 88)))))))))))
   refine Entails.trans (by sep_perm) (Entails.trans hb (bupd_mono ?_))
   rw [← hcomb]; sep_perm
 
@@ -697,21 +950,13 @@ theorem pnRodataSlots_to_uninit (a0 selfPtr : BitVec 64) :
   v9.truncate 64 = 0x0003000200010000#64 ∧
   v10.truncate 64 = 0x0004000400040004#64
 
-theorem simdRegsOk_fmov {v8 v9 v10 : BitVec 128} (h : SimdRegsOk v8 v9 v10)
-    (u8 u9 u10 : BitVec 64) :
-    SimdRegsOk
-      (BitVec.zeroExtend 128 (BitVec.truncate 64 v8) &&& 0xffffffffffffffff#128 ||| BitVec.zeroExtend 128 u8 <<< 64)
-      (BitVec.zeroExtend 128 (BitVec.truncate 64 v9) &&& 0xffffffffffffffff#128 ||| BitVec.zeroExtend 128 u9 <<< 64)
-      (BitVec.zeroExtend 128 (BitVec.truncate 64 v10) &&& 0xffffffffffffffff#128 ||| BitVec.zeroExtend 128 u10 <<< 64) := by
-  rcases h with ⟨h8, h9, h10⟩
-  have hmask : ∀ j : Fin 64, (0xffffffffffffffff#128 : BitVec 128).getLsbD j.val = true := by decide
-  have hf : ∀ (a u : BitVec 64),
-      (BitVec.zeroExtend 128 a &&& 0xffffffffffffffff#128 ||| BitVec.zeroExtend 128 u <<< 64).truncate 64 = a := by
-    intro a u; apply BitVec.eq_of_getLsbD_eq; intro k hk
-    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hk, decide_true, Bool.true_and,
-      BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, show k < 128 by omega,
-      Bool.not_true, Bool.false_and, Bool.or_false, hmask ⟨k, hk⟩, Bool.and_true]
-  exact ⟨(hf _ u8).trans h8, (hf _ u9).trans h9, (hf _ u10).trans h10⟩
+theorem simdRegsOk_of_preserveLow64 {v8 v9 v10 v8' v9' v10' : BitVec 128}
+    (h : SimdRegsOk v8 v9 v10)
+    (h8 : v8'.truncate 64 = v8.truncate 64)
+    (h9 : v9'.truncate 64 = v9.truncate 64)
+    (h10 : v10'.truncate 64 = v10.truncate 64) :
+    SimdRegsOk v8' v9' v10' :=
+  ⟨h8.trans h.1, h9.trans h.2.1, h10.trans h.2.2⟩
 
 /-- Core postcondition for `PolyEncoder::next_chunk` with explicit `pad0, pad1`. -/
 @[expose] def pnCorePost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -733,12 +978,24 @@ theorem simdRegsOk_fmov {v8 v9 v10 : BitVec 128} (h : SimdRegsOk v8 v9 v10)
   ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
   m.Heap (physAvail - nextChunkPhysCost enc) (slotsAvail - nextChunkSlotsCost enc)
 
-abbrev pnRetPost (post : SepProp) (ab : Nat → BitVec 64) : List Val → SepProp :=
-  fun _ => post ∗ VDec.IR.allocasUninit ab pnIR.allocas 0
+abbrev pnRetPost (post : SepProp) (ab : AllocaId → BitVec 64) : List Val → SepProp :=
+  fun _ => |==> (post ∗ ptsToUninit (ab 0) 1328)
 
-abbrev pnTailPost (post : SepProp) : List Val → SepProp := fun _ => post
+abbrev pnCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (allocSN deallocSN reallocSN : Nat)
+    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
+    (hwcapStackNeed : Nat) (hwcapInv : SepProp)
+    (ab : AllocaId → BitVec 64) (post : SepProp) : MidBlockCtx arm64V4Arch .erased where
+  prog := pnProg
+  ext := pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv
+  cfg := { tlsBase := 0#64 }
+  onExit := fun o _ => onExit o
+  fn := spqrPolyNextChunk_l2
+  ab := ab
+  post := pnRetPost post ab
+  tailPost := pnRetPost post ab
 
-/-! ## 4. Epilogue (`B185..B188`) -/
+/-! ## 4. Epilogue (`B186..B189`) -/
 
 section Blocks
 
@@ -746,27 +1003,25 @@ variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   (m : MallocngIface onExit pl) (allocSN deallocSN reallocSN : Nat)
   (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
   (hwcapStackNeed : Nat) (hwcapInv : SepProp)
-  (ab : Nat → BitVec 64) (post : SepProp)
+  (ab : AllocaId → BitVec 64) (post : SepProp)
 
-theorem ir_epilogue_185 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32)
+theorem v5_epilogue_186 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32)
     (outBytes : List (BitVec 8)) (pa sa : Nat) (R : SepProp)
     (_hsret_b : sretPtr.toNat + 0x22 ≤ 2 ^ 64) (hlen32 : outBytes.length = 32)
     (hbuf_ne : bufPtr ≠ 0#64)
     (hfin : (ptsTo sretPtr .full outBytes ∗ ptsToU16 (sretPtr + 0x20#64) .full (encIdx.setWidth 16) ∗
              ptsToU32 (selfPtr + 0x188#64) .full (encIdx + 1#32) ∗ m.Heap pa sa ∗ R) ⊢ post) :
-    IRReaches pnIR (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv) ab
-      (pnRetPost post ab) 185
-      [.i64 32#64, .i64 sretPtr, .i64 (BitVec.zeroExtend 64 (encIdx.setWidth 16)), .i64 selfPtr]
-      (ptsToUninit (ab 0) 444 ∗
-       ptsToU64 (ab 0 + 444#64) .full 32#64 ∗
-       ptsToU64 (ab 0 + 452#64) .full bufPtr ∗
-       ptsToU64 (ab 0 + 460#64) .full 32#64 ∗
-       ptsToUninit (ab 0 + 468#64) 848 ∗
-       ptsTo bufPtr .full outBytes ∗ m.Block bufPtr 32 ∗
-       ptsToUninit sretPtr 0x22 ∗
-       ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
-       m.Heap pa sa ∗ R)
-      (pnTailPost post) := by
+    (ptsToUninit (ab 0) 456 ∗
+     ptsToU64 (ab 0 + 456#64) .full 32#64 ∗
+     ptsToU64 (ab 0 + 464#64) .full bufPtr ∗
+     ptsToU64 (ab 0 + 472#64) .full 32#64 ∗
+     ptsToUninit (ab 0 + 480#64) 848 ∗
+     ptsTo bufPtr .full outBytes ∗ m.Block bufPtr 32 ∗
+     ptsToUninit sretPtr 0x22 ∗
+     ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
+     m.Heap pa sa ∗ R) ⊢
+    (pnCtx m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv ab post).wpBlk 186
+      [.int .w64 selfPtr, .int .w64 sretPtr, .int .w64 (BitVec.zeroExtend 64 (encIdx.setWidth 16)), .int .w64 32#64] := by
   let a0 := ab 0
   have h16 : outBytes = outBytes.take 16 ++ outBytes.drop 16 := (List.take_append_drop 16 outBytes).symm
   have ht16 : (outBytes.take 16).length = 16 := by simp [hlen32]
@@ -779,77 +1034,89 @@ theorem ir_epilogue_185 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32
     rw [show (0x22 : Nat) = 32 + 2 from rfl, ptsToUninit_add (by decide)]
   have h32_sp : ptsToUninit sretPtr 32 = (ptsToUninit sretPtr 16 ∗ ptsToUninit (sretPtr + 16#64) 16) := by
     rw [show (32 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by decide)]
-  -- B185: 32 == 32 -> B186
-  ir_enter
-  ir_branch_bv hbr
-  · exfalso; simp at hbr
-  -- B186: load (32, bufPtr), store idx16 at sretPtr + 0x20, loadPairQ/storePairQ 32B
-  ir_enter
-  ir_sep_rw [hbuf_sp, hsret_sp, h32_sp]
-  ir_steps
-  ir_branch_bv hbr2
-  · exfalso; simp at hbr2
-  -- B187: dealloc(bufPtr, 32, 1)
-  ir_enter
-  have hbuf_uninit : (ptsTo bufPtr .full (outBytes.take 16) ∗ ptsTo (bufPtr + 16#64) .full (outBytes.drop 16)) ⊢
-      |==> ptsToUninit bufPtr 32 := by
-    rw [← hbuf_sp]
-    simpa [hlen32] using ptsTo_uninit_of_full bufPtr outBytes
-  ir_sep_rw [hbuf_uninit]
-  ir_call (freeBlockBudgetSpec m.Heap m.Block bufPtr 32 pa sa deallocSN)
-  · -- B188: enc.idx += 1, ret
-    ir_steps; ir_enter
-    have ha0_re :
-        (ptsToUninit a0 444 ∗ ptsToU64 (a0 + 444#64) .full 32#64 ∗
-         ptsToU64 (a0 + 452#64) .full bufPtr ∗ ptsToU64 (a0 + 460#64) .full 32#64 ∗
-         ptsToUninit (a0 + 468#64) 848) ⊢ |==> VDec.IR.allocasUninit ab pnIR.allocas 0 := by
-      have hu1 := ptsToU64_to_uninit (a0 + 444#64) 32#64
-      have hu2 := ptsToU64_to_uninit (a0 + 452#64) bufPtr
-      have hu3 := ptsToU64_to_uninit (a0 + 460#64) 32#64
-      have hb1 := sepConj_mono (bupd_intro (ptsToUninit a0 444))
-        (sepConj_mono hu1 (sepConj_mono hu2 (sepConj_mono hu3 (bupd_intro (ptsToUninit (a0 + 468#64) 848)))))
-      refine Entails.trans hb1 (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (bupd_sepConj _ _)))) (Entails.trans (sepConj_mono_right _
-        (sepConj_mono_right _ (bupd_sepConj _ _))) (Entails.trans (sepConj_mono_right _
-        (bupd_sepConj _ _)) (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)))))
-      simp only [VDec.IR.allocasUninit, pnIR_allocas, sepConj_emp, ← sepConj_assoc]
-      have hjoin :
-          ((((ptsToUninit a0 444 ∗ ptsToUninit (a0 + 444#64) 8) ∗ ptsToUninit (a0 + 452#64) 8) ∗
-           ptsToUninit (a0 + 460#64) 8) ∗ ptsToUninit (a0 + 468#64) 848) = ptsToUninit a0 1316 := by
-        rw [show a0 + 444#64 = a0 + BitVec.ofNat 64 444 from rfl, ← ptsToUninit_add (by decide : 444 + 8 ≤ 2 ^ 64),
-            show a0 + 452#64 = a0 + BitVec.ofNat 64 452 from rfl, ← ptsToUninit_add (by decide : 452 + 8 ≤ 2 ^ 64),
-            show a0 + 460#64 = a0 + BitVec.ofNat 64 460 from rfl, ← ptsToUninit_add (by decide : 460 + 8 ≤ 2 ^ 64),
-            show a0 + 468#64 = a0 + BitVec.ofNat 64 468 from rfl, ← ptsToUninit_add (by decide : 468 + 848 ≤ 2 ^ 64)]
-      exact Entails.of_eq hjoin
-    ir_sep_rw [ha0_re]
-    ir_steps
-    have hsret_re :
-        (ptsTo sretPtr .full (leBytes128 (word128OfBytesLE (outBytes.take 16) 0)) ∗
-         ptsTo (sretPtr + 16#64) .full (leBytes128 (word128OfBytesLE (outBytes.drop 16) 0))) =
-        ptsTo sretPtr .full outBytes := by
-      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.take 16) (by omega),
-          AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.drop 16) (by omega)]
-      simp only [List.drop_zero, List.take_take, Nat.min_self,
-        List.take_of_length_le (Nat.le_of_eq hd16)]
-      conv_rhs => rw [h16]
-      rw [ptsTo_append (by omega), ht16]
-    have hidx_tr : BitVec.truncate 16 (BitVec.zeroExtend 64 (encIdx.setWidth 16)) = encIdx.setWidth 16 := by
-      bv_omega
-    have hheap_le : m.Heap (pa + VerifiedLibraries.Mallocng.Pure.freePhysRefund 32) sa ⊢ m.Heap pa sa :=
-      m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
-    rw [hidx_tr]
-    refine Entails.trans (by sep_perm : _ ⊢
-      ((ptsTo sretPtr .full (leBytes128 (word128OfBytesLE (outBytes.take 16) 0)) ∗
-        ptsTo (sretPtr + 16#64) .full (leBytes128 (word128OfBytesLE (outBytes.drop 16) 0))) ∗
-       ptsToU16 (sretPtr + 0x20#64) .full (encIdx.setWidth 16) ∗
-       ptsToU32 (selfPtr + 0x188#64) .full (encIdx + 1#32) ∗
-       m.Heap (pa + VerifiedLibraries.Mallocng.Pure.freePhysRefund 32) sa ∗ R) ∗
-      VDec.IR.allocasUninit ab pnIR.allocas 0) ?_
-    rw [hsret_re]
-    refine sepConj_mono_left _ (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_mono_right _ (sepConj_mono_left _ hheap_le)))) hfin)
+  -- B186: 32 != 32 is false -> B187
+  prog_steps_block
+  -- B187: load (32, bufPtr), store idx16 at sretPtr + 0x20, copy 32B
+  rw [hbuf_sp, hsret_sp, h32_sp]
+  have hbuf_q0 : ptsTo bufPtr .full (outBytes.take 16) =
+      ptsToU128 bufPtr .full (word128OfBytesLE (outBytes.take 16) 0) := by
+    unfold ptsToU128
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.take 16) (by omega),
+        List.drop_zero, List.take_of_length_le (Nat.le_of_eq ht16)]
+  have hbuf_q1 : ptsTo (bufPtr + 16#64) .full (outBytes.drop 16) =
+      ptsToU128 (bufPtr + 16#64) .full (word128OfBytesLE (outBytes.drop 16) 0) := by
+    unfold ptsToU128
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.drop 16) (by omega),
+        List.drop_zero, List.take_of_length_le (Nat.le_of_eq hd16)]
+  rw [hbuf_q0, hbuf_q1]
+  prog_steps_block
+  -- B188: dealloc(bufPtr, 32, 1)
+  have hbuf_re :
+      (ptsToU128 bufPtr .full (word128OfBytesLE (outBytes.take 16) 0) ∗
+       ptsToU128 (bufPtr + 16#64) .full (word128OfBytesLE (outBytes.drop 16) 0)) =
+      ptsTo bufPtr .full outBytes := by
+    rw [← hbuf_q0, ← hbuf_q1, ← hbuf_sp]
+  refine Entails.trans (by sep_perm : _ ⊢
+    (ptsToU128 bufPtr .full (word128OfBytesLE (outBytes.take 16) 0) ∗
+     ptsToU128 (bufPtr + 16#64) .full (word128OfBytesLE (outBytes.drop 16) 0)) ∗ _) ?_
+  rw [hbuf_re]
+  prog_enter
+  prog_steps_block
+  prog_ext_call! (pnExt_dealloc m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv
+    bufPtr 32 pa sa) => _
+  -- B189: enc.idx += 1, ret []
+  prog_steps_block
+  have ha0_re :
+      (ptsToUninit a0 456 ∗ ptsToU64 (a0 + 456#64) .full 32#64 ∗
+       ptsToU64 (a0 + 464#64) .full bufPtr ∗ ptsToU64 (a0 + 472#64) .full 32#64 ∗
+       ptsToUninit (a0 + 480#64) 848) ⊢ |==> ptsToUninit a0 1328 := by
+    have hu1 := ptsToU64_to_uninit (a0 + 456#64) 32#64
+    have hu2 := ptsToU64_to_uninit (a0 + 464#64) bufPtr
+    have hu3 := ptsToU64_to_uninit (a0 + 472#64) 32#64
+    have hb1 := sepConj_mono (bupd_intro (ptsToUninit a0 456))
+      (sepConj_mono hu1 (sepConj_mono hu2 (sepConj_mono hu3 (bupd_intro (ptsToUninit (a0 + 480#64) 848)))))
+    refine Entails.trans hb1 (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_right _ (bupd_sepConj _ _)))) (Entails.trans (sepConj_mono_right _
+      (sepConj_mono_right _ (bupd_sepConj _ _))) (Entails.trans (sepConj_mono_right _
+      (bupd_sepConj _ _)) (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)))))
+    simp only [← sepConj_assoc]
+    have hjoin :
+        ((((ptsToUninit a0 456 ∗ ptsToUninit (a0 + 456#64) 8) ∗ ptsToUninit (a0 + 464#64) 8) ∗
+         ptsToUninit (a0 + 472#64) 8) ∗ ptsToUninit (a0 + 480#64) 848) = ptsToUninit a0 1328 := by
+      rw [show a0 + 456#64 = a0 + BitVec.ofNat 64 456 from rfl, ← ptsToUninit_add (by decide : 456 + 8 ≤ 2 ^ 64),
+          show a0 + 464#64 = a0 + BitVec.ofNat 64 464 from rfl, ← ptsToUninit_add (by decide : 464 + 8 ≤ 2 ^ 64),
+          show a0 + 472#64 = a0 + BitVec.ofNat 64 472 from rfl, ← ptsToUninit_add (by decide : 472 + 8 ≤ 2 ^ 64),
+          show a0 + 480#64 = a0 + BitVec.ofNat 64 480 from rfl, ← ptsToUninit_add (by decide : 480 + 848 ≤ 2 ^ 64)]
+    exact Entails.of_eq hjoin
+  have hsret_re :
+      (ptsToU128 sretPtr .full (word128OfBytesLE (outBytes.take 16) 0) ∗
+       ptsToU128 (sretPtr + 16#64) .full (word128OfBytesLE (outBytes.drop 16) 0)) =
+      ptsTo sretPtr .full outBytes := by
+    unfold ptsToU128
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.take 16) (by omega),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (xs := outBytes.drop 16) (by omega)]
+    simp only [List.drop_zero, List.take_take, Nat.min_self,
+      List.take_of_length_le (Nat.le_of_eq hd16)]
+    conv_rhs => rw [h16]
+    rw [ptsTo_append (by omega), ht16]
+  have hheap_le : m.Heap (pa + VerifiedLibraries.Mallocng.Pure.freePhysRefund 32) sa ⊢ m.Heap pa sa :=
+    m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
+  dsimp only [pnRetPost, Val.encodeLE]
+  refine Entails.trans (by sep_perm : _ ⊢
+    ((ptsToU128 sretPtr .full (word128OfBytesLE (outBytes.take 16) 0) ∗
+      ptsToU128 (sretPtr + 16#64) .full (word128OfBytesLE (outBytes.drop 16) 0)) ∗
+     ptsToU16 (sretPtr + 0x20#64) .full (encIdx.setWidth 16) ∗
+     ptsToU32 (selfPtr + 0x188#64) .full (encIdx + 1#32) ∗
+     m.Heap (pa + VerifiedLibraries.Mallocng.Pure.freePhysRefund 32) sa ∗ R) ∗
+    (ptsToUninit a0 456 ∗ ptsToU64 (a0 + 456#64) .full 32#64 ∗
+     ptsToU64 (a0 + 464#64) .full bufPtr ∗ ptsToU64 (a0 + 472#64) .full 32#64 ∗
+     ptsToUninit (a0 + 480#64) 848)) ?_
+  rw [hsret_re]
+  refine Entails.trans (sepConj_mono
+    (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hheap_le)))) hfin)
+    ha0_re) (bupd_frame_l _ _)
 
-/-! ## 5. `.polys` Fast Path Loop (`B2..B7 → B185`) -/
+/-! ## 5. `.polys` Fast Path Loop (`B2..B7 → B186`) -/
 
 private theorem polyComputeAtPhysCost_le_need (len : Nat) :
     polyComputeAtPhysCost len ≤ polyComputeAtPhysNeed len := by
@@ -881,7 +1148,7 @@ private theorem push_two_bytes_append (bufPtr : BitVec 64) (acc : List (BitVec 8
     rw [show acc.length + 1 = (acc ++ [b0]).length by simp, ← ptsTo_append (by simp; omega)]
   rw [← sepConj_assoc, h1, h2, List.append_assoc]; rfl
 
-theorem ir_polys_loop_4 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32)
+theorem v5_polys_loop_2 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32)
     (polys : List Poly) (pa sa paEnd saEnd : Nat) (R : SepProp)
     (hlen16 : polys.length = 16) (hmax : ∀ p ∈ polys, 2 * p.coefficients.length ≤ MAX_MALLOC_REQ)
     (hsret_b : sretPtr.toNat + 0x22 ≤ 2 ^ 64) (hbuf_ne : bufPtr ≠ 0#64)
@@ -893,23 +1160,21 @@ theorem ir_polys_loop_4 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32
        PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
        ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
        m.Heap pa' sa' ∗ R) ⊢ post) :
-    IRReaches pnIR (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv) ab
-      (pnRetPost post ab) 2
-      [.i64 selfPtr, .i64 (BitVec.zeroExtend 64 (encIdx.setWidth 16)), .i64 sretPtr]
-      (ptsToUninit (ab 0) 444 ∗
-       ptsToU64 (ab 0 + 444#64) .full 32#64 ∗
-       ptsToU64 (ab 0 + 452#64) .full bufPtr ∗
-       ptsToU64 (ab 0 + 460#64) .full 0#64 ∗
-       ptsToUninit (ab 0 + 468#64) 848 ∗
-       ptsToUninit bufPtr 32 ∗ m.Block bufPtr 32 ∗
-       ptsToUninit sretPtr 0x22 ∗
-       ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
-       PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
-       ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
-       m.Heap pa sa ∗ R)
-      (pnTailPost post) := by
+    (ptsToUninit (ab 0) 456 ∗
+     ptsToU64 (ab 0 + 456#64) .full 32#64 ∗
+     ptsToU64 (ab 0 + 464#64) .full bufPtr ∗
+     ptsToU64 (ab 0 + 472#64) .full 0#64 ∗
+     ptsToUninit (ab 0 + 480#64) 848 ∗
+     ptsToUninit bufPtr 32 ∗ m.Block bufPtr 32 ∗
+     ptsToUninit sretPtr 0x22 ∗
+     ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
+     PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
+     ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
+     m.Heap pa sa ∗ R) ⊢
+    (pnCtx m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv ab post).wpBlk 2
+      [.int .w64 selfPtr, .int .w64 sretPtr, .int .w64 (BitVec.zeroExtend 64 (encIdx.setWidth 16))] := by
   let idx16 := encIdx.setWidth 16
-  ir_enter
+  prog_steps_block
   suffices hloop : ∀ (rem i : Nat) (acc : List (BitVec 8)) (pa_i sa_i : Nat),
       i + rem = 16 → 1 ≤ rem → acc.length = 2 * i →
       paEnd + evalListPhys (polys.drop i) ≤ pa_i →
@@ -921,28 +1186,26 @@ theorem ir_polys_loop_4 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32
          PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
          ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
          m.Heap pa' sa' ∗ R) ⊢ post) →
-      IRReaches pnIR (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv) ab
-        (pnRetPost post ab) 4
-        [.i64 ((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)), .i64 (BitVec.zeroExtend 64 idx16),
-         .i64 (BitVec.ofNat 64 rem), .i64 sretPtr, .i64 selfPtr]
-        (ptsToUninit (ab 0) 444 ∗
-         ptsToU64 (ab 0 + 444#64) .full 32#64 ∗
-         ptsToU64 (ab 0 + 452#64) .full bufPtr ∗
-         ptsToU64 (ab 0 + 460#64) .full (BitVec.ofNat 64 (2 * i)) ∗
-         ptsToUninit (ab 0 + 468#64) 848 ∗
-         ptsTo bufPtr .full acc ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) (32 - 2 * i) ∗
-         m.Block bufPtr 32 ∗ ptsToUninit sretPtr 0x22 ∗
-         ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
-         PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
-         ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
-         m.Heap pa_i sa_i ∗ R)
-        (pnTailPost post) by
+      (ptsToUninit (ab 0) 456 ∗
+       ptsToU64 (ab 0 + 456#64) .full 32#64 ∗
+       ptsToU64 (ab 0 + 464#64) .full bufPtr ∗
+       ptsToU64 (ab 0 + 472#64) .full (BitVec.ofNat 64 (2 * i)) ∗
+       ptsToUninit (ab 0 + 480#64) 848 ∗
+       ptsTo bufPtr .full acc ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) (32 - 2 * i) ∗
+       m.Block bufPtr 32 ∗ ptsToUninit sretPtr 0x22 ∗
+       ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗
+       PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗
+       ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
+       m.Heap pa_i sa_i ∗ R) ⊢
+      (pnCtx m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv ab post).wpBlk 4
+        [.int .w64 selfPtr, .int .w64 sretPtr, .int .w64 (BitVec.zeroExtend 64 idx16),
+         .int .w64 ((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)), .int .w64 (BitVec.ofNat 64 rem)] by
     have h0 := hloop 16 0 [] pa sa rfl (by omega) rfl (by simpa using hpa_ge) (by simpa using hsa_ge)
       (by simpa using hfin)
     have ha18 : selfPtr + 0x18#64 = (selfPtr + 8#64) + BitVec.ofNat 64 (0 * 24 + 16) := by
       rw [BitVec.add_assoc]; rfl
     rw [ha18]
-    refine VDec.IR.IRReaches.conseq ?_ h0
+    refine Entails.trans ?_ h0
     rw [ptsTo_nil, show bufPtr + BitVec.ofNat 64 0 = bufPtr by simp]; sep_perm
   intro rem
   induction rem with
@@ -959,8 +1222,7 @@ theorem ir_polys_loop_4 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32
     have hsa_need : polyComputeAtSlotsCost pi.coefficients.length ≤ sa_i := by dsimp only [pi]; omega
     have hpa_cost_le := polyComputeAtPhysCost_le_need pi.coefficients.length
     -- B4: focus PolyOwn at i, load (ptr, len), call Poly::compute_at
-    ir_enter
-    ir_sep_rw [polySliceOwn_focus m.Block (selfPtr + 8#64) .full polys hi_len]
+    rw [polySliceOwn_focus m.Block (selfPtr + 8#64) .full polys hi_len]
     have hopen_i : PolyOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) .full pi ⊢
         ∃ₛ cPtr_i : BitVec 64, ∃ₛ Rslot : SepProp,
           ⌜cPtr_i.toNat + 2 * pi.coefficients.length ≤ 2 ^ 64 ∧
@@ -1000,171 +1262,174 @@ theorem ir_polys_loop_4 (selfPtr sretPtr bufPtr : BitVec 64) (encIdx : BitVec 32
           refine pure_sepConj_intro_left ⟨h24, by omega, by omega, h63, h2c, hne, hal, hcb⟩ ?_
           simp [hc0, Rslot]; sep_perm
         · simp [hc0, Rslot]; sep_perm
-    ir_sep_rw [hopen_i]
-    ir_exists cPtr_i; ir_exists Rslot; ir_pure_left ⟨hcptr_b2, hreclose_i⟩
+    refine Entails.trans (by sep_perm : _ ⊢ PolyOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) .full pi ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hopen_i) ?_
+    simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepConj_assoc]
+    refine AtomSep.sepExists_elim fun cPtr_i => AtomSep.sepExists_elim fun Rslot =>
+      pure_sepConj_elim_left fun ⟨hcptr_b2, hreclose_i⟩ => ?_
     have hslot8 : ((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64 =
         ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 8#64 := by
       have h1 : BitVec.ofNat 64 (i * 24 + 16) + 0xfffffffffffffff8#64 = BitVec.ofNat 64 (24 * i) + 8#64 := by
-        rw [show i * 24 + 16 = 24 * i + 16 by omega, BitVec.ofNat_add, BitVec.add_assoc]
-        rfl
+        rw [show i * 24 + 16 = 24 * i + 16 by omega, BitVec.ofNat_add, BitVec.add_assoc]; rfl
       rw [BitVec.add_assoc (selfPtr + 8#64), h1, ← BitVec.add_assoc]
     have hslot16 : (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64 =
         ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 16#64 := by
       rw [hslot8, BitVec.add_assoc]; rfl
-    ir_sep_rw [show ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 8#64) .full cPtr_i =
-        ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) .full cPtr_i by rw [hslot8],
-      show ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 16#64) .full (BitVec.ofNat 64 pi.coefficients.length) =
-        ptsToU64 ((((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64) .full (BitVec.ofNat 64 pi.coefficients.length) by
-          rw [hslot16]]
-    ir_steps
+    rw [← hslot8, ← hslot16]
     clear hopen_i
-    refine VDec.IR.wpOps_call1
-      (R := ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) .full cPtr_i ∗
-        ptsToU64 ((((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64) .full
-          (BitVec.ofNat 64 pi.coefficients.length) ∗
-        Rslot ∗ PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
-        PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1)) ∗
-        ptsToUninit (ab 0) 444 ∗ ptsToU64 (ab 0 + 444#64) .full 32#64 ∗
-        ptsToU64 (ab 0 + 452#64) .full bufPtr ∗ ptsToU64 (ab 0 + 460#64) .full (BitVec.ofNat 64 (2 * i)) ∗
-        ptsToUninit (ab 0 + 468#64) 848 ∗ ptsTo bufPtr .full acc ∗
-        ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) (32 - 2 * i) ∗ m.Block bufPtr 32 ∗
-        ptsToUninit sretPtr 0x22 ∗ ptsToU32 (selfPtr + 0x188#64) .full encIdx ∗ R)
-      (pnCallees_computeAt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag
-        hwcapStackNeed hwcapInv cPtr_i .full pi (GF16.new idx16) pa_i sa_i) ?_ (fun evalRes => ?_)
-    · dsimp only [abiCallSpec, VDec.Lift.abiCallPre, polyComputeAtOnceInvSpec,
-        VDec.IR.envGetList, VDec.IR.envGet, VDec.Lift.regsOfArgs]
-      have hidx_eq : BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 idx16))) =
-          (GF16.new idx16).value := by
-        apply BitVec.eq_of_getLsbD_eq; intro k hk
-        simp [GF16.new, BitVec.truncate_eq_setWidth, hk]
-      refine Entails.trans ?_ (sepConj_mono_left _
-        (pure_sepConj_intro_left ⟨rfl, rfl, hidx_eq, hcptr_b2, hpi_max, hpa_need, hsa_need⟩ Entails.rfl))
-      sep_perm
-    · simp only [abiCallSpec, VDec.Lift.abiCallPost_1, polyComputeAtOnceInvSpec,
-        VDec.IR.envGetList, VDec.IR.envGet]
-      ir_pure_left heval
-      ir_sep_rw [PolyEval.polyComputeAtOncePost_to_inv pl pi.coefficients.length]
-      ir_steps
-      ir_branch_bv hbr4; swap
-      · exfalso; simp only [bne_eq_false_iff_eq] at hbr4
-        have := congrArg BitVec.toNat hbr4; simp at this; omega
-      -- B6: store hi byte at bufPtr + 2*i
-      ir_enter
-      have hbuf_sp2 : ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) (32 - 2 * i) =
-          (ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) 1 ∗
-           ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i + 1)) 1 ∗
-           ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * (i + 1))) (32 - 2 * (i + 1))) := by
-        rw [show 32 - 2 * i = 1 + (1 + (32 - 2 * (i + 1))) by omega,
-            ptsToUninit_add (by omega), ptsToUninit_add (by omega),
-            bv_add_ofNat_add, bv_add_ofNat_add,
-            show 2 * i + 1 + 1 = 2 * (i + 1) by omega]
-      ir_sep_rw [hbuf_sp2]
-      have h2i_1 : BitVec.ofNat 64 (2 * i) + 1#64 = BitVec.ofNat 64 (2 * i + 1) := by rw [BitVec.ofNat_add]
-      ir_steps
-      ir_branch_bv hbr6; swap
-      · exfalso; simp only [bne_eq_false_iff_eq] at hbr6
-        rw [h2i_1] at hbr6; have := congrArg BitVec.toNat hbr6; simp at this; omega
-      -- B3: store lo byte at bufPtr + 2*i + 1, advance
-      ir_enter; ir_steps
-      have hhi_b : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)) >>> 8) =
-          ((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8 := by
-        apply BitVec.eq_of_getLsbD_eq; intro k hk
-        have hbit := congrArg (fun x : BitVec 16 => x.getLsbD (8 + k)) heval
-        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
-          hk, decide_true, Bool.true_and, show 8 + k < 16 by omega,
-          show 8 + k < 32 by omega, show 8 + k < 64 by omega] at hbit ⊢
-        exact hbit
-      have hlo_b : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)) =
-          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8 := by
-        apply BitVec.eq_of_getLsbD_eq; intro k hk
-        have hbit := congrArg (fun x : BitVec 16 => x.getLsbD k) heval
-        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth,
-          hk, decide_true, Bool.true_and, show k < 16 by omega, show k < 32 by omega,
-          show k < 64 by omega] at hbit ⊢
-        exact hbit
-      have h2i_2 : BitVec.ofNat 64 (2 * i) + 2#64 = BitVec.ofNat 64 (2 * (i + 1)) := by
-        rw [← BitVec.ofNat_add]; congr 1
-      have hpush :
-          (ptsTo bufPtr .full acc ∗
-           ptsToU8 (bufPtr + BitVec.ofNat 64 (2 * i)) .full
-             (BitVec.truncate 8 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)) >>> 8)) ∗
-           ptsToU8 (bufPtr + BitVec.ofNat 64 (2 * i + 1)) .full
-             (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)))) =
-          ptsTo bufPtr .full (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
-            (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]) := by
-        rw [hhi_b, hlo_b, ← hacc]
-        exact push_two_bytes_append bufPtr acc _ _ (by omega)
-      have hreclose_slice :
+    prog_enter
+    prog_steps_block
+    have hidx_eq : BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 idx16))) =
+        (GF16.new idx16).value := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      simp [GF16.new, BitVec.truncate_eq_setWidth, hk]
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+       SpqrOnceStorageInv pl ∗ hwcapInv ∗ m.Heap pa_i sa_i) ∗ _) ?_
+    refine ProofLib.Arm64.V5.wpProgOps_call_ext_gpr1 rfl
+      (pnExt_computeAt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag
+        hwcapStackNeed hwcapInv cPtr_i .full pi (GF16.new idx16) pa_i sa_i)
+      (xs := [cPtr_i, BitVec.ofNat 64 pi.coefficients.length,
+        BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 idx16))]) rfl rfl
+      (by dsimp only [pnRegsOfGpr, polyComputeAtOnceInvSpec]
+          exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, hidx_eq, hcptr_b2, hpi_max, hpa_need, hsa_need⟩ Entails.rfl))
+      (fun evalRes => ?_)
+    dsimp only [pnRegsOfGpr, polyComputeAtOnceInvSpec]
+    simp only [AtomSep.sepConj_assoc]
+    refine pure_sepConj_elim_left fun heval => ?_
+    refine Entails.trans (by sep_perm : _ ⊢ polyComputeAtOncePost pl pi.coefficients.length ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (PolyEval.polyComputeAtOncePost_to_inv pl pi.coefficients.length)) ?_
+    prog_steps_block
+    prog_branch_true
+    -- B6: store hi byte at bufPtr + 2*i
+    have hbuf_sp2 : ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) (32 - 2 * i) =
+        (ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i)) 1 ∗
+         ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * i + 1)) 1 ∗
+         ptsToUninit (bufPtr + BitVec.ofNat 64 (2 * (i + 1))) (32 - 2 * (i + 1))) := by
+      rw [show 32 - 2 * i = 1 + (1 + (32 - 2 * (i + 1))) by omega,
+          ptsToUninit_add (by omega), ptsToUninit_add (by omega),
+          bv_add_ofNat_add, bv_add_ofNat_add,
+          show 2 * i + 1 + 1 = 2 * (i + 1) by omega]
+    rw [hbuf_sp2]
+    have h2i_1 : BitVec.ofNat 64 (2 * i) + 1#64 = BitVec.ofNat 64 (2 * i + 1) := by rw [BitVec.ofNat_add]
+    prog_steps_block
+    prog_branch_true
+    -- B3: store lo byte at bufPtr + 2*i + 1, advance
+    rw [show bufPtr + BitVec.ofNat 64 (2 * i + 1) = bufPtr + (BitVec.ofNat 64 (2 * i) + 1#64) by rw [h2i_1]]
+    prog_steps_block
+    have hhi_b : BitVec.truncate 8 (BitVec.truncate 32 evalRes >>> 8) =
+        ((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8 := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      have hbit := congrArg (fun x : BitVec 16 => x.getLsbD (8 + k)) heval
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+        hk, decide_true, Bool.true_and, show 8 + k < 16 by omega,
+        show 8 + k < 32 by omega] at hbit ⊢
+      exact hbit
+    have hlo_b : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)) =
+        (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8 := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      have hbit := congrArg (fun x : BitVec 16 => x.getLsbD k) heval
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth,
+        hk, decide_true, Bool.true_and, show k < 16 by omega, show k < 32 by omega, show k < 64 by omega] at hbit ⊢
+      exact hbit
+    have h2i_2 : BitVec.ofNat 64 (2 * i) + 2#64 = BitVec.ofNat 64 (2 * (i + 1)) := by
+      rw [← BitVec.ofNat_add]; congr 1
+    have hpush :
+        (ptsTo bufPtr .full acc ∗
+         ptsToU8 (bufPtr + BitVec.ofNat 64 (2 * i)) .full (BitVec.truncate 8 (BitVec.truncate 32 evalRes >>> 8)) ∗
+         ptsToU8 (bufPtr + (BitVec.ofNat 64 (2 * i) + 1#64)) .full
+           (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)))) =
+        ptsTo bufPtr .full (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
+          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]) := by
+      rw [hhi_b, hlo_b, h2i_1, ← hacc]
+      exact push_two_bytes_append bufPtr acc _ _ (by omega)
+    have hreclose_slice :
+        (ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) .full cPtr_i ∗
+         ptsToU64 ((((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64) .full
+           (BitVec.ofNat 64 pi.coefficients.length) ∗
+         ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ Rslot ∗
+         PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
+         PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ⊢
+        PolySliceOwn m.Block (selfPtr + 8#64) .full polys := by
+      rw [hslot16, hslot8, polySliceOwn_focus m.Block (selfPtr + 8#64) .full polys hi_len]
+      refine Entails.trans (by sep_perm : _ ⊢
+        PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
+        (ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 8#64) .full cPtr_i ∗
+         ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 16#64) .full (BitVec.ofNat 64 pi.coefficients.length) ∗
+         ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ Rslot) ∗
+        PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ?_
+      exact sepConj_mono_right _ (sepConj_mono_left _ hreclose_i)
+    have hstep_val :
+        acc ++ (chunkAtLoopVal idx16 i (rem' + 1) { idx := encIdx, s := .polys polys }).2.toList =
+        (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
+          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]) ++
+        (chunkAtLoopVal idx16 (i + 1) rem' { idx := encIdx, s := .polys polys }).2.toList := by
+      rw [chunkAtLoopVal_step idx16 hi, pointAtVal_polys encIdx hlen16 hi idx16]
+      simp [pi, List.append_assoc]
+    cases rem' with
+    | zero =>
+      prog_branch_true
+      have hlen32 : (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
+          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]).length = 32 := by simp; omega
+      rw [h2i_2, show 2 * (i + 1) = 32 by omega]
+      refine Entails.trans ?_ (v5_epilogue_186 m allocSN deallocSN reallocSN lseAddr dqLse lseFlag
+        hwcapStackNeed hwcapInv ab post selfPtr sretPtr bufPtr encIdx
+        (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
+          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8])
+        (pa_i - polyComputeAtPhysCost pi.coefficients.length)
+        (sa_i - polyComputeAtSlotsCost pi.coefficients.length)
+        (PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+          SpqrOnceStorageInv pl ∗ hwcapInv ∗ R)
+        hsret_b hlen32 hbuf_ne ?_)
+      · dsimp only [Val.encodeLE, Val.asInt, Val.as64]
+        refine Entails.trans (by sep_perm : _ ⊢
           (ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) .full cPtr_i ∗
            ptsToU64 ((((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64) .full
              (BitVec.ofNat 64 pi.coefficients.length) ∗
            ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ Rslot ∗
            PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
-           PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ⊢
-          PolySliceOwn m.Block (selfPtr + 8#64) .full polys := by
-        rw [hslot16, hslot8, polySliceOwn_focus m.Block (selfPtr + 8#64) .full polys hi_len]
-        refine Entails.trans (by sep_perm : _ ⊢
-          PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
-          (ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 8#64) .full cPtr_i ∗
-           ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (24 * i)) + 16#64) .full (BitVec.ofNat 64 pi.coefficients.length) ∗
-           ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ Rslot) ∗
-          PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ?_
-        exact sepConj_mono_right _ (sepConj_mono_left _ hreclose_i)
-      have hstep_val :
-          acc ++ (chunkAtLoopVal idx16 i (rem' + 1) { idx := encIdx, s := .polys polys }).2.toList =
-          (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
-            (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]) ++
-          (chunkAtLoopVal idx16 (i + 1) rem' { idx := encIdx, s := .polys polys }).2.toList := by
-        rw [chunkAtLoopVal_step idx16 hi, pointAtVal_polys encIdx hlen16 hi idx16]
-        simp [pi, List.append_assoc]
-      cases rem' with
-      | zero =>
-        ir_branch_bv hbr3; swap
-        · exfalso; simp at hbr3
-        ir_sep_rw [hreclose_slice]
-        have hlen32 : (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
-            (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8]).length = 32 := by simp; omega
-        rw [h2i_2, show 2 * (i + 1) = 32 by omega]
-        refine VDec.IR.IRReaches.conseq ?_ (ir_epilogue_185 m allocSN deallocSN reallocSN lseAddr dqLse lseFlag
-          hwcapStackNeed hwcapInv ab post selfPtr sretPtr bufPtr encIdx
-          (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
-            (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8])
-          (pa_i - polyComputeAtPhysCost pi.coefficients.length)
-          (sa_i - polyComputeAtSlotsCost pi.coefficients.length)
-          (PolySliceOwn m.Block (selfPtr + 8#64) .full polys ∗ ptsToU8 lseAddr dqLse lseFlag ∗
-            SpqrOnceStorageInv pl ∗ hwcapInv ∗ R)
-          hsret_b hlen32 hbuf_ne ?_)
-        · rw [← hpush, show 32 - 32 = 0 by rfl, ptsToUninit_zero,
-              show BitVec.ofNat 64 (2 * i) + OfNat.ofNat 2 = 32#64 by
-                rw [show BitVec.ofNat 64 (2 * i) + OfNat.ofNat 2 = BitVec.ofNat 64 (2 * (i + 1)) from h2i_2,
-                    show 2 * (i + 1) = 32 by omega]]
-          sep_perm
-        · have hfin' := hfin_i (pa_i - polyComputeAtPhysCost pi.coefficients.length)
-            (sa_i - polyComputeAtSlotsCost pi.coefficients.length) (by dsimp only [pi] at *; omega) (by dsimp only [pi] at *; omega)
-          rw [hstep_val] at hfin'; dsimp [chunkAtLoopVal] at hfin'; rw [List.append_nil] at hfin'
-          exact Entails.trans (by sep_perm) hfin'
-      | succ rem'' =>
-        ir_branch_bv hbr3
-        · exfalso; simp only [beq_iff_eq] at hbr3
-          have := congrArg BitVec.toNat hbr3; simp at this; omega
-        ir_sep_rw [hreclose_slice]
-        have hrem_eq : BitVec.ofNat 64 (rem'' + 1 + 1) - 1#64 = BitVec.ofNat 64 (rem'' + 1) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]
-          simp; omega
-        have haddr_next : ((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 24#64 =
-            (selfPtr + 8#64) + BitVec.ofNat 64 ((i + 1) * 24 + 16) := by
-          rw [bv_add_ofNat_add, show i * 24 + 16 + 24 = (i + 1) * 24 + 16 by omega]
-        have h2i_2' : BitVec.ofNat 64 (2 * i) + OfNat.ofNat 2 = BitVec.ofNat 64 (2 * (i + 1)) := h2i_2
-        rw [hrem_eq, haddr_next, h2i_2']
-        refine VDec.IR.IRReaches.conseq ?_ (ih (i + 1)
-          (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
-            (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8])
-          (pa_i - polyComputeAtPhysCost pi.coefficients.length)
-          (sa_i - polyComputeAtSlotsCost pi.coefficients.length)
-          (by omega) (by omega) (by simp; omega) (by dsimp only [pi] at *; omega) (by dsimp only [pi] at *; omega)
-          (fun pa' sa' hp hs => by rw [← hstep_val]; exact hfin_i pa' sa' hp hs))
-        rw [← hpush]; sep_perm
+           PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ∗
+          (ptsTo bufPtr .full acc ∗
+           ptsToU8 (bufPtr + BitVec.ofNat 64 (2 * i)) .full (BitVec.truncate 8 (BitVec.truncate 32 evalRes >>> 8)) ∗
+           ptsToU8 (bufPtr + (BitVec.ofNat 64 (2 * i) + 1#64)) .full
+             (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)))) ∗ _) ?_
+        rw [hpush, show 32 - 32 = 0 by rfl, ptsToUninit_zero]
+        refine Entails.trans (sepConj_mono_left _ hreclose_slice) (by sep_perm)
+      · have hfin' := hfin_i (pa_i - polyComputeAtPhysCost pi.coefficients.length)
+          (sa_i - polyComputeAtSlotsCost pi.coefficients.length) (by dsimp only [pi] at *; omega) (by dsimp only [pi] at *; omega)
+        rw [hstep_val] at hfin'; dsimp [chunkAtLoopVal] at hfin'; rw [List.append_nil] at hfin'
+        exact Entails.trans (by sep_perm) hfin'
+    | succ rem'' =>
+      prog_branch_false
+      have hrem_eq : BitVec.ofNat 64 (rem'' + 1 + 1) - 1#64 = BitVec.ofNat 64 (rem'' + 1) := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]
+        simp; omega
+      have haddr_next : ((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 24#64 =
+          (selfPtr + 8#64) + BitVec.ofNat 64 ((i + 1) * 24 + 16) := by
+        rw [bv_add_ofNat_add, show i * 24 + 16 + 24 = (i + 1) * 24 + 16 by omega]
+      rw [hrem_eq, haddr_next, h2i_2]
+      refine Entails.trans ?_ (ih (i + 1)
+        (acc ++ [((polyComputeAtVal pi (GF16.new idx16)).value >>> 8).setWidth 8,
+          (polyComputeAtVal pi (GF16.new idx16)).value.setWidth 8])
+        (pa_i - polyComputeAtPhysCost pi.coefficients.length)
+        (sa_i - polyComputeAtSlotsCost pi.coefficients.length)
+        (by omega) (by omega) (by simp; omega) (by dsimp only [pi] at *; omega) (by dsimp only [pi] at *; omega)
+        (fun pa' sa' hp hs => by rw [← hstep_val]; exact hfin_i pa' sa' hp hs))
+      dsimp only [Val.encodeLE, Val.asInt, Val.as64]
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsToU64 (((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) .full cPtr_i ∗
+         ptsToU64 ((((selfPtr + 8#64) + BitVec.ofNat 64 (i * 24 + 16)) + 0xfffffffffffffff8#64) + 8#64) .full
+           (BitVec.ofNat 64 pi.coefficients.length) ∗
+         ptsTo cPtr_i .full (gf16ListLeBytes pi.coefficients) ∗ Rslot ∗
+         PolySliceOwn m.Block (selfPtr + 8#64) .full (polys.take i) ∗
+         PolySliceOwn m.Block ((selfPtr + 8#64) + BitVec.ofNat 64 (24 * (i + 1))) .full (polys.drop (i + 1))) ∗
+        (ptsTo bufPtr .full acc ∗
+         ptsToU8 (bufPtr + BitVec.ofNat 64 (2 * i)) .full (BitVec.truncate 8 (BitVec.truncate 32 evalRes >>> 8)) ∗
+         ptsToU8 (bufPtr + (BitVec.ofNat 64 (2 * i) + 1#64)) .full
+           (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 evalRes)))) ∗ _) ?_
+      rw [hpush]
+      refine Entails.trans (sepConj_mono_left _ hreclose_slice) (by sep_perm)
 
 end Blocks
 

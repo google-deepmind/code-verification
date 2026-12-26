@@ -1,0 +1,78 @@
+# Pure ISA-agnostic Lake package for shared mathematical specifications and pure proofs
+# across `VerifiedLibraries/{Musl,MuslRust,Mallocng,RustStd,Libcxx}` (`Proofs/Pure/**` and
+# `Mallocng/Proofs/NontrivialFree*Pure.lean`).
+#
+# Depends ONLY on `asm-core` (`AsmCore/`) and `prooflib-core` (`ProofLib/Core/`) — zero `Arm64`,
+# zero `X86`, zero `ProofLib/Arm64`, zero `ProofLib/X86`, and zero `LakeExports.lean` elaboration.
+# Module paths are resolved from the repository root (`srcDir = "../.."`).
+name = "verified-libraries-core"
+version = "0.1.0"
+srcDir = "../.."
+packagesDir = "../../.lake/packages"
+defaultTargets = [
+  "VerifiedLibrariesMuslPure",
+  "VerifiedLibrariesMuslRustPure",
+  "VerifiedLibrariesMallocngPure",
+  "VerifiedLibrariesRustStdPure",
+  "VerifiedLibrariesLibcxxPure",
+]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "asm-core"
+path = "../../AsmCore"
+
+[[require]]
+name = "prooflib-core"
+path = "../../ProofLib/Core"
+
+[[lean_lib]]
+name = "VerifiedLibrariesMuslPure"
+roots = ["VerifiedLibraries.Musl.Proofs.Pure"]
+globs = ["VerifiedLibraries.Musl.Proofs.Pure.+"]
+
+[[lean_lib]]
+name = "VerifiedLibrariesMuslRustPure"
+roots = ["VerifiedLibraries.MuslRust.Proofs.Pure"]
+globs = ["VerifiedLibraries.MuslRust.Proofs.Pure.+"]
+
+[[lean_lib]]
+name = "VerifiedLibrariesMallocngPure"
+roots = [
+  "VerifiedLibraries.Mallocng.Proofs.Pure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeSlotPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeEnqueuePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeUnlinkPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeErasePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedGroupsPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedErasePure",
+]
+globs = [
+  "VerifiedLibraries.Mallocng.Proofs.Pure.+",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeSlotPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeEnqueuePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeUnlinkPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeErasePure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedGroupsPure",
+  "VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedErasePure",
+]
+
+[[lean_lib]]
+name = "VerifiedLibrariesRustStdPure"
+roots = ["VerifiedLibraries.RustStd.Proofs.Pure"]
+globs = ["VerifiedLibraries.RustStd.Proofs.Pure.+"]
+
+[[lean_lib]]
+name = "VerifiedLibrariesLibcxxPure"
+roots = ["VerifiedLibraries.Libcxx.Proofs.Pure"]
+globs = ["VerifiedLibraries.Libcxx.Proofs.Pure.+"]

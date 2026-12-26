@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -285,7 +285,7 @@ private theorem cliExtProtocol_recv_weakState (e : RecvEnv) {tlsIdx : Nat}
 
 /-- `CliHrmModelOps` tailored to `Historical/WeakState`'s two-attempt fallback budget. -/
 noncomputable def wsPrekeyOnlyHrmOps (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (decDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+    (decDom : FsTree → PreKeySignalMessage →
       List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
       DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
       DirChanges → DirChanges → List (BitVec 8) → Prop)
@@ -362,7 +362,7 @@ theorem cli_ws_recv_prekey_runsTo {elf : ElfImage} {pl : LinkPlacement}
         (wsDecPrekeyEval realCrypto.F realPqxdhPrims.K recvWeakStateOps recvMutStoresSpqrOps)
         (hrmStackMax recvWeakStateOps recvMutStoresSpqrOps)
       cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-        fs0.entries (keyToBytes32 rc) (wirePrekey :: body))
+        fs0.tree (keyToBytes32 rc) (wirePrekey :: body))
     (hcarve : ∀ s0 : State,
       elf.loadState (cliProcessInputs (pqRecvInputs realPEParams st (wirePrekey :: body) rc)) = .ok s0 →
       memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢ |==> (LoadedCtx ∗ WritableInit))
@@ -447,7 +447,7 @@ theorem cli_ws_recv_prekey_runsTo {elf : ElfImage} {pl : LinkPlacement}
             refine AbiCallOk.conseq (by dsimp only [handshakeDecryptPrekeySpec]; exact Nat.le_refl _)
               (fun _ => ?_) (fun _ _ => by dsimp only [handshakeDecryptPrekeySpec]; exact Entails.rfl) hbase
             dsimp only [handshakeDecryptPrekeySpec]
-            have hnp : (hops.decPrekeyEval ent pm rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp_).isPanic = false :=
+            have hnp : (hops.decPrekeyEval ent.entries pm rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp_).isPanic = false :=
               wsDecPrekeyEval_isPanic_false (tape := tp_)
             simp only [hnp, Bool.false_eq_true, ↓reduceIte]; exact Entails.rfl
           encrypt_ok := vacuous_encrypt_ok e.m hops (fun _ _ _ _ _ _ _ _ _ _ h => h)
@@ -912,7 +912,7 @@ theorem ws_prekey_bridge :
       (wsDecPrekeyEval realCrypto.F realPqxdhPrims.K recvWeakStateOps recvMutStoresSpqrOps)
       (hrmStackMax recvWeakStateOps recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoinsWeak) (wirePrekey :: splicedMsgWeak.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoinsWeak) (wirePrekey :: splicedMsgWeak.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoinsWeak) (wirePrekey :: splicedMsgWeak.bytes) = .exited 0 out fs := by
@@ -1032,7 +1032,7 @@ theorem ws_prekey_bridge :
       hmv4]
     exact wsPromoteMatch_eq
   have hdom_ws : wsDecPrekeyDom realCrypto.F realPqxdhPrims.K recvWeakStateOps
-      recvMutStoresSpqrOps fs0.entries splicedPksmWeak aliceAddrName aliceAddrDev
+      recvMutStoresSpqrOps fs0.tree splicedPksmWeak aliceAddrName aliceAddrDev
       bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 recvCoinsWeak) :=
     ⟨by decide, by rw [hpm_ser]; omega, by decide, by decide, by decide, by decide,
       hdvr_s, hds_sess, bobSkippedSd0, hload_some, hdvr_p,
@@ -1102,7 +1102,7 @@ theorem ws_prekey_bridge :
       exact ⟨validStoreKey_baseKeys_u32 9#32, hklr_len⟩
     · simp only [stStores, List.mem_singleton] at hkv; subst hkv
       exact ⟨validStoreKey_validCliAddr (validCliAddress_of_pair hpair .A), hser_le⟩
-  obtain ⟨hcv, _, _⟩ := commitStoresValid_and_fsView (extraDirs := [])
+  obtain ⟨hcv, _, _, _⟩ := commitStoresValid_and_fsView (extraDirs := [])
     (by rw [hinp_eq]; rfl) nofun hflat hst_bnd
   obtain ⟨hpre, hev⟩ := cliExec_recv_prekey_ok (hops := hops) (fs0 := fs0) splicedPksmWeak_meta.2.2
     splicedPksmWeak_eq hfs_own hdvr_addr hdom_ws heval_ws hcv

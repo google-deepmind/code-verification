@@ -19,7 +19,7 @@ public import Computational.Proofs.WordRAM.Compile.CompileSimOn  -- proof-setup:
 import Computational.Proofs.ReductionDsl.FsAtomicMacros
 import Computational.Proofs.ReductionDsl.OpQueryCost
 import Computational.Proofs.ReductionDsl.Soundness
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Core dynamic-identity DSL combinators (`DynIdBase`)
@@ -748,8 +748,13 @@ theorem elimDynExpr_eval {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L
       cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, Expr.eval, Env.get, appendEnv_get_botVar]
     · dsimp only [elimDynExpr, instDynExpr, Expr.eval]
       cases odd <;>
-        simp only [↓reduceIte, Bool.false_eq_true, mkPure_bytesCat33_eval, L.eval_mkPure,
-          Expr.eval, Env.get, AtomicPureOp.eval, appendEnv_get_botVar] <;> rfl
+        (simp only [Bool.false_eq_true, ↓reduceIte]
+         rw [mkPure_bytesCat33_eval, L.eval_mkPure]
+         dsimp only [Expr.eval, AtomicPureOp.eval]
+         rw [L.eval_mkPure, L.eval_mkPure]
+         dsimp only [AtomicPureOp.eval, Expr.eval]
+         simp only [Env.get, appendEnv_get_botVar, Bool.false_eq_true, ↓reduceIte]
+         rfl)
   | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
     dsimp only [elimDynExpr, instDynExpr, Expr.eval]
     rw [ihl ρ]; congr 1; funext x; exact ihp (.cons x ρ)
@@ -837,7 +842,7 @@ theorem elimDynExpr_cost_le_of_noLIds {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSi
     simp only [elimDynExpr, Expr.cost]; bound_solve
   | _ =>
     simp only [noLIdsE] at h; simp only [elimDynExpr, Expr.cost]
-    all_goals first | bound_solve | (have := ‹_ → _› h; bound_solve)
+    have := ‹_ → _› h; bound_solve
 
 /-- Exact `1×` step-cost nonincrease on `.lIds66`-free computations. -/
 theorem elimDynComp_cost_le_of_noLIds {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1076,7 +1081,7 @@ theorem exprOps_elimDynExpr {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     dsimp only [elimDynExpr, ExprOps] at he ⊢
     repeat' constructor
     all_goals first
-      | trivial | (apply_assumption; exact he) | (apply_assumption; exact he.1)
+      | (apply_assumption; exact he) | (apply_assumption; exact he.1)
       | (apply_assumption; exact he.2) | (apply_assumption; exact he.2.1)
       | (apply_assumption; exact he.2.2)
 
@@ -1369,7 +1374,7 @@ private theorem exprOps_renameM_of {S : Sig} {O' : Ops S} {P : O'.Op → Prop}
     dsimp only [Expr.renameM, ExprOps] at he ⊢
     repeat' constructor
     all_goals first
-      | trivial | (apply_assumption; exact he) | (apply_assumption; exact he.1)
+      | (apply_assumption; exact he) | (apply_assumption; exact he.1)
       | (apply_assumption; exact he.2) | (apply_assumption; exact he.2.1)
       | (apply_assumption; exact he.2.2)
 

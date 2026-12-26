@@ -787,8 +787,10 @@ theorem evalDist_unif_bind6_swap
   unfold sampleHop2Init
   rw [OracleComp.evalDist_bind_bind_swap ($ᵗ BitVec 256) ($ᵗ Bool)]
   refine bind_evalDist_true_eq ($ᵗ Bool) _ _ fun _ => ?_
-  repeat (rw [OracleComp.evalDist_bind_bind_swap ($ᵗ BitVec 256) ($ᵗ BitVec 256)]
-          try refine bind_evalDist_true_eq ($ᵗ BitVec 256) _ _ fun _ => ?_)
+  iterate 4
+    rw [OracleComp.evalDist_bind_bind_swap ($ᵗ BitVec 256) ($ᵗ BitVec 256)]
+    refine bind_evalDist_true_eq ($ᵗ BitVec 256) _ _ fun _ => ?_
+  rw [OracleComp.evalDist_bind_bind_swap ($ᵗ BitVec 256) ($ᵗ BitVec 256)]
 
 /-- Generic Hop-2 PRF-to-PRG hybrid step `k → k + 1` for any `Hop2RunCfg`. -/
 theorem evalDist_hop2Cfg_prf_le_prg_succ {Tr : Type} {ℓ : ℕ} {P : Params Bytes PQC}
@@ -1032,7 +1034,8 @@ abbrev SpkTabCfgSt (Pt Tr : Type) (ℓ : ℕ) :=
     (cfg : Hop2RunCfg Pt PQC Tr ℓ P decT encT qep)
     (Dh : DHFun (BitVec 256) Pt) (z : BitVec 256) :
     QueryImpl (AdSpec ℓ)
-      (StateT (GameSt Bytes ℓ) (StateT Tr (OracleComp (unifSpec + prfSpec Pt (BitVec 256)))))
+      (StateT (GameSt Bytes ℓ) (StateT Tr (OracleComp (unifSpec + prfSpec Pt (BitVec 256))))) where
+  toFun
   | .inl u =>
     StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
   | .inr (.inl (.inl (.inl (.inl x)))) =>
@@ -1056,7 +1059,8 @@ abbrev SpkTabCfgSt (Pt Tr : Type) (ℓ : ℕ) :=
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {qep : ℕ}
     (cfg : Hop2RunCfg Pt PQC Tr ℓ P decT encT qep)
     (Dh : DHFun (BitVec 256) Pt) (s : BitVec 256) :
-    QueryImpl (AdSpec ℓ) (StateT (SpkTabCfgSt Pt Tr ℓ) ProbComp)
+    QueryImpl (AdSpec ℓ) (StateT (SpkTabCfgSt Pt Tr ℓ) ProbComp) where
+  toFun
   | .inl u => StateT.lift (OracleSpec.query (spec := unifSpec) u)
   | .inr (.inl (.inl (.inl (.inl x)))) =>
     StateT.mk fun ⟨st, L, tr⟩ => (fun r => (r.1.1, (r.1.2, L, r.2))) <$> cfg.transmitStep x st tr
@@ -1191,26 +1195,24 @@ theorem spkOracleImpl_eq_cfg {ℓ : ℕ} {β : Type} (P : Params Bytes PQC)
   | query_bind t k ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
-    rcases t with u | ((((q_tr | q_ch) | q_del) | q_inj) | q_corr)
-    · simp only [spkOracleImpl, spkOracleCfgImpl, stateT_lift_run_any, bind_assoc, pure_bind]
-      exact bind_congr fun a => ih a st
-    · simp only [spkOracleImpl, spkOracleCfgImpl, liftSpkGameM, plainRunCfg_transmitStep,
-        StateT.run_mk, map_eq_bind_pure_comp, liftM_bind, liftM_pure, bind_assoc, pure_bind,
-        Function.comp_apply]
-      exact bind_congr fun r => by simpa [map_eq_bind_pure_comp] using ih r.1 r.2
-    · simp only [spkOracleImpl, spkOracleCfgImpl, liftSpkGameM, plainRunCfg_challStep,
-        StateT.run_mk, map_eq_bind_pure_comp, liftM_bind, liftM_pure, bind_assoc, pure_bind,
-        Function.comp_apply]
-      exact bind_congr fun r => by simpa [map_eq_bind_pure_comp] using ih r.1 r.2
-    · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, plainRunCfg_onDeliver,
-        map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-      exact bind_congr fun r => by simpa [map_eq_bind_pure_comp] using ih r.1 r.2
-    · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, StateT.run_lift, bind_assoc,
-        pure_bind]
-      exact bind_congr fun r => ih r.1 r.2
-    · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, StateT.run_lift, bind_assoc,
-        pure_bind]
-      exact bind_congr fun r => ih r.1 r.2
+    have hstep :
+        (fun r => (r, ())) <$> (spkOracleImpl P ℓ Dh encT decT qep z t).run st =
+          ((spkOracleCfgImpl (plainRunCfg P decT encT qep) Dh z t).run st).run () := by
+      rcases t with u | ((((q_tr | q_ch) | q_del) | q_inj) | q_corr)
+      · simp only [spkOracleImpl, spkOracleCfgImpl, stateT_lift_run_any, map_eq_bind_pure_comp,
+          bind_assoc, pure_bind, Function.comp_apply]; rfl
+      · simp only [spkOracleImpl, spkOracleCfgImpl, liftSpkGameM, plainRunCfg_transmitStep,
+          StateT.run_mk, map_eq_bind_pure_comp, liftM_bind, liftM_pure, Function.comp_apply]; rfl
+      · simp only [spkOracleImpl, spkOracleCfgImpl, liftSpkGameM, plainRunCfg_challStep,
+          StateT.run_mk, map_eq_bind_pure_comp, liftM_bind, liftM_pure, Function.comp_apply]; rfl
+      · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, plainRunCfg_onDeliver]
+      · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, StateT.run_lift,
+          map_eq_bind_pure_comp]; rfl
+      · simp only [spkOracleImpl, spkOracleCfgImpl, StateT.run_mk, StateT.run_lift,
+          map_eq_bind_pure_comp]; rfl
+    rw [← hstep]
+    simp only [map_eq_bind_pure_comp, Function.comp_apply, bind_assoc, pure_bind]
+    exact bind_congr fun r => by simpa [map_eq_bind_pure_comp] using ih r.1 r.2
 
 @[expose] def SpkRefInv {ℓ : ℕ} (P : Params Bytes PQC) (spk : PublicKey) (sRef : GameSt Bytes ℓ) :
     Prop :=

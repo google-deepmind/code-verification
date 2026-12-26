@@ -118,13 +118,13 @@ ENGINE_PIN_PATTERNS = (
     re.compile(r"(?i)\bengine[\s_-]*pin\s*[:=@]\s*([0-9a-f]{7,40})\b"),
     re.compile(
         r"(?i)\bpinned\s+engine(?:\s+submodule|\s+commit)?\s*"
-        r"(?:[:=@]|arm64-semantics\s*@\s*)?\s*([0-9a-f]{7,40})\b"
+        r"(?:[:=@]|(?:asm-verify|arm64-semantics)\s*@\s*)?\s*([0-9a-f]{7,40})\b"
     ),
     re.compile(
         r"(?i)\bengine\s+submodule(?:\s+commit|\s+pin)?\s*(?:[:=@]\s*|\s+)([0-9a-f]{7,40})\b"
     ),
     re.compile(
-        r"(?i)\barm64-semantics\s*(?:@|==|=|:|\s+at\s+|\s+commit\s+)\s*([0-9a-f]{7,40})\b"
+        r"(?i)\b(?:asm-verify|arm64-semantics)\s*(?:@|==|=|:|\s+at\s+|\s+commit\s+)\s*([0-9a-f]{7,40})\b"
     ),
 )
 
@@ -135,7 +135,7 @@ REQUIRE_TAG_RE = re.compile(
     r"^#\s*require-tag\s*:\s*(\S+)\s*$"
 )
 
-GITLINK_RE = re.compile(r"^160000\s+commit\s+([0-9a-f]{40})\tarm64-semantics$")
+GITLINK_RE = re.compile(r"^160000\s+commit\s+([0-9a-f]{40})\tasm-verify$")
 
 SKIP_TOP_DIRS = {
     ".agents",
@@ -144,7 +144,7 @@ SKIP_TOP_DIRS = {
     ".lake",
     ".skills",
     ".sym-logs",
-    "arm64-semantics",
+    "asm-verify",
     "docs",
     "scripts",
     "third_party",
@@ -682,27 +682,27 @@ def parse_allow_file_header(
     return canonical_engine, blob_pins, req_tag, entries
 
 def read_repo_engine_gitlink(repo_root: pathlib.Path) -> tuple[str, str | None]:
-    """Read `git ls-tree HEAD arm64-semantics` (and submodule `HEAD` if checked out) in `repo_root`."""
+    """Read `git ls-tree HEAD asm-verify` (and submodule `HEAD` if checked out) in `repo_root`."""
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "ls-tree", "HEAD", "arm64-semantics"],
+        ["git", "-C", str(repo_root), "ls-tree", "HEAD", "asm-verify"],
         capture_output=True,
         text=True,
         check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(
-            f"`git -C {repo_root} ls-tree HEAD arm64-semantics` failed (rc={proc.returncode}): "
+            f"`git -C {repo_root} ls-tree HEAD asm-verify` failed (rc={proc.returncode}): "
             f"{proc.stderr.strip()}"
         )
     out = proc.stdout.strip()
     m = GITLINK_RE.match(out)
     if not m:
         raise RuntimeError(
-            f"unexpected `git ls-tree HEAD arm64-semantics` output in {repo_root}: {out!r}"
+            f"unexpected `git ls-tree HEAD asm-verify` output in {repo_root}: {out!r}"
         )
     gitlink_sha = m.group(1).lower()
 
-    submod_dir = repo_root / "arm64-semantics"
+    submod_dir = repo_root / "asm-verify"
     submod_sha: str | None = None
     if (submod_dir / ".git").exists():
         sub_proc = subprocess.run(
@@ -1012,7 +1012,7 @@ def check_allow_files_pins_and_tags(
                 gitlink_sha, submod_sha = read_repo_engine_gitlink(repo_root)
             except RuntimeError as exc:
                 sys.stderr.write(
-                    f"[machine-free-check] error checking arm64-semantics gitlink: {exc}\n"
+                    f"[machine-free-check] error checking asm-verify gitlink: {exc}\n"
                 )
                 return 2
 
@@ -1031,7 +1031,7 @@ def check_allow_files_pins_and_tags(
                 reason_parts: list[str] = []
                 if not gitlink_ok:
                     reason_parts.append(
-                        f"allow_pin={pin_hex} does not match git ls-tree HEAD arm64-semantics={gitlink_sha}"
+                        f"allow_pin={pin_hex} does not match git ls-tree HEAD asm-verify={gitlink_sha}"
                     )
                 if not submod_ok:
                     reason_parts.append(
@@ -1135,36 +1135,91 @@ def build_emit_header_metadata() -> str:
     ]
     return "\n".join(lines) + "\n"
 
+def _merge_split_namespace(merged: pathlib.Path, root: str, dirs: list[pathlib.Path]) -> bool:
+    """Recursively symlink split namespace `.olean` trees (`ProofLib`, `VerifiedLibraries`, etc.)."""
+    has_any = False
+    for d in dirs:
+        if (d / root).is_dir() or (d.is_dir() and any(e.name.startswith(f"{root}.") for e in d.iterdir())):
+            has_any = True
+            break
+    if not has_any:
+        return False
+
+    def link_checked(src: pathlib.Path, dst: pathlib.Path, label: str) -> None:
+        if dst.exists() or dst.is_symlink():
+            if dst.resolve() == src.resolve():
+                return
+            raise RuntimeError(f"multiple halves of `{root}` contain '{label}': {src} vs {dst}")
+        os.symlink(src.resolve(), dst)
+
+    (merged / root).mkdir(parents=True, exist_ok=True)
+    for d in dirs:
+        if d.is_dir():
+            for entry in sorted(d.iterdir()):
+                if entry.name.startswith(f"{root}."):
+                    link_checked(entry, merged / entry.name, entry.name)
+        sub_root = d / root
+        if sub_root.is_dir():
+            for dirpath, _dirnames, filenames in os.walk(sub_root):
+                dp = pathlib.Path(dirpath)
+                rel_dir = dp.relative_to(sub_root)
+                dst_dir = (merged / root) if rel_dir == pathlib.Path(".") else (merged / root / rel_dir)
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                for fn in sorted(filenames):
+                    rel_file = fn if rel_dir == pathlib.Path(".") else str(rel_dir / fn)
+                    link_checked(dp / fn, dst_dir / fn, rel_file)
+    return True
+
 def build_merged_arm64_dir(repo_root: pathlib.Path, tmp_root: pathlib.Path) -> pathlib.Path | None:
-    """Merge split `Arm64` `.olean` roots (`Arm64.Trusted.*` and `Arm64.Testing.*`) if both exist."""
-    nested = repo_root / "arm64-semantics" / "Arm64" / ".lake" / "build" / "lib" / "lean"
-    engine = repo_root / "arm64-semantics" / "Arm64" / "Testing" / ".lake" / "build" / "lib" / "lean"
+    """Merge split `Arm64`, `ProofLib`, and `VerifiedLibraries` `.olean` roots if present."""
+    nested = repo_root / "asm-verify" / "Arm64" / ".lake" / "build" / "lib" / "lean"
+    engine = repo_root / "asm-verify" / "Arm64" / "Testing" / ".lake" / "build" / "lib" / "lean"
     nested_arm = nested / "Arm64"
     engine_arm = engine / "Arm64"
-    if not (nested_arm.is_dir() and engine_arm.is_dir()):
-        return None
 
     merged = tmp_root / "merged_arm64"
-    merged_arm = merged / "Arm64"
-    merged_arm.mkdir(parents=True, exist_ok=True)
+    merged_any = False
 
-    for top_entry in sorted(nested.glob("Arm64.*")):
-        os.symlink(top_entry.resolve(), merged / top_entry.name)
+    if nested_arm.is_dir() and engine_arm.is_dir():
+        merged_arm = merged / "Arm64"
+        merged_arm.mkdir(parents=True, exist_ok=True)
+        for top_entry in sorted(nested.glob("Arm64.*")):
+            os.symlink(top_entry.resolve(), merged / top_entry.name)
+        for src_dir, is_nested in ((nested_arm, True), (engine_arm, False)):
+            for entry in sorted(src_dir.iterdir()):
+                if is_nested and entry.is_symlink():
+                    eng_peer = engine_arm / entry.name
+                    if eng_peer.exists() and entry.resolve() == eng_peer.resolve():
+                        continue
+                dst = merged_arm / entry.name
+                if dst.exists() or dst.is_symlink():
+                    raise RuntimeError(
+                        f"both halves of Arm64 contain '{entry.name}': {nested_arm} vs {engine_arm}"
+                    )
+                os.symlink(entry.resolve(), dst)
+        merged_any = True
 
-    for src_dir, is_nested in ((nested_arm, True), (engine_arm, False)):
-        for entry in sorted(src_dir.iterdir()):
-            if is_nested and entry.is_symlink():
-                eng_peer = engine_arm / entry.name
-                if eng_peer.exists() and entry.resolve() == eng_peer.resolve():
-                    continue
-            dst = merged_arm / entry.name
-            if dst.exists() or dst.is_symlink():
-                raise RuntimeError(
-                    f"both halves of Arm64 contain '{entry.name}': {nested_arm} vs {engine_arm}"
-                )
-            os.symlink(entry.resolve(), dst)
+    if _merge_split_namespace(
+        merged,
+        "ProofLib",
+        [
+            repo_root / "asm-verify" / "ProofLib" / "Core" / ".lake" / "build" / "lib" / "lean",
+            repo_root / "asm-verify" / "ProofLib" / "Arm64" / ".lake" / "build" / "lib" / "lean",
+        ],
+    ):
+        merged_any = True
 
-    return merged
+    if _merge_split_namespace(
+        merged,
+        "VerifiedLibraries",
+        [
+            repo_root / "asm-verify" / "VerifiedLibraries" / "Core" / ".lake" / "build" / "lib" / "lean",
+            repo_root / "asm-verify" / "VerifiedLibraries" / "Arm64" / ".lake" / "build" / "lib" / "lean",
+        ],
+    ):
+        merged_any = True
+
+    return merged if merged_any else None
 
 def query_lake_env(repo_root: pathlib.Path) -> tuple[str, str]:
     """Return `(lean_bin, lean_path)` from `lake env` in `repo_root`."""
@@ -1666,7 +1721,7 @@ def run_pin_self_test() -> int:
         engine_sha = "da33279f59111111111111111111111111111111"
         other_engine_sha = "deadbeef00222222222222222222222222222222"
         _git("add", "Spec/A.lean", "Spec/B.lean", "Symbolic/scripts/MachineFreeCheck.lean", "Symbolic/scripts/machine_free_deny.txt")
-        _git("update-index", "--add", "--cacheinfo", f"160000,{engine_sha},arm64-semantics")
+        _git("update-index", "--add", "--cacheinfo", f"160000,{engine_sha},asm-verify")
         _git("commit", "-q", "-m", "seed")
 
         sha_a = _git("rev-parse", "HEAD:Spec/A.lean")
@@ -1684,7 +1739,7 @@ def run_pin_self_test() -> int:
             encoding="utf-8",
         )
         allow_q1.write_text(
-            f"# Pinned engine submodule: arm64-semantics @ {engine_sha}\n"
+            f"# Pinned engine submodule: asm-verify @ {engine_sha}\n"
             f"# blob-pin: Spec/A.lean = {sha_a}\n"
             "# require-tag: [MODEL]\n"
             "Foo.qux : [MODEL] pure q1 helper\n",
@@ -1789,7 +1844,7 @@ def run_pin_self_test() -> int:
                         "--allow-file",
                         _mk_af(
                             "bad_eng.txt",
-                            f"# arm64-semantics @ {other_engine_sha[:10]}\n# blob-pin: Spec/A.lean = {sha_a}\n",
+                            f"# asm-verify @ {other_engine_sha[:10]}\n# blob-pin: Spec/A.lean = {sha_a}\n",
                         ),
                     ],
                     1,
@@ -1873,9 +1928,9 @@ def run_pin_self_test() -> int:
                     [
                         "--check-pins-only",
                         "--allow-file",
-                        _mk_af("cross_e1.txt", f"# arm64-semantics @ {engine_sha[:10]}\n# blob-pin: Spec/A.lean = {sha_a}\n"),
+                        _mk_af("cross_e1.txt", f"# asm-verify @ {engine_sha[:10]}\n# blob-pin: Spec/A.lean = {sha_a}\n"),
                         "--allow-file",
-                        _mk_af("cross_e2.txt", f"# arm64-semantics @ {other_engine_sha[:10]}\n# blob-pin: Spec/B.lean = {sha_b}\n"),
+                        _mk_af("cross_e2.txt", f"# asm-verify @ {other_engine_sha[:10]}\n# blob-pin: Spec/B.lean = {sha_b}\n"),
                     ],
                     2,
                     "conflicting engine pins across allow-files",
@@ -1885,7 +1940,7 @@ def run_pin_self_test() -> int:
                     [
                         "--check-pins-only",
                         "--allow-file",
-                        _mk_af("zero_blobs.txt", f"# arm64-semantics @ {engine_sha[:10]}\n"),
+                        _mk_af("zero_blobs.txt", f"# asm-verify @ {engine_sha[:10]}\n"),
                     ],
                     2,
                     "non-vacuity check failed (total_blob_pins=0",

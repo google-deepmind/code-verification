@@ -213,23 +213,28 @@ theorem spec_half_keygen (elf : ElfImage) :
       (KeygenFitsPinned keygenSetup (filesOf smKgFilesA) (filesOf smKgFilesB) elf)
       traceKg := by
   have hcompat0 : KeygenCompatLegacy keygenSetup setup
-      (filesOf smKgFilesA) (filesOf smKgFilesB) := by
-    rw [funext (filesOf_eq_evalFileListKg (by decide)),
-        funext (filesOf_eq_evalFileListKg (by decide))]
-    exact keygenCompatLegacy_of_check sm_compat
+      (filesOf smKgFilesA) (filesOf smKgFilesB) :=
+    Eq.mpr
+      (congr (congrArg (KeygenCompatLegacy keygenSetup setup)
+        (funext (filesOf_eq_evalFileListKg (l := smKgFilesA) (by decide))))
+        (funext (filesOf_eq_evalFileListKg (l := smKgFilesB) (by decide))))
+      (keygenCompatLegacy_of_check sm_compat)
   have hNoFull : ∀ interp (r : Symbolic.BugInjection.KeygenWitnessRec elf),
       KeygenFitsPinned keygenSetup (filesOf smKgFilesA) (filesOf smKgFilesB) elf interp r →
       ∀ g ss vis, ¬ DY.Libsignal.Composed.Refinement.Keygen.ExplainsKeygen
         interp CryptoGames.MLKEM.kyber1024KeyPair r.ks r.kb (realOpaqueSem interp) g ss vis traceKg := by
     intro interp r ⟨_, hks, hdA, hdB, hc, hreal⟩
     rcases r with ⟨ks, kb⟩; dsimp only at hks hdA hdB; subst hks
-    exact not_explainsKeygen_of_legacy hc hreal (hdA ▸ hdB ▸ hcompat0) sm_events_compat_full
+    have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+      Eq.mp (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdA.symm) hdB.symm) hcompat0
+    exact not_explainsKeygen_of_legacy hc hreal hcompat sm_events_compat_full
       (fun _ _ _ _ _ _ hfits _ hex => not_explains_real hfits hex)
   refine specHalfKeygen_of_noFull_and_noCol (fun _ _ hf => hf.1) hNoFull ?_
   intro interp r ⟨hKwf, hks, hdA, hdB, hc, hreal⟩
   have hFull := hNoFull interp r ⟨hKwf, hks, hdA, hdB, hc, hreal⟩
   rcases r with ⟨ks, kb⟩; dsimp only at hKwf hks hdA hdB hFull; subst hks
-  have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB := hdA ▸ hdB ▸ hcompat0
+  have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+    Eq.mp (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdA.symm) hdB.symm) hcompat0
   let interp' := patchInterpForKeygen interp setup (keygenLrKyberSeed keygenSetup.coinsB)
   let r0 := compRecordsReal interp' setup
   have hfits0 := cliSetupMatchesRealPinned_of_keygen hc hreal hcompat

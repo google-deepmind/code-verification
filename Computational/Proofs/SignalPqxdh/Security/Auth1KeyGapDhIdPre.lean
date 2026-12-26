@@ -121,7 +121,7 @@ namespace Proofs.SignalPqxdh.Security
     (ddh : Bytes → Bytes → Bytes → Bool) (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (authSpec S) (StateT (FgAuth1KeySimState S) ProbComp) :=
-  fun q => StateT.mk (fgAuth1KeyStepHaltPure P uSk ddh useDh1 targetIdx targetSpkIdx S maxLen U V q)
+  QueryImpl.mk fun q => StateT.mk (fgAuth1KeyStepHaltPure P uSk ddh useDh1 targetIdx targetSpkIdx S maxLen U V q)
 
 @[simp]
 theorem simulateQ_gapDhWithSignFullImpl_fgAuthInitPrin1KeyGdh {S : Setup}
@@ -249,7 +249,8 @@ theorem fgPreAuthInitPrin1Key_none_eq (prinFlag : Bool) (prinIdx : ℕ) (S : Set
 /-- One-key pre-sampled latched `.g3` `Auth` oracle. -/
 @[expose] def pqxdhAuthFgLatchedPreImpl1Key (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftAuthFgBase (fgPreAuthInitPrin1Key useDh1 targetIdx optUsk S P u)
   | q => pqxdhAuthFgLatchedPreImpl useDh1 targetIdx targetSpkIdx optUsk optVsk S P q
 
@@ -509,8 +510,9 @@ theorem fgAuthStepPure_clearAuthSecSign (P : Primitives)
   | initPrin _ | corruptIK _ | genSPK _ _ => cases hq
   | genOPK u j o =>
     dsimp only [AuthDh3.fgAuthStepPure]; simp only [clearAuthSecSign_base_opkEntries]
-    by_cases hAny : (st.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))) = true <;>
-      (simp only [hAny, ↓reduceIte, Bool.false_eq_true, bind_assoc, pure_bind]; try rfl)
+    by_cases hAny : (st.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))) = true
+    · simp only [hAny, ↓reduceIte, pure_bind]
+    · simp only [hAny]; rfl
   | sendOPK u i bundle m0 m1 =>
     dsimp only [AuthDh3.fgAuthStepPure]
     cases bundle.opkB?.isNone
@@ -556,6 +558,8 @@ theorem fgAuthStepPure_clearAuthSecSign (P : Primitives)
   | registerKey sk =>
     dsimp only [AuthDh3.fgAuthStepPure]
     simp only [clearAuthSecSign_base_advKeys, clearAuthSecSign_advKeyPows]
-    cases sk.length != 32 <;> (simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; try rfl)
+    cases sk.length != 32
+    · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
+    · simp only [↓reduceIte, pure_bind]
 
 end Proofs.SignalPqxdh.Security

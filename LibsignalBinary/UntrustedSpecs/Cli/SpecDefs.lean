@@ -32,6 +32,7 @@ namespace LibsignalBinary.UntrustedSpecs.Cli
 
 open Arm64
 open Arm64.Process (ElfImage initFsState)
+open CryptoGames (Party)
 open CryptoGames.LibsignalSession (GhostState SessionState)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage Session)
 open CryptoVerification.E2E (
@@ -44,8 +45,9 @@ open CryptoVerification.SignalSession (
   CliRejectsMalformedCommandLine FsReadEquiv Inputs InputsFsValid Outcome
   OutcomeDirReadEquiv OutcomeMatchesModelExceptPath OutcomeOrExcusedAbort PqParty PqSessionMatches
   PqxdhPartyInSpecDomain PublicBundle bundleDir cliProcessInputs cliRun fileCapBytes filesOf
-  maxPlaintextBytes partyAddress pkToE? pksmParse pqInitModel pqInputs pqRecvInputs
-  pqRecvPrekeyModel pqxdhExpectedOutcome publicBundleOf realPEParams sessionFile stdinCapBytes
+  keygenTapeLen maxPlaintextBytes partyAddress pkToE? pksmParse pqInitInputs pqInitModel pqInputs
+  pqKeygenInputsFor pqRecvInputs pqRecvPrekeyModel pqRecvWhisperModel pqSendInputs pqSendModel
+  pqxdhExpectedOutcome publicBundleOf realPEParams sessionFile stdinCapBytes
 )
 open LibsignalBinary.UntrustedSpecs.SignalSession (
   FilesVisibleRaw InputsEquivRaw LoadableFile
@@ -360,6 +362,161 @@ structure CliExtendedForTwins (elf : ElfImage) : Prop where
         (OutcomeDirReadEquiv (filesOf inp.files) (filesOf i₂.files)
           (.exited 1 [] (filesOf inp.files)))
 
+/-- Exact `InputsEquivRaw`-lifted whole-process `init`/`send`/`recv*` clauses at `realPEParams`
+on arbitrary `FilesVisibleRaw`, `LoadableFile` inputs with identical observable directory snapshots
+to canonical `pqInitInputs`/`pqSendInputs`/`pqRecvInputs`. -/
+structure CliExtendedForInputsEquiv (elf : ElfImage) : Prop where
+  init :
+    ∀ (X : UnreachedPqxdhPrimitives) (st : PqParty),
+      PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) (i : Inputs),
+        st.session = none →
+        let inp := pqInitInputs realPEParams st b t
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = pqxdhExpectedOutcome realPEParams inp (pqInitModel X realPEParams st b t))
+  send :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (m : List (BitVec 8)) (r : List.Vector (BitVec 8) 64) (i : Inputs),
+        m.length < 2 ^ 32 →
+        let inp := pqSendInputs realPEParams st m r
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if m.length > stdinCapBytes then .exited 2 [] (filesOf inp.files)
+            else if m.length > maxPlaintextBytes then .exited 1 [] (filesOf inp.files)
+            else pqxdhExpectedOutcome realPEParams inp (pqSendModel realPEParams st m r.toList))
+  recvWhisper :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (body : List (BitVec 8)) (rc : BitVec 256) (i : Inputs),
+        body.length < 2 ^ 32 →
+        let inp := pqRecvInputs realPEParams st (wireWhisper :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if (wireWhisper :: body).length > stdinCapBytes then
+              .exited 2 [] (filesOf inp.files)
+            else
+              pqxdhExpectedOutcome realPEParams inp
+                (pqRecvWhisperModel realPEParams st body rc))
+  recvPrekey :
+    ∀ (X : UnreachedPqxdhPrimitives) (st : PqParty),
+      PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (m : PreKeyMessageFields) (rc : BitVec 256) (i : Inputs),
+        m.inner.length + 2048 < 2 ^ 32 →
+        (∀ x g, st.session = some (x, g) → PqSessionMatches x g m) →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: m.bytes) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if (wirePrekey :: m.bytes).length > stdinCapBytes then
+              .exited 2 [] (filesOf inp.files)
+            else
+              pqxdhExpectedOutcome realPEParams inp
+                (pqRecvPrekeyModel X realPEParams st m rc))
+  canonicalNoMatch :
+    ∀ (X : UnreachedPqxdhPrimitives) (st : PqParty),
+      PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (x : RecordExtras) (g : GhostState (List (BitVec 8))), st.session = some (x, g) →
+      ∀ (m : PreKeyMessageFields) (rc : BitVec 256) (i : Inputs),
+        m.inner.length + 2048 < 2 ^ 32 → ¬ PqSessionMatches x g m →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: m.bytes) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (fun o => if (wirePrekey :: m.bytes).length > stdinCapBytes then
+              o = .exited 2 [] (filesOf inp.files)
+            else
+              OutcomeMatchesModelExceptPath realPEParams inp
+                (sessionFile (partyAddress st.party.other))
+                (pqRecvPrekeyModel X realPEParams { st with session := none } m rc) o ∧
+              NoMatchSessionFilePure X realPEParams st x g m rc o)
+  recvOther :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (c : List (BitVec 8)) (rc : BitVec 256) (i : Inputs),
+        c.length < 2 ^ 32 → c.head? ≠ some wireWhisper → c.head? ≠ some wirePrekey →
+        let inp := pqRecvInputs realPEParams st c rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if c.length > stdinCapBytes then .exited 2 [] (filesOf inp.files)
+            else .exited 1 [] (filesOf inp.files))
+  recvOverStdinCap :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (body : List (BitVec 8)) (rc : BitVec 256) (i : Inputs),
+        (wirePrekey :: body).length < 2 ^ 32 →
+        (wirePrekey :: body).length > stdinCapBytes →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = .exited 2 [] (filesOf inp.files))
+  pksmParseNone :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (body : List (BitVec 8)) (rc : BitVec 256) (i : Inputs),
+        body.length < 2 ^ 32 → pksmParse body = none →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if (wirePrekey :: body).length > stdinCapBytes then
+              .exited 2 [] (filesOf inp.files)
+            else
+              .exited 1 [] (filesOf inp.files))
+  untypedReject :
+    ∀ (st : PqParty), PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (body : List (BitVec 8)) (pm : PreKeySignalMessage) (rc : BitVec 256) (i : Inputs),
+        body.length < 2 ^ 32 → pksmParse body = some pm → pkToE? pm = none →
+        (∀ x g, st.session = some (x, g) → ¬ SessMatchesPm (pqSessionOf x g) pm) →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if (wirePrekey :: body).length > stdinCapBytes then
+              .exited 2 [] (filesOf inp.files)
+            else
+              .exited 1 [] (filesOf inp.files))
+  matchingPathB :
+    ∀ (st : PqParty) (x : RecordExtras) (g : GhostState (List (BitVec 8)))
+      (body : List (BitVec 8)) (pm : PreKeySignalMessage) (rc : BitVec 256) (i : Inputs),
+      PqxdhPartyInSpecDomain realPEParams st → st.session = some (x, g) →
+      body.length < 2 ^ 32 →
+      pksmParse body = some pm → SessMatchesPm (pqSessionOf x g) pm →
+      let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+      InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+      OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+        (· = if (wirePrekey :: body).length > stdinCapBytes then
+            .exited 2 [] (filesOf inp.files)
+          else
+            pqxdhExpectedOutcome realPEParams inp
+              (pqRecvMatchingPmModel realPEParams st x g pm rc))
+  validMatch :
+    ∀ (X : UnreachedPqxdhPrimitives) (st : PqParty),
+      PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (body : List (BitVec 8)) (pm : PreKeySignalMessage) (m : PreKeyMessageFields)
+        (rc : BitVec 256) (i : Inputs),
+        body.length < 2 ^ 32 → pksmParse body = some pm → pkToE? pm = some m →
+        m.inner.length + 2048 < 2 ^ 32 →
+        (∀ x g, st.session = some (x, g) → PqSessionMatches x g m) →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (· = if (wirePrekey :: body).length > stdinCapBytes then
+              .exited 2 [] (filesOf inp.files)
+            else
+              pqxdhExpectedOutcome realPEParams inp
+                (pqRecvPrekeyModel X realPEParams st m rc))
+  validOver :
+    ∀ (X : UnreachedPqxdhPrimitives) (st : PqParty),
+      PqxdhPartyInSpecDomain realPEParams st →
+      ∀ (x : RecordExtras) (g : GhostState (List (BitVec 8))), st.session = some (x, g) →
+      ∀ (body : List (BitVec 8)) (pm : PreKeySignalMessage) (m : PreKeyMessageFields)
+        (rc : BitVec 256) (i : Inputs),
+        body.length < 2 ^ 32 → pksmParse body = some pm → pkToE? pm = some m →
+        m.inner.length + 2048 < 2 ^ 32 → ¬ PqSessionMatches x g m →
+        let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
+        InputsEquivRaw i inp → FilesVisibleRaw i.files → (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i
+          (fun o => if (wirePrekey :: body).length > stdinCapBytes then
+              o = .exited 2 [] (filesOf inp.files)
+            else
+              OutcomeMatchesModelExceptPath realPEParams inp
+                (sessionFile (partyAddress st.party.other))
+                (pqRecvPrekeyModel X realPEParams { st with session := none } m rc) o ∧
+              NoMatchSessionFilePure X realPEParams st x g m rc o)
+
 /-- Extended whole-process functional correctness and bounded-I/O totality contract of `elf`
 consumed by both the computational binary headline (`CliPqxdhElfCorrect elf`) and the
 symbolic refinement bridge (`ElfRefinementBridge`). -/
@@ -497,7 +654,17 @@ structure CliExtendedElfCorrect (elf : ElfImage) : Prop where
   keygenFor :
     CliSpecPqxdhKeygenForOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf)
       realPEParams
+  keygenForInputsEquiv :
+    ∀ (P : Party) (addr : Address) (n : Nat),
+      ValidCliAddress addr → n ≤ 100 →
+      ∀ (t : List.Vector (BitVec 8) (keygenTapeLen n)) (i : Inputs),
+        InputsEquivRaw i (pqKeygenInputsFor addr n t) →
+        FilesVisibleRaw i.files →
+        (∀ f ∈ i.files, LoadableFile f) →
+        OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i
+          (· = pqKeygenExpectedOutcomeFor realPEParams P addr n t)
   extendedFor : CliExtendedForTwins elf
+  extendedForInputsEquiv : CliExtendedForInputsEquiv elf
 
 /-- Existential byte-level wrapper pairing `ElfImage.parse bytes = .ok elf` with
 `CliExtendedElfCorrect elf`. -/

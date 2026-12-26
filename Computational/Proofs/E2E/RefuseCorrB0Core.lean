@@ -77,7 +77,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 
 @[expose] def refuseTransmit {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let res ← StateT.lift (transmitQuery (St := St) P m r)
     match res with
     | some c => let rs ← get; set (rs.onSend P c)
@@ -86,7 +86,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 
 @[expose] def refuseChall {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let res ← StateT.lift (challQuery (St := St) P m₀ m₁ r)
     match res with
     | some c => let rs ← get; set (rs.onSend P c)
@@ -95,7 +95,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 
 @[expose] def refuseDeliver {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) (RefuseM St Msg Coins C) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let res ← StateT.lift (deliverQuery (St := St) (Coins := Coins) P c)
     match res with
     | some (.accepted _ _ _) => let rs ← get; set (rs.onDeliver P c)
@@ -104,7 +104,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 
 @[expose] def refuseInject {St Msg Coins C : Type} :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) (RefuseM St Msg Coins C) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let res ← StateT.lift (injectQuery (St := St) (Coins := Coins) P c)
     match res with
     | some (.accepted t' i' _) => let rs ← get; set (rs.onAccept P ⟨P.other, t', i'⟩)
@@ -113,7 +113,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 
 @[expose] def refuseCorr {St Msg Coins C : Type} :
     QueryImpl (Party →ₒ Option St) (RefuseM St Msg Coins C) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let rs ← get
     if (P == .B && (rs.epoch .B == 0)) || (P == .B && decide (rs.epoch .A < 10)) then
       return none
@@ -123,7 +123,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (AdversaryComp 
 @[expose] def refuseCorrB0Impl {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl (unifSpec + spec St Msg Coins C) (RefuseM St Msg Coins C) :=
   HAdd.hAdd
-    (fun n => StateT.lift (query (spec := unifSpec + spec St Msg Coins C) (.inl n)) :
+    (QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + spec St Msg Coins C) (.inl n)) :
       QueryImpl unifSpec (RefuseM St Msg Coins C))
     (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd
       (refuseTransmit (St := St) (Msg := Msg) (Coins := Coins) (C := C))
@@ -310,26 +310,30 @@ private theorem refuseCorrB0_step_eq
       (fun p => ((p.1, RefuseState.ofGameState p.2), p.2)) <$>
         (fullImplG sm Δ qep (withNoCorrB0 cfg) t).run s := by
   rcases t with n | ((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, stateT_lift_run, simulateQ_bind,
-      simulateQ_pure, simulateQ_oracleSpec_query, fullImplG]
+  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, stateT_lift_run,
+      simulateQ_bind, simulateQ_pure, simulateQ_oracleSpec_query, fullImplG]
     change ((liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp _) >>=
         fun u => pure ((u, RefuseState.ofGameState s), s)) =
       (fun p => ((p.1, RefuseState.ofGameState p.2), p.2)) <$>
         ((liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp _) >>= fun u => pure (u, s))
     simp [map_eq_bind_pure_comp, bind_assoc]
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, fullImplG, oracleImplR, refuseTransmit,
-      StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind, transmitQuery,
-      simulateQ_oracleSpec_query, transmitR, transmitImpl, StateT.run_get]
+  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, QueryImpl.mk_apply, fullImplG, oracleImplR,
+      refuseTransmit, StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind,
+      transmitQuery, simulateQ_oracleSpec_query, transmitR, transmitImpl, StateT.run_get]
     exact refuseSend_step_eq sm Δ qep cfg P r (fun _ => false) (fun _ _ => m) false s
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, fullImplG, oracleImplR, refuseChall,
-      StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind, challQuery,
-      simulateQ_oracleSpec_query, challR, challImpl, StateT.run_get]
+  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, QueryImpl.mk_apply, fullImplG, oracleImplR,
+      refuseChall, StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind,
+      challQuery, simulateQ_oracleSpec_query, challR, challImpl, StateT.run_get]
     exact refuseSend_step_eq sm Δ qep cfg P r
       (fun s₁ => !(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
       (fun s s₁ => (cfg.base.challMsg (s₁.epoch P)).getD (if s.b then m₁ else m₀)) true s
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, fullImplG, oracleImplR, refuseDeliver,
-      StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind, deliverQuery,
-      simulateQ_oracleSpec_query, map_eq_bind_pure_comp, deliverR, withNoCorrB0, StateT.run_get]
+  · have hRef : refuseCorrB0Impl (St := St) (Msg := Msg) (Coins := Coins) (C := C)
+        (.inr (.inl (.inl (.inr (P, c))))) = refuseDeliver (P, c) := rfl
+    have hFull (cfg' : ConfigR St Msg C) :
+        fullImplG sm Δ qep cfg' (.inr (.inl (.inl (.inr (P, c))))) = deliverR sm cfg' (P, c) := rfl
+    simp only [hRef, refuseDeliver, QueryImpl.mk_apply, StateT.run_bind, stateT_lift_run,
+      bind_assoc, pure_bind, simulateQ_bind, deliverQuery, simulateQ_oracleSpec_query, hFull,
+      map_eq_bind_pure_comp, deliverR, withNoCorrB0, StateT.run_get]
     cases hwin : s.win
     · cases htr : s.inTransit P.other c with
       | none => simp
@@ -341,9 +345,13 @@ private theorem refuseCorrB0_step_eq
         | none => dsimp only []; split_ifs <;> simp
         | some v => rcases v with ⟨st', t', i', m'⟩; dsimp only []; split_ifs <;> simp [onDeliver_ofGameState_of_inTransit htr st']
     · simp
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, fullImplG, oracleImplR, refuseInject,
-      StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, simulateQ_bind, injectQuery,
-      simulateQ_oracleSpec_query, map_eq_bind_pure_comp, injectR, withNoCorrB0, StateT.run_get]
+  · have hRef : refuseCorrB0Impl (St := St) (Msg := Msg) (Coins := Coins) (C := C)
+        (.inr (.inl (.inr (P, c)))) = refuseInject (P, c) := rfl
+    have hFull (cfg' : ConfigR St Msg C) :
+        fullImplG sm Δ qep cfg' (.inr (.inl (.inr (P, c)))) = injectR sm Δ qep cfg' (P, c) := rfl
+    simp only [hRef, refuseInject, QueryImpl.mk_apply, StateT.run_bind, stateT_lift_run,
+      bind_assoc, pure_bind, simulateQ_bind, injectQuery, simulateQ_oracleSpec_query, hFull,
+      map_eq_bind_pure_comp, injectR, withNoCorrB0, StateT.run_get]
     by_cases hcond : (s.win || (s.inTransit P.other c).isSome || !s.safeInj Δ || !cfg.injOK c) = true
     · simp [hcond]
     · simp only [hcond, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
@@ -352,16 +360,20 @@ private theorem refuseCorrB0_step_eq
       cases sm.receive (s.st P) c rc with
       | none => simp
       | some v => rcases v with ⟨st', t', i', m'⟩; dsimp only []; split_ifs <;> simp [ofGameState_accept]
-  · simp only [refuseCorrB0Impl, QueryImpl.add_apply, fullImplG, oracleImplR, refuseCorr,
-      corrR, withNoCorrB0, noBobCorrInEpoch0, noBobCorrWhileAliceBelowEpoch10,
-      StateT.run_bind, StateT.run_get, pure_bind]
+  · have hRef : refuseCorrB0Impl (St := St) (Msg := Msg) (Coins := Coins) (C := C)
+        (.inr (.inr P)) = refuseCorr P := rfl
+    have hFull (cfg' : ConfigR St Msg C) :
+        fullImplG sm Δ qep cfg' (.inr (.inr P)) = corrR cfg' P := rfl
+    simp only [hRef, refuseCorr, QueryImpl.mk_apply, hFull, corrR, withNoCorrB0,
+      noBobCorrInEpoch0, noBobCorrWhileAliceBelowEpoch10, StateT.run_bind, StateT.run_get,
+      pure_bind]
     have hepB : (RefuseState.ofGameState s).epoch .B = s.epoch .B := rfl
     have hepA : (RefuseState.ofGameState s).epoch .A = s.epoch .A := rfl
     rw [hepB, hepA]
     cases hB0 : (P == .B && (s.epoch .B == 0)) <;> cases hBW : (P == .B && decide (s.epoch .A < 10))
     · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.and_true,
         stateT_lift_run, simulateQ_bind, simulateQ_pure, corrQuery, simulateQ_oracleSpec_query,
-        QueryImpl.add_apply, corrR, StateT.run_bind, StateT.run_get, pure_bind,
+        hFull, corrR, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind,
         map_eq_bind_pure_comp]
       split_ifs <;> simp
     · simp

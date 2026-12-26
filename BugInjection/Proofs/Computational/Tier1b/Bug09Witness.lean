@@ -663,6 +663,11 @@ private noncomputable def bug09RDev : BitVec 8 := BitVec.ofNat 8 bug09PeerAddr.d
 private noncomputable def bug09LName : List (BitVec 8) := bytesOfString bug09MyAddr.name
 private noncomputable def bug09LDev : BitVec 8 := BitVec.ofNat 8 bug09MyAddr.device
 
+private noncomputable def bug09Tree : Arm64.FsTree :=
+  (initFsState (cliProcessInputs
+    (pqRecvInputsFor realPEParams (partyAddress .A) (partyAddress .B)
+      bug09StB0 (wirePrekey :: bug09Msg.bytes) bug09Rc))).tree
+
 private noncomputable def bug09Entries : Arm64.FsPath → Option Arm64.FsEntry :=
   (initFsState (cliProcessInputs
     (pqRecvInputsFor realPEParams (partyAddress .A) (partyAddress .B)
@@ -868,7 +873,7 @@ private theorem bug09_hdom_pk {pm : PreKeySignalMessage}
     (hpm_bk : pm.baseKey = ⟨bug09Msg.baseKey⟩)
     (hpm_ik : pm.identityKey = ⟨⟨bug09Msg.idPub⟩⟩) :
     handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K bug09ProtocolOps
-      bug09StoresSpqrOps bug09Entries pm bug09RName bug09RDev bug09LName bug09LDev
+      bug09StoresSpqrOps bug09Tree pm bug09RName bug09RDev bug09LName bug09LDev
       [] [] [] [] [] [] [] (keyToBytes32 bug09Rc) := by
   have hpair := validAddressPair_partyAddress
   have hdomFor : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B)
@@ -903,6 +908,7 @@ private theorem bug09_hdom_pk {pm : PreKeySignalMessage}
     (by intro _ h; cases h) (by intro _ h; cases h)
   have hlen_lt := bug09_msg_len_le
   simp only [List.length_cons] at hlen_lt
+  have hte : bug09Tree.entries = bug09Entries := rfl
   refine ⟨hp_len _, hp_len _,
     serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
     serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
@@ -930,11 +936,11 @@ private theorem bug09_hdom_pk {pm : PreKeySignalMessage}
       (cmd := .recv bug09PeerAddr) (extra := []) (coins := keyToBytes32 bug09Rc)
       (stdin := wirePrekey :: bug09Msg.bytes)
       (by intro _ h; cases h) (by intro _ h; cases h) hg hne,
-    (fun prev curr hls => by rw [hload_none] at hls; cases hls),
+    (fun prev curr hls => by rw [hte, hload_none] at hls; cases hls),
     fun curr hcurr => ?_,
     ⟨Or.inr ?_, by intros; trivial⟩⟩
   · have hcurr_none : curr = none := by
-      rw [hload_none] at hcurr
+      rw [hte, hload_none] at hcurr
       rcases hcurr with ⟨_, rfl⟩ | ⟨_, hls⟩
       · rfl
       · cases hls
@@ -946,7 +952,7 @@ private theorem bug09_hdom_pk {pm : PreKeySignalMessage}
       rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
       exact ⟨rfl, nofun, fun _ => ⟨hlaws.archiveCurrBounded_none, by decide, nofun⟩⟩
     · intro prevFinal sd kyberUsedOpt opkUsedOpt hsome
-      rw [hproc_eq] at hsome
+      rw [hte, hproc_eq] at hsome
       injection hsome with h'; rcases Prod.mk.inj h' with ⟨rfl, h2⟩
       rcases Prod.mk.inj h2 with ⟨rfl, h3⟩; rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
       exact ⟨hready.1, fun pt sd'' hev =>
@@ -954,6 +960,7 @@ private theorem bug09_hdom_pk {pm : PreKeySignalMessage}
         Or.inl rfl⟩
   · intro kp kpkRec kpkPub kpkSec hkp hget hkem
     rw [hpm_kpk] at hkp; injection hkp with hkp'; subst hkp'
+    rw [hte] at hget
     dsimp only [bug09Entries, pqRecvInputsFor] at hget
     have hst_k := hstores.2.2.2.2.2.2 1#32
     dsimp only [bug09PeerAddr] at hst_k
@@ -1061,10 +1068,10 @@ private theorem cliExecEval_ne_exit1_of_hrm_ok
       | .panic => .aborted | .err => .exited 1 [] fs_err
       | .ok (pt, c1, c2, c3, c4, c5, c6) =>
         .exited 0 pt (CryptoVerification.SignalSession.fsView
-          { entries := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries fs0.entries
+          { fs0 with
+            tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree
               { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-                kyberLastResort := c4, oneTime := c5, sessions := c6 },
-            stdin := fs0.stdin, fds := fs0.fds }))
+                kyberLastResort := c4, oneTime := c5, sessions := c6 } }))
     (h2 : e = .ok (pt, c1, c2, c3, c4, c5, c6)) :
     o ≠ .exited 1 [] fs_exp := by
   subst h2; rw [h1]; intro hEq; injection hEq with hc; exact absurd hc (by decide)
@@ -1073,7 +1080,7 @@ theorem bug09_recv_exec_and_ne :
     let inp := pqRecvInputs realPEParams bug09StB0 (wirePrekey :: bug09Msg.bytes) bug09Rc
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (partyAddress .A)
-    cliExecPre (cliRunDom bug09Hops) (cliRunEval bug09Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug09Hops) (cliRunEval bug09Hops) cmd fs0.tree
       (keyToBytes32 bug09Rc) (wirePrekey :: bug09Msg.bytes) ∧
     cliExecEval (cliRunEval bug09Hops) cmd fs0 (keyToBytes32 bug09Rc)
       (wirePrekey :: bug09Msg.bytes) ≠

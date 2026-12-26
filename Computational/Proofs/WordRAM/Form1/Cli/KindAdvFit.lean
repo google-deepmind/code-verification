@@ -95,9 +95,9 @@ end Generic
 theorem allQ_liftM_probComp {ι₂ : Type} {W : OracleSpec ι₂} (p : ℕ ⊕ ι₂ → Prop)
     (hp : ∀ u, p (.inl u)) {α : Type} (mx : ProbComp α) :
     AllQ p (liftM mx : OracleComp (unifSpec + W) α) := by
-  change AllQ p (simulateQ (fun t => liftM (unifSpec.query t)) mx)
+  change AllQ p (simulateQ (QueryImpl.mk fun t => liftM (unifSpec.query t)) mx)
   exact allQ_simulateQ (T := unifSpec) (T' := unifSpec + W) (fun _ => True) p
-    (fun t => liftM (unifSpec.query t)) (fun t _ => allQ_query p (.inl t) (hp t)) mx (allQ_true mx)
+    (QueryImpl.mk fun t => liftM (unifSpec.query t)) (fun t _ => allQ_query p (.inl t) (hp t)) mx (allQ_true mx)
 
 def fitP {κ : Type} {G : OracleSpec κ} [BitCodec G.Domain] (n : ℕ) : ℕ ⊕ κ → Prop
   | .inl _ => True

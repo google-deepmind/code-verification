@@ -74,7 +74,7 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
-  fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
+  fdCredit fsTreeOwn emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
   sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_intro
   pure_sepConj_intro_left ptsTo_append
 )
@@ -177,35 +177,37 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   SimdV10To15Eq simdV10To15Eq_step BoxedFutRawOwn
   boxedFut16Self_to_raw boxedFut16Id_to_raw
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (MdpArgs simdV10To15Eq_upd)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
-  reaches_forget_at word32_leBytes32_pair_0 word32_leBytes32_pair_4
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
+  MdpArgs sepImp_mp_swap leBytes32_word32_exact
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  regs_eq_of_fields sepImp_mp_swap
-  reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
-  neg1_add1_ne_zero neg2_add2_ne_zero
-  evalBitfield_bfi_32_32 orr_lo32_hi32 leBytes32_word32_exact
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
+  word32_leBytes32_pair_0 word32_leBytes32_pair_4
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (
-  MdpPko20Match pair32_word64_bytes reaches_bind_framed
+  MdpPko20Match pair32_word64_bytes
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b (
-  readSlice_7_0_4 readSlice_7_3_4 readSlice_8_1_4 readSlice_8_4_4
-  writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32 trunc8_zext64
-  orr_wzr_trunc32 obtain_bytes7 cap64_not_niche unpack_vecU8_full
-  reaches_forget_vec_to_opt rustBoxSlice_ptr_lens split_kp_sret_1
+  obtain_bytes7 cap64_not_niche unpack_vecU8_full
+  rustBoxSlice_ptr_lens split_kp_sret_1
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2e (
-  split_ptsTo32_dq leBytes128_pair32_eq leBytes128_drop16_eq readSlice_0_32
+  split_ptsTo32_dq
   reloc_kemKeyPair reloc_optKeyPair split_id_kp_sret_1 split_ptsTo65_qwords4_u8
-  pksm_lens_bob reaches_forget_recipientParams_keep_kem pack_recipientParams
-  word128_leBytes128_pair_0 word128_leBytes128_pair_16
+  pksm_lens_bob pack_recipientParams
 )
 open BugInjection.Proofs.Computational.SynOpk.MdpCommon (
   memcpy_uninit_of_code reaches_with_sub liftSubSymOk liftSubAtomOk
 )
 open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  simdV10To15Eq_upd reaches_forget_at regs_eq_of_fields
+  reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
+  neg1_add1_ne_zero neg2_add2_ne_zero evalBitfield_bfi_32_32 orr_lo32_hi32
+  reaches_bind_framed
+  readSlice_7_0_4 readSlice_7_3_4 readSlice_8_1_4 readSlice_8_4_4
+  writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32 trunc8_zext64
+  orr_wzr_trunc32 reaches_forget_vec_to_opt
+  leBytes128_pair32_eq leBytes128_drop16_eq readSlice_0_32
+  reaches_forget_recipientParams_keep_kem word128_leBytes128_pair_0 word128_leBytes128_pair_16
   MdpArgsValid80 MdpPpiEnv MdpFutAtSpk MdpFutAtKpk MdpFutAtIdBob MdpFutAtLocalReg
   mdp_vt_get_spk mdp_vt_get_kpk mdp_vt_get_id_kp mdp_vt_get_local_reg
   mdp_with_maxLog mdp_rodata_sub_ent pack_dummy_spe_21 mdp_simd_after_call
@@ -342,7 +344,7 @@ theorem b14_stage2a_spk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (pext : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (sdeps : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
     {rb0 r9c0 : MachineRegs} {rem pa sa : Nat}
-    {dqCt dqSpk dqFs : Dfrac} {entries : FsPath → Option FsEntry} {chSpk : DirChanges}
+    {dqCt dqSpk dqFs : Dfrac} {tree : FsTree} {chSpk : DirChanges}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {spkRec : SignedPreKeyRecordStructure} {ourSpkKp : KeyPair} {post : BitVec 64 → SepProp}
     (hplR : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
@@ -353,9 +355,9 @@ theorem b14_stage2a_spk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hrem : 304 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
     (hpa : mallocPhysCost 16 + sops.spkPollPhys + mallocPhysCost 16 ≤ pa)
     (hsa : mallocSlotsCost 16 + sops.spkPollSlots + mallocSlotsCost 16 ≤ sa)
-    (hv_spk : DirValidRead entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat))
-    (hb_spk : SpkFileBounded entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat))
-    (hspk : evalGetSignedPreKey entries chSpk pm.signedPreKeyId = some spkRec)
+    (hv_spk : DirValidRead tree signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat))
+    (hb_spk : SpkFileBounded tree.entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat))
+    (hspk : evalGetSignedPreKey tree.entries chSpk pm.signedPreKeyId = some spkRec)
     (hspk_kp : curveKeyPairDecode spkRec.publicKey spkRec.privateKey = .ok ourSpkKp)
     (hkp : pm.kyberPayload = some kp)
     (hr_sp : r9c0.sp = rb0.sp - 0xd00#64) (hr_19 : r9c0.x19 = a.futPtr)
@@ -378,7 +380,7 @@ theorem b14_stage2a_spk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
           DirOwn m.Block a.signedPreKeyStorePtr
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗
-          openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
           m.Heap pa' sa' ∗ Frame) post) :
     let spF := rb0.sp - 0xd00#64
     Reaches onExit (pl.atomAddr bug14MdpAtom.id + 0x09c0#64)
@@ -386,7 +388,7 @@ theorem b14_stage2a_spk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         DirOwn m.Block a.signedPreKeyStorePtr
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗
-        openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+        openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
         m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xd00#64
   dsimp only [MdpFutAtSpk, B14SpfAtPpi]
@@ -443,7 +445,7 @@ theorem b14_stage2a_spk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       b14Win09a8Atom.id + 0x48#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win09a8Atom 0x09a8
       (sdeps.poll_get_spk_ok (spF + 0x400#64) rS1.x0 a.signedPreKeyStorePtr pm.signedPreKeyId
-        dqSpk dqFs entries chSpk (pa - mallocPhysCost 16) (sa - mallocSlotsCost 16)))
+        dqSpk dqFs tree chSpk (pa - mallocPhysCost 16) (sa - mallocSlotsCost 16)))
     hspF_al rfl (by dsimp [getSignedPreKeyPollSpec]; omega)
     (by dsimp only [rPollSpk, getSignedPreKeyPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h400_al, h400_88, hv_spk, hb_spk, by omega, by omega⟩,
@@ -764,7 +766,7 @@ theorem b14_stage2b_kpk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (pext : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (sdeps : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
     {rb0 r928 : MachineRegs} {rem pa sa : Nat} {kpkFut : BitVec 64}
-    {dqCt dqOt dqLr dqFs : Dfrac} {entries : FsPath → Option FsEntry} {chOt chLr : DirChanges}
+    {dqCt dqOt dqLr dqFs : Dfrac} {tree : FsTree} {chOt chLr : DirChanges}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {ourSpkKp : KeyPair} {kpkRec : SignedPreKeyRecordStructure}
     {kpkPub kpkSec : List (BitVec 8)} {post : BitVec 64 → SepProp}
@@ -784,11 +786,11 @@ theorem b14_stage2b_kpk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hsa : sops.kpkPollSlots + mallocSlotsCost 1568 + mallocSlotsCost 3168 +
       mallocSlotsCost 21 + mallocSlotsCost 16 ≤ sa)
     (hkp : pm.kyberPayload = some kp) (hopk : pm.preKeyId = none)
-    (hv_ot : DirValidRead entries oneTimeKyberDirBytes chOt (decimalBytes kp.preKeyId.toNat))
-    (hv_lr : DirValidRead entries lastResortKyberDirBytes chLr (decimalBytes kp.preKeyId.toNat))
-    (hb_ot : SpkFileBounded entries oneTimeKyberDirBytes chOt (decimalBytes kp.preKeyId.toNat))
-    (hb_lr : SpkFileBounded entries lastResortKyberDirBytes chLr (decimalBytes kp.preKeyId.toNat))
-    (hkpk : evalGetKyberPreKey entries chOt chLr kp.preKeyId = some kpkRec)
+    (hv_ot : DirValidRead tree oneTimeKyberDirBytes chOt (decimalBytes kp.preKeyId.toNat))
+    (hv_lr : DirValidRead tree lastResortKyberDirBytes chLr (decimalBytes kp.preKeyId.toNat))
+    (hb_ot : SpkFileBounded tree.entries oneTimeKyberDirBytes chOt (decimalBytes kp.preKeyId.toNat))
+    (hb_lr : SpkFileBounded tree.entries lastResortKyberDirBytes chLr (decimalBytes kp.preKeyId.toNat))
+    (hkpk : evalGetKyberPreKey tree.entries chOt chLr kp.preKeyId = some kpkRec)
     (hkpk_kp : kemKeyPairOpt kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec))
     (hr_sp : r928.sp = rb0.sp - 0xd00#64) (hr_0 : r928.x0 = kpkFut)
     (hr_1 : r928.x1 = pl.atomAddr getKyberPreKeyFutVtAtom.id)
@@ -815,7 +817,7 @@ theorem b14_stage2b_kpk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
           DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-          openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
           m.Heap pa' sa' ∗ Frame) post) :
     let spF := rb0.sp - 0xd00#64
     Reaches onExit (pl.atomAddr bug14MdpAtom.id + 0x0928#64)
@@ -826,7 +828,7 @@ theorem b14_stage2b_kpk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
         DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-        openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+        openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
         m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xd00#64
   dsimp only [MdpFutAtKpk, B14SpfAtPpi]
@@ -861,7 +863,7 @@ theorem b14_stage2b_kpk_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       b14Win0928Atom.id + 0x10#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win0928Atom 0x0928
       (sdeps.poll_get_kpk_ok (spF + 0x400#64) kpkFut a.kyberPreKeyStorePtr kp.preKeyId
-        dqOt dqLr dqFs entries chOt chLr pa sa))
+        dqOt dqLr dqFs tree chOt chLr pa sa))
     hspF_al rfl (by dsimp [getKyberPreKeyPollSpec]; omega)
     (by dsimp only [rPollK, getKyberPreKeyPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h400_al, h400_88, hkpk_80, hv_ot, hv_lr, hb_ot, hb_lr,
@@ -1387,7 +1389,11 @@ private theorem b14_bob_stage_post_1134 {onExit : ProcessOutcome → Prop} {pl :
   refine reaches_apply_sub (pack_recipientParams m.Block a.futPtr a.ctPtr ourIk ourIdSk ourSpkKp
     pm.identityKey pm.baseKey kpkPub kpkSec ourOpkKp
     (isSameAccountBool ourIk lName pm.identityKey rName) pad6 hfut_bnd hl6)
-    (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl) ?_
+    (by dsimp only [ptsToU64, ptsToU8]
+        rw [show BitVec.truncate 8 (if isSameAccountBool ourIk lName pm.identityKey rName = true then 1#64 else 0#64) =
+          if isSameAccountBool ourIk lName pm.identityKey rName = true then 1#8 else 0#8 by
+          cases isSameAccountBool ourIk lName pm.identityKey rName <;> rfl]
+        sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_at (spF + 0x580#64) 32 ?_ (hlen := hlKem)
   mdp_forget [(spF + 0x6c0#64, 32), (spF + 0x950#64, 32), (spF + 0x970#64, 32),
     (spF + 0xab0#64, 32), (spF + 0xad0#64, 32), (spF + 0x400#64, 16), (spF + 0x410#64, 32),
@@ -1619,7 +1625,7 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (pext : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (sdeps : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
     {rb0 r748 : MachineRegs} {rem pa sa : Nat} {idKpFut : BitVec 64}
-    {dqCt dqLoc dqRem dqIdOwn dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqLoc dqRem dqIdOwn dqFs : Dfrac} {tree : FsTree}
     {chIdOwn : DirChanges} {lName rName : List (BitVec 8)} {lDev rDev : BitVec 8}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {ourIk : IdentityKey} {ourIdSk : PrivateKey} {ourSpkKp : KeyPair}
@@ -1636,8 +1642,8 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hpa : sops.keyPollPhys + pops.callPhys + mallocPhysCost 16 ≤ pa)
     (hsa : sops.keyPollSlots + pops.callSlots + mallocSlotsCost 16 ≤ sa)
     (hkp : pm.kyberPayload = some kp)
-    (hv_id : DirValidRead entries [] chIdOwn idKeyPairFileBytes)
-    (hid : evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk))
+    (hv_id : DirValidRead tree [] chIdOwn idKeyPairFileBytes)
+    (hid : evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk))
     (hterm : Kyber1024DecapsTerminates kpkSec)
     (hbob : pops.bobEval ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
       kpkPub kpkSec kp.ciphertext none
@@ -1665,7 +1671,7 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
           CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-          openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
           m.Heap pa' sa' ∗ Frame) post)
     (hbobPre : pops.bobPre ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
       kp.ciphertext none := by trivial)
@@ -1679,7 +1685,7 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+        openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
         m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xd00#64
   dsimp only [MdpFutAtIdBob, B14SpfAtPpi]
@@ -1712,7 +1718,7 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       b14Win0748Atom.id + 0x10#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win0748Atom 0x0748
       (sdeps.poll_get_id_kp_ok (spF + 0x400#64) idKpFut a.identityStorePtr
-        dqIdOwn dqFs entries chIdOwn pa sa))
+        dqIdOwn dqFs tree chIdOwn pa sa))
     hspF_al rfl (by dsimp [getIdentityKeyPairPollSpec]; omega)
     (by dsimp only [rPollI, getIdentityKeyPairPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h400_al, h400_72, hv_id, by omega, by omega⟩, emp_sepConj]
@@ -1815,7 +1821,7 @@ theorem b14_stage2c_id_bob_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ Frame)
+        openatCap ∗ fsTreeOwn dqFs tree ∗ Frame)
       hno_ven hmc_sym hmc_code hvt ha hsp0 hf_le hrem (by omega) (by omega) hterm hbob hbobPre
       hmlkem hB_sp hB_0 hB_1 hB_8 hB_19 hB_20 hB_22 hB_26 hB_27 hB_29 hsimdBP
       fun localRegFut r984 pa' sa' h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 hpa' hsa' =>
@@ -1932,7 +1938,7 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (pext : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (sdeps : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
     {rb0 r984 : MachineRegs} {rem pa sa : Nat} {dqCt dqIdOwn dqFs : Dfrac}
-    {entries : FsPath → Option FsEntry} {chIdOwn : DirChanges}
+    {tree : FsTree} {chIdOwn : DirChanges}
     {pm : PreKeySignalMessage} {kp : KyberPayload}
     {innerAddrs : Option (List (BitVec 8))} {localRegFut : BitVec 64} {localRegId : BitVec 32}
     {ourSpkKp : KeyPair} {kpkPub kpkSec : List (BitVec 8)} {bobSd0 : ProtoSessionData}
@@ -1947,8 +1953,8 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (hrem : 48 + m.freeStackNeed + pops.callStack + sops.pollStack ≤ rem)
     (hpa : sops.pollPhys + pops.callPhys ≤ pa)
     (hsa : sops.pollSlots + pops.callSlots ≤ sa)
-    (hv_reg : DirValidRead entries [] chIdOwn regIdFileBytes)
-    (hreg : evalGetLocalRegId entries chIdOwn = some localRegId)
+    (hv_reg : DirValidRead tree [] chIdOwn regIdFileBytes)
+    (hreg : evalGetLocalRegId tree.entries chIdOwn = some localRegId)
     (hkp : pm.kyberPayload = some kp) (hopk : pm.preKeyId = none)
     (hacb : pops.archiveCurrBounded none)
     (hr_sp : r984.sp = rb0.sp - 0xd00#64) (hr_0 : r984.x0 = localRegFut)
@@ -1975,7 +1981,7 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
           ptsToU8 (a.futPtr + 0x2c0#64) .full 0#8 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 0x517 ∗
           PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-          openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtClone a spF ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtClone a spF ∗
           m.Heap pa' sa' ∗ Frame) post)
     (hprev : pops.promotePrev [] none = [] := by rfl) :
     let spF := rb0.sp - 0xd00#64
@@ -1988,7 +1994,7 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
         BoxedFuture16SelfOwn m.Block localRegFut a.identityStorePtr 0#8 ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ B14SpfAtPpi a spF ∗
+        openatCap ∗ fsTreeOwn dqFs tree ∗ B14SpfAtPpi a spF ∗
         m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xd00#64
   dsimp only [MdpFutAtLocalReg, B14SpfAtPpi]
@@ -2020,7 +2026,7 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
       b14Win0984Atom.id + 0x10#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win0984Atom 0x0984
       (sdeps.poll_get_local_reg_ok (spF + 0x400#64) localRegFut a.identityStorePtr
-        dqIdOwn dqFs entries chIdOwn pa sa))
+        dqIdOwn dqFs tree chIdOwn pa sa))
     hspF_al rfl (by dsimp [getLocalRegistrationIdPollSpec]; omega)
     (by dsimp only [rPollL, getLocalRegistrationIdPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h400_al, h400_48, hv_reg, by omega, by omega⟩, emp_sepConj]
@@ -2169,7 +2175,7 @@ theorem b14_stage2d_reg_promote_ok {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToU8 (a.futPtr + 0x2c0#64) .full 0#8 ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paP saP ∗ Frame)
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap paP saP ∗ Frame)
       hno_ven hmdp hdropPpi ha hsp0 hf_le (by omega)
       rfl rfl rfl rfl hd2 rfl hd3 hd0 hd1 rfl hsimd156c
       fun pko20 r162c hpko_match hsp' h19' h20' h25' h29' hsimd' =>

@@ -567,8 +567,8 @@ theorem allSessions_hp_eq_hpIdeal_main {β : Type}
           rcases fsImpl_step_main ideal ae G maxSkip hrem_pos hb q with ⟨heq_q, hst_q⟩
           simp only [lazyInit_run_some']
           refine ⟨by rw [heq_q], fun w hw => ?_⟩
-          simp only [map_eq_bind_pure_comp, MonadAttach.mem_support_bind, support_pure,
-            Set.mem_singleton_iff] at hw
+          simp only [map_eq_bind_pure_comp, MonadAttach.mem_support_bind, Function.comp_apply,
+            support_pure, Set.mem_singleton_iff] at hw
           rcases hw with ⟨z, hz, rfl⟩
           exact ⟨b, by simpa [rem'] using hst_q z hz⟩
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
@@ -708,8 +708,8 @@ theorem allSessions_hp_eq_hpIdeal_la {β : Type}
           rcases fsImpl_step_la ideal ae G maxSkip hrem_pos hinv_s₀ q with ⟨heq_q, hst_q⟩
           simp only [lazyInit_run_some']
           refine ⟨by rw [heq_q], fun w hw => ?_⟩
-          simp only [map_eq_bind_pure_comp, MonadAttach.mem_support_bind, support_pure,
-            Set.mem_singleton_iff] at hw
+          simp only [map_eq_bind_pure_comp, MonadAttach.mem_support_bind, Function.comp_apply,
+            support_pure, Set.mem_singleton_iff] at hw
           rcases hw with ⟨z, hz, rfl⟩
           simpa [rem'] using hst_q z hz
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,

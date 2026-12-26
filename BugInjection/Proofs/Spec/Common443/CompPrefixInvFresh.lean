@@ -84,7 +84,7 @@ private theorem filterMap_sent_prefix {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) :
     List.filterMap (fun i => (tr.append e).getMessageSentAt i) (newIndices Trace.nil tr) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) := by
-  apply List.filterMap_congr
+  apply List.filterMap_congr rfl
   intro i hi
   simp only [newIndices, length_nil_eq, Nat.sub_zero, List.mem_range'_1, Nat.zero_add] at hi
   simp only [getMessageSentAt_eq_at?, Symbolic.Swarm.CREF.TR.at?_append_of_lt tr e hi.2]

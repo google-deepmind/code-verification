@@ -96,7 +96,7 @@ abbrev AeadMuIntState :=
 /-- Multi-key INT-CTXT experiment with lazy independent 80-byte keys, at most one encryption per
     key, and associated data restricted to `goodFirstMsgAD`. -/
 @[expose] def aeadMuIntCtxtExp (P : Primitives) (A : AeadMuIntCtxtAdv) : ProbComp Bool := do
-  let impl : QueryImpl aeadMuIntSpec (StateT AeadMuIntState ProbComp) := fun q =>
+  let impl : QueryImpl aeadMuIntSpec (StateT AeadMuIntState ProbComp) := QueryImpl.mk fun q =>
     match q with
     | .encOnce i ad pt => do
       if !goodFirstMsgAD ad then return none

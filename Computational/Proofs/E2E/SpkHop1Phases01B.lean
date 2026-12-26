@@ -76,7 +76,7 @@ abbrev StepRecvFn (Pt : Type) (ℓ : ℕ) :=
     (stepRecv : StepRecvFn Pt ℓ) (flagAt : GameSt Bytes ℓ → Party → Bytes → Bool) :
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ)))
       (StateT (SpkRefCfgSt Pt Tr ℓ) ProbComp) :=
-  fun ⟨Q, c⟩ => StateT.mk fun ⟨st, L, b, tr⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => StateT.mk fun ⟨st, L, b, tr⟩ => do
     if st.win then return (none, (st, L, b, cfg.onDeliver tr (Q, c) none))
     match st.inTransit Q.other c with
     | none => return (none, (st, L, b, cfg.onDeliver tr (Q, c) none))
@@ -94,7 +94,7 @@ abbrev StepRecvFn (Pt : Type) (ℓ : ℕ) :=
     (stepRecv : StepRecvFn Pt ℓ) (flagAt : GameSt Bytes ℓ → Party → Bytes → Bool) :
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ)))
       (StateT (SpkRefCfgSt Pt Tr ℓ) ProbComp) :=
-  fun ⟨Q, c⟩ => StateT.mk fun ⟨st, L, b, tr⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => StateT.mk fun ⟨st, L, b, tr⟩ => do
     if st.win || (st.inTransit Q.other c).isSome || !(st.safeInj 3) ||
         !(ratchetKeyAdmissible protoSignalCodec decT encT c) then
       return (none, (st, L, b, tr))
@@ -112,7 +112,7 @@ abbrev StepRecvFn (Pt : Type) (ℓ : ℕ) :=
 @[expose] def corrSpkRefCfg {Tr : Type} (ℓ : ℕ) (decT : PublicKey → Option Pt)
     (encT : Pt → PublicKey) :
     QueryImpl (Party →ₒ Option (GhostState Bytes)) (StateT (SpkRefCfgSt Pt Tr ℓ) ProbComp) :=
-  fun Q => StateT.mk fun ⟨st, L, b, tr⟩ => do
+  QueryImpl.mk fun Q => StateT.mk fun ⟨st, L, b, tr⟩ => do
     let b' := b || badSpkCorrA decT encT st Q
     let (res, st') ← (SM.corrR (CfgR ℓ decT encT) Q).run st
     return (res, (st', L, b', tr))
@@ -121,7 +121,8 @@ abbrev StepRecvFn (Pt : Type) (ℓ : ℕ) :=
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {qep : ℕ}
     (cfg : Hop2RunCfg Pt PQC Tr ℓ P decT encT qep)
     (stepRecv : StepRecvFn Pt ℓ) (flagAt : GameSt Bytes ℓ → Party → Bytes → Bool) :
-    QueryImpl (AdSpec ℓ) (StateT (SpkRefCfgSt Pt Tr ℓ) ProbComp)
+    QueryImpl (AdSpec ℓ) (StateT (SpkRefCfgSt Pt Tr ℓ) ProbComp) where
+  toFun
   | .inl u => StateT.lift (OracleSpec.query (spec := unifSpec) u)
   | .inr (.inl (.inl (.inl (.inl x)))) =>
     StateT.mk fun ⟨st, L, b, tr⟩ => (fun r => (r.1.1, (r.1.2, L, b, r.2))) <$> cfg.transmitStep x st tr

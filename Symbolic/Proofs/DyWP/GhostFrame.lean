@@ -256,8 +256,8 @@ theorem visStampsLt_of_stepView {interp : ExternInterpretation}
       · exact hpt _ hown'
     | _ => cases hown'
   · rcases List.mem_append.mp hexp with hexp | hexp <;> obtain ⟨_, _, hj⟩ := List.mem_filterMap.mp hexp
-    · unfold pqExposureAt at hj; split at hj <;> (try cases hj) <;> exact hobs (.inr (.inr rfl)) rfl
-    · unfold trExposureAt at hj; split at hj <;> (try cases hj) <;> exact hobs (.inr (.inr rfl)) rfl
+    · unfold pqExposureAt at hj; split at hj <;> cases hj <;> exact hobs (.inr (.inr rfl)) rfl
+    · unfold trExposureAt at hj; split at hj <;> cases hj <;> exact hobs (.inr (.inr rfl)) rfl
 
 theorem visStampsLt_of_matchesEventsAtKeygen {interp : ExternInterpretation}
     {kemKeyGen : HwBytes → HwBytes × HwBytes} {ks : KeygenSetup} {S : OpaqueSymbolSemantics}
@@ -680,7 +680,7 @@ private theorem whisperTrialsKeygen_eq_of_gammaAgree {interp : ExternInterpretat
   · refine List.flatMap_congr fun st hst_mem => ?_
     have hst := stateStampsLt_availableStatesKeygen htr hst_mem
     refine congrArg₂ (· ++ ·) (congrArg (List.map _) (congrArg (· ++ _) (List.filter_congr fun c hc => ?_)))
-      (List.filterMap_congr fun i hi => ?_)
+      (List.filterMap_congr rfl fun i hi => ?_)
     · simp only [gammaAgreeLt_gamma hga (hst.2.2.2.2.2.2 c hc).1, gammaAgreeLt_gamma hga hmsg.2.2.1]
     · cases hge : tr.getEventAt DY.Libsignal.TripleRatchet.TREvent i with
       | none => rfl
@@ -903,7 +903,7 @@ theorem filterMap_range_eq_of_suffix_none {α : Type} {n m : Nat} {f g : Nat →
     (hle : n ≤ m) (hlo : ∀ i, i < n → f i = g i) (hhi : ∀ i, n ≤ i → i < m → f i = none) :
     (List.range m).filterMap f = (List.range n).filterMap g := by
   rw [show m = n + (m - n) by omega, List.range_add, List.filterMap_append,
-    List.filterMap_congr fun i hi => hlo i (List.mem_range.mp hi)]
+    List.filterMap_congr rfl fun i hi => hlo i (List.mem_range.mp hi)]
   have h2 : ((List.range (m - n)).map (n + ·)).filterMap f = [] :=
     List.filterMap_eq_nil_iff.mpr fun x hx => by
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
@@ -942,7 +942,7 @@ theorem recvCollisionOnKeygen_append_networks_iff {interp : ExternInterpretation
     by_cases hbase : (setupTraceN ks).length ≤ tr.length
     · rw [show tr₂.length - (setupTraceN ks).length = (tr.length - (setupTraceN ks).length) + (tr₂.length - tr.length) by omega,
         ← List.range'_append, List.filterMap_append, Nat.one_mul,
-        List.filterMap_congr (g := tr.getLocalStateAt TRState) fun i _ => by simp only [DY.ExecTrace.getLocalStateAt, hst_at i],
+        List.filterMap_congr (g := tr.getLocalStateAt TRState) rfl fun i _ => by simp only [DY.ExecTrace.getLocalStateAt, hst_at i],
         List.filterMap_eq_nil_iff.mpr fun i hi => hhi i (by have := List.mem_range'_1.mp hi; omega), List.append_nil]
     · rw [show tr.length - (setupTraceN ks).length = 0 by omega, List.range'_zero, List.filterMap_nil,
         List.filterMap_eq_nil_iff]

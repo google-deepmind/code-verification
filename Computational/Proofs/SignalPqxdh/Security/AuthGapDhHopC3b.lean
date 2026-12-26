@@ -91,7 +91,8 @@ theorem unlatchFg_respRecs {S : Setup} (hst : AuthFgCutoffState S) :
 
 /-- `.g3` `Auth` oracle on `AuthFgCutoffState S` that latches `badAuthFgDh1At` pairs right before `.corruptIK`. -/
 @[expose] def pqxdhAuthFgLatchedImpl (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .corruptIK u => StateT.mk (fun hst => do
     let latched' :=
       latchDh1ForPrincipal S P u.val hst.base hst.advRoLog hst.respRecs hst.latchedDh1
@@ -111,7 +112,8 @@ theorem map_unlatchFg_pqxdhAuthFgLatchedImpl (S : Setup) (P : Primitives)
 /-- Target-pre-sampled `.g3` `Auth` oracle with sticky `latchedDh1` updates on `.corruptIK`. -/
 @[expose] def pqxdhAuthFgLatchedPreImpl (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .corruptIK u => pqxdhAuthFgLatchedImpl S P (.corruptIK u)
   | q => pqxdhAuthFgPreImpl useDh1 targetIdx targetSpkIdx optUsk optVsk S P q
 
@@ -119,7 +121,7 @@ theorem pqxdhAuthFgLatchedPreImpl_none_none (useDh1 : Bool) (targetIdx targetSpk
     (S : Setup) (P : Primitives) (q : AuthQuery S) :
     pqxdhAuthFgLatchedPreImpl useDh1 targetIdx targetSpkIdx none none S P q =
       pqxdhAuthFgLatchedImpl S P q := by
-  have hPre := congrFun (pqxdhAuthFgPreImpl_none_none_eq useDh1 targetIdx targetSpkIdx P) q
+  have hPre := congrArg (· q) (pqxdhAuthFgPreImpl_none_none_eq useDh1 targetIdx targetSpkIdx P)
   cases q with
   | corruptIK u => rfl
   | _ => exact hPre
@@ -204,7 +206,8 @@ theorem AuthAdvLatchedState.hyb_empty (S : Setup) (secb : Bool) :
     (AuthAdvLatchedState.empty S secb).hyb = AuthHybridState.empty S secb := rfl
 
 @[expose] def pqxdhAuthAdvLatchedStageImpl (stage : AuthHybridStage) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthAdvLatchedState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthAdvLatchedState S) ProbComp) where
+  toFun
   | .corruptIK u => StateT.mk (fun s => do
     let latched' :=
       latchDh1ForPrincipal S P u.val s.adv.hyb.base s.adv.advRoLog s.adv.respRecs s.latchedDh1

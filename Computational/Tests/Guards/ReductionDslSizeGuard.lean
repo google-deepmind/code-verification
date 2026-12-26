@@ -298,7 +298,10 @@ theorem byteTree_eval (w : ℕ+) (d : ℕ) :
     ∀ (f : ℕ → List (BitVec 8)) {Γ : List (Ty (atomicSig ℓ Pt))} (x : ℕ) (ρ : Env Γ),
     (byteTree (ℓ := ℓ) (Pt := Pt) w f d).eval (.cons x ρ) = f (x % 2 ^ d) := by
   induction d with
-  | zero => intro f Γ x ρ; simp [byteTree, Expr.eval, AtomicPureOp.eval, Nat.mod_one]
+  | zero =>
+    intro f Γ x ρ
+    rw [Nat.pow_zero, Nat.mod_one]
+    rfl
   | succ d ih =>
     intro f Γ x ρ
     have hsplit : x % 2 ^ (d + 1) = x % 2 + 2 * ((x / 2) % 2 ^ d) := by

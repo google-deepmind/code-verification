@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -139,12 +139,10 @@ open BugInjection.Proofs.Computational.Tier1a.SingleCallExec
 open BugInjection.Proofs.Computational.Tier1a.SpqrRecvNoDecaps
 open BugInjection.Proofs.Computational.Tier1a.PrekeyRecvExec
 open BugInjection.Proofs.Computational.Tier1a.PrekeyRecvDom
-open BugInjection.Proofs.Computational.Tier1a.Bug20MkCloneDecomp
-open BugInjection.Proofs.Computational.Tier1a.Bug20ChainCloneDecomp (
-  bug20ChainCloneAtom bug20MkCloneRefId
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (
+  bug20MkCloneAtom bug20ChainCloneAtom bug20MkCloneRefId bug20ConsumeMkAtom
 )
 open BugInjection.Proofs.Computational.Tier1a.Bug20Clone
-open BugInjection.Proofs.Computational.Tier1a.Bug20ConsumeMkDecomp (bug20ConsumeMkAtom)
 open BugInjection.Proofs.Computational.Tier1a.Bug20ConsumeMk
 open BugInjection.Proofs.Computational.Tier1a.FastPEParams
 open BugInjection.Proofs.Computational.Tier1a.RecvMutPure
@@ -310,7 +308,7 @@ theorem cli_mutant_recv_whisper_runsTo {elf : ElfImage} {pl : LinkPlacement}
       let hops := recvWhisperOnlyHrmOps pops recvMutStoresSpqrOps
         (hrmStackMax pops recvMutStoresSpqrOps)
       cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-        fs0.entries (keyToBytes32 rc) (wireWhisper :: body))
+        fs0.tree (keyToBytes32 rc) (wireWhisper :: body))
     (hcarve : ∀ s0 : State,
       elf.loadState (cliProcessInputs
         (pqRecvInputs realPEParams st (wireWhisper :: body) rc)) = .ok s0 →
@@ -411,7 +409,7 @@ theorem cli_mutant_recv_whisper_runsTo {elf : ElfImage} {pl : LinkPlacement}
               e.m hpool_rd realCrypto.F realPqxdhPrims.K pops recvMutStoresSpqrOps hops
               (CliAbortRunEnv e.abortTidEnv) sr smP rP lP sP idP nx dqSm dqR dqL dqF dqT
               ent sm smA rn rd ln ld c1 c2 c3 tp_ pa sa e.hpl.cliAll.hrm hrd_ctx e.toMCtx
-              hproto hs (fun curEnt => cliAbortRunEnv_with_fsEntries e.abortTidEnv curEnt)
+              hproto hs (fun curTree => cliAbortRunEnv_with_fsTree e.abortTidEnv curTree)
               (fun sretP stateP senderP receiverP smP_ nextP dS dR dSm dTp
                   sd0 sm0 smA0 mT sT sNm sDv rNm rDv tp0 pA sA =>
                 LibsignalBinary.Proofs.Cli.RatchetTryDecrypt.ratchet_try_decrypt_with_state_ok
@@ -503,7 +501,7 @@ theorem cliExtProtocol_recv_bug20 {pl : LinkPlacement}
     (by rw [hms]; dsimp only [cliProtocolOps]; decide)
     (e.toLoaded hcode20) hnoVen20 (cli_find_rc_idx_of_loaded e hwire hload hprot hfind_ctx)
     (fun dstP srcP dqM mk pa' sa' => by
-      rw [show pl.atomAddr BugInjection.Proofs.Computational.Tier1a.Bug20ConsumeMkDecomp.bug20MkCloneRefId =
+      rw [show pl.atomAddr bug20MkCloneRefId =
         pl.atomAddr bug20MkCloneAtom.id from hsymMk]
       exact bug20_mk_clone_ok e.m e.m.Block dstP srcP dqM mk pa' sa' (e.toLoaded hmkCode) hnoVenMk
         (fun pa1 sa1 => hrt.rust_alloc_ok e.m pa1 sa1 hrt_ctx e.toMCtx)
@@ -783,7 +781,7 @@ private theorem bug20_decSignal_dom
     let inp := pqRecvInputs realPEParams st (wireWhisper :: cleanMsg20_0.inner) recvCoins1b
     let fs0 := initFsState (cliProcessInputs inp)
     ratchetDecSignalDom realCrypto.F realPqxdhPrims.K recvBug20Ops recvMutStoresSpqrOps
-      fs0.entries cleanSm20_0 aliceAddrName aliceAddrDev bobAddrName bobAddrDev
+      fs0.tree cleanSm20_0 aliceAddrName aliceAddrDev bobAddrName bobAddrDev
       [] [] [] (keyToBytes32 recvCoins1b) := by
   intro inp fs0
   have hpair := validAddressPair_partyAddress
@@ -840,8 +838,10 @@ private theorem bug20_decSignal_dom
       exact sessDeserBounded_pqInputsFor hhlaws hpair hdom' (cmd := .recv (partyAddress .A))
         (coins := keyToBytes32 recvCoins1b) (stdin := wireWhisper :: cleanMsg20_0.inner)
         nil_dirs_bundle bundleFlat_nil hg' hne, ?_⟩
+  have hload_eq_t : evalLoadSession recvMutStoresSpqrOps.sessDec fs0.tree.entries
+      [] aliceAddrName aliceAddrDev = some (some ([], some sd0)) := hload_eq
   intro prev curr hls
-  rw [hload_eq] at hls; injection hls with h1; injection h1 with h2
+  rw [hload_eq_t] at hls; injection hls with h1; injection h1 with h2
   rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
   refine ⟨rfl, fun sd hsd => ?_⟩; injection hsd with hsd'; subst hsd'
   refine ⟨hsd0.symm ▸ hb.1, hsd0.symm ▸ hb.2.1, hsd0.symm ▸ hb.2.2.1, trivial, trivial,
@@ -875,7 +875,7 @@ theorem bug20_whisper_bridge :
     let hops := recvWhisperOnlyHrmOps recvBug20Ops recvMutStoresSpqrOps
       (hrmStackMax recvBug20Ops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins1b) (wireWhisper :: cleanMsg20_0.inner) ∧
+      fs0.tree (keyToBytes32 recvCoins1b) (wireWhisper :: cleanMsg20_0.inner) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins1b) (wireWhisper :: cleanMsg20_0.inner) = .exited 0 out fs ∧
@@ -963,27 +963,34 @@ theorem bug20_whisper_bridge :
         by simp [PublicKey.serialize, FS_SAFE_MAX_FILESIZE]⟩
     · simp only [stStores, List.mem_singleton] at hkv; subst hkv
       exact ⟨validStoreKey_validCliAddr (validCliAddress_of_pair hpair .A), hser_le⟩
-  obtain ⟨hcv, _, hfsView⟩ := commitStoresValid_and_fsView (extraDirs := [])
+  obtain ⟨hcv, _, _, hfsView⟩ := commitStoresValid_and_fsView (extraDirs := [])
     (by rw [hinp_eq]; rfl) nofun hflat hst_bnd
+  have hdec_eval_t : ratchetDecSignalEval realCrypto.F realPqxdhPrims.K recvBug20Ops
+      recvMutStoresSpqrOps fs0.tree.entries cleanSm20_0 aliceAddrName aliceAddrDev
+      bobAddrName bobAddrDev [] [] [] (keyToBytes32 recvCoins1b) =
+      .ok (pt, [], [(aliceAddrName, aliceIk0.publicKey.serialize)],
+        [(addressTextBytes aliceAddrName aliceAddrDev, serBs)]) := hdec_eval
   have hrun2 :
-      cliRunDom hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+      cliRunDom hops fs0.tree (.recv aliceAddrName aliceAddrDev) {}
         (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) =
-        (LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead fs0.entries [] [] addressFileBytes ∧
+        (LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead fs0.tree [] [] addressFileBytes ∧
           ∀ sm, SignalMessage.tryFrom protoSignalCodec cleanMsg20_0.inner = .ok sm →
-            hops.decSignalDom fs0.entries sm aliceAddrName aliceAddrDev
+            hops.decSignalDom fs0.tree sm aliceAddrName aliceAddrDev
               bobAddrName bobAddrDev [] [] [] (keyToBytes32 recvCoins1b)) ∧
-      cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+      cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
         (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) =
         (match SignalMessage.tryFrom protoSignalCodec cleanMsg20_0.inner with
          | .error _ => .err
          | .ok sm =>
-           match hops.decSignalEval fs0.entries sm aliceAddrName aliceAddrDev
+           match hops.decSignalEval fs0.tree.entries sm aliceAddrName aliceAddrDev
                bobAddrName bobAddrDev [] [] [] (keyToBytes32 recvCoins1b) with
            | .panic => .panic | .err => .err
            | .ok (pt', c1, c2, c3) =>
              .ok ({ identityOwn := c1, identityPeers := c2, sessions := c3 }, pt')) := by
-    have hown : resolveOwnAddress? fs0.entries [] = some (bobAddrName, bobAddrDev) := by
-      dsimp only [fs0]; rw [hinp_eq]; simpa [addrOfParty, bobAddrName, bobAddrDev, bobStSkipped] using hstores_ev.1
+    have hown : resolveOwnAddress? fs0.tree.entries [] = some (bobAddrName, bobAddrDev) := by
+      have hown0 : resolveOwnAddress? fs0.entries [] = some (bobAddrName, bobAddrDev) := by
+        dsimp only [fs0]; rw [hinp_eq]; simpa [addrOfParty, bobAddrName, bobAddrDev, bobStSkipped] using hstores_ev.1
+      exact hown0
     unfold cliRunDom cliRunEval; rw [hown]; exact ⟨rfl, rfl⟩
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     (.recv (partyAddress .A)) (partyAddress .A) fs0 (keyToBytes32 recvCoins1b)
@@ -991,24 +998,22 @@ theorem bug20_whisper_bridge :
     (by dsimp only [cmdWithinStdinCap]; exact decide_eq_true (by decide : (wireWhisper :: cleanMsg20_0.inner).length ≤ stdinCapBytes))
     (by simp [cmdIsSend])
     (by dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
-        change cliRunDom hops fs0.entries (.recv aliceAddrName aliceAddrDev) {} (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b)
+        change cliRunDom hops fs0.tree (.recv aliceAddrName aliceAddrDev) {} (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b)
         rw [hrun2.1]; refine ⟨by dsimp only [fs0]; rw [hinp_eq]; exact hdvr.1 [] nofun, fun sm htf => ?_⟩
         rw [cleanSm20_0_eq] at htf; injection htf with h'; subst h'; exact hdom_dec)
     (by intro st' out hok
         dsimp only [cmdToCallVal, cmdEffInput, wireWhisper] at hok
-        change cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {} (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) = _ at hok
+        change cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {} (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) = _ at hok
         rw [hrun2.2, cleanSm20_0_eq] at hok; dsimp only [hops, recvWhisperOnlyHrmOps] at hok
-        rw [hdec_eval] at hok; injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcv)
-  refine ⟨hpre, pt, fsView { fs0 with entries := commitStoresEntries fs0.entries stStores }, ?_, ?_⟩
+        rw [hdec_eval_t] at hok; injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcv)
+  refine ⟨hpre, pt, fsView { fs0 with tree := commitStoresTree fs0.tree stStores }, ?_, ?_⟩
   · rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
-    change (match cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+    change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
         (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' })) = _
-    rw [hrun2.2, cleanSm20_0_eq]; dsimp only [hops, recvWhisperOnlyHrmOps]; rw [hdec_eval]
-  · change fsView ({ fs0 with entries := commitStoresEntries fs0.entries stStores })
-        (sessionFile (partyAddress .A)) ≠ _
-    rw [hfsView, cleanBobWhisper_sessionFile_eq]
+      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })) = _
+    rw [hrun2.2, cleanSm20_0_eq]; dsimp only [hops, recvWhisperOnlyHrmOps]; rw [hdec_eval_t]
+  · rw [hfsView, cleanBobWhisper_sessionFile_eq]
     have hfs_at : filesOf ((cliProcessInputs inp).files ++ storesChangesToFiles stStores)
         (sessionFile (partyAddress .A)) = some serBs := by
       have hpeerA : ValidCliAddress (partyAddress .A) := validCliAddress_of_pair hpair .A

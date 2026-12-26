@@ -128,7 +128,7 @@ theorem authOKDir2_eq_refinement_authOKDir2 {St Msg C : Type} (tL : Option ℕ) 
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (tL : Option ℕ) (tStar : ℕ)
     (cfg : SM.Config Msg) :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c⟩ => do
   let s ← get
   if s.win || (s.inTransit P.other c).isSome || !(s.safeInj (cellDelta tL tStar)) then return none
   match sm.receive (s.st P) c with
@@ -146,7 +146,7 @@ theorem authOKDir2_eq_refinement_authOKDir2 {St Msg C : Type} (tL : Option ℕ) 
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (tL : Option ℕ) (tStar : ℕ)
     (sameHdr : C → C → Bool) (cfg : SM.Config Msg) :
     QueryImpl ((Party × C × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c, c'⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let s ← get
   if s.win then return none
   match s.inTransit P.other c with
@@ -204,8 +204,9 @@ theorem injectImplCellT_some_sub_two_eq
     (cfg : SM.Config Msg) :
     injectImplCellT sm qep (some (tStar - 2)) tStar cfg =
       DeliverForge.injectImplB1 sm qep tStar cfg := by
-  funext ⟨P, c⟩
+  apply QueryImpl.ext; intro ⟨P, c⟩
   unfold injectImplCellT DeliverForge.injectImplB1
+  dsimp only [QueryImpl.mk_apply]
   have hdelta : cellDelta (some (tStar - 2)) tStar = 2 := by
     unfold cellDelta
     simp only [ht2, and_self, ↓reduceIte]
@@ -226,8 +227,9 @@ theorem deliverForgeBaseImplCellT_some_sub_two_eq
     (sameHdr : C → C → Bool) (cfg : SM.Config Msg) :
     deliverForgeBaseImplCellT sm qep (some (tStar - 2)) tStar sameHdr cfg =
       DeliverForge.deliverForgeBaseImplB1 sm qep tStar sameHdr cfg := by
-  funext ⟨P, c, c'⟩
+  apply QueryImpl.ext; intro ⟨P, c, c'⟩
   unfold deliverForgeBaseImplCellT DeliverForge.deliverForgeBaseImplB1
+  dsimp only [QueryImpl.mk_apply]
   refine congrArg (get >>= ·) (funext fun s => ?_)
   split_ifs
   · rfl
@@ -278,8 +280,9 @@ theorem injectImplCellT_of_not_B1
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (tL : Option ℕ) (tStar : ℕ)
     (h1 : ¬(2 ≤ tStar ∧ tL = some (tStar - 2))) (cfg : SM.Config Msg) :
     injectImplCellT sm qep tL tStar cfg = SM.injectImpl sm (2 + 1) qep cfg := by
-  funext ⟨P, c⟩
+  apply QueryImpl.ext; intro ⟨P, c⟩
   unfold injectImplCellT SM.injectImpl
+  dsimp only [QueryImpl.mk_apply]
   have hdelta : cellDelta tL tStar = 2 + 1 := by
     unfold cellDelta
     simp only [h1, ↓reduceIte]
@@ -301,8 +304,9 @@ theorem deliverForgeBaseImplCellT_of_not_B1
     (sameHdr : C → C → Bool) (cfg : SM.Config Msg) :
     deliverForgeBaseImplCellT sm qep tL tStar sameHdr cfg =
       DeliverForge.deliverForgeBaseImpl sm (2 + 1) qep sameHdr cfg := by
-  funext ⟨P, c, c'⟩
+  apply QueryImpl.ext; intro ⟨P, c, c'⟩
   unfold deliverForgeBaseImplCellT DeliverForge.deliverForgeBaseImpl
+  dsimp only [QueryImpl.mk_apply]
   refine congrArg (get >>= ·) (funext fun s => ?_)
   split_ifs
   · rfl

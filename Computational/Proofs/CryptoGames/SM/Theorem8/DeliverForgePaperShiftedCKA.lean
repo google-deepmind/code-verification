@@ -55,7 +55,7 @@ abbrev ckaOraclesShifted (cka : CKAScheme KC Γ CCoins T I) (l : ℕ) :=
     (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) (cfg : Config Msg)
     (triv : GameState St Msg C → Pos → Bool) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) (StateT (GameState St Msg C) ProbComp) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
     match sm.receive (s.st P) c with
@@ -76,7 +76,7 @@ abbrev ckaOraclesShifted (cka : CKAScheme KC Γ CCoins T I) (l : ℕ) :=
     (triv : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Pos → Bool) :
     QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let es ← get; let s := es.g
     if es.abort || s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
     match ← liftH (vRecv hk s P (s.st P) c none) with
@@ -98,7 +98,7 @@ abbrev ckaOraclesShifted (cka : CKAScheme KC Γ CCoins T I) (l : ℕ) :=
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (sameHdr : C → C → Bool) (cfg : Config Msg)
     (triv : GameState St Msg C → Pos → Bool) :
     QueryImpl ((Party × C × C) →ₒ Option (RecvResult Msg)) (StateT (GameState St Msg C) ProbComp) :=
-  fun ⟨P, c, c'⟩ => do
+  QueryImpl.mk fun ⟨P, c, c'⟩ => do
     let s ← get
     if s.win then return none
     match s.inTransit P.other c with
@@ -123,7 +123,7 @@ abbrev ckaOraclesShifted (cka : CKAScheme KC Γ CCoins T I) (l : ℕ) :=
     (triv : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Pos → Bool) :
     QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (RecvResult M))
       (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, c, c'⟩ => do
+  QueryImpl.mk fun ⟨P, c, c'⟩ => do
     let es ← get; let s := es.g
     if es.abort || s.win then return none
     match s.inTransit P.other c with
@@ -174,27 +174,27 @@ theorem fullImplBaseDFShiftedPaper_eq_gen
     (sm : SMScheme (KR × KC) (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) (Δ l qep tStar : ℕ) :
     fullImplBaseDFShiftedPaper sm Δ l qep sameHdrScheme (Config.auth tStar) =
       fullImplBaseDFShiftedGen sm Δ l qep tStar (fun s => s.trivial Δ) := by
-  funext t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
 
 theorem fullImplBaseDFShiftedDir2Paper_eq_gen
     (sm : SMScheme (KR × KC) (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) (l qep tStar : ℕ) :
     fullImplBaseDFShiftedDir2Paper sm l qep tStar sameHdrScheme (Config.auth tStar) =
       fullImplBaseDFShiftedGen sm 2 l qep tStar (trivB1 tStar) := by
-  funext t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
 
 theorem implEDFShiftedPaper_eq_gen (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δ l qep tStar tStarHk : ℕ) :
     implEDFShiftedPaper l (hooksCKAShifted cka prng fs l tStarHk) Δ qep fs.maxSkip (Config.auth tStar)
         ⟨true, some (l - 1), tStar⟩ =
       implEDFShiftedGen cka prng fs Δ l qep tStar tStarHk (fun s => s.trivial Δ) := by
-  funext t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
 
 theorem implEDFShiftedDir2Paper_eq_gen (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (l qep tStar tStarHk : ℕ) :
     implEDFShiftedDir2Paper l (hooksCKAShifted cka prng fs l tStarHk) qep fs.maxSkip tStar (Config.auth tStar)
         ⟨true, some (l - 1), tStar⟩ =
       implEDFShiftedGen cka prng fs 2 l qep tStar tStarHk (trivB1 tStar) := by
-  funext t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;> rfl
 
 @[expose] def runLDFShiftedGen (implL : QueryImpl ASpecDF (StateT GSS ProbComp))
     (outL : GSS → Bool) {α : Type} (oa : AdvDFS α) (s : GSS) : ProbComp Bool :=

@@ -52,7 +52,7 @@ import Computational.Proofs.WordRAM.Native.PqAnsBridge
 import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Native.PqQuerySer
 import Computational.Proofs.WordRAM.Native.PqPhaseCodec
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Compositional Per-Arm `CompOkAt` Framework & Shared `Auth` Arm Certificates (`PqAuthRegimeArms`)
@@ -249,7 +249,7 @@ theorem compOkAt_bind {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     ⟨hc.2.2.1, fun x hx => (hmem x hx).2.2.1⟩, Nat.add_le_add hc.2.2.2 ?_⟩
   by_cases hne : ((fun x => dynX A W k (.cons x ρ)) '' gsupp I A (wireEval c ρ)).Nonempty
   · exact csSup_le hne fun _ ⟨x, hx, hEq⟩ => hEq ▸ (hmem x hx).2.2.2
-  · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+  · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
 
 theorem compOkAt_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {w : ℕ} {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop}
@@ -913,7 +913,7 @@ theorem respOffOutW_noDh_and_len {S : Setup} {w M idx N0 : ℕ} (q : AuthQuery S
     NoDhSecretsAuth r ∧ (BitCodec.encode ((authCodec S).rdec q r)).length ≤ 2720 := by
   have hb := @pbLen_of_sat_bC w M idx N0
   rcases r with ⟨⟩ | (_ | (_ | (_ | (_ | (_ | (_ | (_ | (_ | (⟨d1, d2, d3⟩ | (⟨a, b⟩ | _)))))))))) <;>
-    first | exact False.elim h | skip
+    try exact False.elim h
   · exact ⟨trivial, (bEnc_nat_le12 (k := 0) (by decide)).trans (by decide)⟩
   · obtain ⟨hd1, hd2, hd3⟩ := h
     have := bEnc_bytes_le (hb hd1); have := bEnc_bytes_le (hb hd2)
@@ -1308,7 +1308,7 @@ theorem canonAuthPrimC_costAtS_le_add_queries {Γ t}
     rcases g with g | g <;> cases g <;>
       dsimp only [AuthPTagMax, canonAuthPTag, AutoPqCanonMiscRen.canonAuthPTagOverhead,
         AutoPqCanonMiscRen.widenPBEOverhead, AuthPTag.qCost, PTag.qCost, FirstMsgPTag.qCost] at hg ⊢ <;>
-      (try split_ifs) <;> (try simp only [hPN, hTW] at *) <;> omega
+      (try split_ifs) <;> simp only [hPN, hTW] at * <;> omega
 
 section DispatchCostAtS
 
@@ -1822,7 +1822,7 @@ private theorem sSup_le_of_le {S₁ S₂ : Set ℕ} (hle : ∀ a ∈ S₁, ∃ b
     sSup S₁ ≤ sSup S₂ := by
   by_cases hne : S₁.Nonempty
   · exact csSup_le hne fun a ha => let ⟨_, hb, hab⟩ := hle a ha; hab.trans (le_csSup hF.bddAbove hb)
-  · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+  · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
 
 private theorem dynX_mapQueryComp_gen {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Rng : I.Tag → Prop} (A : AnsPred I) (W1 W2 : SiteD pqAtomicOps I)
@@ -2217,7 +2217,7 @@ private theorem dynX_canonPTagQ_qW (W : CanonWidths) {w : ℕ} (A : AnsPred pqAu
   have hCs : ∀ {α : Type} {S : Set α} {f : α → ℕ} {B : ℕ}, (∀ a ∈ S, f a ≤ B) → sSup (f '' S) ≤ B := by
     intro _ S f B hB; by_cases hne : (f '' S).Nonempty
     · exact csSup_le hne fun _ ⟨a, ha, hEq⟩ => hEq ▸ hB a ha
-    · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+    · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
   rcases g with g | g
   · cases g with
     | x25519 | x25519Base | isCanonical | pow8 | sigPkGen | kemKeyGen | kemEncaps | kemDecaps =>
@@ -2816,7 +2816,8 @@ private theorem canonAuthPTagQuery_embedPrim (C : _root_.SignalPqxdh.Costed.Chal
     canonAuthPTagQuery W (fun t' e' => Comp.query (I := pqAuthChalIface C) (.inl t') e') t e =
       embedPrim C (canonAuthPTagQuery W (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e') t e) := by
   rcases t with t | t <;> cases t <;>
-    (try dsimp only [canonAuthPTagQuery, embedPrim]; try split_ifs with h) <;>
+    dsimp only [canonAuthPTagQuery, embedPrim] <;>
+    split_ifs with h <;>
     first | rfl | (rcases h with ⟨rfl, rfl⟩; rfl)
 
 private theorem gsupp_embedPrim_sub (C : _root_.SignalPqxdh.Costed.ChallengerOracle)
@@ -2858,43 +2859,49 @@ private theorem gsupp_embedPrim_sub (C : _root_.SignalPqxdh.Costed.ChallengerOra
   | iter n e bd ihb =>
       intro ρ y hy; dsimp only [embedPrim, wireEval] at hy ⊢; generalize e.eval ρ = x0 at hy ⊢
       induction n generalizing x0 y with
-      | zero => exact hy
+      | zero => exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hy)
       | succ _ ih =>
           obtain ⟨a, ha, hya⟩ := mem_gsupp_bind hy
           exact (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2 ⟨a, ihb (.cons x0 ρ) a ha, ih y a hya⟩
   | findM K l p ihp | anyM K l p ihp =>
       intro ρ y hy; dsimp only [embedPrim, wireEval] at hy ⊢; generalize (l.eval ρ).take K = xs at hy ⊢
       induction xs generalizing y with
-      | nil => exact hy
+      | nil => exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hy)
       | cons x _ ih =>
           obtain ⟨b, hb, hyb⟩ := mem_gsupp_bind hy
           refine (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2 ⟨b, ihp (.cons x ρ) b hb, ?_⟩
-          cases b <;> [exact ih y hyb; exact hyb]
+          cases b
+          · exact ih y hyb
+          · simp only [↓reduceIte] at hyb ⊢
+            exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hyb)
   | mapM K l f ihf =>
       intro ρ y hy; dsimp only [embedPrim, wireEval] at hy ⊢; generalize (l.eval ρ).take K = xs at hy ⊢
       induction xs generalizing y with
-      | nil => exact hy
+      | nil => exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hy)
       | cons x _ ih =>
           obtain ⟨y1, hy1, hrest⟩ := mem_gsupp_bind hy; obtain ⟨ys, hys, hpure⟩ := mem_gsupp_bind hrest
           exact (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2
             ⟨y1, ihf (.cons x ρ) y1 hy1,
-              (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2 ⟨ys, ih ys hys, hpure⟩⟩
+              (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2
+                ⟨ys, ih ys hys, (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hpure)⟩⟩
   | consumeFirstM K l p mk ihp =>
       intro ρ y hy; dsimp only [embedPrim, wireEval] at hy ⊢; generalize (l.eval ρ).take K = xs at hy ⊢
       induction xs generalizing y with
-      | nil => exact hy
+      | nil => exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hy)
       | cons x _ ih =>
           obtain ⟨b, hb, hyb⟩ := mem_gsupp_bind hy
           refine (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2 ⟨b, ihp (.cons x ρ) b hb, ?_⟩
           cases b
           · obtain ⟨r, hr, hpure⟩ := mem_gsupp_bind hyb
-            exact (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2 ⟨r, ih r hr, hpure⟩
-          · exact hyb
+            exact (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2
+              ⟨r, ih r hr, (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hpure)⟩
+          · simp only [↓reduceIte] at hyb ⊢
+            exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hyb)
   | foldM K l z f ihf =>
       intro ρ y hy; dsimp only [embedPrim, wireEval] at hy ⊢
       generalize (l.eval ρ).take K = xs at hy ⊢; generalize z.eval ρ = z0 at hy ⊢
       induction xs generalizing z0 y with
-      | nil => exact hy
+      | nil => exact (AutoV3.PipelineTransport.mem_gsupp_pure_iff _ _).2 (mem_gsupp_pure hy)
       | cons x _ ih =>
           obtain ⟨a, ha, hya⟩ := mem_gsupp_bind hy
           exact (AutoV3.PipelineTransport.mem_gsupp_bind_iff _ _ _).2

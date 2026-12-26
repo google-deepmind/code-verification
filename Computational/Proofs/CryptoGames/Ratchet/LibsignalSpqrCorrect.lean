@@ -150,16 +150,16 @@ abbrev SpqrAdversary (PQ : Type) := OracleComp (unifSpec + SpqrSpec PQ) Unit
 
 @[expose] def spqrSendImpl [SampleableType PQC] (S : Spqr PQ PQC) :
     QueryImpl (Party →ₒ Option (List (BitVec 8) × Salt)) (StateT (SpqrGameState PQ) ProbComp) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let r ← ($ᵗ PQC : ProbComp PQC)
     modifyGet fun s => spqrSendStep S s P r
 
 @[expose] def spqrDeliverImpl (S : Spqr PQ PQC) :
     QueryImpl ((Party × ℕ × Bool) →ₒ Option Salt) (StateT (SpqrGameState PQ) ProbComp) :=
-  fun ⟨P, j, commit⟩ => modifyGet fun s => spqrDeliverStep S s P j commit
+  QueryImpl.mk fun ⟨P, j, commit⟩ => modifyGet fun s => spqrDeliverStep S s P j commit
 
 @[expose] def spqrCorrImpl : QueryImpl (Party →ₒ (PQ × SpqrLog)) (StateT (SpqrGameState PQ) ProbComp) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let s ← get
     return s.st P
 

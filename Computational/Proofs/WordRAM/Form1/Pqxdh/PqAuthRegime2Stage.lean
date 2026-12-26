@@ -48,7 +48,7 @@ import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCoreKReach
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PhaseQueriesLe
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonArm2Phase
 import Computational.Proofs.WordRAM.Native.PqPhaseCodecAt
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Parameterized 2-Stage `pqAuthPrimIface` Closer (`PqAuthRegime2Stage`)

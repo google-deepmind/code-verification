@@ -111,7 +111,7 @@ variable {I' Rt}
 @[simp] theorem Comp.inlR_cost {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) :
     (Comp.inlR I' Rt c).cost = c.cost := by
   induction c <;> simp only [Comp.inlR, Comp.cost, Iface.addRest_qCost_inl, Iface.addRest_smp, *]
-  all_goals rfl
+  rfl
 
 @[simp] theorem Comp.inlR_size {Γ : List (Ty S)} {t : Ty S} (c : Comp O I' Γ t) :
     (Comp.inlR I' Rt c).size = c.size := by
@@ -151,7 +151,8 @@ variable (I' Rt) in
 
 private theorem handlerImpl_inlR {σ : Ty S} (h : Comp O I' [σ, C.Q] (.prod C.R σ)) :
     handlerImpl (C := C) (Comp.inlR I' Rt h) = handlerImpl (C := C) h := by
-  funext q; rcases q with _ | _ <;> [rfl; simp only [handlerImpl, Comp.inlR_eval]]
+  apply QueryImpl.ext
+  intro q; rcases q with _ | _ <;> [rfl; simp only [handlerImpl, QueryImpl.mk_apply, Comp.inlR_eval]]
 
 @[simp] theorem inlRed_eval (R : CostedReduction O I' G C rIn aIn aOut out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :

@@ -55,7 +55,7 @@ theorem isQueryBoundP_or_add_pq {ι : Type} {spec : OracleSpec ι} {α : Type}
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) :
     oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     refine ⟨?_, fun u => ?_⟩

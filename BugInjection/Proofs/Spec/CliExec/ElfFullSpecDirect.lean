@@ -39,19 +39,23 @@ public section
 
 set_option autoImplicit false
 
-open Arm64 (State)
+open Arm64 (Program State StepReaches)
 open Arm64.Process (ElfImage ProcessInputs)
-open CryptoVerification.SignalSession (CliElfAddrs Inputs cliProcessInputs cliRunElf filesOf)
+open CryptoVerification.SignalSession (CliElfAddrs Inputs Outcome OutcomeMatchesProcess cliProcessInputs cliRunElf filesOf)
 open ProofLib.Arm64.FastExec (
-  Arm64PartialFastState GuardedStaticMapped PartialReachable PartialReachableGuarded
-  checkPartialAbortedNonEmptyStdout fastRunChunkPartial fastRunExactPartial initElfPartialState
+  Arm64PartialFastState FastOutcomeAgrees GuardedStaticMapped PartialReachable PartialReachableGuarded
+  checkPartialAbortedNonEmptyStdout fastRunChunkPartial fastRunChunkPartial_sound
+  fastRunExactPartial fastRunExactPartial_sound initElfPartialState
   initElfPartialState_exists_loadState initElfPartialState_guardedStatic
-  initElfPartialState_guardedStaticMapped
+  initElfPartialState_guardedStaticMapped isTerminatedStatus stepReaches_bind
+  tryForkCbzPartial tryForkCbzPartial_sound
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
-  checkCliPartialAborted checkCliPartialExited checkCliPartialExited0
+  CliTerminatesWith checkCliPartialAborted checkCliPartialAborted_sound
+  checkCliPartialExited checkCliPartialExited_sound checkCliPartialExited0
   cliRunElf_of_partialReachable_aborted cliRunElf_of_partialReachable_exited
-  cliRunElf_of_partialReachable_exited0
+  cliRunElf_of_partialReachable_exited0 cliRunElf_of_stepReaches_cliTerminatesWith
+  exists_terminatedOutcome_of_agrees
 )
 
 /-! ## 1. ELF Descriptor Bundle & Validity Predicate -/
@@ -126,6 +130,20 @@ theorem initPartialStateForElf_sound
   match initPartialStateForElf fs pinputs with
   | none => none
   | some ps0 => some (dst ps0)
+
+/-- LHS of an explicit `cbz`/`cbnz` branch-fork equality check on checkpoint `src`. -/
+@[expose] def runPartialForkLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (src : MkPartialCkpt) : Option (Arm64PartialFastState × Arm64PartialFastState) :=
+  match initPartialStateForElf fs pinputs with
+  | none => none
+  | some ps0 => tryForkCbzPartial (src ps0)
+
+/-- Expected post-fork checkpoints `(dst0, dst1)` wrapped in `Option` for `rfl_kernel` matching. -/
+@[expose] def runPartialForkRHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (dst0 dst1 : MkPartialCkpt) : Option (Arm64PartialFastState × Arm64PartialFastState) :=
+  match initPartialStateForElf fs pinputs with
+  | none => none
+  | some ps0 => some (dst0 ps0, dst1 ps0)
 
 /-! ## 3. Terminal Final-Chunk Checkers (Power-of-Two & Exact) -/
 
@@ -433,6 +451,198 @@ theorem cliRunElf_of_partialFinalExactAborted
       dsimp only at hok
       exact cliRunElf_of_partialReachable_aborted_valid hv hinit
         ((hreach ps0 hinit).trans (PartialReachable.of_fastRunExactPartial hrun)) hok
+
+/-! ## 5. Branching `ElfPartialEndsWith` Trees & Explicit `cbz` Fork Soundness -/
+
+/-- Backward-inductive demonic termination tree rooted at checkpoint `src`: witnesses
+`initPartialStateForElf fs pinputs = some ps0` and that every concrete state agreeing with
+`src ps0` reaches `Q` under `Program.pureMem` (supporting chunks, exact steps, and explicit
+binary `cbz`/`cbnz` branch forks). -/
+@[expose] def ElfPartialEndsWith (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (Q : State → Prop) (src : MkPartialCkpt) : Prop :=
+  ∃ ps0 : Arm64PartialFastState,
+    initPartialStateForElf fs pinputs = some ps0 ∧
+    ∀ (ρ : Nat → BitVec 64) (s : State),
+      (src ps0).Agrees ρ s →
+      StepReaches Program.pureMem Q s
+
+private theorem elfPartialEndsWith_of_final
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {src : MkPartialCkpt} {o : Outcome}
+    {stepFn : Arm64PartialFastState → Option Arm64PartialFastState}
+    {chkFn : Arm64PartialFastState → Bool}
+    (hstep_sound : ∀ {ρ ps1 psf s}, ps1.Agrees ρ s → stepFn ps1 = some psf →
+      StepReaches Program.pureMem
+        (fun sf => ∃ ρ', psf.Agrees ρ' sf ∧ s.mem.KeepsFrozen sf.mem) s)
+    (hchk_sound : ∀ {psf}, chkFn psf = true →
+      isTerminatedStatus psf.fs.status = true ∧
+      (∀ out, FastOutcomeAgrees psf out → OutcomeMatchesProcess o out))
+    (hok : (match initPartialStateForElf fs pinputs with
+      | none => false
+      | some ps0 => match stepFn (src ps0) with | none => false | some psf => chkFn psf) = true) :
+    ElfPartialEndsWith fs pinputs (CliTerminatesWith o) src := by
+  cases hinit : initPartialStateForElf fs pinputs with
+  | none => rw [hinit] at hok; cases hok
+  | some ps0 =>
+    rw [hinit] at hok; dsimp only at hok
+    cases hrun : stepFn (src ps0) with
+    | none => rw [hrun] at hok; cases hok
+    | some psf =>
+      rw [hrun] at hok; dsimp only at hok
+      obtain ⟨hterm, hpost⟩ := hchk_sound hok
+      refine ⟨ps0, hinit, fun ρ s hag => ?_⟩
+      refine stepReaches_bind (hstep_sound hag hrun) fun sf ⟨ρ', hag', _⟩ => ?_
+      obtain ⟨out, hto, hoag⟩ := exists_terminatedOutcome_of_agrees hag' hterm
+      exact .here ⟨out, hto, hpost out hoag⟩
+
+theorem ElfPartialEndsWith.finalExited
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src : MkPartialCkpt}
+    {code : BitVec 64} {outStdout : List (BitVec 8)}
+    {outFiles : List (String × List (BitVec 8))}
+    (hok : checkPartialFinalExited fs pinputs k src code outStdout outFiles = true) :
+    ElfPartialEndsWith fs pinputs
+      (CliTerminatesWith (.exited (code.toNat % 256) outStdout (filesOf outFiles))) src :=
+  elfPartialEndsWith_of_final
+    (fun hag hrun => fastRunChunkPartial_sound hag hrun)
+    (fun h => let ⟨_, ht, hp⟩ := checkCliPartialExited_sound h; ⟨ht, hp⟩) hok
+
+theorem ElfPartialEndsWith.finalExited0
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src : MkPartialCkpt}
+    {outStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
+    (hok : checkPartialFinalExited0 fs pinputs k src outStdout outFiles = true) :
+    ElfPartialEndsWith fs pinputs
+      (CliTerminatesWith (.exited 0 outStdout (filesOf outFiles))) src :=
+  ElfPartialEndsWith.finalExited hok
+
+theorem ElfPartialEndsWith.finalAborted
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src : MkPartialCkpt}
+    (hok : checkPartialFinalAborted fs pinputs k src = true) :
+    ElfPartialEndsWith fs pinputs (CliTerminatesWith .aborted) src :=
+  elfPartialEndsWith_of_final
+    (fun hag hrun => fastRunChunkPartial_sound hag hrun)
+    (fun h => let ⟨_, ht, hp⟩ := checkCliPartialAborted_sound h; ⟨ht, hp⟩) hok
+
+theorem ElfPartialEndsWith.finalExactExited
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src : MkPartialCkpt}
+    {code : BitVec 64} {outStdout : List (BitVec 8)}
+    {outFiles : List (String × List (BitVec 8))}
+    (hok : checkPartialFinalExactExited fs pinputs n src code outStdout outFiles = true) :
+    ElfPartialEndsWith fs pinputs
+      (CliTerminatesWith (.exited (code.toNat % 256) outStdout (filesOf outFiles))) src :=
+  elfPartialEndsWith_of_final
+    (fun hag hrun => fastRunExactPartial_sound hag hrun)
+    (fun h => let ⟨_, ht, hp⟩ := checkCliPartialExited_sound h; ⟨ht, hp⟩) hok
+
+theorem ElfPartialEndsWith.finalExactExited0
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src : MkPartialCkpt}
+    {outStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
+    (hok : checkPartialFinalExactExited0 fs pinputs n src outStdout outFiles = true) :
+    ElfPartialEndsWith fs pinputs
+      (CliTerminatesWith (.exited 0 outStdout (filesOf outFiles))) src :=
+  ElfPartialEndsWith.finalExactExited hok
+
+theorem ElfPartialEndsWith.finalExactAborted
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src : MkPartialCkpt}
+    (hok : checkPartialFinalExactAborted fs pinputs n src = true) :
+    ElfPartialEndsWith fs pinputs (CliTerminatesWith .aborted) src :=
+  elfPartialEndsWith_of_final
+    (fun hag hrun => fastRunExactPartial_sound hag hrun)
+    (fun h => let ⟨_, ht, hp⟩ := checkCliPartialAborted_sound h; ⟨ht, hp⟩) hok
+
+theorem ElfPartialEndsWith.step_chunk
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {Q : State → Prop}
+    {k : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runPartialChunkLHS fs pinputs k src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfPartialEndsWith fs pinputs Q dst) :
+    ElfPartialEndsWith fs pinputs Q src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runPartialChunkLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ s hag => ?_⟩
+  exact stepReaches_bind (fastRunChunkPartial_sound hag hchunk)
+    fun s1 ⟨ρ1, hag1, _⟩ => hcont ρ1 s1 hag1
+
+theorem ElfPartialEndsWith.step_exact
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {Q : State → Prop}
+    {n : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runPartialExactLHS fs pinputs n src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfPartialEndsWith fs pinputs Q dst) :
+    ElfPartialEndsWith fs pinputs Q src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runPartialExactLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ s hag => ?_⟩
+  exact stepReaches_bind (fastRunExactPartial_sound hag hchunk)
+    fun s1 ⟨ρ1, hag1, _⟩ => hcont ρ1 s1 hag1
+
+theorem ElfPartialEndsWith.fork
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {Q : State → Prop}
+    {src dst0 dst1 : MkPartialCkpt}
+    (hfork : runPartialForkLHS fs pinputs src = runPartialForkRHS fs pinputs dst0 dst1)
+    (h0 : ElfPartialEndsWith fs pinputs Q dst0)
+    (h1 : ElfPartialEndsWith fs pinputs Q dst1) :
+    ElfPartialEndsWith fs pinputs Q src := by
+  obtain ⟨ps0, hinit0, hcont0⟩ := h0
+  obtain ⟨ps0', hinit1, hcont1⟩ := h1
+  rw [hinit0] at hinit1
+  injection hinit1 with hps
+  subst hps
+  unfold runPartialForkLHS runPartialForkRHS at hfork
+  rw [hinit0] at hfork
+  refine ⟨ps0, hinit0, fun ρ s hag => ?_⟩
+  exact tryForkCbzPartial_sound hag hfork
+    (fun s' hag0 _ => hcont0 ρ s' hag0)
+    (fun s' hag1 _ => hcont1 ρ s' hag1)
+
+theorem cliRunElf_of_partialEndsWith_core
+    {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
+    {realInp : Inputs} {fastInp : ProcessInputs} {o : Outcome}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hinp : cliProcessInputs realInp = fastInp)
+    (hends : ElfPartialEndsWith fs fastInp (CliTerminatesWith o) partialCkptInit) :
+    cliRunElf elf addrs realInp = some o := by
+  subst hinp
+  obtain ⟨ps0, hinit, hcont⟩ := hends
+  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit
+  exact cliRunElf_of_stepReaches_cliTerminatesWith hload (hcont (fun _ => 0#64) s0 hag0)
+
+theorem cliRunElf_of_partialEndsWith_exited
+    {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
+    {realInp : Inputs} {fastInp : ProcessInputs}
+    {code : BitVec 64} {exitCode : Nat} {realStdout fastStdout : List (BitVec 8)}
+    {outFiles : List (String × List (BitVec 8))}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hinp : cliProcessInputs realInp = fastInp)
+    (hstd : realStdout = fastStdout)
+    (hends : ElfPartialEndsWith fs fastInp
+      (CliTerminatesWith (.exited (code.toNat % 256) fastStdout (filesOf outFiles))) partialCkptInit)
+    (hcode : code.toNat % 256 = exitCode := by rfl) :
+    cliRunElf elf addrs realInp =
+      some (.exited exitCode realStdout (filesOf outFiles)) := by
+  subst hstd hcode
+  exact cliRunElf_of_partialEndsWith_core hv hinp hends
+
+theorem cliRunElf_of_partialEndsWith_exited0
+    {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
+    {realInp : Inputs} {fastInp : ProcessInputs}
+    {realStdout fastStdout : List (BitVec 8)}
+    {outFiles : List (String × List (BitVec 8))}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hinp : cliProcessInputs realInp = fastInp)
+    (hstd : realStdout = fastStdout)
+    (hends : ElfPartialEndsWith fs fastInp
+      (CliTerminatesWith (.exited 0 fastStdout (filesOf outFiles))) partialCkptInit) :
+    cliRunElf elf addrs realInp = some (.exited 0 realStdout (filesOf outFiles)) := by
+  subst hstd
+  exact cliRunElf_of_partialEndsWith_core hv hinp hends
+
+theorem cliRunElf_of_partialEndsWith_aborted
+    {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
+    {realInp : Inputs} {fastInp : ProcessInputs}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hinp : cliProcessInputs realInp = fastInp)
+    (hends : ElfPartialEndsWith fs fastInp (CliTerminatesWith .aborted) partialCkptInit) :
+    cliRunElf elf addrs realInp = some .aborted :=
+  cliRunElf_of_partialEndsWith_core hv hinp hends
 
 end
 

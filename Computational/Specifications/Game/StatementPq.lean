@@ -197,7 +197,7 @@ def cliOracleImplR {Key St' St Msg Coins RCoins C : Type}
     QueryImpl (SM.spec St Msg Coins C) (StateT (SM.GameState St' Msg C) ProbComp) :=
   SM.transmitR sm Δ qep cfg + SM.challR sm Δ qep cfg + SM.deliverR sm cfg +
     SM.injectR sm Δ qep cfg +
-    (fun P => Option.map proj <$> SM.corrR cfg P :
+    (QueryImpl.mk fun P => Option.map proj <$> SM.corrR cfg P :
       QueryImpl (Party →ₒ Option St) (StateT (SM.GameState St' Msg C) ProbComp))
 
 /-- Driver state of the CLI game, pairing `ModelDriverState` with per-instance `CliPartyState` SM
@@ -545,7 +545,7 @@ abbrev cliDrvSMM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (runM : Inputs → M (Option Outcome)) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) :
-    QueryImpl (cliGameDrSpec l (BitVec 512)) (CliDrvMT S l M) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec l (BitVec 512)) (CliDrvMT S l M) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   if !bhDrvInstClean ds.toModelDriverState i then return bhSmDefaultWithSpqr q
   else
@@ -574,12 +574,14 @@ def cliDrvSM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
 abbrev cliDrvCtlM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
     (runM : Inputs → M (Option Outcome)) (W : PEParams) (mode : BHDrvMode S) :
-    QueryImpl (bhDrCtlSpec S) (CliDrvMT S l M)
+    QueryImpl (bhDrCtlSpec S) (CliDrvMT S l M) where
+  toFun
   | .startDR sid => cliDrvStartM S l P runM W mode sid
 
 /-- Control oracle handler dispatching `startDR` to `cliDrvStart`. -/
 def cliDrvCtl (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
-    (run : CliRun) (W : PEParams) (mode : BHDrvMode S) : QueryImpl (bhDrCtlSpec S) (CliDrvM S l)
+    (run : CliRun) (W : PEParams) (mode : BHDrvMode S) : QueryImpl (bhDrCtlSpec S) (CliDrvM S l) where
+  toFun
   | .startDR sid => cliDrvStart S l P run W mode sid
 
 /-- Full composed-game oracle handler combining uniform coins, one-key real-HKDF `bhDrvKeyInd`,
@@ -591,7 +593,7 @@ abbrev cliDrvImplM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvMT S l M) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S l M) +
-    (fun q => bhLiftCliM (M := M) (bhDrvKeyInd S l P false q)) +
+    (QueryImpl.mk fun q => bhLiftCliM (M := M) (bhDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P runM W mode + cliDrvSMM S l runM qep decT encT ext
 
 /-- Pure-`CliRun` specialization of `cliDrvImplM`. -/
@@ -601,7 +603,7 @@ def cliDrvImpl (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvM S l)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvM S l) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvM S l) +
-    (fun q => bhLiftCli (bhDrvKeyInd S l P false q)) +
+    (QueryImpl.mk fun q => bhLiftCli (bhDrvKeyInd S l P false q)) +
     cliDrvCtl S l P run W mode + cliDrvSM S l run qep decT encT ext
 
 end Dir

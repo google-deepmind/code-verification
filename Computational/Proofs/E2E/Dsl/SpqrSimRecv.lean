@@ -540,6 +540,34 @@ private theorem recv_addEpoch_tight_facts (F : ShaCompress) (K : MlKem) (authKey
     · simp [hadd, SpqrApiResult.ofChainPanic]
     · rw [hcur1, hes_ep, hc']
 
+private theorem e2ePureOp_eval_u8Lit {ℓ : ℕ} (v : BitVec 8) (u : Unit) :
+    E2EPureOp.eval ℓ (.u8Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u8OfNat {ℓ : ℕ} (n : ℕ) :
+    E2EPureOp.eval ℓ .u8OfNat n = BitVec.ofNat 8 n := rfl
+
+private theorem e2ePureOp_eval_u8Eq {ℓ : ℕ} (x : BitVec 8 × BitVec 8) :
+    E2EPureOp.eval ℓ .u8Eq x = (x.1 == x.2) := rfl
+
+private theorem e2ePureOp_eval_u8Lt {ℓ : ℕ} (x : BitVec 8 × BitVec 8) :
+    E2EPureOp.eval ℓ .u8Lt x = decide (x.1 < x.2) := rfl
+
+private theorem e2ePureOp_eval_u32ToNat {ℓ : ℕ} (v : BitVec 32) :
+    E2EPureOp.eval ℓ .u32ToNat v = v.toNat := rfl
+
+private theorem e2ePureOp_eval_u64Lit {ℓ : ℕ} (v : BitVec 64) (u : Unit) :
+    E2EPureOp.eval ℓ (.u64Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u64Eq {ℓ : ℕ} (x : BitVec 64 × BitVec 64) :
+    E2EPureOp.eval ℓ .u64Eq x = (x.1 == x.2) := rfl
+
+private theorem e2ePureOp_eval_spqrStateSplit {ℓ : ℕ} (bs : Bytes) :
+    E2EPureOp.eval ℓ .spqrStateSplit bs = spqrSplitEval bs := rfl
+
+private theorem e2ePureOp_eval_spqrStateJoin {ℓ : ℕ}
+    (parts : (E2EPureOp.dom ℓ .spqrStateJoin).denote) :
+    E2EPureOp.eval ℓ .spqrStateJoin parts = spqrJoinEval parts := rfl
+
 private theorem eval_spqrRecvPrepStateComp_eq {ℓ : ℕ} {Pt : Type}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -557,7 +585,8 @@ private theorem eval_spqrRecvPrepStateComp_eq {ℓ : ℕ} {Pt : Type}
         (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))).eval
         (Env.cons
           ((Expr.pair parts (.pair msgVer (.pair curVer stillNeg))).eval ρ) ρ) = true := by
-    simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, heq, beq_self_eq_true]
+    simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, Expr.v0, Env.get, heq,
+      beq_self_eq_true]
   rw [comp_eval_ite_true _ _ _ _ hc, comp_eval_ret]
   simp only [Expr.eval, Expr.v0, Env.get]
 
@@ -647,8 +676,8 @@ private theorem eval_spqrRecvGreaterComp_topStateTightW {ℓ : ℕ} {Pt : Type}
     have hjoin := spqrJoinEval_topStateTightW (ℓ := ℓ) C.F K hw'
     dsimp only [w', Option.map] at hjoin
     dsimp only [ρ3, ρ1, partsV]
-    simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v4, Env.get, hvn_some,
-      Option.map, hjoin]
+    simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_spqrStateJoin, Expr.v0, Expr.v4,
+      Env.get, hvn_some, Option.map, hjoin]
 
 private theorem eval_spqrRunRecvChainComp_of_chain1 {ℓ : ℕ} {Pt : Type}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -700,7 +729,8 @@ private theorem eval_spqrRunRecvChainComp_of_chain1 {ℓ : ℕ} {Pt : Type}
       (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) .u64Eq
         (.pair (.fst (.snd (.snd .v0))) (e2ePureOp (.u64Lit 0#64) .unit))).eval ρ1 = false := by
     dsimp only [ρ1, argsV]
-    simpa [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, epV] using he_ne0
+    simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Eq, e2ePureOp_eval_u64Lit,
+      Expr.v0, Env.get, epV] using he_ne0
   rw [comp_eval_ite_false _ _ _ _ hcond]
   have hres :
       (spqrResolveChainComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I
@@ -857,7 +887,8 @@ private theorem eval_spqrRecvV1BodyComp_topStateTightW {ℓ : ℕ} {Pt : Type}
           rw [comp_eval_bind_ret]
           refine (comp_eval_ite_true _ _ _ _ ?_).trans (comp_eval_ret _ _)
           dsimp only [ρ4, ρ2, argsV]
-          simpa [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v3, Env.get] using he0
+          simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Eq, e2ePureOp_eval_u64Lit,
+            Expr.v0, Expr.v3, Env.get] using he0
         rw [comp_eval_bind_pure _ _ _ _ hrun0, comp_eval_caseOpt_none _ _ _ _ rfl, comp_eval_ret]
         rfl
       · have he0_f : (pre.epoch == 0#64) = false := Bool.eq_false_iff.mpr he0
@@ -942,7 +973,8 @@ private theorem eval_spqrRecvV1BodyComp_topStateTightW {ℓ : ℕ} {Pt : Type}
           have hjoin := spqrJoinEval_topStateTightW (ℓ := ℓ) C.F K hw'
           dsimp only [w', Option.map] at hjoin
           dsimp only [ρ4, braidOutV]
-          simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get, hjoin]
+          simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_spqrStateJoin, Expr.v0, Expr.v2,
+            Env.get, hjoin]
           cases hk : key with
           | none =>
             rw [hk] at hadd
@@ -1019,7 +1051,8 @@ theorem spqrRecvComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
           (w.vn?.map (spqrVnToV (ℓ := ℓ)),
            (w.ch?.map Chain.intoPb).map (spqrChainToV (ℓ := ℓ)))) := by
       dsimp only [ρ1, ρ0]
-      simpa [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v1, Env.get] using hsplit
+      simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_spqrStateSplit, Expr.v1, Env.get] using
+        hsplit
     rw [comp_eval_caseOpt_some _ _ _ _ hsplit_op, comp_eval_bind_ret]
     let partsV : (spqrStatePartsT (ℓ := ℓ)).denote :=
       (some (V1State.encodeRaw w.st.into_pb),
@@ -1043,14 +1076,14 @@ theorem spqrRecvComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
         (1#8, (1#8, stillNeg)) := by
       rcases hw.htop.hvn with hvn | hvn
       · dsimp only [ρ2, partsV, stillNeg]
-        simp [hvn, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v1, Env.get,
-          show (1#8 == 0#8) = false by decide]
+        simp [hvn, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Lit, e2ePureOp_eval_u8Eq,
+          Expr.v0, Expr.v1, Env.get, show (1#8 == 0#8) = false by decide]
       · dsimp only [ρ2, partsV, stillNeg]
         have hm : BitVec.ofNat 8 (vnOf w.dir w.authKey).minVersion.toNat = 1#8 := by
           change BitVec.ofNat 8 Version.v1.toI32.toNat = 1#8
           decide
-        simp [hvn, spqrVnToV, hm, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-          Expr.v0, Expr.v1, Env.get]
+        simp [hvn, spqrVnToV, hm, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Lit,
+          e2ePureOp_eval_u8OfNat, e2ePureOp_eval_u32ToNat, Expr.v0, Expr.v1, Env.get]
     rw [hhdr_eval]
     let hdrT : Ty (e2eSig ℓ) := .prod U8 (.prod U8 .bool)
     let ρ3 : Env (hdrT :: spqrStatePartsT :: spqrPreambleT :: .prod (B 32) (B 32) :: Γ) :=
@@ -1078,18 +1111,20 @@ theorem spqrRecvComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
               (.not (e2ePureOp .u8Eq (.pair (.fst .v2) (.fst .v0))))
               (.not (.snd (.snd .v0)))).eval ρ3 = false := by
           dsimp only [ρ3, ρ2, ρ1, preV]
-          simp [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get, hver]
+          simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, Expr.v0, Expr.v2, Env.get, hver]
         have hg3 :
             (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
               .u8Eq (.pair (.fst .v0) (e2ePureOp (.u8Lit 0#8) .unit))).eval ρ3 = false := by
           dsimp only [ρ3]
-          simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get]
+          simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, e2ePureOp_eval_u8Lit,
+            Expr.v0, Env.get]
           rfl
         have hg4 :
             (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
               .u8Lt (.pair (.fst .v0) (.fst .v2))).eval ρ3 = false := by
           dsimp only [ρ3, ρ2, ρ1, preV]
-          simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get, hver]
+          simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Lt, Expr.v0, Expr.v2, Env.get,
+            hver]
           rfl
         rw [comp_eval_ite_false _ _ _ _ hg2,
           comp_eval_ite_false _ _ _ _ hg3,
@@ -1115,7 +1150,8 @@ theorem spqrRecvComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
                 (.not (e2ePureOp .u8Eq (.pair (.fst .v2) (.fst .v0))))
                 (.not (.snd (.snd .v0)))).eval ρ3 = true := by
             dsimp only [ρ3, ρ2, ρ1, preV]
-            simp [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get, hsn, hver]
+            simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, Expr.v0, Expr.v2, Env.get, hsn,
+              hver]
           rw [comp_eval_ite_true _ _ _ _ hg2, comp_eval_ret]
           rw [hw.htop.hbytes, hvn]
           unfold CryptoVerification.LibsignalSpqrV1.recv
@@ -1134,18 +1170,20 @@ theorem spqrRecvComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
                 (.not (e2ePureOp .u8Eq (.pair (.fst .v2) (.fst .v0))))
                 (.not (.snd (.snd .v0)))).eval ρ3 = false := by
             dsimp only [ρ3, ρ2, ρ1, preV]
-            simp [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get, hsn]
+            simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, Expr.v0, Expr.v2, Env.get, hsn]
           have hg3 :
               (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
                 .u8Eq (.pair (.fst .v0) (e2ePureOp (.u8Lit 0#8) .unit))).eval ρ3 = false := by
             dsimp only [ρ3]
-            simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get]
+            simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Eq, e2ePureOp_eval_u8Lit,
+              Expr.v0, Env.get]
             rfl
           have hg4 :
               (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
                 .u8Lt (.pair (.fst .v0) (.fst .v2))).eval ρ3 = true := by
             dsimp only [ρ3, ρ2, ρ1, preV]
-            simpa [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v2, Env.get] using hgt1
+            simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u8Lt, Expr.v0, Expr.v2, Env.get]
+              using hgt1
           rw [comp_eval_ite_false _ _ _ _ hg2,
             comp_eval_ite_false _ _ _ _ hg3,
             comp_eval_ite_true _ _ _ _ hg4]

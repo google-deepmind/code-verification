@@ -50,7 +50,7 @@ local notation "ASpecDF" =>
 
 @[expose] def corrImplG {St Msg C : Type}
     (corrG : GameState St Msg C → Party → Bool) :
-    QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) := fun P => do
+    QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) := QueryImpl.mk fun P => do
   let s ← get
   if s.win || !(corrG s P) then return none
   set (s.afterCorr P)
@@ -83,7 +83,7 @@ local notation "ASpecDF" =>
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy)
     (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(corrG es.g P) then return none
   let s₁ := es.g.afterCorr P
@@ -1056,12 +1056,12 @@ theorem lemma9_df (hc : cka.Correct) (tL : Option ℕ) (t : ℕ)
   have hfull : fullImplBaseDF (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme (Config.auth t) =
       fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme (Config.auth t)
         (fun s P => s.corrAllowed P) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have himpl : implEDFG (hooksCKA cka prng fs Δcka ⟨true, tL, t⟩) (2 + Δcka) qep fs.maxSkip
       (Config.auth t) ⟨true, tL, t⟩ (fun s P => s.corrAllowed P) =
       implEDF (hooksCKA cka prng fs Δcka ⟨true, tL, t⟩) (2 + Δcka) qep fs.maxSkip
         (Config.auth t) ⟨true, tL, t⟩ := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have h := lemma9_dfG cka prng fs lam Δcka qep hc tL t (fun s P => s.corrAllowed P) (fun _ _ _ => rfl)
     _ himpl A
   refine le_trans (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))
@@ -1105,7 +1105,7 @@ parity `par`). -/
     (ctEpoch : C → ℕ) (hasWin : S → Bool)
     (impl : QueryImpl (unifSpec + specDF St Msg Coins C) (StateT S M)) :
     QueryImpl (unifSpec + specDF St Msg Coins C) (StateT (S × Option ℕ) M) :=
-  fun q => StateT.mk fun ⟨s, winEp⟩ => do
+  QueryImpl.mk fun q => StateT.mk fun ⟨s, winEp⟩ => do
     let (r, s') ← (impl q).run s
     let winEp' := if !hasWin s && hasWin s' then dfQueryTargetEpoch ctEpoch q else winEp
     pure (r, (s', winEp'))
@@ -1194,7 +1194,7 @@ except `startRecv` tests forged headers at every epoch `t` in `inStage2Bucket Δ
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (Δ qep : ℕ) :
     QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
       (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let es ← get
     if es.abort || es.g.win then return none
     match es.g.epMgmt Δ qep P r.isSome with
@@ -1211,13 +1211,13 @@ except `startRecv` tests forged headers at every epoch `t` in `inStage2Bucket Δ
 @[expose] def challEBucket {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type} :
     QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
       (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun _ => pure none
+  QueryImpl.mk fun _ => pure none
 
 @[expose] def corrEBucketG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(corrG es.g P) then return none
   let s₁ := es.g.afterCorr P
@@ -1252,7 +1252,7 @@ except `startRecv` tests forged headers at every epoch `t` in `inStage2Bucket Δ
 @[expose] def corrEBucket {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowed P) then return none
   let s₁ := es.g.afterCorr P
@@ -1900,12 +1900,12 @@ theorem lemma9_df_bucket [DecidableEq I] [SampleableType K]
   have hfull : fullImplBaseDFBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par =
       fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par
         (fun s P => s.corrAllowed P) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have himpl : implEDFBucketG (hooksCKABucket cka prng fs Δcka tL par)
       (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) (fun s P => s.corrAllowed P) =
       implEDFBucket (hooksCKABucket cka prng fs Δcka tL par)
         (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have h := lemma9_df_bucket_gen cka prng fs lam Δcka qep hc hΔ tL par
     (fun s P => s.corrAllowed P) (fun _ _ _ => rfl) _ himpl A
   refine le_trans (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))

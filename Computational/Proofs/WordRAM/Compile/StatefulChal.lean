@@ -75,7 +75,8 @@ variable {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
 /-- Forward every query to the restricted spec and forget the proof. -/
 @[expose] def implA (I : Iface S T) (A : AnsPred I) :
-    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpecA I A))
+    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpecA I A)) where
+  toFun
   | .inl u => (query (spec := unifSpec + wireSpecA I A) (.inl u) :
       OracleComp (unifSpec + wireSpecA I A) (unifSpec.Range u))
   | .inr ⟨g, x⟩ => Subtype.val <$> queryA I A g x
@@ -94,7 +95,8 @@ theorem answersIn_implA (A : AnsPred I) : AnswersIn (implA I A) A := by
 open Classical in
 /-- Re-attach the proof: query the wire oracle, fail outside `A`. -/
 @[expose] noncomputable def unguard (I : Iface S T) (A : AnsPred I) :
-    QueryImpl (unifSpec + wireSpecA I A) (OptionT (OracleComp (unifSpec + wireSpec I)))
+    QueryImpl (unifSpec + wireSpecA I A) (OptionT (OracleComp (unifSpec + wireSpec I))) where
+  toFun
   | .inl u => OptionT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
       OracleComp (unifSpec + wireSpec I) (unifSpec.Range u))
   | .inr ⟨g, x⟩ => do
@@ -118,9 +120,10 @@ theorem guard_val_eq {ι' : Type} {spec' : OracleSpec ι'} {β : Type} (P : β �
 open Classical in
 /-- **The answer guard factors through `implA`.** -/
 theorem unguard_compose (A : AnsPred I) : unguard I A ∘ₛ implA I A = ansGuard I A := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   rcases q with u | ⟨g, x⟩
-  · simp [QueryImpl.apply_compose, implA, unguard, ansGuard]
+  · simp [implA, unguard, ansGuard]
   · have hq : simulateQ (unguard I A) (queryA I A g x) = unguard I A (.inr ⟨g, x⟩) := by
       exact simulateQ_spec_query (impl := unguard I A) (Sum.inr ⟨g, x⟩)
     simp only [QueryImpl.apply_compose, implA, ansGuard]

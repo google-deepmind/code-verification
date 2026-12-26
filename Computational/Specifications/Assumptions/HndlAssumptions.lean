@@ -14,12 +14,14 @@ public import Computational.Specifications.Pqxdh.Security.AbstractInSec
 /-!
 # Post-Quantum HNDL Standard-Model Primitive Assumptions and Handshake Game (`HndlAssumptions`)
 
-**Checked by Lean.** Staged DSL-free, standard-model (zero random oracle) post-quantum
-harvest-now-decrypt-later (HNDL) cryptographic primitive games, native word-RAM insecurity suprema,
-and one-key real-HKDF HNDL handshake game companion to `Assumptions.lean` and
-`Pqxdh/Security/HeadlineClean.lean` (pending side-by-side promotion in `Computational/Theorems/`;
-not yet unfolded by any promoted headline). Its import closure contains nothing from
-`Proofs/ReductionDsl/` (checked by `scripts/check_dsl_free_closure.py`).
+**Trusted in part.** Standard-model (zero random oracle) post-quantum harvest-now-decrypt-later
+(HNDL) cryptographic primitive games, native word-RAM insecurity suprema, and one-key real-HKDF
+HNDL handshake game companion to `Assumptions.lean` and `Pqxdh/Security/HeadlineClean.lean`. The
+22 `KemIndCca` and `HkdfPrf` definitions/instances (full list in
+`Computational/docs/TRUSTED_BASE.md`) are unfolded by `libsignal_cli_pq_secure_post_quantum_hndl`
+(Theorem 2c); the standalone `RootKdfPrf` and `KeyInd1KeyHndl` definitions and all theorems are
+checked by Lean. Its import closure contains nothing from `Proofs/ReductionDsl/` (checked by
+`scripts/check_dsl_free_closure.py`).
 
 * **Kyber-1024 IND-CCA2 (`KemIndCca`, `InSecKemIndCca`):** single-challenge concrete IND-CCA2 game
   over `P.kemKeyGen`, `P.kemEncaps`, and `P.kemDecaps` with a decapsulation oracle rejecting the
@@ -84,7 +86,7 @@ def kemIndCcaExp (P : Primitives) (A : KemIndCcaAdv) : ProbComp Bool := do
   let some (ss0, ctStar) := P.kemEncaps pk r | do let coin ← $ᵗ Bool; return coin
   let ss1 ← sampleBytes32
   let ssStar := if b then ss0 else ss1
-  let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+  let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
     if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
   let b' ← simulateQ (primBaseImpl P + decImpl) (A.run pk ctStar ssStar)
   return (b' == b)
@@ -161,7 +163,7 @@ def hkdfPrfExp (P : Primitives) (A : HkdfPrfAdv) : ProbComp Bool := do
   let b ← $ᵗ Bool
   let ss ← sampleBytes32
   let impl : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-    fun q => do
+    QueryImpl.mk fun q => do
       if b then
         return P.hkdfDerive96 (q.buildIkm ss)
       else
@@ -254,7 +256,7 @@ def rootKdfPrfExp (P : Primitives) (A : RootKdfPrfAdv) : ProbComp Bool := do
   let b ← $ᵗ Bool
   let rk ← sampleBytes32
   let impl : QueryImpl rootKdfPrfSpec (StateT (List (Bytes × (Bytes × Bytes))) ProbComp) :=
-    fun (.eval dh) => do
+    QueryImpl.mk fun (.eval dh) => do
       if b then
         return P.rootCreateChain rk dh
       else
@@ -309,7 +311,7 @@ noncomputable def InSecRootKdfPrf (P : Primitives) (w T D q_prf q_prim : ℕ) : 
 to `pqxdhKeyIndImpl1KeyReal` and every other query to `pqxdhKeyIndImpl false S P` (mirroring
 `pqxdhKeyIndImpl1KeyRo` at `useRo = false`). -/
 def pqxdhKeyIndImpl1KeyHndl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => pqxdhKeyIndImpl1KeyReal S P (.initPrin u)
   | q => pqxdhKeyIndImpl false S P q

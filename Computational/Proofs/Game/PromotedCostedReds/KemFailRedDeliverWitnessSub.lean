@@ -259,7 +259,9 @@ theorem b64Take48ToB32E_eval {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64))
   have ht64 : bs.take 64 = bs := List.take_of_length_le (by omega)
   have ht96 : ([1#8, 0#8, 0#8] ++ bs).take 96 = [1#8, 0#8, 0#8] ++ bs :=
     List.take_of_length_le (by simp; omega)
-  simp only [b64Take48ToB32E, eval_sOpPure, AtomicPureOp.eval, Expr.eval, hsuf, hpre, ht64, ht96]
+  simp only [b64Take48ToB32E, eval_sOpPure, Expr.eval, hsuf]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hpre, ht64, ht96]
   rfl
 
 theorem b64Take48ToB32E_cost {Γ : List (Ty ASig)} (suf : Expr AOps Γ (B 64)) :
@@ -312,13 +314,13 @@ theorem findRevHonestIdxE_eval (L : ℕ) {Γ : List (Ty ASig)}
   have htake : (honest.map (honestPairEnc (ℓ := ℓ) (Pt := Pt))).take L =
       honest.map honestPairEnc :=
     List.take_of_length_le (by simpa using hlen)
-  simp only [findRevHonestIdxE, otherE, sendsInE, eval_eLet, eval_sOpPure, AtomicPureOp.eval,
+  simp only [findRevHonestIdxE, otherE, sendsInE, eval_eLet, eval_sOpPure,
     Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, hhon, hq, hw, htake, List.foldr_map]
   rw [← foldr_stepRevIdx_eq_findIdx p honest]
   refine congrArg Prod.fst (congrFun (congrFun (congrArg List.foldr ?_) (none, 0)) honest)
   funext wc acc
   unfold honestPairEnc fig8CtV stepRevIdx
-  dsimp only [p]
+  dsimp only [p, AtomicPureOp.eval]
   rw [sendsIn_other_eq_senderOf_beq wc.2.1.1 Q]
   cases acc.1 <;> rfl
 

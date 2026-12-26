@@ -9,14 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdPerm -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves -- proof-setup: allow-public-import
 public meta import Lean
-public meta import ProofLib
+public meta import ProofLib.Arm64
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts -- proof-setup: allow-public-import

@@ -197,11 +197,31 @@ theorem ramWidthOK_pqxdh_of_modelAddrBudget
 
 @[expose] def restrictAnsPred {ι : Type} {spec : OracleSpec ι}
     (P : (q : spec.Domain) → spec.Range q → Prop) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsPred spec P))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsPred spec P)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsPred spec P) (.inl u) :
       OracleComp (unifSpec + specAnsPred spec P) (unifSpec.Range u))
   | .inr q => Subtype.val <$> (query (spec := unifSpec + specAnsPred spec P) (.inr q) :
       OracleComp (unifSpec + specAnsPred spec P) { a : spec.Range q // P q a })
+
+private theorem restrictAnsPred_inl {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (u : unifSpec.Domain) :
+    restrictAnsPred (spec := spec) P (.inl u) =
+      (query (spec := unifSpec + specAnsPred spec P) (.inl u) :
+        OracleComp (unifSpec + specAnsPred spec P) (unifSpec.Range u)) := rfl
+
+private theorem restrictAnsPred_inr {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (q : spec.Domain) :
+    restrictAnsPred (spec := spec) P (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + specAnsPred spec P) (.inr q) :
+        OracleComp (unifSpec + specAnsPred spec P) { a : spec.Range q // P q a }) := rfl
+
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + specAnsAt spec ansBudget) (.inr q) :
+        OracleComp (unifSpec + specAnsAt spec ansBudget) { a : spec.Range q // ShortAnsAt spec ansBudget q a }) := rfl
 
 @[expose] def eqOnAnsPred {ι : Type} {spec : OracleSpec ι}
     (P : (q : spec.Domain) → spec.Range q → Prop) {α : Type}
@@ -249,7 +269,7 @@ theorem deqOnAnsPred.of_advEq {ι : Type} {spec : OracleSpec ι}
     deqOnAnsPred P oa₁ oa₂ := fun σ impl hc s => by
   rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]
   exact h σ (impl ∘ₛ restrictAnsPred (spec := spec) P)
-    (fun n s' => by simpa [advCoin, restrictAnsPred, QueryImpl.compose] using hc n s') s
+    (fun n s' => by simpa [advCoin, restrictAnsPred_inl, QueryImpl.compose] using hc n s') s
 
 theorem deqOnAnsAt.refl {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -281,7 +301,7 @@ theorem restrictAnsAt_eq_restrictAnsPred {ι : Type} {spec : OracleSpec ι}
     (ansBudget : spec.Domain → ℕ) :
     restrictAnsAt (spec := spec) ansBudget =
       restrictAnsPred (spec := spec) (ShortAnsAt spec ansBudget) := by
-  funext x; rcases x with _ | _ <;> rfl
+  apply QueryImpl.ext; intro x; rcases x with _ | _ <;> rfl
 
 private theorem deqOnAnsAt_iff_deqOnAnsPred {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -302,9 +322,18 @@ private def restrictImplPredStateT {ι ιOut σ : Type} {spec : OracleSpec ι}
     (impl : QueryImpl spec (StateT σ (OracleComp specOut)))
     (hFit : ∀ q s, Inv s → ∀ x ∈ support ((impl q).run s), P q x.1 ∧ Inv x.2) :
     QueryImpl (specAnsPred spec P) (StateT { s : σ // Inv s } (OracleComp specOut)) :=
-  fun q ⟨s, hs⟩ =>
+  QueryImpl.mk fun q ⟨s, hs⟩ =>
     (fun x => (⟨x.1.1, (hFit q s hs x.1 x.2).1⟩, ⟨x.1.2, (hFit q s hs x.1 x.2).2⟩)) <$>
       MonadAttach.attach ((impl q).run s)
+
+private theorem restrictImplPredStateT_apply {ι ιOut σ : Type} {spec : OracleSpec ι}
+    {specOut : OracleSpec ιOut} (P : (q : spec.Domain) → spec.Range q → Prop) (Inv : σ → Prop)
+    (impl : QueryImpl spec (StateT σ (OracleComp specOut)))
+    (hFit : ∀ q s, Inv s → ∀ x ∈ support ((impl q).run s), P q x.1 ∧ Inv x.2)
+    (q : (specAnsPred spec P).Domain) (s : { s : σ // Inv s }) :
+    (restrictImplPredStateT P Inv impl hFit q).run s =
+      (fun x => (⟨x.1.1, (hFit q s.1 s.2 x.1 x.2).1⟩, ⟨x.1.2, (hFit q s.1 s.2 x.1 x.2).2⟩)) <$>
+        MonadAttach.attach ((impl q).run s.1) := rfl
 
 private theorem simulateQ_stateT_oracle_factor_restrictAnsPred {ι ιOut σ α : Type}
     {spec : OracleSpec ι} {specOut : OracleSpec ιOut}
@@ -322,14 +351,12 @@ private theorem simulateQ_stateT_oracle_factor_restrictAnsPred {ι ιOut σ α :
   | pure _ => simp
   | query_bind q _ ih =>
       rcases q with u | t
-      · simp [restrictAnsPred, StateT.run_monadLift]; exact bind_congr fun r => ih r s
+      · simp [restrictAnsPred_inl, StateT.run_monadLift]; exact bind_congr fun r => ih r s
       · rcases s with ⟨sv, hs⟩
-        simp [restrictAnsPred]; dsimp only [StateT.run, restrictImplPredStateT]
+        simp [restrictAnsPred_inr, restrictImplPredStateT_apply]
+        conv_lhs => rw [← WeaklyLawfulMonadAttach.map_attach (x := (impl t).run sv)]
         rw [bind_map_left]
-        conv_lhs => rw [← WeaklyLawfulMonadAttach.map_attach (x := impl t sv)]
-        rw [bind_map_left]
-        exact bind_congr fun x => by
-          simpa [StateT.run, restrictImplPredStateT] using ih x.1.1 ⟨x.1.2, (hFit t sv hs x.1 x.2).2⟩
+        exact bind_congr fun x => ih x.1.1 ⟨x.1.2, (hFit t sv hs x.1 x.2).2⟩
 
 theorem simulateQ_stateT_deq_of_deqOnAnsPred {ι σ α : Type} {spec : OracleSpec ι}
     (P : (q : spec.Domain) → spec.Range q → Prop) (Inv : σ → Prop)
@@ -374,10 +401,24 @@ private theorem simulateQ_stateT_run'_deq_of_deqOnAnsAt {ι σ α : Type} {spec 
 private def combineStateTImpl {ι₁ ι₂ τ σ_out : Type} {G' : OracleSpec ι₁} {W' : OracleSpec ι₂}
     (H_pred : QueryImpl G' (StateT τ (OracleComp (unifSpec + W'))))
     (impl_out : QueryImpl (unifSpec + W') (StateT σ_out ProbComp)) :
-    QueryImpl (unifSpec + G') (StateT (τ × σ_out) ProbComp)
+    QueryImpl (unifSpec + G') (StateT (τ × σ_out) ProbComp) where
+  toFun
   | .inl u => StateT.mk fun ⟨sr, so⟩ => (fun p => (p.1, (sr, p.2))) <$> (impl_out (.inl u)).run so
   | .inr q => StateT.mk fun ⟨sr, so⟩ =>
       (fun p => (p.1.1, (p.1.2, p.2))) <$> (simulateQ impl_out ((H_pred q).run sr)).run so
+
+private theorem combineStateTImpl_inl {ι₁ ι₂ τ σ_out : Type} {G' : OracleSpec ι₁} {W' : OracleSpec ι₂}
+    (H_pred : QueryImpl G' (StateT τ (OracleComp (unifSpec + W'))))
+    (impl_out : QueryImpl (unifSpec + W') (StateT σ_out ProbComp)) (u : unifSpec.Domain) :
+    combineStateTImpl H_pred impl_out (.inl u) =
+      StateT.mk fun ⟨sr, so⟩ => (fun p => (p.1, (sr, p.2))) <$> (impl_out (.inl u)).run so := rfl
+
+private theorem combineStateTImpl_inr {ι₁ ι₂ τ σ_out : Type} {G' : OracleSpec ι₁} {W' : OracleSpec ι₂}
+    (H_pred : QueryImpl G' (StateT τ (OracleComp (unifSpec + W'))))
+    (impl_out : QueryImpl (unifSpec + W') (StateT σ_out ProbComp)) (q : G'.Domain) :
+    combineStateTImpl H_pred impl_out (.inr q) =
+      StateT.mk fun ⟨sr, so⟩ =>
+        (fun p => (p.1.1, (p.1.2, p.2))) <$> (simulateQ impl_out ((H_pred q).run sr)).run so := rfl
 
 theorem deqOnAnsAt_stateT_of_deqOnAnsPred {ι₁ ι₂ σ α β : Type}
     {G : OracleSpec ι₁} {W : OracleSpec ι₂} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -393,13 +434,18 @@ theorem deqOnAnsAt_stateT_of_deqOnAnsPred {ι₁ ι₂ σ α β : Type}
   rw [deqOnAnsAt_iff_deqOnAnsPred]
   let P₂ := ShortAnsAt W ansBudget; intro σ_out impl_out hc s_out
   let H₂ : QueryImpl G (StateT σ (OracleComp (unifSpec + specAnsPred W P₂))) :=
-    fun q => StateT.mk fun s' => simulateQ (restrictAnsPred (spec := W) P₂) ((H q).run s')
+    QueryImpl.mk fun q => StateT.mk fun s' => simulateQ (restrictAnsPred (spec := W) P₂) ((H q).run s')
+  have hH₂ : ∀ q s', (H₂ q).run s' = simulateQ (restrictAnsPred (spec := W) P₂) ((H q).run s') :=
+    fun _ _ => rfl
   have hFit₂ : ∀ q s, Inv s → ∀ x ∈ support ((H₂ q).run s), P₁ q x.1 ∧ Inv x.2 :=
     fun q s hs x hx => hFit q s hs x (by rwa [restrictAnsAt_eq_restrictAnsPred])
   let H_pred := restrictImplPredStateT P₁ Inv H₂ hFit₂
-  let impl_norm : QueryImpl (unifSpec + specAnsPred W P₂) (StateT σ_out ProbComp)
-    | .inl u => StateT.mk fun so => (fun x => (x, so)) <$> $[0..u]
-    | .inr q => impl_out (.inr q)
+  let impl_norm : QueryImpl (unifSpec + specAnsPred W P₂) (StateT σ_out ProbComp) :=
+    QueryImpl.mk fun
+      | .inl u => StateT.mk fun so => (fun x => (x, so)) <$> $[0..u]
+      | .inr q => impl_out (.inr q)
+  have hNormInl : ∀ u, impl_norm (.inl u) = StateT.mk fun so => (fun x => (x, so)) <$> $[0..u] :=
+    fun _ => rfl
   have hNormEq : ∀ {γ : Type} (Y : OracleComp (unifSpec + specAnsPred W P₂) γ) (so : σ_out),
       (simulateQ impl_out Y).run so =ᵈ (simulateQ impl_norm Y).run so := by
     intro γ Y; induction Y using OracleComp.inductionOn with
@@ -422,9 +468,9 @@ theorem deqOnAnsAt_stateT_of_deqOnAnsPred {ι₁ ι₂ σ α β : Type}
     | pure _ => simp only [simulateQ_pure, StateT.run_pure]
     | query_bind q _ ih =>
         rcases q with u | t
-        · simp [StateT.run_monadLift, restrictAnsPred, OracleComp.liftM_eq_liftM_liftM]
+        · simp [StateT.run_monadLift, restrictAnsPred_inl, OracleComp.liftM_eq_liftM_liftM]
           exact bind_congr fun r => ih r s
-        · simp [H₂]; exact bind_congr fun p => ih p.1 p.2
+        · simp [hH₂]; exact bind_congr fun p => ih p.1 p.2
   have hLiftInl : ∀ (impl : QueryImpl (unifSpec + specAnsPred W P₂) (StateT σ_out ProbComp)) (u : unifSpec.Domain),
       simulateQ impl (liftM (OracleSpec.query u) : OracleComp (unifSpec + specAnsPred W P₂) (unifSpec.Range u)) =
         impl (.inl u) := fun impl u => by
@@ -438,10 +484,10 @@ theorem deqOnAnsAt_stateT_of_deqOnAnsPred {ι₁ ι₂ σ α β : Type}
     | pure _ => simp only [simulateQ_pure, StateT.run_pure, map_pure]
     | query_bind q _ ih =>
         rcases q with u | t
-        · simp [StateT.run_monadLift, hLiftInl, combineStateTImpl, impl_norm]; exact bind_congr fun p => ih p sr so
-        · simp [combineStateTImpl]; exact bind_congr fun p => ih p.1.1 p.1.2 p.2
+        · simp [StateT.run_monadLift, hLiftInl, combineStateTImpl_inl, hNormInl]; exact bind_congr fun p => ih p sr so
+        · simp [combineStateTImpl_inr]; exact bind_congr fun p => ih p.1.1 p.1.2 p.2
   have hc_comb : CoinUnif (advCoin (specAnsPred G P₁)) (combineStateTImpl H_pred impl_norm) := fun n ⟨sr, so⟩ => by
-    rw [advCoin, simulateQ_HasQuery_query]; simp only [combineStateTImpl, impl_norm, StateT.run_mk, Functor.map_map]; exact EvalDistEq.refl _
+    rw [advCoin, simulateQ_HasQuery_query]; simp only [combineStateTImpl_inl, hNormInl, StateT.run_mk, Functor.map_map]; exact EvalDistEq.refl _
   refine (hNormEq _ s_out).trans (EvalDistEq.trans ?_ (hNormEq _ s_out).symm)
   simp only [simulateQ_bind, StateT.run_bind]
   rw [hRestrict B₁ s₀, hRestrict B₂ s₀,
@@ -948,7 +994,7 @@ private theorem noMPrimHkdfFree_restrictAnsAt_inr {ℓ : ℕ} {Pt : Type} [BitCo
     (∀ a : { x // ShortAnsAt (MPrimGA ℓ Pt + keyIndSpec S) ansB q x },
       NoMPrimHkdfFree (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S) ansB) (f a.1))) := by
   simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, liftM_same, id_eq] at hNo
-  dsimp only [restrictAnsAt] at hNo; rw [map_eq_pure_bind, bind_assoc] at hNo
+  rw [restrictAnsAt_inr, map_eq_pure_bind, bind_assoc] at hNo
   have hNo' := (noMPrimHkdfFree_query_bind_iff (ℓ := ℓ) (Pt := Pt) (S := S) (ansB := ansB) (.inr q) _).1 hNo
   rcases q with mp | kq
   · exact ⟨hNo'.1, fun a => by simpa only [pure_bind] using hNo'.2 a⟩

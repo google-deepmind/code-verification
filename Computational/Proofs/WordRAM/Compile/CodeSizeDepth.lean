@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.CodeSizeReq  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # `compSize` vs `R.size`, `.op` literal charges, and `< 2 ^ 63` advice closure (untrusted) -/
 

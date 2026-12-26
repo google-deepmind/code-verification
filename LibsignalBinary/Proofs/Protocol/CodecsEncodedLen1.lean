@@ -9,12 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire -- proof-setup: allow-public-import
 import GeneratedLean.ProtocolAtoms
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5EncLen01Decomp
+import GeneratedLean.VDec.ProtoV5EncLen02Decomp
+import GeneratedLean.VDec.ProtoV5EncLen03Decomp
 
 /-!
 # `prost::Message::encoded_len` Pure Models & Leaf Contracts (`Protocol.CodecsEncodedLen1`)
@@ -62,7 +66,7 @@ private theorem countLeadingZeros_loop_eq_clzAuxRec (bv : BitVec 64) (n : Nat) (
     · rfl
     · exact ih (by omega)
 theorem countLeadingZeros64_bitvec_eq_clz (bv : BitVec 64) : BitVec.ofNat 64 (Arm64.countLeadingZeros bv) = bv.clz := by
-  rw [BitVec.clz.eq_1]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
+  rw [BitVec.clz_eq_clzAuxRec]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
 private theorem clz_loop_le_of_bit0 {bv : BitVec 64} (hb0 : bv.getLsbD 0 = true) : ∀ k : Nat, 1 ≤ k → k ≤ 64 → Arm64.countLeadingZeros.loop bv k ≤ 63
   | 0, h1, _ => by omega
   | 1, _, _ => by unfold Arm64.countLeadingZeros.loop; simp [hb0]
@@ -221,10 +225,17 @@ structure ProtoWirePreKeySignalMessageHdr where
 
 /-! ## 3. Shared Framing, Flat Slot Bridges, Join, & Arithmetic Helpers -/
 
-irreducible_def VecBufRest (block : BitVec 64 → Nat → SepProp)
+def VecBufRest (block : BitVec 64 → Nat → SepProp)
     (bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs : List (BitVec 8)) : SepProp :=
   if cap = 0 then emp else ptsTo bufPtr dq bs ∗
     (if dq = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp)
+theorem VecBufRest_def (block : BitVec 64 → Nat → SepProp)
+    (bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs : List (BitVec 8)) :
+    VecBufRest block bufPtr dq cap bs =
+      if cap = 0 then emp else ptsTo bufPtr dq bs ∗
+        (if dq = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) := by
+  unfold VecBufRest; rfl
+attribute [local irreducible] VecBufRest
 theorem rustVecU8Own_eq_rest (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
     RustVecU8Own block hdrPtr dq bs = ∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64,
       ⌜hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
@@ -364,6 +375,249 @@ theorem bytesProto3FieldLen_pos_lt {len : Nat} (hlt : bytesProto3FieldLen len < 
 theorem optBytesFieldLen_some_lt {opt : Option WireVecSlot} {s : WireVecSlot} (hs : opt = some s) (htot : optBytesFieldLen (opt.map WireVecSlot.len) < 2 ^ 64) :
     1 + varintLen (BitVec.ofNat 64 s.len) + s.len < 2 ^ 64 := by simpa [hs, optBytesFieldLen] using htot
 
+/-! ## 3b. ProofLib V5 Tier-1 (`BufReaches`) Lowering & Arithmetic Helpers -/
+
+section V5Helpers
+
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
+open GeneratedLean.VDec.ProtoV5EncLen01Decomp (protoEncLen01_cc protoEncLen01_ccTable protoEncLen01_hints protoEncLen01_l1)
+open GeneratedLean.VDec.ProtoV5EncLen02Decomp (protoEncLen02_cc protoEncLen02_ccTable protoEncLen02_hints protoEncLen02_l1)
+open GeneratedLean.VDec.ProtoV5EncLen03Decomp (protoEncLen03_cc protoEncLen03_ccTable protoEncLen03_hints protoEncLen03_l1)
+
+private def deadLastHint (h : Arm64AtomHints) : Arm64AtomHints :=
+  { h with blocks := h.blocks.dropLast ++ (h.blocks.getLast?.map ({ · with dead := true })).toList }
+
+private def deadLastFn (fn : V4Fn) : V4Fn :=
+  { fn with blocks := fn.blocks.dropLast ++ (fn.blocks.getLast?.map ({ · with ops := [] })).toList }
+
+private theorem atomLiveVeneersLoaded_of_noLiveCallRelocs {atom : AtomSep.ObjLink.CodeAtom}
+    {hints : Arm64AtomHints} {pl : LinkPlacement}
+    (hNoLive : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      !(hints.blocks.any fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))) = true) :
+    emp ⊢ AtomLiveVeneersLoaded atom hints pl := by
+  refine atomLiveVeneersLoaded_of_relocs fun r hMem hKind hLive => ?_
+  exfalso
+  have hall := List.all_eq_true.mp hNoLive r hMem
+  rcases hLive with ⟨b, hbMem, hbDead, hbLo, hbHi⟩
+  have hany : (hints.blocks.any fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+    List.any_eq_true.mpr ⟨b, hbMem, by simp [hbDead, hbLo, hbHi]⟩
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by rcases hKind with h | h <;> simp [h]
+  simp [hk, hany] at hall
+
+private def deadEnvCtx (pl : LinkPlacement) (hints : Arm64AtomHints)
+    (ccTable : CallConvTable Arm64Loc) : Arm64EnvCtx :=
+  Arm64EnvCtx.empty
+    (fun s => match hints.syms.find? (fun d => d.sym == s) with
+      | some d => pl.resolveTarget d.target d.addend
+      | none => 0#64)
+    ccTable
+
+private theorem v5_encLen_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {ptr : BitVec 64} {total : Nat} {OrigAt FlatAt : SepProp}
+    (atom : AtomSep.ObjLink.CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hcc : ccTable.lookup (deadLastFn fn).cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hNoTls : fnUsesTlsBase (deadLastFn fn) = false)
+    (hNoLive : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      !((deadLastHint hints).blocks.any fun b =>
+        !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))) = true)
+    (hChk : checkArm64Atom atom ccTable (deadLastHint hints) (deadLastFn fn) = true)
+    (hSyms : ∀ desc ∈ (deadLastHint hints).syms,
+      (deadEnvCtx pl hints ccTable).symAddr desc.sym = pl.resolveTarget desc.target desc.addend)
+    (hFrame : (deadLastHint hints).frameSize + 0 = 16)
+    (hTail : frameChunksNoLocalAllocas (deadLastHint hints).chunks = true)
+    (hEmpty : hints.dataRefs = [] ∧ hints.indCallees = [] ∧ hints.gotPairs = [] ∧
+      hints.tlsDescRefs = [] ∧ hints.indCalls = [] ∧ hints.gotRefs = [] ∧
+      hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧
+      hints.tailAllocIndCallees = [] ∧ hints.jumpTablesExt = [])
+    (hCcEq : cc = aapcs64CallConv 1 1 0 0 false)
+    (hToFlat : OrigAt ⊢ FlatAt) (hFromFlat : FlatAt ⊢ OrigAt)
+    (hWit : ∀ (ab : AllocaId → BitVec 64), total < 2 ^ 64 →
+      FlatAt ⊢ BufWitness (promoteFn (deadLastFn fn) Mem2RegPlan.empty)
+        (deadEnvCtx pl hints ccTable).symAddr ab 0#64 (deadLastFn fn).entry
+        [.int .w64 ptr] (initRegs Mem2RegPlan.empty)
+        (fun rets => matchGprList 1 rets fun rs => ⌜rs = [BitVec.ofNat 64 total]⌝ ∗ FlatAt)) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx
+      { stackNeed := 16
+        pre := fun rb => ⌜rb.x0 = ptr ∧ total < 2 ^ 64⌝ ∗ OrigAt
+        post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 total⌝ ∗ OrigAt } := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := hEmpty
+  have hVen : ctx ⊢ AtomLiveVeneersLoaded atom (deadLastHint hints) pl :=
+    Entails.trans (by sep_cancel : ctx ⊢ emp) (atomLiveVeneersLoaded_of_noLiveCallRelocs hNoLive)
+  have hW := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit atom pl ctx
+    ccTable cc (deadLastHint hints) (deadLastFn fn) (deadEnvCtx pl hints ccTable) 0 (fun _ => 0)
+    hcc hPres hNoTls hcode hVen hChk (fun _ _ => Nat.le_refl 0)
+    (fun _ _ _ _ _ _ _ h => nomatch h)
+    (hDataRefs := fun _ h => by simp [deadLastHint, h1] at h)
+    (hIndStackLe := fun _ h => by simp [deadLastHint, h2] at h)
+    (hCallsInd := fun _ _ _ _ _ h => by simp [deadLastHint, h2] at h)
+    (hGotPairs := fun _ h => by simp [deadLastHint, h3] at h)
+    (hTlsDescRefs := fun _ h => by simp [deadLastHint, h4] at h)
+    (hTailTop := Or.inl hTail)
+    (hIndCalls := fun _ _ _ _ h => by simp [deadLastHint, h5] at h)
+    (hGotRefs := fun _ h => by simp [deadLastHint, h6] at h)
+    (hSyms := hSyms)
+    (hNoTailAlloc := fun _ h => by simp [deadLastHint, h7] at h)
+    (hNoIndExt := fun _ h => by simp [deadLastHint, h8] at h)
+    (hNoTailInd := by simp [deadLastHint, h9])
+    (hJumpTablesExt := fun _ h => by simp [deadLastHint, h10] at h)
+  rw [hFrame, hCcEq] at hW
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr (plan := Mem2RegPlan.empty) (checkMem2Reg_empty _) rfl
+    (Nat.le_refl 16) hW.forget
+    (fun xs => ⌜xs = [ptr] ∧ total < 2 ^ 64⌝ ∗ FlatAt)
+    (fun _ rs => ⌜rs = [BitVec.ofNat 64 total]⌝ ∗ FlatAt)
+    (fun rb => by
+      dsimp only [aapcs64GprVals]; apply pure_sepConj_elim_left; rintro ⟨hx0, hlen⟩
+      exact pure_sepConj_intro_left ⟨congrArg (· :: []) hx0, hlen⟩ hToFlat)
+    (fun _ rb' => by
+      dsimp only [aapcs64GprVals]; apply pure_sepConj_elim_left; intro hrs
+      exact pure_sepConj_intro_left (List.cons.inj hrs).1 hFromFlat)
+    (fun xs ab _ => by apply pure_sepConj_elim_left; rintro ⟨rfl, hlen⟩; exact hWit ab hlen)
+
+private theorem bvClz_go_eq_loop (bv : BitVec 64) : ∀ k : Nat, ProofLib.V4.bvClz.go bv k = Arm64.countLeadingZeros.loop bv k
+  | 0 => rfl
+  | k + 1 => by unfold ProofLib.V4.bvClz.go Arm64.countLeadingZeros.loop; split <;> [rfl; exact bvClz_go_eq_loop bv k]
+private theorem hw_v5_varint (v : BitVec 64) :
+    (((BitVec.ofNat 64 (ProofLib.V4.bvClz (v ||| 1#64)) ^^^ 63#64) +
+      (BitVec.ofNat 64 (ProofLib.V4.bvClz (v ||| 1#64)) ^^^ 63#64) <<< 3 + 73#64) >>> 6) = BitVec.ofNat 64 (varintLen v) := by
+  have h : BitVec.ofNat 64 (ProofLib.V4.bvClz (v ||| 1#64)) = (v ||| 1#64).clz := by
+    rw [← countLeadingZeros64_bitvec_eq_clz]; exact congrArg (BitVec.ofNat 64) (bvClz_go_eq_loop _ 64)
+  rw [h]; exact hwVarintLen_eq_ofNat_varintLen v
+private theorem hw_v5_varint_plus_one (v : BitVec 64) :
+    (((BitVec.ofNat 64 (ProofLib.V4.bvClz (v ||| 1#64)) ^^^ 63#64) +
+      (BitVec.ofNat 64 (ProofLib.V4.bvClz (v ||| 1#64)) ^^^ 63#64) <<< 3 + 73#64) >>> 6) + 1#64 = BitVec.ofNat 64 (1 + varintLen v) := by
+  rw [hw_v5_varint v]; have := varintLen_bounds v
+  change BitVec.ofNat 64 (varintLen v) + BitVec.ofNat 64 1 = _; rw [bv_ofNat_add (by omega), Nat.add_comm]
+private theorem hw_v5_bytes_field_len {len : Nat} (hlen : 1 + varintLen (BitVec.ofNat 64 len) + len < 2 ^ 64) :
+    BitVec.ofNat 64 len + (((BitVec.ofNat 64 (ProofLib.V4.bvClz (BitVec.ofNat 64 len ||| 1#64)) ^^^ 63#64) +
+      (BitVec.ofNat 64 (ProofLib.V4.bvClz (BitVec.ofNat 64 len ||| 1#64)) ^^^ 63#64) <<< 3 + 73#64) >>> 6) + 1#64 =
+      BitVec.ofNat 64 (1 + varintLen (BitVec.ofNat 64 len) + len) := by
+  rw [hw_v5_varint]; have := varintLen_bounds (BitVec.ofNat 64 len)
+  change BitVec.ofNat 64 len + BitVec.ofNat 64 (varintLen (BitVec.ofNat 64 len)) + BitVec.ofNat 64 1 = _
+  rw [bv_ofNat_add (by omega), bv_ofNat_add (by omega)]; congr 1; omega
+private theorem bufCell_read_u64 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 64) :
+    (BufCell.init addr dq (leBytes64 v)).read addr .w64 = some (.int .w64 v) := by
+  simpa [BitVec.add_zero] using BufCell.read_init_w64 addr dq (leBytes64 v) 0 (by simp) (by simp)
+private theorem bufCell_read_u32 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 32) :
+    (BufCell.init addr dq (leBytes32 v)).read addr .w32 = some (.int .w32 v) := by
+  simpa [BitVec.add_zero] using BufCell.read_init_w32 addr dq (leBytes32 v) 0 (by simp) (by simp)
+private theorem evalOvfPred_addU_ofNat {a b : Nat} (hab : a + b < 2 ^ 64) :
+    evalOvfPred .addU .w64 (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = false := by
+  simp only [evalOvfPred, W.bits, BitVec.toNat_ofNat, decide_eq_false_iff_not]; omega
+private theorem evalOvfPred_addU_zero_left (x : BitVec 64) : evalOvfPred .addU .w64 0#64 x = false := by
+  have := x.isLt; simp only [evalOvfPred, W.bits, BitVec.toNat_ofNat, decide_eq_false_iff_not]; omega
+private theorem cap_add_one_eq_zero_false {cap : Nat} (hcap : cap < 2 ^ 63) : (BitVec.ofNat 64 cap + 1#64 == 0#64) = false :=
+  Bool.eq_false_iff.mpr (cap_add_one_beq_zero_ne_true hcap)
+private theorem optSlot_none_add1 : (optSlotWord0 none + 1#64 == 0#64) = true := by decide +kernel
+private theorem optU32_none_sub1 : (optU32Tag none - 1#32 == 0#32) = false := by decide +kernel
+private theorem optU32_some_sub1 (v : BitVec 32) : (optU32Tag (some v) - 1#32 == 0#32) = true := by simp [optU32Tag]
+
+private theorem entails_exists_mul {α : Sort _} {Φ : α → SepProp} {R Q : SepProp} (h : ∀ x, Φ x ∗ R ⊢ Q) : (∃ₛ x, Φ x) ∗ R ⊢ Q :=
+  Entails.trans (sepExists_mul_right Φ R) (sepExists_elim h)
+private theorem rustVecU8Own_elim {block : BitVec 64 → Nat → SepProp} {hdrPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {R Q : SepProp}
+    (h : ∀ cap bufPtr, hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64 →
+      R ∗ ptsToU64 hdrPtr dq (BitVec.ofNat 64 cap) ∗ ptsToU64 (hdrPtr + 8#64) dq bufPtr ∗
+        ptsToU64 (hdrPtr + 16#64) dq (BitVec.ofNat 64 bs.length) ∗ VecBufRest block bufPtr dq cap bs ⊢ Q) :
+    RustVecU8Own block hdrPtr dq bs ∗ R ⊢ Q := by
+  rw [rustVecU8Own_eq_rest]; refine entails_exists_mul fun cap => entails_exists_mul fun bufPtr => ?_
+  rw [sepConj_assoc]; exact pure_sepConj_elim_left fun hp => Entails.trans (by sep_perm) (h cap bufPtr hp)
+private theorem flatWireVecSlotAt_elim {ptr : BitVec 64} {dq : Dfrac} {opt : Option WireVecSlot} {R Q : SepProp}
+    (h : ∀ mid w2, ptr.toNat + 24 ≤ 2 ^ 64 ∧ mid.length = 8 ∧
+      (∀ s, opt = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ mid = leBytes64 s.bufPtr ∧ w2 = BitVec.ofNat 64 s.len) →
+      R ∗ ptsToU64 ptr dq (optSlotWord0 opt) ∗ ptsTo (ptr + 8#64) dq mid ∗ ptsToU64 (ptr + 16#64) dq w2 ⊢ Q) :
+    FlatWireVecSlotAt ptr dq opt ∗ R ⊢ Q := by
+  dsimp only [FlatWireVecSlotAt]; refine entails_exists_mul fun mid => entails_exists_mul fun w2 => ?_
+  rw [sepConj_assoc]; exact pure_sepConj_elim_left fun hp => Entails.trans (by sep_perm) (h mid w2 hp)
+private theorem flatU32WordAt_elim {ptr : BitVec 64} {dq : Dfrac} {opt : Option (BitVec 32)} {R Q : SepProp}
+    (h : ∀ w1, ptr.toNat + 8 ≤ 2 ^ 64 ∧ (∀ v, opt = some v → w1 = v) →
+      R ∗ ptsToU32 ptr dq (optU32Tag opt) ∗ ptsToU32 (ptr + 4#64) dq w1 ⊢ Q) :
+    FlatU32WordAt ptr dq opt ∗ R ⊢ Q := by
+  dsimp only [FlatU32WordAt]; refine entails_exists_mul fun w1 => ?_
+  rw [sepConj_assoc]; exact pure_sepConj_elim_left fun hp => Entails.trans (by sep_perm) (h w1 hp)
+private theorem flatWireVecSlotAt_intro {ptr : BitVec 64} {dq : Dfrac} {opt : Option WireVecSlot} {mid : List (BitVec 8)} {w2 : BitVec 64}
+    (hp : ptr.toNat + 24 ≤ 2 ^ 64 ∧ mid.length = 8 ∧
+      (∀ s, opt = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ mid = leBytes64 s.bufPtr ∧ w2 = BitVec.ofNat 64 s.len)) :
+    ptsToU64 ptr dq (optSlotWord0 opt) ∗ ptsTo (ptr + 8#64) dq mid ∗ ptsToU64 (ptr + 16#64) dq w2 ⊢ FlatWireVecSlotAt ptr dq opt := by
+  dsimp only [FlatWireVecSlotAt]
+  refine Entails.trans ?_ (sepExists_intro _ mid); refine Entails.trans ?_ (sepExists_intro _ w2)
+  exact pure_sepConj_intro_left hp Entails.rfl
+private theorem flatU32WordAt_intro {ptr : BitVec 64} {dq : Dfrac} {opt : Option (BitVec 32)} {w1 : BitVec 32}
+    (hp : ptr.toNat + 8 ≤ 2 ^ 64 ∧ (∀ v, opt = some v → w1 = v)) :
+    ptsToU32 ptr dq (optU32Tag opt) ∗ ptsToU32 (ptr + 4#64) dq w1 ⊢ FlatU32WordAt ptr dq opt := by
+  dsimp only [FlatU32WordAt]; refine Entails.trans ?_ (sepExists_intro _ w1); exact pure_sepConj_intro_left hp Entails.rfl
+
+local macro "buf_opt_bytes_mid" idx0:num idx1:num optExpr:term:max hInvId:ident hNext:ident hSum:ident : tactic => `(tactic| {
+  buf_enter; buf_pure; buf_load $idx0; · exact bufCell_read_u64 _ _ _
+  buf_pure
+  cases hcur : $optExpr with
+  | none =>
+    simp only [optSlot_none_add1, ↓reduceIte]
+    buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_zero_left]; simp only [Bool.false_eq_true, ↓reduceIte]
+    exact $hNext _ (by simpa [hcur, optBytesFieldLen] using $hSum)
+  | some s =>
+    obtain ⟨hsCap, _, hW2⟩ := $hInvId s hcur
+    have hs_eq : optBytesFieldLen (Option.map WireVecSlot.len $optExpr) = 1 + varintLen (BitVec.ofNat 64 s.len) + s.len := by simp [hcur, optBytesFieldLen]
+    simp only [optSlotWord0, cap_add_one_eq_zero_false hsCap, Bool.false_eq_true, ↓reduceIte]
+    buf_enter; buf_pure; buf_load $idx1; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hW2, hw_v5_bytes_field_len (by omega), evalOvfPred_addU_ofNat (by omega)]
+    simp only [Bool.not_false, ↓reduceIte]; rw [bv_ofNat_add (by omega)]; exact $hNext _ (by omega) })
+
+local macro "buf_opt_u32_mid" idx0:num idx1:num optExpr:term:max hInvId:ident hNext:ident hSum:ident : tactic => `(tactic| {
+  buf_enter; buf_pure; buf_load $idx0; · exact bufCell_read_u32 _ _ _
+  buf_pure
+  cases hcur : $optExpr with
+  | none =>
+    simp only [optU32_none_sub1, Bool.not_false, ↓reduceIte]
+    buf_enter; buf_pure; buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_zero_left]; simp only [Bool.false_eq_true, ↓reduceIte]
+    exact $hNext _ (by simpa [hcur, optU32FieldLen] using $hSum)
+  | some v =>
+    have hW1 := $hInvId v hcur
+    have hv_eq : optU32FieldLen $optExpr = 1 + varintLen (BitVec.zeroExtend 64 v) := by simp [hcur, optU32FieldLen]
+    simp only [optU32_some_sub1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    buf_enter; buf_pure; buf_load $idx1; · exact bufCell_read_u32 _ _ _
+    buf_pure; rw [hW1, hw_v5_varint_plus_one]
+    buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_ofNat (by omega)]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [bv_ofNat_add (by omega)]; exact $hNext _ (by omega) })
+
+local macro "buf_opt_bytes_tail" idx0:num idx1:num optExpr:term:max hInvId:ident hRet:ident accId:ident hSum:ident totExpr:term:max : tactic => `(tactic| {
+  buf_load $idx0; · exact bufCell_read_u64 _ _ _
+  buf_pure
+  cases hcur : $optExpr with
+  | none =>
+    simp only [optSlot_none_add1, ↓reduceIte]
+    buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_zero_left]; simp only [Bool.not_false, ↓reduceIte]
+    rw [show $accId = $totExpr by simpa [hcur, optBytesFieldLen] using $hSum]; exact $hRet
+  | some s =>
+    obtain ⟨hsCap, _, hW2⟩ := $hInvId s hcur
+    have hs_eq : optBytesFieldLen (Option.map WireVecSlot.len $optExpr) = 1 + varintLen (BitVec.ofNat 64 s.len) + s.len := by simp [hcur, optBytesFieldLen]
+    simp only [optSlotWord0, cap_add_one_eq_zero_false hsCap, Bool.false_eq_true, ↓reduceIte]
+    buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure; buf_load $idx1; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hW2, hw_v5_bytes_field_len (by omega), evalOvfPred_addU_ofNat (by omega)]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [bv_ofNat_add (by omega), show 1 + varintLen (BitVec.ofNat 64 s.len) + s.len + $accId = $totExpr by omega]; exact $hRet })
+
+local macro "buf_chk_add" nextTactic:tactic : tactic => `(tactic| {
+  buf_enter; buf_pure; buf_branch
+  · rename_i hovf; rw [evalOvfPred_addU_ofNat (by omega)] at hovf; cases hovf
+  · rw [bv_ofNat_add (by omega)]; $nextTactic })
+
+local macro "buf_proto3_bytes" idx:num lenExpr:term:max hBound:ident hNext:ident hSum:ident : tactic => `(tactic| {
+  buf_enter; apply BufFuncMReaches.undef; intro u _; buf_pure; buf_load $idx; · exact bufCell_read_u64 _ _ _
+  buf_pure; buf_branch
+  · rename_i h0; have hz := (ofNat64_eq_zero_iff (by omega)).mp h0
+    rw [hz]; exact $hNext _ 0 u (by simpa [bytesProto3FieldLen, hz] using $hSum)
+  · rename_i hnz; have hne : $lenExpr ≠ 0 := fun hz => hnz ((ofNat64_eq_zero_iff (by omega)).mpr hz)
+    buf_enter; apply BufFuncMReaches.undef; intro u2 _; buf_pure; rw [hw_v5_bytes_field_len $hBound]
+    exact $hNext _ _ u2 (by simpa [bytesProto3FieldLen, hne] using $hSum) })
+
 /-! ## 4. `MessageKey::encoded_len` (`encLenMessageKeyAtom`) -/
 
 @[expose] def messageKeyEncodedLenSpec (block : BitVec 64 → Nat → SepProp)
@@ -372,89 +626,126 @@ theorem optBytesFieldLen_some_lt {opt : Option WireVecSlot} {s : WireVecSlot} (h
   pre := fun rb => ⌜rb.x0 = ptr ∧ protoMessageKeyEncodedLen mk < 2 ^ 64⌝ ∗ ProtoMessageKeyOwn block ptr dq mk
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoMessageKeyEncodedLen mk)⌝ ∗ ProtoMessageKeyOwn block ptr dq mk
 
-theorem message_key_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData)
-    (hcode : ctx ⊢ CodeAtomLoaded encLenMessageKeyAtom pl) :
-    AbiCallOk onExit (pl.atomAddr encLenMessageKeyAtom.id) ctx (messageKeyEncodedLenSpec block ptr dq mk) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [messageKeyEncodedLenSpec, ProtoMessageKeyOwn]
-  rw [rustVecU8Own_eq_rest block ptr, rustVecU8Own_eq_rest block (ptr + 24#64),
-      rustVecU8Own_eq_rest block (ptr + 48#64), rustVecU8Own_eq_rest block (ptr + 72#64)]
-  sym_open_inv as ⟨pad, cap0, buf0, cap1, buf1, cap2, buf2, cap3, buf3,
-    hx0, hlen64, hptrBnd, hpadLen, h0a, hckLen, hck63, h0d, h0e,
-    h1a, hmkLen, hmk63, h1d, h1e, h2a, hivLen, hiv63, h2d, h2e, h3a, hsdLen, hsd63, h3d, h3e⟩
-  subst hx0; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_stack_alloc 16; sym_steps to 0x08
+private def protoEncLen02_fn : V4Fn := deadLastFn protoEncLen02_l1
+
+private theorem protoEncLen02_buf_ok
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData)
+    (hck63 : mk.cipherKey.length < 2 ^ 63) (hmk63 : mk.macKey.length < 2 ^ 63)
+    (hiv63 : mk.iv.length < 2 ^ 63) (hsd63 : mk.seed.length < 2 ^ 63)
+    (hlen64 : protoMessageKeyEncodedLen mk < 2 ^ 64) :
+    let m0 : BufMem := [
+      .init (ptr + 96#64) dq (leBytes32 mk.index), .init (ptr + 16#64) dq (leBytes64 (BitVec.ofNat 64 mk.cipherKey.length)),
+      .init (ptr + 40#64) dq (leBytes64 (BitVec.ofNat 64 mk.macKey.length)), .init (ptr + 64#64) dq (leBytes64 (BitVec.ofNat 64 mk.iv.length)),
+      .init (ptr + 88#64) dq (leBytes64 (BitVec.ofNat 64 mk.seed.length))]
+    BufReaches (promoteFn protoEncLen02_fn Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' => (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoMessageKeyEncodedLen mk))] nrs) ∧ m' = m0)
+      protoEncLen02_fn.entry [.int .w64 ptr] (initRegs Mem2RegPlan.empty) m0 .empty := by
+  intro m0
   have htot := hlen64; dsimp only [protoMessageKeyEncodedLen] at htot
-  have hb_idx := varintLen_bounds (mk.index.zeroExtend 64); have hb_ck := varintLen_bounds (BitVec.ofNat 64 mk.cipherKey.length)
-  have hb_mk := varintLen_bounds (BitVec.ofNat 64 mk.macKey.length); have hb_iv := varintLen_bounds (BitVec.ofNat 64 mk.iv.length)
-  have hb_sd := varintLen_bounds (BitVec.ofNat 64 mk.seed.length)
+  have hb_idx := varintLen_bounds (mk.index.zeroExtend 64)
+  have hb_ck := varintLen_bounds (BitVec.ofNat 64 mk.cipherKey.length); have hb_mk := varintLen_bounds (BitVec.ofNat 64 mk.macKey.length)
+  have hb_iv := varintLen_bounds (BitVec.ofNat 64 mk.iv.length); have hb_sd := varintLen_bounds (BitVec.ofNat 64 mk.seed.length)
   have hbound_ck := bytesProto3FieldLen_pos_lt (by omega : bytesProto3FieldLen mk.cipherKey.length < 2 ^ 64)
   have hbound_mk := bytesProto3FieldLen_pos_lt (by omega : bytesProto3FieldLen mk.macKey.length < 2 ^ 64)
   have hbound_iv := bytesProto3FieldLen_pos_lt (by omega : bytesProto3FieldLen mk.iv.length < 2 ^ 64)
   have hbound_sd := bytesProto3FieldLen_pos_lt (by omega : bytesProto3FieldLen mk.seed.length < 2 ^ 64)
-  refine reaches_enc_join2 (pl.atomAddr encLenMessageKeyAtom.id + if mk.cipherKey.length = 0 then 0xec#64 else 0x34#64)
-    (BitVec.ofNat 64 (u32Proto3FieldLen mk.index)) (BitVec.ofNat 64 mk.cipherKey.length) rb ?_ fun _ _ => ?_
-  · sym_steps; sym_branch hidx0
-    · have hidx : mk.index = 0#32 := by simpa [beq_iff_eq] using hidx0
-      sym_steps; sym_branch hck_nz
-      · have hck := (ofNat64_ne_zero_iff (by omega)).mp hck_nz; exact close_enc_join2 (by simp [hck]) (by simp [u32Proto3FieldLen, hidx]) rfl
-      · have hck : mk.cipherKey.length = 0 := by by_contra hne; exact Bool.eq_false_iff.mp hck_nz ((ofNat64_ne_zero_iff (by omega)).mpr hne)
-        exact close_enc_join2 (by simp [hck]) (by simp [u32Proto3FieldLen, hidx]) rfl
-    · have hidx_ne : mk.index ≠ 0#32 := fun hz => by rw [hz] at hidx0; simp at hidx0
-      sym_steps; sym_branch hck0
-      · have hck := (ofNat64_eq_zero_iff (by omega)).mp hck0
-        exact close_enc_join2 (by simp [hck]) (by try rw [lsr64_ubfm6_eq]; rw [hw_varint_plus_one]; simp [u32Proto3FieldLen, hidx_ne]) rfl
-      · have hck : mk.cipherKey.length ≠ 0 := fun hz => Bool.eq_false_iff.mp hck0 ((ofNat64_eq_zero_iff (by omega)).mpr hz)
-        exact close_enc_join2 (by simp [hck]) (by try rw [lsr64_ubfm6_eq]; rw [hw_varint_plus_one]; simp [u32Proto3FieldLen, hidx_ne]) rfl
-  · refine reaches_enc_join2 (pl.atomAddr encLenMessageKeyAtom.id + if mk.macKey.length = 0 then 0x78#64 else 0x5c#64)
-      (BitVec.ofNat 64 (u32Proto3FieldLen mk.index + bytesProto3FieldLen mk.cipherKey.length))
-      (BitVec.ofNat 64 mk.macKey.length) rb ?_ fun _ _ => ?_
-    · dsimp only [encJoinRegs]; by_cases hck : mk.cipherKey.length = 0
-      · simp only [hck, ↓reduceIte]; sym_steps; sym_branch hmk_nz
-        · have hmk := (ofNat64_ne_zero_iff (by omega)).mp hmk_nz; exact close_enc_join2 (by simp [hmk]) (by simp [bytesProto3FieldLen]) rfl
-        · have hmk : mk.macKey.length = 0 := by by_contra hne; exact Bool.eq_false_iff.mp hmk_nz ((ofNat64_ne_zero_iff (by omega)).mpr hne)
-          sym_steps to 0x78; exact close_enc_join2 (by simp [hmk]) (by simp [bytesProto3FieldLen]) rfl
-      · simp only [hck, ↓reduceIte]
-        have hck_val : bytesProto3FieldLen mk.cipherKey.length = 1 + varintLen (BitVec.ofNat 64 mk.cipherKey.length) + mk.cipherKey.length := by simp [bytesProto3FieldLen, hck]
-        sym_steps; sym_branch hmk0
-        · have hmk := (ofNat64_eq_zero_iff (by omega)).mp hmk0; refine close_enc_join2 (by simp [hmk]) ?_ rfl
-          rw [hw_varint_raw, bv_ofNat_add (by omega), bv_ofNat_add (by omega)]; congr 1; rw [hck_val]; omega
-        · have hmk : mk.macKey.length ≠ 0 := fun hz => Bool.eq_false_iff.mp hmk0 ((ofNat64_eq_zero_iff (by omega)).mpr hz)
-          refine close_enc_join2 (by simp [hmk]) ?_ rfl; rw [hw_varint_raw, bv_ofNat_add (by omega), bv_ofNat_add (by omega)]; congr 1; rw [hck_val]; omega
-    · refine reaches_enc_field (pl.atomAddr encLenMessageKeyAtom.id + 0x80#64)
-        (BitVec.ofNat 64 (u32Proto3FieldLen mk.index + bytesProto3FieldLen mk.cipherKey.length + bytesProto3FieldLen mk.macKey.length))
-        rb (Field := emp) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-      · dsimp only [encJoinRegs]; by_cases hmk : mk.macKey.length = 0
-        · simp only [hmk, ↓reduceIte]; sym_steps; sym_branch hcs
-          · exact absurd hcs (decide_zero_add_cs_ne_true _)
-          · exact close_enc_join rfl (by simp [bytesProto3FieldLen])
-        · simp only [hmk, ↓reduceIte]
-          have hmk_val : bytesProto3FieldLen mk.macKey.length = 1 + varintLen (BitVec.ofNat 64 mk.macKey.length) + mk.macKey.length := by simp [bytesProto3FieldLen, hmk]
-          sym_steps; (try rw [hw_bytes_field_len hbound_mk]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hcs
-          · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-          · refine close_enc_join rfl ?_; rw [bv_ofNat_add (by omega)]; congr 1; rw [hmk_val]; omega
-      · refine reaches_enc_field (pl.atomAddr encLenMessageKeyAtom.id + 0xac#64)
-          (BitVec.ofNat 64 (u32Proto3FieldLen mk.index + bytesProto3FieldLen mk.cipherKey.length + bytesProto3FieldLen mk.macKey.length + bytesProto3FieldLen mk.iv.length)) rb
-          (Field := ptsToU64 (rb.x0 + 64#64) dq (BitVec.ofNat 64 mk.iv.length)) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-        · dsimp only [encJoinRegs]; sym_steps; sym_branch hiv0
-          · have hiv := (ofNat64_eq_zero_iff (by omega)).mp hiv0; sym_steps; sym_branch hcs
-            · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-            · refine close_enc_join rfl ?_; rw [bv_ofNat_add (by omega)]; simp [bytesProto3FieldLen, hiv]
-          · have hiv : mk.iv.length ≠ 0 := fun hz => Bool.eq_false_iff.mp hiv0 ((ofNat64_eq_zero_iff (by omega)).mpr hz)
-            have hval : bytesProto3FieldLen mk.iv.length = 1 + varintLen (BitVec.ofNat 64 mk.iv.length) + mk.iv.length := by simp [bytesProto3FieldLen, hiv]
-            sym_steps; (try rw [hw_bytes_field_len hbound_iv]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hcs
-            · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-            · refine close_enc_join rfl ?_; rw [bv_ofNat_add (by omega)]; congr 1; rw [hval]; omega
-        · dsimp only [encJoinRegs]; sym_steps; sym_branch hsd0
-          · have hsd := (ofNat64_eq_zero_iff (by omega)).mp hsd0; sym_steps; sym_branch hcs
-            · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-            · sym_steps; sym_stack_free; sym_pack_post [pad, cap0, buf0, cap1, buf1, cap2, buf2, cap3, buf3]
-              · rw [bv_ofNat_add (by omega)]; simp [protoMessageKeyEncodedLen, bytesProto3FieldLen, hsd]
-          · have hsd : mk.seed.length ≠ 0 := fun hz => Bool.eq_false_iff.mp hsd0 ((ofNat64_eq_zero_iff (by omega)).mpr hz)
-            have hsd_val : bytesProto3FieldLen mk.seed.length = 1 + varintLen (BitVec.ofNat 64 mk.seed.length) + mk.seed.length := by simp [bytesProto3FieldLen, hsd]
-            sym_steps; (try rw [hw_bytes_field_len hbound_sd]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hcs
-            · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-            · sym_steps; sym_stack_free; sym_pack_post [pad, cap0, buf0, cap1, buf1, cap2, buf2, cap3, buf3]
-              · rw [bv_ofNat_add (by omega)]; congr 1; unfold protoMessageKeyEncodedLen; rw [hsd_val]; omega
+  let retPost : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoMessageKeyEncodedLen mk))] nrs) ∧ m' = m0
+  let R := BufReaches (promoteFn protoEncLen02_fn Mem2RegPlan.empty) symAddr ab 0#64 retPost
+  have hb11 : R 11 [.int .w64 (BitVec.ofNat 64 (protoMessageKeyEncodedLen mk))] [] m0 := by
+    dsimp only [R]; buf_enter; buf_ret; exact ⟨⟨[], rfl⟩, rfl⟩
+  have hb10 : ∀ (acc delta : Nat) (u : Val), acc + delta = protoMessageKeyEncodedLen mk →
+      R 10 [.int .w64 (BitVec.ofNat 64 acc), .int .w64 (BitVec.ofNat 64 delta), u] [] m0 := by
+    intro acc delta u hsum; dsimp only [R]; buf_chk_add (rw [show delta + acc = protoMessageKeyEncodedLen mk by omega]; exact hb11)
+  have hb8 : ∀ acc : Nat, acc + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 8 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_proto3_bytes 4 mk.seed.length hbound_sd hb10 hsum
+  have hb7 : ∀ (acc delta : Nat) (u : Val), acc + delta + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 7 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc), .int .w64 (BitVec.ofNat 64 delta), u] [] m0 := by
+    intro acc delta u hsum; dsimp only [R]; buf_chk_add (exact hb8 (delta + acc) (by omega))
+  have hb5 : ∀ acc : Nat, acc + bytesProto3FieldLen mk.iv.length + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 5 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_proto3_bytes 3 mk.iv.length hbound_iv hb7 hsum
+  have hb4 : ∀ (acc delta : Nat) (u : Val), acc + delta + bytesProto3FieldLen mk.iv.length + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 4 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc), .int .w64 (BitVec.ofNat 64 delta), u] [] m0 := by
+    intro acc delta u hsum; dsimp only [R]; buf_chk_add (exact hb5 (delta + acc) (by omega))
+  have hb3 : ∀ acc : Nat, mk.macKey.length ≠ 0 →
+      acc + bytesProto3FieldLen mk.macKey.length + bytesProto3FieldLen mk.iv.length + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 3 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc), .int .w64 (BitVec.ofNat 64 mk.macKey.length)] [] m0 := by
+    intro acc hmk hsum; dsimp only [R]; buf_enter; apply BufFuncMReaches.undef; intro u _; buf_pure
+    rw [hw_v5_bytes_field_len hbound_mk]; exact hb4 acc _ u (by simpa [bytesProto3FieldLen, hmk] using hsum)
+  have hb13 : ∀ acc : Nat, acc + bytesProto3FieldLen mk.macKey.length + bytesProto3FieldLen mk.iv.length + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 13 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_enter; buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_branch
+    · rename_i hmk_nz; exact hb3 acc ((ofNat64_ne_zero_iff (by omega)).mp hmk_nz) hsum
+    · rename_i hmk0; have hmk : mk.macKey.length = 0 := by by_contra hne; exact hmk0 ((ofNat64_ne_zero_iff (by omega)).mpr hne)
+      buf_enter; apply BufFuncMReaches.undef; intro u _; buf_pure; rw [hmk]; exact hb4 acc 0 u (by simpa [bytesProto3FieldLen, hmk] using hsum)
+  have hb2 : ∀ acc : Nat, mk.cipherKey.length ≠ 0 →
+      acc + bytesProto3FieldLen mk.cipherKey.length + bytesProto3FieldLen mk.macKey.length + bytesProto3FieldLen mk.iv.length + bytesProto3FieldLen mk.seed.length = protoMessageKeyEncodedLen mk →
+      R 2 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc), .int .w64 (BitVec.ofNat 64 mk.cipherKey.length)] [] m0 := by
+    intro acc hck hsum
+    have hck_val : bytesProto3FieldLen mk.cipherKey.length = 1 + varintLen (BitVec.ofNat 64 mk.cipherKey.length) + mk.cipherKey.length := by simp [bytesProto3FieldLen, hck]
+    dsimp only [R]; buf_enter; apply BufFuncMReaches.undef; intro u _; buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_branch
+    · rename_i hmk0; have hmk := (ofNat64_eq_zero_iff (by omega)).mp hmk0
+      rw [hw_v5_bytes_field_len hbound_ck, bv_ofNat_add (by omega), hmk]
+      exact hb4 _ 0 u (by simp [bytesProto3FieldLen, hck, hmk] at hsum ⊢; omega)
+    · rename_i hmk_nz; have hmk : mk.macKey.length ≠ 0 := fun hz => hmk_nz ((ofNat64_eq_zero_iff (by omega)).mpr hz)
+      rw [hw_v5_bytes_field_len hbound_ck, bv_ofNat_add (by omega)]
+      exact hb3 _ hmk (by simp [bytesProto3FieldLen, hck] at hsum ⊢; omega)
+  buf_enter; buf_pure; buf_load 0; · exact bufCell_read_u32 _ _ _
+  buf_pure; buf_branch
+  · rename_i hidx0; have hidx : mk.index = 0#32 := by simpa [trunc32_zext64, beq_iff_eq] using hidx0
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_branch
+    · rename_i hck_nz; exact hb2 0 ((ofNat64_ne_zero_iff (by omega)).mp hck_nz) (by simp [protoMessageKeyEncodedLen, u32Proto3FieldLen, hidx])
+    · rename_i hck0; have hck : mk.cipherKey.length = 0 := by by_contra hne; exact hck0 ((ofNat64_ne_zero_iff (by omega)).mpr hne)
+      exact hb13 0 (by simp [protoMessageKeyEncodedLen, u32Proto3FieldLen, bytesProto3FieldLen, hidx, hck])
+  · rename_i hidx_nz; have hidx_ne : mk.index ≠ 0#32 := fun hz => by simp [hz] at hidx_nz
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_branch
+    · rename_i hck0; have hck := (ofNat64_eq_zero_iff (by omega)).mp hck0; rw [hw_v5_varint_plus_one]
+      exact hb13 _ (by simp [protoMessageKeyEncodedLen, u32Proto3FieldLen, bytesProto3FieldLen, hidx_ne, hck])
+    · rename_i hck_nz; have hck : mk.cipherKey.length ≠ 0 := fun hz => hck_nz ((ofNat64_eq_zero_iff (by omega)).mpr hz); rw [hw_v5_varint_plus_one]
+      exact hb2 _ hck (by simp [protoMessageKeyEncodedLen, u32Proto3FieldLen, hidx_ne])
+
+theorem message_key_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData)
+    (hcode : ctx ⊢ CodeAtomLoaded encLenMessageKeyAtom pl) :
+    AbiCallOk onExit (pl.atomAddr encLenMessageKeyAtom.id) ctx (messageKeyEncodedLenSpec block ptr dq mk) := by
+  refine v5_encLen_atom_ok encLenMessageKeyAtom protoEncLen02_ccTable protoEncLen02_cc protoEncLen02_hints protoEncLen02_l1
+    hcode rfl (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by intro d hd; simp [deadLastHint, protoEncLen02_hints] at hd; subst hd; rfl)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl Entails.rfl Entails.rfl fun ab hlen64 => ?_
+  dsimp only [ProtoMessageKeyOwn]; apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; rintro ⟨hptrBnd, hpadLen⟩
+  refine rustVecU8Own_elim fun cap0 buf0 ⟨h0a, hckLen, hck63, h0d, h0e⟩ => ?_
+  simp only [sepConj_assoc]; refine rustVecU8Own_elim fun cap1 buf1 ⟨h1a, hmkLen, hmk63, h1d, h1e⟩ => ?_
+  simp only [sepConj_assoc]; refine rustVecU8Own_elim fun cap2 buf2 ⟨h2a, hivLen, hiv63, h2d, h2e⟩ => ?_
+  simp only [sepConj_assoc]; refine rustVecU8Own_elim fun cap3 buf3 ⟨h3a, hsdLen, hsd63, h3d, h3e⟩ => ?_
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  let F : SepProp :=
+    ptsToU64 ptr dq (BitVec.ofNat 64 cap0) ∗ ptsToU64 (ptr + 8#64) dq buf0 ∗ VecBufRest block buf0 dq cap0 mk.cipherKey ∗
+    ptsToU64 (ptr + 24#64) dq (BitVec.ofNat 64 cap1) ∗ ptsToU64 (ptr + 32#64) dq buf1 ∗ VecBufRest block buf1 dq cap1 mk.macKey ∗
+    ptsToU64 (ptr + 48#64) dq (BitVec.ofNat 64 cap2) ∗ ptsToU64 (ptr + 56#64) dq buf2 ∗ VecBufRest block buf2 dq cap2 mk.iv ∗
+    ptsToU64 (ptr + 72#64) dq (BitVec.ofNat 64 cap3) ∗ ptsToU64 (ptr + 80#64) dq buf3 ∗ VecBufRest block buf3 dq cap3 mk.seed ∗
+    ptsTo (ptr + 100#64) dq pad
+  refine bufWitness_intro (raw := .empty) (hLe := ProofLib.Core.V5.instBufRawLeEmpty _) (F := F)
+    (protoEncLen02_buf_ok _ ab ptr dq mk (by omega) (by omega) (by omega) (by omega) hlen64) ?_ ?_
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, ptsToU32, ptsToU64]; sep_perm
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, matchGprList, ProtoMessageKeyOwn, ptsToU32, ptsToU64]
+    rw [rustVecU8Own_eq_rest block ptr, rustVecU8Own_eq_rest block (ptr + 24#64),
+        rustVecU8Own_eq_rest block (ptr + 48#64), rustVecU8Own_eq_rest block (ptr + 72#64)]
+    refine pure_sepConj_intro_left rfl (Entails.trans ?_ (sepExists_intro _ pad))
+    refine pure_sepConj_intro_left ⟨hptrBnd, hpadLen⟩ (Entails.trans ?_ (sepConj_mono (sepExists_intro _ cap0)
+      (sepConj_mono (sepExists_intro _ cap1) (sepConj_mono (sepExists_intro _ cap2) (sepConj_mono (sepExists_intro _ cap3) Entails.rfl)))))
+    refine Entails.trans ?_ (sepConj_mono (sepExists_intro _ buf0) (sepConj_mono (sepExists_intro _ buf1)
+      (sepConj_mono (sepExists_intro _ buf2) (sepConj_mono (sepExists_intro _ buf3) Entails.rfl))))
+    refine Entails.trans ?_ (sepConj_mono (pure_sepConj_intro_left ⟨h0a, hckLen, hck63, h0d, h0e⟩ Entails.rfl)
+      (sepConj_mono (pure_sepConj_intro_left ⟨h1a, hmkLen, hmk63, h1d, h1e⟩ Entails.rfl)
+        (sepConj_mono (pure_sepConj_intro_left ⟨h2a, hivLen, hiv63, h2d, h2e⟩ Entails.rfl)
+          (sepConj_mono (pure_sepConj_intro_left ⟨h3a, hsdLen, hsd63, h3d, h3e⟩ Entails.rfl) Entails.rfl))))
+    simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]; sep_perm
 
 theorem message_key_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
@@ -489,133 +780,161 @@ private theorem flat_to_protoWireSignalMessageAt (ptr : BitVec 64) (dq : Dfrac) 
     (sepConj_mono (flat_to_optWireVecSlotAt _ _ _) (sepConj_mono (flat_to_optWireVecSlotAt _ _ _)
       (sepConj_mono (flat_to_optWireVecSlotAt _ _ _) (sepConj_mono (flat_to_optU32WordAt _ _ _) (flat_to_optU32WordAt _ _ _))))))
 
-set_option hygiene false in
-local macro "step_wire_opt_bytes_tail" optExpr:term:max hInvId:ident : tactic => `(tactic| {
-  dsimp only [encJoinRegs]; cases hcur : $optExpr with
-  | none =>
-    dsimp only [Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps; sym_branch hcs
-    · exact absurd hcs (decide_zero_add_cs_ne_true _)
-    · exact close_enc_join rfl (by simp [optBytesFieldLen])
-  | some s =>
-    obtain ⟨_, _, _, rfl⟩ := $hInvId s hcur
-    have hs_eq : optBytesFieldLen (Option.map WireVecSlot.len $optExpr) = 1 + varintLen (BitVec.ofNat 64 s.len) + s.len := by simp [hcur, optBytesFieldLen]
-    have hb_s := varintLen_bounds (BitVec.ofNat 64 s.len); dsimp only [Option.isSome]; simp only [↓reduceIte]
-    sym_steps; (try rw [hw_bytes_field_len (by omega)]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hlo
-    · refine close_enc_join rfl ?_; rw [bv_ofNat_add (by omega)]; congr 1; simp only [Option.map, optBytesFieldLen]; omega
-    · exact absurd hlo (decide_add_ofNat_cc_ne_false (by omega)) })
+private def protoEncLen01_fn : V4Fn := deadLastFn protoEncLen01_l1
 
-set_option hygiene false in
-local macro "step_wire_opt_bytes_full" optExpr:term:max hInvId:ident : tactic => `(tactic| {
-  dsimp only [encJoinRegs]; cases hcur : $optExpr with
+private theorem protoEncLen01_buf_ok
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr)
+    (rkW2 ctW2 pqW2 adW2 : BitVec 64) (cntW1 prevW1 : BitVec 32)
+    (hrkInv : ∀ s, msg.ratchetKey = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ rkW2 = BitVec.ofNat 64 s.len)
+    (hctInv : ∀ s, msg.ciphertext = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ ctW2 = BitVec.ofNat 64 s.len)
+    (hpqInv : ∀ s, msg.pqRatchet = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ pqW2 = BitVec.ofNat 64 s.len)
+    (hadInv : ∀ s, msg.addresses = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ adW2 = BitVec.ofNat 64 s.len)
+    (hcntInv : ∀ v, msg.counter = some v → cntW1 = v)
+    (hprevInv : ∀ v, msg.previousCounter = some v → prevW1 = v)
+    (hlen64 : protoWireSignalMessageEncodedLen msg < 2 ^ 64) :
+    let m0 : BufMem := [
+      .init ptr dq (leBytes64 (optSlotWord0 msg.ratchetKey)), .init (ptr + 16#64) dq (leBytes64 rkW2),
+      .init (ptr + 24#64) dq (leBytes64 (optSlotWord0 msg.ciphertext)), .init (ptr + 40#64) dq (leBytes64 ctW2),
+      .init (ptr + 48#64) dq (leBytes64 (optSlotWord0 msg.pqRatchet)), .init (ptr + 64#64) dq (leBytes64 pqW2),
+      .init (ptr + 72#64) dq (leBytes64 (optSlotWord0 msg.addresses)), .init (ptr + 88#64) dq (leBytes64 adW2),
+      .init (ptr + 96#64) dq (leBytes32 (optU32Tag msg.counter)), .init (ptr + 100#64) dq (leBytes32 cntW1),
+      .init (ptr + 104#64) dq (leBytes32 (optU32Tag msg.previousCounter)), .init (ptr + 108#64) dq (leBytes32 prevW1)]
+    BufReaches (promoteFn protoEncLen01_fn Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' => (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoWireSignalMessageEncodedLen msg))] nrs) ∧ m' = m0)
+      protoEncLen01_fn.entry [.int .w64 ptr] (initRegs Mem2RegPlan.empty) m0 .empty := by
+  intro m0
+  have htot := hlen64; dsimp only [protoWireSignalMessageEncodedLen] at htot
+  let retPost : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoWireSignalMessageEncodedLen msg))] nrs) ∧ m' = m0
+  let R := BufReaches (promoteFn protoEncLen01_fn Mem2RegPlan.empty) symAddr ab 0#64 retPost
+  have hb16 : R 16 [.int .w64 (BitVec.ofNat 64 (protoWireSignalMessageEncodedLen msg))] [] m0 := by
+    dsimp only [R]; buf_enter; buf_ret; exact ⟨⟨[], rfl⟩, rfl⟩
+  have hb14 : ∀ acc : Nat, acc + optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 14 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_enter; buf_pure; buf_opt_bytes_tail 6 7 msg.addresses hadInv hb16 acc hsum (protoWireSignalMessageEncodedLen msg)
+  have hb10 : ∀ acc : Nat, acc + optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) +
+        optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 10 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_opt_bytes_mid 4 5 msg.pqRatchet hpqInv hb14 hsum
+  have hb9 : ∀ acc : Nat, msg.ciphertext = none →
+      acc + optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) + optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 9 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc _ hsum; dsimp only [R]; buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_zero_left]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hb10 acc hsum
+  have hb4 : ∀ (acc : Nat) (ct : WireVecSlot), msg.ciphertext = some ct →
+      acc + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) + optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) +
+        optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 4 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc ct hct hsum; obtain ⟨_, _, rfl⟩ := hctInv ct hct
+    have hct_eq : optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 ct.len) + ct.len := by simp [hct, optBytesFieldLen]
+    dsimp only [R]; buf_enter; buf_pure; buf_load 3; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hw_v5_bytes_field_len (by omega), evalOvfPred_addU_ofNat (by omega)]
+    simp only [Bool.not_false, ↓reduceIte]; rw [bv_ofNat_add (by omega)]; exact hb10 _ (by omega)
+  have hb3 : ∀ acc : Nat, msg.previousCounter = none →
+      acc + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) + optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) +
+        optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 3 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc _ hsum; dsimp only [R]; buf_enter; buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure
+    cases hct : msg.ciphertext with
+    | none => simp only [optSlot_none_add1, ↓reduceIte]; exact hb9 acc hct (by simpa [hct, optBytesFieldLen] using hsum)
+    | some ct =>
+      obtain ⟨hctCap, _, _⟩ := hctInv ct hct
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hctCap, Bool.false_eq_true, ↓reduceIte]; exact hb4 acc ct hct hsum
+  have hb8 : ∀ (acc : Nat) (pv : BitVec 32), msg.previousCounter = some pv →
+      acc + optU32FieldLen msg.previousCounter + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) +
+        optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) + optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 8 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc pv hprev hsum; obtain rfl := hprevInv pv hprev
+    have hprev_eq : optU32FieldLen msg.previousCounter = 1 + varintLen (prevW1.zeroExtend 64) := by simp [hprev, optU32FieldLen]
+    dsimp only [R]; buf_enter; buf_pure; buf_load 11; · exact bufCell_read_u32 _ _ _
+    buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hw_v5_varint_plus_one, bv_ofNat_add (by omega)]
+    cases hct : msg.ciphertext with
+    | none =>
+      simp only [optSlot_none_add1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have hct0 : optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) = 0 := by simp [hct, optBytesFieldLen]
+      exact hb9 _ hct (by omega)
+    | some ct =>
+      obtain ⟨hctCap, _, _⟩ := hctInv ct hct
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hctCap, Bool.not_false, ↓reduceIte]; exact hb4 _ ct hct (by omega)
+  have hb7 : ∀ acc : Nat, msg.counter = none →
+      acc + optU32FieldLen msg.previousCounter + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) +
+        optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) + optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 7 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc _ hsum; dsimp only [R]; buf_enter; buf_pure; buf_load 10; · exact bufCell_read_u32 _ _ _
+    buf_pure
+    cases hprev : msg.previousCounter with
+    | none => simp only [optU32_none_sub1, Bool.not_false, ↓reduceIte]; exact hb3 acc hprev (by simpa [hprev, optU32FieldLen] using hsum)
+    | some pv => simp only [optU32_some_sub1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hb8 acc pv hprev hsum
+  have hb2 : ∀ (acc : Nat) (cv : BitVec 32), msg.counter = some cv →
+      acc + optU32FieldLen msg.counter + optU32FieldLen msg.previousCounter + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) +
+        optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len) + optBytesFieldLen (msg.addresses.map WireVecSlot.len) = protoWireSignalMessageEncodedLen msg →
+      R 2 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc cv hcnt hsum; obtain rfl := hcntInv cv hcnt
+    have hcnt_eq : optU32FieldLen msg.counter = 1 + varintLen (cntW1.zeroExtend 64) := by simp [hcnt, optU32FieldLen]
+    dsimp only [R]; buf_enter; buf_pure; buf_load 9; · exact bufCell_read_u32 _ _ _
+    buf_pure; buf_load 10; · exact bufCell_read_of_addr_eq (by bv_omega) (bufCell_read_u32 _ _ _)
+    buf_pure; rw [hw_v5_varint_plus_one, bv_ofNat_add (by omega)]
+    cases hprev : msg.previousCounter with
+    | none =>
+      simp only [optU32_none_sub1, Bool.false_eq_true, ↓reduceIte]
+      have hp0 : optU32FieldLen msg.previousCounter = 0 := by simp [hprev, optU32FieldLen]
+      exact hb3 _ hprev (by omega)
+    | some pv => simp only [optU32_some_sub1, ↓reduceIte]; exact hb8 _ pv hprev (by omega)
+  buf_enter; buf_pure; buf_load 0; · exact bufCell_read_u64 _ _ _
+  buf_pure
+  cases hrk : msg.ratchetKey with
   | none =>
-    dsimp only [optSlotWord0]; sym_steps; sym_branch hcs
-    · exact absurd hcs (decide_zero_add_cs_ne_true _)
-    · exact close_enc_join rfl (by simp [optBytesFieldLen])
-  | some s =>
-    obtain ⟨hsCap, _, _, rfl⟩ := $hInvId s hcur
-    have hs_eq : optBytesFieldLen (Option.map WireVecSlot.len $optExpr) = 1 + varintLen (BitVec.ofNat 64 s.len) + s.len := by simp [hcur, optBytesFieldLen]
-    have hb_s := varintLen_bounds (BitVec.ofNat 64 s.len); dsimp only [optSlotWord0]; sym_steps; sym_branch hcmn
-    · exact absurd hcmn (cap_add_one_beq_zero_ne_true hsCap)
-    · sym_steps; (try rw [hw_bytes_field_len (by omega)]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hlo
-      · refine close_enc_join rfl ?_; rw [bv_ofNat_add (by omega)]; congr 1; simp only [Option.map, optBytesFieldLen]; omega
-      · exact absurd hlo (decide_add_ofNat_cc_ne_false (by omega)) })
+    simp only [optSlot_none_add1, ↓reduceIte]; buf_enter; buf_pure; buf_load 8; · exact bufCell_read_u32 _ _ _
+    buf_pure
+    cases hcnt : msg.counter with
+    | none => simp only [optU32_none_sub1, Bool.false_eq_true, ↓reduceIte]; exact hb7 0 hcnt (by simp [protoWireSignalMessageEncodedLen, hrk, hcnt, optBytesFieldLen, optU32FieldLen])
+    | some cv => simp only [optU32_some_sub1, ↓reduceIte]; exact hb2 0 cv hcnt (by simp [protoWireSignalMessageEncodedLen, hrk, optBytesFieldLen])
+  | some rk =>
+    obtain ⟨hrkCap, _, rfl⟩ := hrkInv rk hrk
+    have hrk_eq : optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 rk.len) + rk.len := by simp [hrk, optBytesFieldLen]
+    simp only [optSlotWord0, cap_add_one_eq_zero_false hrkCap, Bool.false_eq_true, ↓reduceIte]
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_load 8; · exact bufCell_read_u32 _ _ _
+    buf_pure; rw [hw_v5_bytes_field_len (by omega)]
+    cases hcnt : msg.counter with
+    | none => simp only [optU32_none_sub1, Bool.not_false, ↓reduceIte]; exact hb7 _ hcnt (by simp [protoWireSignalMessageEncodedLen, hrk_eq, hcnt, optU32FieldLen])
+    | some cv => simp only [optU32_some_sub1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hb2 _ cv hcnt (by simp [protoWireSignalMessageEncodedLen, hrk_eq])
 
 theorem wire_signal_message_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr)
     (hcode : ctx ⊢ CodeAtomLoaded encLenWireSignalMessageAtom pl) :
     AbiCallOk onExit (pl.atomAddr encLenWireSignalMessageAtom.id) ctx (wireSignalMessageEncodedLenSpec ptr dq msg) := by
-  refine AbiCallOk.conseq (spec := {
-      stackNeed := 16
-      pre := fun rb => ⌜rb.x0 = ptr ∧ protoWireSignalMessageEncodedLen msg < 2 ^ 64⌝ ∗ FlatWireSignalMessageAt ptr dq msg
-      post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoWireSignalMessageEncodedLen msg)⌝ ∗ FlatWireSignalMessageAt ptr dq msg })
-    (Nat.le_refl _) (fun _ => sepConj_mono_right _ (protoWireSignalMessageAt_to_flat ptr dq msg))
-    (fun _ _ => sepConj_mono_right _ (flat_to_protoWireSignalMessageAt ptr dq msg)) ?_
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [FlatWireSignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt]
-  sym_open_inv as ⟨rkMid, rkW2, ctMid, ctW2, pqMid, pqW2, adMid, adW2, cntW1, prevW1, hx0, hlen64, hptrBnd,
-    hrk24, hrkMidL, hrkInv, hct24, hctMidL, hctInv, hpq24, hpqMidL, hpqInv, had24, hadMidL, hadInv, hcnt8, hcntInv, hprev8, hprevInv⟩
-  subst hx0; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_stack_alloc 16; sym_steps to 0x08
-  have htot := hlen64; dsimp only [protoWireSignalMessageEncodedLen] at htot
-  have hb_cnt := varintLen_bounds (cntW1.zeroExtend 64); have hb_prev := varintLen_bounds (prevW1.zeroExtend 64)
-  refine reaches_enc_field (pl.atomAddr encLenWireSignalMessageAtom.id + if msg.counter.isSome then 0x40#64 else 0xb8#64)
-    (BitVec.ofNat 64 (optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len))) rb
-    (Field := ptsToU64 rb.x0 dq (optSlotWord0 msg.ratchetKey) ∗ ptsToU64 (rb.x0 + 16#64) dq rkW2 ∗
-      ptsToU32 (rb.x0 + 96#64) dq (optU32Tag msg.counter)) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-  · cases hrk : msg.ratchetKey with
-    | none =>
-      dsimp only [optSlotWord0, Option.map, optBytesFieldLen]; cases hcnt : msg.counter <;> simp only [optU32Tag, Option.isSome, Bool.false_eq_true, ↓reduceIte]
-      · sym_steps to 0xb8; exact close_enc_join rfl rfl
-      · sym_steps to 0x40; exact close_enc_join rfl rfl
-    | some rk =>
-      obtain ⟨hrkCap, _, _, rfl⟩ := hrkInv rk hrk; have hbnd := optBytesFieldLen_some_lt hrk (by omega)
-      dsimp only [optSlotWord0, Option.map, optBytesFieldLen]; sym_steps; sym_branch hcmn
-      · exact absurd hcmn (cap_add_one_beq_zero_ne_true hrkCap)
-      · cases hcnt : msg.counter <;> simp only [optU32Tag, Option.isSome, Bool.false_eq_true, ↓reduceIte]
-        · sym_steps to 0xb8; exact close_enc_join rfl (hw_bytes_field_len hbnd)
-        · sym_steps to 0x40; exact close_enc_join rfl (hw_bytes_field_len hbnd)
-  · refine reaches_enc_field (pl.atomAddr encLenWireSignalMessageAtom.id + if msg.previousCounter.isSome then 0xc8#64 else 0x6c#64)
-      (BitVec.ofNat 64 (optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len) + optU32FieldLen msg.counter)) rb
-      (Field := ptsToU32 (rb.x0 + 100#64) dq cntW1 ∗ ptsToU32 (rb.x0 + 104#64) dq (optU32Tag msg.previousCounter))
-      ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-    · dsimp only [encJoinRegs]; cases hcnt : msg.counter with
-      | none =>
-        dsimp only [Option.isSome, optU32FieldLen]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-        cases hprev : msg.previousCounter <;> dsimp only [optU32Tag, Option.isSome] <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        · sym_steps to 0x6c; exact close_enc_join rfl (by simp)
-        · sym_steps to 0xc8; exact close_enc_join rfl (by simp)
-      | some cv =>
-        obtain rfl := hcntInv cv hcnt; have hcnt_eq : optU32FieldLen msg.counter = 1 + varintLen (cntW1.zeroExtend 64) := by simp [hcnt, optU32FieldLen]
-        dsimp only [Option.isSome, optU32FieldLen]; simp only [↓reduceIte]
-        cases hprev : msg.previousCounter <;> dsimp only [optU32Tag, Option.isSome] <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        · sym_steps to 0x6c; refine close_enc_join rfl ?_; rw [hw_varint_raw, bv_ofNat_add (by omega)]; congr 1; omega
-        · sym_steps to 0xc8; refine close_enc_join rfl ?_; rw [hw_varint_raw, bv_ofNat_add (by omega)]; congr 1; omega
-    · refine reaches_enc_field (pl.atomAddr encLenWireSignalMessageAtom.id + if msg.ciphertext.isSome then 0x7c#64 else 0xf8#64)
-        (BitVec.ofNat 64 (optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len) + optU32FieldLen msg.counter + optU32FieldLen msg.previousCounter)) rb
-        (Field := ptsToU32 (rb.x0 + 108#64) dq prevW1 ∗ ptsToU64 (rb.x0 + 24#64) dq (optSlotWord0 msg.ciphertext))
-        ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-      · dsimp only [encJoinRegs]; cases hprev : msg.previousCounter with
-        | none =>
-          dsimp only [Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; cases hct : msg.ciphertext with
-          | none => dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps to 0xf8; exact close_enc_join rfl (by simp [optU32FieldLen])
-          | some ct =>
-            obtain ⟨hctCap, _, _, _⟩ := hctInv ct hct; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-            · exact absurd hcmn (cap_add_one_beq_zero_ne_true hctCap)
-            · exact close_enc_join rfl (by simp [optU32FieldLen])
-        | some pv =>
-          obtain rfl := hprevInv pv hprev; have hprev_eq : optU32FieldLen msg.previousCounter = 1 + varintLen (prevW1.zeroExtend 64) := by simp [hprev, optU32FieldLen]
-          dsimp only [Option.isSome]; simp only [↓reduceIte]; cases hct : msg.ciphertext with
-          | none => dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps to 0xf8; refine close_enc_join rfl ?_; rw [hw_varint_plus_one, bv_ofNat_add (by omega)]; rfl
-          | some ct =>
-            obtain ⟨hctCap, _, _, _⟩ := hctInv ct hct; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-            · refine close_enc_join rfl ?_; rw [lsr64_ubfm6_eq, hw_varint_plus_one, bv_ofNat_add (by omega)]; rfl
-            · exact absurd hcmn (cap_add_one_bne_zero_ne_false hctCap)
-      · refine reaches_enc_field (pl.atomAddr encLenWireSignalMessageAtom.id + 0x100#64)
-          (BitVec.ofNat 64 (optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len) + optU32FieldLen msg.counter +
-            optU32FieldLen msg.previousCounter + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len))) rb
-          (Field := ptsToU64 (rb.x0 + 40#64) dq ctW2) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-        · step_wire_opt_bytes_tail (msg.ciphertext) hctInv
-        · refine reaches_enc_field (pl.atomAddr encLenWireSignalMessageAtom.id + 0x140#64)
-            (BitVec.ofNat 64 (optBytesFieldLen (msg.ratchetKey.map WireVecSlot.len) + optU32FieldLen msg.counter +
-              optU32FieldLen msg.previousCounter + optBytesFieldLen (msg.ciphertext.map WireVecSlot.len) + optBytesFieldLen (msg.pqRatchet.map WireVecSlot.len))) rb
-            (Field := ptsToU64 (rb.x0 + 48#64) dq (optSlotWord0 msg.pqRatchet) ∗ ptsToU64 (rb.x0 + 64#64) dq pqW2)
-            ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-          · step_wire_opt_bytes_full (msg.pqRatchet) hpqInv
-          · dsimp only [encJoinRegs]; cases had : msg.addresses with
-            | none =>
-              dsimp only [optSlotWord0]; sym_steps; sym_branch hlo
-              · sym_steps; sym_stack_free
-                sym_pack_post unfold [FlatWireSignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt] [rkMid, rkW2, ctMid, ctW2, pqMid, pqW2, adMid, adW2, cntW1, prevW1]
-                simp [protoWireSignalMessageEncodedLen, had, optBytesFieldLen]
-              · exact absurd hlo (decide_zero_add_cc_ne_false _)
-            | some ad =>
-              obtain ⟨hadCap, _, _, rfl⟩ := hadInv ad had
-              have had_eq : optBytesFieldLen (msg.addresses.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 ad.len) + ad.len := by simp [had, optBytesFieldLen]
-              have hb_ad := varintLen_bounds (BitVec.ofNat 64 ad.len); dsimp only [optSlotWord0]; sym_steps; sym_branch hcmn
-              · exact absurd hcmn (cap_add_one_beq_zero_ne_true hadCap)
-              · sym_steps; (try rw [hw_bytes_field_len (by omega)]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hcs
-                · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-                · sym_steps; sym_stack_free
-                  sym_pack_post unfold [FlatWireSignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt] [rkMid, rkW2, ctMid, ctW2, pqMid, pqW2, adMid, BitVec.ofNat 64 ad.len, cntW1, prevW1]
-                  rw [bv_ofNat_add (by omega)]; congr 1; unfold protoWireSignalMessageEncodedLen; rw [had_eq]; omega
+  refine v5_encLen_atom_ok encLenWireSignalMessageAtom protoEncLen01_ccTable protoEncLen01_cc protoEncLen01_hints protoEncLen01_l1
+    hcode rfl (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by intro d hd; simp [deadLastHint, protoEncLen01_hints] at hd; subst hd; rfl)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    (protoWireSignalMessageAt_to_flat ptr dq msg) (flat_to_protoWireSignalMessageAt ptr dq msg) fun ab hlen64 => ?_
+  dsimp only [FlatWireSignalMessageAt]; apply pure_sepConj_elim_left; intro hptrBnd
+  refine flatWireVecSlotAt_elim fun rkMid rkW2 hrkP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun ctMid ctW2 hctP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun pqMid pqW2 hpqP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun adMid adW2 hadP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun cntW1 hcntP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun prevW1 hprevP => ?_
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  let F : SepProp := ptsTo (ptr + 8#64) dq rkMid ∗ ptsTo (ptr + 32#64) dq ctMid ∗ ptsTo (ptr + 56#64) dq pqMid ∗ ptsTo (ptr + 80#64) dq adMid
+  refine bufWitness_intro (raw := .empty) (hLe := ProofLib.Core.V5.instBufRawLeEmpty _) (F := F)
+    (protoEncLen01_buf_ok _ ab ptr dq msg rkW2 ctW2 pqW2 adW2 cntW1 prevW1
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hrkP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hctP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hpqP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hadP.2.2 s hs; ⟨hc, hl, hw⟩)
+      hcntP.2 hprevP.2 hlen64) ?_ ?_
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, ptsToU32, ptsToU64]; sep_perm
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, matchGprList, FlatWireSignalMessageAt]
+    refine pure_sepConj_intro_left rfl (pure_sepConj_intro_left hptrBnd ?_)
+    refine Entails.trans ?_ (sepConj_mono (flatWireVecSlotAt_intro hrkP) (sepConj_mono (flatWireVecSlotAt_intro hctP)
+      (sepConj_mono (flatWireVecSlotAt_intro hpqP) (sepConj_mono (flatWireVecSlotAt_intro hadP)
+        (sepConj_mono (flatU32WordAt_intro hcntP) (flatU32WordAt_intro hprevP))))))
+    simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU32, ptsToU64]; sep_perm
 
 theorem wire_signal_message_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) :
@@ -654,119 +973,178 @@ private theorem flat_to_protoWirePreKeySignalMessageAt (ptr : BitVec 64) (dq : D
       (sepConj_mono (flat_to_optU32WordAt _ _ _) (sepConj_mono (flat_to_optU32WordAt _ _ _)
         (sepConj_mono (flat_to_optU32WordAt _ _ _) (flat_to_optU32WordAt _ _ _))))))))
 
-set_option hygiene false in
-local macro "step_prekey_u32" optExpr:term:max w1Id:ident hInvId:ident : tactic => `(tactic| {
-  dsimp only [encJoinRegs]; cases hcur : $optExpr with
+private def protoEncLen03_fn : V4Fn := deadLastFn protoEncLen03_l1
+
+private theorem protoEncLen03_buf_ok
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr)
+    (kcW2 bkW2 ikW2 msW2 : BitVec 64) (regW1 pkW1 spkW1 kpkW1 : BitVec 32)
+    (hkcInv : ∀ s, msg.kyberCiphertext = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ kcW2 = BitVec.ofNat 64 s.len)
+    (hbkInv : ∀ s, msg.baseKey = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ bkW2 = BitVec.ofNat 64 s.len)
+    (hikInv : ∀ s, msg.identityKey = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ ikW2 = BitVec.ofNat 64 s.len)
+    (hmsInv : ∀ s, msg.message = some s → s.cap < 2 ^ 63 ∧ s.len < 2 ^ 63 ∧ msW2 = BitVec.ofNat 64 s.len)
+    (hregInv : ∀ v, msg.registrationId = some v → regW1 = v)
+    (hpkInv : ∀ v, msg.preKeyId = some v → pkW1 = v)
+    (hspkInv : ∀ v, msg.signedPreKeyId = some v → spkW1 = v)
+    (hkpkInv : ∀ v, msg.kyberPreKeyId = some v → kpkW1 = v)
+    (hlen64 : protoWirePreKeySignalMessageEncodedLen msg < 2 ^ 64) :
+    let m0 : BufMem := [
+      .init ptr dq (leBytes64 (optSlotWord0 msg.kyberCiphertext)), .init (ptr + 16#64) dq (leBytes64 kcW2),
+      .init (ptr + 24#64) dq (leBytes64 (optSlotWord0 msg.baseKey)), .init (ptr + 40#64) dq (leBytes64 bkW2),
+      .init (ptr + 48#64) dq (leBytes64 (optSlotWord0 msg.identityKey)), .init (ptr + 64#64) dq (leBytes64 ikW2),
+      .init (ptr + 72#64) dq (leBytes64 (optSlotWord0 msg.message)), .init (ptr + 88#64) dq (leBytes64 msW2),
+      .init (ptr + 96#64) dq (leBytes32 (optU32Tag msg.registrationId)), .init (ptr + 100#64) dq (leBytes32 regW1),
+      .init (ptr + 104#64) dq (leBytes32 (optU32Tag msg.preKeyId)), .init (ptr + 108#64) dq (leBytes32 pkW1),
+      .init (ptr + 112#64) dq (leBytes32 (optU32Tag msg.signedPreKeyId)), .init (ptr + 116#64) dq (leBytes32 spkW1),
+      .init (ptr + 120#64) dq (leBytes32 (optU32Tag msg.kyberPreKeyId)), .init (ptr + 124#64) dq (leBytes32 kpkW1)]
+    BufReaches (promoteFn protoEncLen03_fn Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' => (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoWirePreKeySignalMessageEncodedLen msg))] nrs) ∧ m' = m0)
+      protoEncLen03_fn.entry [.int .w64 ptr] (initRegs Mem2RegPlan.empty) m0 .empty := by
+  intro m0
+  have htot := hlen64; dsimp only [protoWirePreKeySignalMessageEncodedLen] at htot
+  let retPost : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 (BitVec.ofNat 64 (protoWirePreKeySignalMessageEncodedLen msg))] nrs) ∧ m' = m0
+  let R := BufReaches (promoteFn protoEncLen03_fn Mem2RegPlan.empty) symAddr ab 0#64 retPost
+  have hb26 : R 26 [.int .w64 (BitVec.ofNat 64 (protoWirePreKeySignalMessageEncodedLen msg))] [] m0 := by
+    dsimp only [R]; buf_enter; buf_ret; exact ⟨⟨[], rfl⟩, rfl⟩
+  have hb24 : ∀ acc : Nat, acc + optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 24 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_enter; buf_opt_bytes_tail 0 1 msg.kyberCiphertext hkcInv hb26 acc hsum (protoWirePreKeySignalMessageEncodedLen msg)
+  have hb20 : ∀ acc : Nat, acc + optU32FieldLen msg.kyberPreKeyId +
+        optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 20 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_opt_u32_mid 14 15 msg.kyberPreKeyId hkpkInv hb24 hsum
+  have hb16 : ∀ acc : Nat, acc + optU32FieldLen msg.signedPreKeyId + optU32FieldLen msg.kyberPreKeyId +
+        optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 16 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_opt_u32_mid 12 13 msg.signedPreKeyId hspkInv hb20 hsum
+  have hb12 : ∀ acc : Nat, acc + optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId +
+        optU32FieldLen msg.kyberPreKeyId + optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 12 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_opt_u32_mid 8 9 msg.registrationId hregInv hb16 hsum
+  have hb8 : ∀ acc : Nat, acc + optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId +
+        optU32FieldLen msg.signedPreKeyId + optU32FieldLen msg.kyberPreKeyId +
+        optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 8 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc hsum; dsimp only [R]; buf_opt_bytes_mid 6 7 msg.message hmsInv hb12 hsum
+  have hb7 : ∀ acc : Nat, msg.identityKey = none →
+      acc + optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId +
+        optU32FieldLen msg.kyberPreKeyId + optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 7 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc _ hsum; dsimp only [R]; buf_enter; apply BufFuncMReaches.undef; intro _ _; buf_pure
+    rw [evalOvfPred_addU_zero_left]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hb8 acc hsum
+  have hb3 : ∀ (acc : Nat) (ik : WireVecSlot), msg.identityKey = some ik →
+      acc + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len) +
+        optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId + optU32FieldLen msg.kyberPreKeyId +
+        optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 3 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc ik hik hsum; obtain ⟨_, _, rfl⟩ := hikInv ik hik
+    have hik_eq : optBytesFieldLen (msg.identityKey.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 ik.len) + ik.len := by simp [hik, optBytesFieldLen]
+    dsimp only [R]; buf_enter; buf_pure; buf_load 5; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hw_v5_bytes_field_len (by omega), evalOvfPred_addU_ofNat (by omega)]
+    simp only [Bool.not_false, ↓reduceIte]; rw [bv_ofNat_add (by omega)]; exact hb8 _ (by omega)
+  have hb6 : ∀ acc : Nat, msg.baseKey = none →
+      acc + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len) +
+        optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId + optU32FieldLen msg.kyberPreKeyId +
+        optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 6 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc _ hsum; dsimp only [R]; buf_enter; buf_pure; buf_load 4; · exact bufCell_read_u64 _ _ _
+    buf_pure
+    cases hik : msg.identityKey with
+    | none =>
+      simp only [optSlot_none_add1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have hik0 : optBytesFieldLen (msg.identityKey.map WireVecSlot.len) = 0 := by simp [hik, optBytesFieldLen]
+      exact hb7 acc hik (by omega)
+    | some ik =>
+      obtain ⟨hikCap, _, _⟩ := hikInv ik hik
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hikCap, Bool.not_false, ↓reduceIte]; exact hb3 acc ik hik hsum
+  have hb2 : ∀ (acc : Nat) (bk : WireVecSlot), msg.baseKey = some bk →
+      acc + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) +
+        optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId +
+        optU32FieldLen msg.kyberPreKeyId + optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = protoWirePreKeySignalMessageEncodedLen msg →
+      R 2 [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 acc)] [] m0 := by
+    intro acc bk hbk hsum; obtain ⟨_, _, rfl⟩ := hbkInv bk hbk
+    have hbk_eq : optBytesFieldLen (msg.baseKey.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 bk.len) + bk.len := by simp [hbk, optBytesFieldLen]
+    dsimp only [R]; buf_enter; buf_pure; buf_load 3; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_load 4; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hw_v5_bytes_field_len (by omega), bv_ofNat_add (by omega)]
+    cases hik : msg.identityKey with
+    | none =>
+      simp only [optSlot_none_add1, ↓reduceIte]
+      have hik0 : optBytesFieldLen (msg.identityKey.map WireVecSlot.len) = 0 := by simp [hik, optBytesFieldLen]
+      exact hb7 _ hik (by omega)
+    | some ik =>
+      obtain ⟨hikCap, _, _⟩ := hikInv ik hik
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hikCap, Bool.false_eq_true, ↓reduceIte]; exact hb3 _ ik hik (by omega)
+  buf_enter; buf_pure; buf_load 10; · exact bufCell_read_u32 _ _ _
+  buf_pure
+  cases hpk : msg.preKeyId with
   | none =>
-    dsimp only [optU32Tag]; sym_steps; sym_branch hcs
-    · exact absurd hcs (decide_zero_add_cs_ne_true _)
-    · exact close_enc_join rfl (by simp [optU32FieldLen])
-  | some v =>
-    obtain rfl := $hInvId v hcur
-    have hv_eq : optU32FieldLen $optExpr = 1 + varintLen (BitVec.zeroExtend 64 $w1Id) := by simp [hcur, optU32FieldLen]
-    dsimp only [optU32Tag]; sym_steps; (try rw [lsr64_ubfm6_eq]); (try rw [hw_varint_plus_one]); (try rw [hw_varint_raw]); sym_branch hcs
-    · exfalso; simp only [BitVec.toNat_ofNat, decide_eq_true_eq] at hcs; omega
-    · refine close_enc_join rfl ?_; (try rw [hw_varint_raw]); (try rw [bv_ofNat_add (by omega)]); congr 1; simp only [optU32FieldLen]; omega })
+    simp only [optU32_none_sub1, Bool.not_false, ↓reduceIte]
+    buf_enter; buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure
+    cases hbk : msg.baseKey with
+    | none =>
+      simp only [optSlot_none_add1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      exact hb6 0 hbk (by simp [protoWirePreKeySignalMessageEncodedLen, hpk, hbk, optU32FieldLen, optBytesFieldLen])
+    | some bk =>
+      obtain ⟨hbkCap, _, _⟩ := hbkInv bk hbk
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hbkCap, Bool.not_false, ↓reduceIte]
+      exact hb2 0 bk hbk (by simp [protoWirePreKeySignalMessageEncodedLen, hpk, optU32FieldLen])
+  | some pk =>
+    obtain rfl := hpkInv pk hpk
+    have hpk_eq : optU32FieldLen msg.preKeyId = 1 + varintLen (pkW1.zeroExtend 64) := by simp [hpk, optU32FieldLen]
+    simp only [optU32_some_sub1, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    buf_enter; buf_pure; buf_load 11; · exact bufCell_read_u32 _ _ _
+    buf_pure; buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_pure; rw [hw_v5_varint_plus_one]
+    cases hbk : msg.baseKey with
+    | none =>
+      simp only [optSlot_none_add1, ↓reduceIte]
+      have hbk0 : optBytesFieldLen (msg.baseKey.map WireVecSlot.len) = 0 := by simp [hbk, optBytesFieldLen]
+      exact hb6 _ hbk (by unfold protoWirePreKeySignalMessageEncodedLen; omega)
+    | some bk =>
+      obtain ⟨hbkCap, _, _⟩ := hbkInv bk hbk
+      simp only [optSlotWord0, cap_add_one_eq_zero_false hbkCap, Bool.false_eq_true, ↓reduceIte]
+      exact hb2 _ bk hbk (by unfold protoWirePreKeySignalMessageEncodedLen; omega)
 
 theorem wire_prekey_signal_message_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr)
     (hcode : ctx ⊢ CodeAtomLoaded encLenWirePreKeySignalMessageAtom pl) :
     AbiCallOk onExit (pl.atomAddr encLenWirePreKeySignalMessageAtom.id) ctx (wirePreKeySignalMessageEncodedLenSpec ptr dq msg) := by
-  refine AbiCallOk.conseq (spec := {
-      stackNeed := 16
-      pre := fun rb => ⌜rb.x0 = ptr ∧ protoWirePreKeySignalMessageEncodedLen msg < 2 ^ 64⌝ ∗ FlatWirePreKeySignalMessageAt ptr dq msg
-      post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoWirePreKeySignalMessageEncodedLen msg)⌝ ∗ FlatWirePreKeySignalMessageAt ptr dq msg })
-    (Nat.le_refl _) (fun _ => sepConj_mono_right _ (protoWirePreKeySignalMessageAt_to_flat ptr dq msg))
-    (fun _ _ => sepConj_mono_right _ (flat_to_protoWirePreKeySignalMessageAt ptr dq msg)) ?_
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [FlatWirePreKeySignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt]
-  sym_open_inv as ⟨kcMid, kcW2, bkMid, bkW2, ikMid, ikW2, msMid, msW2, regW1, pkW1, spkW1, kpkW1,
-    hx0, hlen64, hptrBnd, hkc24, hkcMidL, hkcInv, hbk24, hbkMidL, hbkInv, hik24, hikMidL, hikInv,
-    hms24, hmsMidL, hmsInv, hreg8, hregInv, hpk8, hpkInv, hspk8, hspkInv, hkpk8, hkpkInv⟩
-  subst hx0; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_stack_alloc 16; sym_steps to 0x08
-  have htot := hlen64; dsimp only [protoWirePreKeySignalMessageEncodedLen] at htot
-  have hb_pk := varintLen_bounds (pkW1.zeroExtend 64); have hb_reg := varintLen_bounds (regW1.zeroExtend 64)
-  have hb_spk := varintLen_bounds (spkW1.zeroExtend 64); have hb_kpk := varintLen_bounds (kpkW1.zeroExtend 64)
-  refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + if msg.baseKey.isSome then 0x40#64 else 0xac#64)
-    (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId)) rb
-    (Field := ptsToU32 (rb.x0 + 104#64) dq (optU32Tag msg.preKeyId) ∗ ptsToU32 (rb.x0 + 108#64) dq pkW1 ∗
-      ptsToU64 (rb.x0 + 24#64) dq (optSlotWord0 msg.baseKey)) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-  · cases hpk : msg.preKeyId with
-    | none =>
-      dsimp only [optU32Tag]; cases hbk : msg.baseKey with
-      | none => dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps to 0xac; exact close_enc_join rfl (by simp [optU32FieldLen])
-      | some bk =>
-        obtain ⟨hbkCap, _, _, _⟩ := hbkInv bk hbk; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-        · exact close_enc_join rfl (by simp [optU32FieldLen])
-        · exact absurd hcmn (cap_add_one_bne_zero_ne_false hbkCap)
-    | some pk =>
-      obtain rfl := hpkInv pk hpk; dsimp only [optU32Tag]; cases hbk : msg.baseKey with
-      | none =>
-        dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]
-        sym_steps to 0xac; refine close_enc_join rfl ?_; rw [hw_varint_plus_one]; rfl
-      | some bk =>
-        obtain ⟨hbkCap, _, _, _⟩ := hbkInv bk hbk; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-        · exact absurd hcmn (cap_add_one_beq_zero_ne_true hbkCap)
-        · refine close_enc_join rfl ?_; (try rw [lsr64_ubfm6_eq]); rw [hw_varint_plus_one]; rfl
-  · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + if msg.identityKey.isSome then 0x70#64 else 0xbc#64)
-      (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len))) rb
-      (Field := ptsToU64 (rb.x0 + 40#64) dq bkW2 ∗ ptsToU64 (rb.x0 + 48#64) dq (optSlotWord0 msg.identityKey))
-      ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-    · dsimp only [encJoinRegs]; cases hbk : msg.baseKey with
-      | none =>
-        dsimp only [Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; cases hik : msg.identityKey with
-        | none => dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps to 0xbc; exact close_enc_join rfl (by simp [optBytesFieldLen])
-        | some ik =>
-          obtain ⟨hikCap, _, _, _⟩ := hikInv ik hik; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-          · exact close_enc_join rfl (by simp [optBytesFieldLen])
-          · exact absurd hcmn (cap_add_one_bne_zero_ne_false hikCap)
-      | some bk =>
-        obtain ⟨_, _, _, rfl⟩ := hbkInv bk hbk
-        have hbk_eq : optBytesFieldLen (msg.baseKey.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 bk.len) + bk.len := by simp [hbk, optBytesFieldLen]
-        have hb_bk := varintLen_bounds (BitVec.ofNat 64 bk.len); dsimp only [Option.isSome]; simp only [↓reduceIte]; cases hik : msg.identityKey with
-        | none =>
-          dsimp only [optSlotWord0, Option.isSome]; simp only [Bool.false_eq_true, ↓reduceIte]; sym_steps to 0xbc; refine close_enc_join rfl ?_
-          rw [hw_varint_raw, bv_ofNat_add (by omega), bv_ofNat_add (by omega)]; congr 1; simp only [Option.map, optBytesFieldLen]; omega
-        | some ik =>
-          obtain ⟨hikCap, _, _, _⟩ := hikInv ik hik; dsimp only [optSlotWord0, Option.isSome]; simp only [↓reduceIte]; sym_steps; sym_branch hcmn
-          · exact absurd hcmn (cap_add_one_beq_zero_ne_true hikCap)
-          · refine close_enc_join rfl ?_; rw [hw_varint_raw, bv_ofNat_add (by omega), bv_ofNat_add (by omega)]; congr 1; simp only [Option.map, optBytesFieldLen]; omega
-    · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + 0xc4#64)
-        (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len))) rb
-        (Field := ptsToU64 (rb.x0 + 64#64) dq ikW2) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-      · step_wire_opt_bytes_tail (msg.identityKey) hikInv
-      · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + 0x104#64)
-          (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len))) rb
-          (Field := ptsToU64 (rb.x0 + 72#64) dq (optSlotWord0 msg.message) ∗ ptsToU64 (rb.x0 + 88#64) dq msW2) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-        · step_wire_opt_bytes_full (msg.message) hmsInv
-        · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + 0x140#64)
-            (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId)) rb
-            (Field := ptsToU32 (rb.x0 + 96#64) dq (optU32Tag msg.registrationId) ∗ ptsToU32 (rb.x0 + 100#64) dq regW1) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-          · step_prekey_u32 (msg.registrationId) regW1 hregInv
-          · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + 0x17c#64)
-              (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId)) rb
-              (Field := ptsToU32 (rb.x0 + 112#64) dq (optU32Tag msg.signedPreKeyId) ∗ ptsToU32 (rb.x0 + 116#64) dq spkW1) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-            · step_prekey_u32 (msg.signedPreKeyId) spkW1 hspkInv
-            · refine reaches_enc_field (pl.atomAddr encLenWirePreKeySignalMessageAtom.id + 0x1b8#64)
-                (BitVec.ofNat 64 (optU32FieldLen msg.preKeyId + optBytesFieldLen (msg.baseKey.map WireVecSlot.len) + optBytesFieldLen (msg.identityKey.map WireVecSlot.len) + optBytesFieldLen (msg.message.map WireVecSlot.len) + optU32FieldLen msg.registrationId + optU32FieldLen msg.signedPreKeyId + optU32FieldLen msg.kyberPreKeyId)) rb
-                (Field := ptsToU32 (rb.x0 + 120#64) dq (optU32Tag msg.kyberPreKeyId) ∗ ptsToU32 (rb.x0 + 124#64) dq kpkW1) ?_ (by sep_cancel; try exact Entails.rfl) (by sep_perm) fun _ _ _ => ?_
-              · step_prekey_u32 (msg.kyberPreKeyId) kpkW1 hkpkInv
-              · dsimp only [encJoinRegs]; cases hkc : msg.kyberCiphertext with
-                | none =>
-                  dsimp only [optSlotWord0]; sym_steps; sym_branch hlo
-                  · sym_steps; sym_stack_free
-                    sym_pack_post unfold [FlatWirePreKeySignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt] [kcMid, kcW2, bkMid, bkW2, ikMid, ikW2, msMid, msW2, regW1, pkW1, spkW1, kpkW1]
-                    simp [protoWirePreKeySignalMessageEncodedLen, hkc, optBytesFieldLen]
-                  · exact absurd hlo (decide_zero_add_cc_ne_false _)
-                | some kc =>
-                  obtain ⟨hkcCap, _, _, rfl⟩ := hkcInv kc hkc
-                  have hkc_eq : optBytesFieldLen (msg.kyberCiphertext.map WireVecSlot.len) = 1 + varintLen (BitVec.ofNat 64 kc.len) + kc.len := by simp [hkc, optBytesFieldLen]
-                  have hb_kc := varintLen_bounds (BitVec.ofNat 64 kc.len); dsimp only [optSlotWord0]; sym_steps; sym_branch hcmn
-                  · exact absurd hcmn (cap_add_one_beq_zero_ne_true hkcCap)
-                  · sym_steps; (try rw [hw_bytes_field_len (by omega)]); (try rw [hw_varint_raw, bv_ofNat_add (by omega)]); sym_branch hcs
-                    · exact absurd hcs (decide_add_ofNat_cs_ne_true (by omega))
-                    · sym_steps; sym_stack_free
-                      sym_pack_post unfold [FlatWirePreKeySignalMessageAt, FlatWireVecSlotAt, FlatU32WordAt] [kcMid, BitVec.ofNat 64 kc.len, bkMid, bkW2, ikMid, ikW2, msMid, msW2, regW1, pkW1, spkW1, kpkW1]
-                      rw [bv_ofNat_add (by omega)]; congr 1; unfold protoWirePreKeySignalMessageEncodedLen; rw [hkc_eq]; omega
+  refine v5_encLen_atom_ok encLenWirePreKeySignalMessageAtom protoEncLen03_ccTable protoEncLen03_cc protoEncLen03_hints protoEncLen03_l1
+    hcode rfl (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by intro d hd; simp [deadLastHint, protoEncLen03_hints] at hd; subst hd; rfl)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    (protoWirePreKeySignalMessageAt_to_flat ptr dq msg) (flat_to_protoWirePreKeySignalMessageAt ptr dq msg) fun ab hlen64 => ?_
+  dsimp only [FlatWirePreKeySignalMessageAt]; apply pure_sepConj_elim_left; intro hptrBnd
+  refine flatWireVecSlotAt_elim fun kcMid kcW2 hkcP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun bkMid bkW2 hbkP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun ikMid ikW2 hikP => ?_
+  simp only [sepConj_assoc]; refine flatWireVecSlotAt_elim fun msMid msW2 hmsP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun regW1 hregP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun pkW1 hpkP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun spkW1 hspkP => ?_
+  simp only [sepConj_assoc]; refine flatU32WordAt_elim fun kpkW1 hkpkP => ?_
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  let F : SepProp := ptsTo (ptr + 8#64) dq kcMid ∗ ptsTo (ptr + 32#64) dq bkMid ∗ ptsTo (ptr + 56#64) dq ikMid ∗ ptsTo (ptr + 80#64) dq msMid
+  refine bufWitness_intro (raw := .empty) (hLe := ProofLib.Core.V5.instBufRawLeEmpty _) (F := F)
+    (protoEncLen03_buf_ok _ ab ptr dq msg kcW2 bkW2 ikW2 msW2 regW1 pkW1 spkW1 kpkW1
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hkcP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hbkP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hikP.2.2 s hs; ⟨hc, hl, hw⟩)
+      (fun s hs => let ⟨hc, hl, _, hw⟩ := hmsP.2.2 s hs; ⟨hc, hl, hw⟩)
+      hregP.2 hpkP.2 hspkP.2 hkpkP.2 hlen64) ?_ ?_
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, ptsToU32, ptsToU64]; sep_perm
+  · dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep, F, matchGprList, FlatWirePreKeySignalMessageAt]
+    refine pure_sepConj_intro_left rfl (pure_sepConj_intro_left hptrBnd ?_)
+    refine Entails.trans ?_ (sepConj_mono (flatWireVecSlotAt_intro hkcP) (sepConj_mono (flatWireVecSlotAt_intro hbkP)
+      (sepConj_mono (flatWireVecSlotAt_intro hikP) (sepConj_mono (flatWireVecSlotAt_intro hmsP)
+        (sepConj_mono (flatU32WordAt_intro hregP) (sepConj_mono (flatU32WordAt_intro hpkP)
+          (sepConj_mono (flatU32WordAt_intro hspkP) (flatU32WordAt_intro hkpkP))))))))
+    simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU32, ptsToU64]; sep_perm
+
+end V5Helpers
 
 theorem wire_prekey_signal_message_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) :

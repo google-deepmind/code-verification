@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.GF16
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
@@ -20,10 +20,10 @@ public import LibsignalBinary.Proofs.Spqr.Gf16Accel -- proof-setup: allow-public
 public import LibsignalBinary.Proofs.Spqr.PolyBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyNextChunkPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChunkedSend -- proof-setup: allow-public-import
-import ProofLib.VDec
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd
 import GeneratedLean.SpqrAtoms
-import GeneratedLean.VDec.SpqrPolyNextChunkDecomp
+import GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecBase
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecConv
 
@@ -68,18 +68,15 @@ open LibsignalBinary.Proofs.Spqr.PolyNextChunkPure (
   nextChunkPhysCost nextChunkSlotsCost nextChunkStackNeed polyEncoderNextChunkSpec
 )
 open LibsignalBinary.Proofs.Spqr.ChunkedSend (polyEncoderNextChunkPtrSpec)
-open GeneratedLean.VDec.SpqrPolyNextChunkDecomp (
-  spqrPolyNextChunkMachCFG spqrPolyNextChunkHints spqrPolyNextChunkIR
-  spqrPolyNextChunk_decompiled spqrPolyNextChunk_all64
+open GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp (
+  spqrPolyNextChunk_cc spqrPolyNextChunk_ccTable spqrPolyNextChunk_hints
+  spqrPolyNextChunk_l2 spqrPolyNextChunk_lowerSoundWith_liveVeneers
 )
 open LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecBase (
-  pnMaxCalleeStack pnCallees pnCallees_ok pnCorePost pnRetPost pnTailPost
+  pnEntrySym pnProg pnMaxCalleeStack pnStackOf pnSymAddr pnExt pnExt_sound
+  pnLiveVeneers_of_placement pnCorePost pnRetPost
 )
-open LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecConv (ir_entry_0)
-open VDec.Lift (
-  liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds_ctx_on
-  irFnOkWithCtx_abiSret1 FrameLayout
-)
+open LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecConv (v5_entry_0)
 
 /-- `GF(2^16)` complete-point interpolation bound (`pt.value.length ≤ 65536`), automatically implied
 whenever `physAvail ≤ MAX_MALLOC_REQ`. -/
@@ -195,43 +192,75 @@ private def pnPadCoreSpec (m : MallocngIface onExit pl)
     m.Heap physAvail slotsAvail
   post := fun _ _ => postGoalSep
 
-private theorem irReaches_ret0_noTail {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv}
-    {ab : VDec.IR.AllocaId → BitVec 64}
-    {post1 post2 tailPost1 tailPost2 : List VDec.IR.Val → SepProp}
-    {bid : VDec.IR.BlockId} {args : List VDec.IR.Val} {P : SepProp}
-    (hret0 : fn.blocks.all (fun b => match b.term with
-      | .ret vals => vals.isEmpty
-      | .tailCall _ _ | .tailCallIndirect .. => false
-      | _ => true) = true := by decide)
-    (hmono0 : post1 [] ⊢ post2 [])
-    (h : VDec.IR.IRReaches fn callees ab post1 bid args P tailPost1) :
-    VDec.IR.IRReaches fn callees ab post2 bid args P tailPost2 := by
-  induction h with
-  | conseq hpre _ ih => exact .conseq hpre ih
-  | bupd hupd _ ih => exact .bupd hupd ih
-  | pure_left _ ih => exact .pure_left fun hp => ih hp
-  | exists_left _ ih => exact .exists_left fun x => ih x
-  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len fun bs hbs => ih bs hbs
-  | @step_block _ _ _ b K hb hwp _ ih =>
-    have hok : (match b.term with
-      | .ret vals => vals.isEmpty
-      | .tailCall _ _ | .tailCallIndirect .. => false
-      | _ => true) = true := List.all_eq_true.mp hret0 b (List.mem_of_getElem? hb)
-    refine VDec.IR.IRReachesCore.step_block hb ?_ ih
-    refine VDec.IR.wpOps_mono (fun env' P' ht => ?_) hwp
-    cases hbt : b.term with
-    | jump t a => rw [hbt] at ht; exact ht
-    | condBr c tb ta fb fa => rw [hbt] at ht; exact ht
-    | ret vals =>
-      rw [hbt] at ht hok
-      cases vals with
-      | nil => exact Entails.trans ht (AtomSep.bupd_mono hmono0)
-      | cons _ _ => simp at hok
-    | tailCall sym a => simp [hbt] at hok
-    | callNoRet sym a => rw [hbt] at ht; exact ht
-    | tailCallIndirect tgt a _ _ => simp [hbt] at hok
-    | switch scrut cases => rw [hbt] at ht; exact ht
-    | unreachable => rw [hbt] at ht; exact ht
+private theorem pnProgLinked [SepPersistent ctx]
+    {allocSN deallocSN reallocSN hwcapStackNeed : Nat}
+    {lseAddr : BitVec 64} {dqLse : Dfrac} {lseFlag : BitVec 8} {hwcapInv : SepProp}
+    (hpl : SpqrPolyNextChunkPlacement pl)
+    (hctx : ctx ⊢ SpqrPolyNextChunkCodeCtx pl)
+    (hdeps : SpqrPolyExtDeps onExit pl ctx m allocSN deallocSN reallocSN)
+    (hcpu : SpqrCpuInitDeps onExit pl ctx lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv) :
+    ProofLib.Arm64.V5.Arm64ProgLinked onExit ctx pnProg
+      (pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
+      (pnStackOf allocSN deallocSN reallocSN hwcapStackNeed) .sysv where
+  extSound := pnExt_sound m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv
+    hpl hctx hdeps hcpu
+  fnLower := by
+    intro sym mf cc envCtx hLookup hCc hSym hInd hTab hCalls
+    dsimp only [pnProg, ProofLib.Core.V5.MidProg.add, ProofLib.Core.V5.MidProg.empty] at hLookup
+    split at hLookup
+    · rename_i hsym_eq
+      subst hsym_eq
+      have hmf := (Option.some.inj hLookup).symm
+      subst hmf
+      have hcc_eq : cc = spqrPolyNextChunk_cc := Option.some.inj (hCc.symm.trans rfl)
+      subst hcc_eq
+      have hcode : ctx ⊢ CodeAtomLoaded polyEncoderNextChunkAtom pl :=
+        Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
+      dsimp only [pnExt, pnSymAddr, pnStackOf, pnEntrySym]
+      refine spqrPolyNextChunk_lowerSoundWith_liveVeneers onExit pl ctx envCtx
+        (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
+        (fun _ => pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
+        hcode (pnLiveVeneers_of_placement hpl) (fun _ _ => Nat.le_refl _) ?_ ?_ ?_
+      · intro desc calleeCc sig spec hmem hcc hsig hcall
+        simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          refine ⟨rfl, ?_⟩ <;>
+          (have hc := hCalls _ _ calleeCc sig spec hcc
+             (by simpa [pnStackOf] using hsig) hcall;
+           dsimp only [pnExt, pnSymAddr] at hc;
+           first | (rw [AtomSep.ObjLink.LinkPlacement.resolveTarget_sym_zero]; exact hc)
+                 | (rw [AtomSep.ObjLink.LinkPlacement.resolveTarget_atom_zero]; exact hc)
+                 | exact hc)
+      · intro desc hmem
+        rw [hSym]
+        simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          (dsimp only [pnExt, pnSymAddr];
+           first | (rw [AtomSep.ObjLink.LinkPlacement.resolveTarget_atom_zero]; rfl)
+                 | (dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase];
+                    rw [BitVec.add_zero]; rfl))
+      · intro desc hmem
+        rw [hSym]
+        simp only [spqrPolyNextChunk_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          (dsimp only [pnExt, pnSymAddr];
+           rw [AtomSep.ObjLink.LinkPlacement.resolveTarget_atom_zero,
+             show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]; rfl)
+    · cases hLookup
+
+private theorem pnFrameChunks_ab1 {ab : ProofLib.V4.AllocaId → BitVec 64}
+    (hLayout : ProofLib.Arm64.V4.FrameChunksAbLayout
+      spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks ab) :
+    ab 1 = ab 0 + 1336#64 := by
+  rcases hLayout with ⟨sp0, _, rfl⟩
+  have hoff : ProofLib.Arm64.V4.frameChunksAbOffsetAux
+      (-(spqrPolyNextChunk_hints.frameSize : Int)) spqrPolyNextChunk_hints.chunks 1 = some (-120) := by decide
+  have hrel := ProofLib.Arm64.V4.frameChunksAb_satisfies_rel sp0
+    spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks 1 (-120) hoff
+  have hdiff : BitVec.ofInt 64 (-120 - ProofLib.Arm64.V4.frameChunksLocalBaseOff
+      spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks) = 1336#64 := by decide
+  rw [hdiff] at hrel
+  exact hrel
 
 private theorem poly_encoder_next_chunk_pad_core_ok [SepPersistent ctx]
     {allocSN deallocSN reallocSN hwcapStackNeed : Nat}
@@ -247,35 +276,105 @@ private theorem poly_encoder_next_chunk_pad_core_ok [SepPersistent ctx]
     AbiCallOk onExit (pl.atomAddr polyEncoderNextChunkAtom.id) ctx
       (pnPadCoreSpec m selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail
         allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv postGoalSep) := by
-  have hcode : ctx ⊢ CodeAtomLoaded polyEncoderNextChunkAtom pl :=
-    Entails.trans hctx (by unfold SpqrPolyNextChunkCodeCtx; sep_cancel)
-  refine liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds_ctx_on
-    polyEncoderNextChunkAtom spqrPolyNextChunkMachCFG spqrPolyNextChunkHints spqrPolyNextChunkIR
-    (pnCallees m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv)
-    (pnPadCoreSpec m selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail
-      allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv postGoalSep)
-    1 0 (pnMaxCalleeStack allocSN deallocSN reallocSN hwcapStackNeed)
-    hcode spqrPolyNextChunk_decompiled spqrPolyNextChunk_all64
-    rfl rfl rfl rfl
-    {} (pnCallees_ok m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv hpl hctx hdeps hcpu)
-    (irFnOkWithCtx_abiSret1 fun ab sretW selfW hab => ?_) (by decide)
-    (FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide))
-  dsimp only [pnPadCoreSpec]
-  ir_pure_left ⟨hself_eq, hsret_eq, hself_bnd, hpad0, hwf, hbnd, hphys, hslots⟩
-  subst selfW sretW
-  have hab0_b : (ab 0).toNat + 1316 ≤ 2 ^ 64 := Nat.le_trans (hab 0 1316 rfl).2 (by decide)
-  have hsret_bnd_lem : ptsToUninit sretPtr 0x22 ⊢ ⌜sretPtr.toNat + 0x22 ≤ 2 ^ 64⌝ ∗ ptsToUninit sretPtr 0x22 :=
-    AtomSep.assert_pure_left (Entails.trans (AtomSep.ptsToUninit_va_bound (by decide))
-      (AtomSep.pure_elim fun h => AtomSep.pure_intro (Nat.le_trans h (by decide))))
-  ir_sep_rw [spqrOnceStorageInv_align8 pl, hsret_bnd_lem]
-  ir_pure_left hsret_b
-  ir_pure_left halign_stor
-  ir_sep_rw [hctx]
-  exact irReaches_ret0_noTail (post1 := pnRetPost postGoalSep ab) (hret0 := by decide) (hmono0 := Entails.rfl)
-    (VDec.IR.IRReaches.conseq (by dsimp only [PolyNextChunkVDecBase.pnIR]; cases enc.s <;> { dsimp only; sep_cancel })
-      (ir_entry_0 m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv ab postGoalSep
-        selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail hpl halign_stor hab0_b hself_bnd hsret_b hpad0
-        hwf hbnd hphys hslots hpost))
+  let ext := pnExt m allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv
+  let sn := pnStackOf allocSN deallocSN reallocSN hwcapStackNeed
+  let abi := pnPadCoreSpec m selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail
+    allocSN deallocSN reallocSN lseAddr dqLse lseFlag hwcapStackNeed hwcapInv postGoalSep
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun args =>
+        match args with
+        | [.int .w64 sretW, .int .w64 selfW] =>
+          ⌜selfW = selfPtr ∧ sretW = sretPtr ∧
+            selfPtr.toNat + 0x190 ≤ 2 ^ 64 ∧ pad0.length = 4 ∧
+            PolyEncoderNextChunkMaxOk enc ∧ PolyEncoderNextChunkBound enc physAvail ∧
+            nextChunkPhysCost enc ≤ physAvail ∧ nextChunkSlotsCost enc ≤ slotsAvail⌝ ∗
+          ptsTo (selfPtr + 4#64) .full pad0 ∗ ptsToU32 (selfPtr + 0x188#64) .full enc.idx ∗
+          ptsTo (selfPtr + 0x18c#64) .full pad1 ∗
+          (match enc.s with
+           | .points pts => ptsToU32 selfPtr .full 0#32 ∗ PointSliceOwn m.Block (selfPtr + 8#64) .full pts
+           | .polys polys => ptsToU32 selfPtr .full 1#32 ∗ PolySliceOwn m.Block (selfPtr + 8#64) .full polys) ∗
+          ptsToUninit sretPtr 0x22 ∗ ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
+          m.Heap physAvail slotsAvail
+        | _ => ⌜False⌝
+      post := fun _ _ => postGoalSep }
+  have hLinked := pnProgLinked hpl hctx hdeps hcpu
+  have hCore : AbiCallOk onExit (ext.symAddr pnEntrySym) ctx
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec spqrPolyNextChunk_cc (sn pnEntrySym) v4Spec) .sysv := by
+    refine ProofLib.Arm64.V5.abiCallOk_of_wpProgCall_ctx (sym := pnEntrySym) (ccId := 0)
+      (cc := spqrPolyNextChunk_cc) (tp := 0#64) (spec := v4Spec)
+      hLinked rfl (sig := AtomSep.ABI.V2.CallSig.sret 1 (sn pnEntrySym) .sysv) rfl fun args => ?_
+    dsimp only [v4Spec]
+    split
+    · rename_i sretW selfW
+      refine ProofLib.Core.V5.wpProgCall_enter (A := ProofLib.Arm64.V4.arm64V4Arch)
+        (mf := { cc := 0, fn := spqrPolyNextChunk_l2,
+                 abPred := ProofLib.Arm64.V4.FrameChunksAbLayout spqrPolyNextChunk_hints.frameSize spqrPolyNextChunk_hints.chunks })
+        (hLookup := rfl) (hCc := rfl) fun ab hLayout => ?_
+      have hab1 : ab 1 = ab 0 + 1336#64 := pnFrameChunks_ab1 hLayout
+      have hsret_bnd_lem : ptsToUninit sretPtr 0x22 ⊢
+          ⌜sretPtr.toNat + 0x22 ≤ 2 ^ 64⌝ ∗ ptsToUninit sretPtr 0x22 :=
+        AtomSep.assert_pure_left (Entails.trans (AtomSep.ptsToUninit_va_bound (by decide))
+          (AtomSep.pure_elim fun h => AtomSep.pure_intro (Nat.le_trans h (by decide))))
+      have hallocas : spqrPolyNextChunk_l2.allocas = [{ size := 1328, align := 16 }, { size := 8, align := 8 }] := rfl
+      dsimp only [ProofLib.Core.V5.midAllocaRes]
+      rw [hallocas]
+      dsimp only [ProofLib.Core.V5.midAllocaResAux,
+        ProofLib.Arm64.V4.arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]
+      change (_ ∗ _) ⊢ ProofLib.V4.wpFnTerm _ _ _ _ _ _ (fun _ => |==> (_ ∗ _)) (fun _ => |==> (_ ∗ _)) _ _
+      rw [hab1]
+      refine Entails.trans (by sep_perm)
+        (pure_sepConj_elim_left (φ := selfW = selfPtr ∧ sretW = sretPtr ∧
+            selfPtr.toNat + 0x190 ≤ 2 ^ 64 ∧ pad0.length = 4 ∧
+            PolyEncoderNextChunkMaxOk enc ∧ PolyEncoderNextChunkBound enc physAvail ∧
+            nextChunkPhysCost enc ≤ physAvail ∧ nextChunkSlotsCost enc ≤ slotsAvail)
+          fun ⟨hself_eq, hsret_eq, hself_bnd, hpad0, hwf, hbnd, hphys, hslots⟩ => ?_)
+      subst selfW sretW
+      refine Entails.trans (by sep_perm)
+        (pure_sepConj_elim_left (φ := (ab 0).toNat + 1328 ≤ 2 ^ 64) fun hab0_b => ?_)
+      refine Entails.trans (by sep_perm)
+        (pure_sepConj_elim_left (φ := (ab 0 + 1336#64).toNat + 8 ≤ 2 ^ 64) fun hab1_b => ?_)
+      refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ (spqrOnceStorageInv_align8 pl)) ?_)
+      refine Entails.trans (by sep_perm)
+        (pure_sepConj_elim_left (φ := (pl.atomAddr storageAtom.id).toNat % 8 = 0) fun halign_stor => ?_)
+      refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hsret_bnd_lem) ?_)
+      refine Entails.trans (by sep_perm)
+        (pure_sepConj_elim_left (φ := sretPtr.toNat + 0x22 ≤ 2 ^ 64) fun hsret_b => ?_)
+      refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hctx) ?_)
+      dsimp only [ProofLib.V4.wpFnTerm]
+      have hpost' : (pnCorePost m selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail
+          lseAddr dqLse lseFlag hwcapInv ∗ ptsToUninit (ab 0 + 1336#64) 8) ⊢
+          (postGoalSep ∗ ptsToUninit (ab 0 + 1336#64) 8) :=
+        sepConj_mono_left _ hpost
+      have hcore := v5_entry_0 m allocSN deallocSN reallocSN lseAddr dqLse lseFlag
+        hwcapStackNeed hwcapInv ab (postGoalSep ∗ ptsToUninit (ab 0 + 1336#64) 8)
+        selfPtr sretPtr pad0 pad1 enc physAvail slotsAvail
+        hpl halign_stor hab0_b hself_bnd hsret_b hpad0 hwf hbnd hphys hslots hpost'
+      have hret_mono : ∀ vs : List ProofLib.V4.Val,
+          pnRetPost (postGoalSep ∗ ptsToUninit (ab 0 + 1336#64) 8) ab vs ⊢
+          |==> ((⌜(ab 0).toNat + 1328 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 1328 ∗
+                 ⌜(ab 0 + 1336#64).toNat + 8 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0 + 1336#64) 8 ∗
+                 AtomSep.emp) ∗ postGoalSep) := fun _ =>
+        AtomSep.bupd_mono (Entails.trans (by sep_perm)
+          (sepConj_mono_left _ (pure_sepConj_intro_left hab0_b
+            (sepConj_mono_right _ (pure_sepConj_intro_left hab1_b Entails.rfl)))))
+      refine Entails.trans ?_ (Entails.trans hcore
+        (ProofLib.Arm64.V5.wpBlockTerm_mono_sep hret_mono hret_mono))
+      cases enc.s <;> { dsimp only; sep_cancel }
+    · exact Entails.trans (by sep_perm) (pure_sepConj_elim_left False.elim)
+  rw [AbiCallOk.def_iff] at hCore ⊢
+  intro rb cap hsp hcap
+  have hStack : sn pnEntrySym ≤ abi.stackNeed := by
+    simp only [sn, pnStackOf, pnEntrySym, pnMaxCalleeStack, abi, pnPadCoreSpec, nextChunkStackNeed, spqrPolyNextChunk_hints]
+    omega
+  refine Reaches.conseq
+    (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (by
+      dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, v4Spec, abi, pnPadCoreSpec,
+        ProofLib.Arm64.V4.readCallConvArgs, spqrPolyNextChunk_cc,
+        ProofLib.Arm64.V4.Arm64Loc.readMachineRegs, List.map]
+      exact Entails.rfl))))
+    (fun _ => Entails.rfl)
+    (hCore rb cap hsp (Nat.le_trans hStack hcap))
 
 /-- Atom-level `AbiCallOk` for `<PolyEncoder as Encoder>::next_chunk` (`polyEncoderNextChunkAtom`). -/
 theorem poly_encoder_next_chunk_atom_ok [SepPersistent ctx]

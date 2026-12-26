@@ -637,7 +637,8 @@ omit [DecidableEq Pt] [Zero Pt] in
       st.trans.map simRecEnc := List.take_of_length_le (by simpa using hLq)
   simp only [mInTransitE, eval_eLet, GameState.inTransit, mTrans, srecPos, posSender, srecCt,
     Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-    boolEq_eval, eval_sOpPure, AtomicPureOp.eval, hs, hq, simMirEnc, htake, find?_map_eq]
+    boolEq_eval, eval_sOpPure, hs, hq, simMirEnc, htake, find?_map_eq]
+  dsimp only [AtomicPureOp.eval]
   congr 2
   funext ⟨⟨sender, ep, idx⟩, msg, ct⟩
   cases sender <;> cases Q <;> by_cases h : ct = w.eval ρ <;>
@@ -1045,7 +1046,9 @@ private theorem u8Vec_toU8_vec_local {n : ℕ} (v : List.Vector (BitVec 8) n) :
     (pkLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) pk).eval ρ = pk := by
   rcases pk with ⟨v⟩
-  simp [pkLitE, eval_sOpPure, AtomicPureOp.eval, u8Vec_toU8_vec_local]
+  simp only [pkLitE, eval_sOpPure, Expr.eval]
+  dsimp only [AtomicPureOp.eval]
+  simp only [u8Vec_toU8_vec_local]
 
 @[simp] theorem cost_pkLitE {Γ : List (Ty ASig)} (pk : PublicKey) :
     (pkLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -1061,7 +1064,9 @@ private theorem u8Vec_toU8_vec_local {n : ℕ} (v : List.Vector (BitVec 8) n) :
     (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) ik).eval ρ = ik := by
   rcases ik with ⟨⟨v⟩⟩
-  simp [idKeyAtomLitE, eval_sOpPure, AtomicPureOp.eval, u8Vec_toU8_vec_local]
+  simp only [idKeyAtomLitE, eval_sOpPure, Expr.eval]
+  dsimp only [AtomicPureOp.eval]
+  simp only [u8Vec_toU8_vec_local]
 
 @[simp] theorem cost_idKeyAtomLitE {Γ : List (Ty ASig)} (ik : IdentityKey) :
     (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -1498,8 +1503,9 @@ theorem eval_findChainIdxE {Γ : List (Ty ASig)}
       · by_cases h : pk = rkE.eval ρ <;> simp [ghostChainEnc, h]
   have ht : (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).take 5 = cs.map ghostChainEnc :=
     List.take_of_length_le (by simpa using hlen)
-  simp only [findChainIdxE, eval_eLet, eval_eMapOpt, Expr.eval, hcs, eval_sOpPure, AtomicPureOp.eval,
+  simp only [findChainIdxE, eval_eLet, eval_eMapOpt, Expr.eval, hcs, eval_sOpPure,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, ht]
+  dsimp only [AtomicPureOp.eval]
   rw [← foldr_findIdx_aux (fun g => g.key == some (rkE.eval ρ)) cs, ← hstep cs]
   congr 2; funext g acc; cases g.1 <;> rfl
 
@@ -1805,8 +1811,9 @@ private theorem eval_toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
       by simp [Expr.eval, hg, hvr],
     eval_eLet]
   simp only [ghostChainEnc, fsRecvStV, Expr.eval, eval_sOpPure, eval_pkLitE,
-    AtomicPureOp.eval, Expr.v0, Expr.v1, Expr.v2,
+    Expr.v0, Expr.v1, Expr.v2,
     Env.get_cons_zero, Env.get_cons_succ, htSk]
+  dsimp only [AtomicPureOp.eval]
   refine Prod.ext (by cases pk? <;> rfl) (Prod.ext rfl ?_)
   clear hsk htSk hg hvr
   have htbl : (vsk.take B_skip).foldr (fun kv (tbl : ℕ → Option (BitVec 256)) k =>
@@ -1906,14 +1913,16 @@ theorem eval_toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig
   have hAA : (Party.A == Party.A) = true := rfl
   have hBA : (Party.B == Party.A) = false := rfl
   unfold toGhostE toGhost fig8StTruncSk
-  simp only [eval_eLet, Expr.eval, hs, hq, hst, eval_sOpPure, AtomicPureOp.eval, ghostJoinEval]
+  simp only [eval_eLet, Expr.eval, hs, hq, hst, eval_sOpPure]
+  dsimp only [AtomicPureOp.eval, ghostJoinEval]
   cases Q <;>
   · simp only [toGhostTailE, toGhostScE, toGhostRcsE, eval_eLet, partyEnc, boolToParty,
       Party.other, hAA, hBA, simBaseEnc, simMirEnc, fig8StV, pGet, mEpoch,
-      Expr.eval, eval_sOpPure, eval_sOpSym, AtomicPureOp.eval, AtomicSymOp.eval,
+      Expr.eval, eval_sOpPure, eval_sOpSym,
       eval_idKeyAtomLitE, eval_pkLitE, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
       Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
       paramsV1, CryptoVerification.E2E.paramsIdsWithSpqr]
+    dsimp only [AtomicPureOp.eval, AtomicSymOp.eval]
     congr 1
     · congr 1
       · rcases st.γ with _ | _ <;> rcases st.vS with _ | ⟨_, _⟩ <;>
@@ -1933,7 +1942,9 @@ theorem eval_toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig
           dsimp only []
           congr 1
           rw [List.map_filterMap]
-          exact List.filterMap_congr fun j _ => by cases (vr.skippedKeys.take B_skip).lookup j <;> rfl
+          congr 1
+          funext j
+          cases (vr.skippedKeys.take B_skip).lookup j <;> rfl
     · rw [List.take_of_length_le (by simp [hcs]), List.map_map]
       rfl
 

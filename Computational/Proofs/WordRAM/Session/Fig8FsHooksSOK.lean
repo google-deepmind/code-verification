@@ -13,7 +13,7 @@ public import Computational.Proofs.ReductionDsl.SM.RedFS  -- proof-setup: allow-
 public import Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift  -- proof-setup: allow-public-import SessOK, optPtBitsLe, and fsRecvExpr/eqEExpr helpers appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.Fig8FsQueryCerts  -- proof-setup: allow-public-import fsPureAuxBundle and fsReI appear in exported signatures
 import Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynSessOK
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Parametric `SessOK` Hook, Init, & Finish Certificates for `RedFS` (`Session/Fig8FsHooksSOK`, SC3)

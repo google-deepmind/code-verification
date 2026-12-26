@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -23,6 +23,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekeyBase
+public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1
 public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey4
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
@@ -80,19 +81,18 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
-  HandshakeSmallPool ptsToU32_regIds_eq regIdWord
+  HandshakeSmallPool MdpArgsBlock ptsToU32_regIds_eq regIdWord
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid MdpPpiEnv exit_mdpSub
-  regs_eq_of_fields sepImp_mp_swap simdV10To15Eq_upd
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (MdpPpiEnv)
 open LibsignalBinary.Proofs.Cli.SmallClonePool1
 open LibsignalBinary.Proofs.Cli.RatchetDefs (
   amortizedProtoChainClonePhys amortizedProtoChainCloneSlots
 )
 open LibsignalBinary.Proofs.Cli.SmallClonePool3
 open BugInjection.Proofs.Computational.Tier1a.MdpCommon
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (MdpFrontArgsValid)
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekey1
 open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey4
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms

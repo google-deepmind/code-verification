@@ -64,7 +64,7 @@ additionally recording `some t'` in `winEp` when `win` transitions from `false` 
     [DecidableEq Msg] [DecidableEq C] :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (BucketState St Msg C) ProbComp) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let (s, winEp) ← get
     if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
     match sm.receive (s.st P) c with
@@ -87,16 +87,16 @@ additionally recording `some t'` in `winEp` when `win` transitions from `false` 
   let cfg : Config Msg := bucketCfg Δ tL
   let i₁ : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (BucketState St Msg C) ProbComp) :=
-    fun q => liftGameStep (transmitImpl sm Δ qep q)
+    QueryImpl.mk fun q => liftGameStep (transmitImpl sm Δ qep q)
   let i₂ : QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (BucketState St Msg C) ProbComp) :=
-    fun q => liftGameStep (challImpl sm Δ qep cfg q)
+    QueryImpl.mk fun q => liftGameStep (challImpl sm Δ qep cfg q)
   let i₃ : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (BucketState St Msg C) ProbComp) :=
-    fun q => liftGameStep (deliverImpl sm cfg q)
+    QueryImpl.mk fun q => liftGameStep (deliverImpl sm cfg q)
   let i₅ : QueryImpl (Party →ₒ Option St)
       (StateT (BucketState St Msg C) ProbComp) :=
-    fun q => liftGameStep (corrImpl q)
+    QueryImpl.mk fun q => liftGameStep (corrImpl q)
   i₁ + i₂ + i₃ + bucketInjectImpl sm Δ qep tL + i₅
 
 /-- Run `A` in the `tL`-bucketed authenticity game with hidden bit `b`. -/

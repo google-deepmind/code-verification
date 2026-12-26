@@ -60,8 +60,8 @@ open DY.Libsignal.Composed.Refinement.Cli
   (ElfGuard.vec32 ExternContractsHoldCli RealPrimsMatch realCliHooks)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard
-  (leBytes_bytesToNat sha256CompressFast sha256CompressTabled sha256CompressTabled_eq_spqr
-   witnessSha256Rows)
+  (hmacPureFast hmacPureFast_eq hmacPureFast_eq_fast hmacPureFast_length leBytes_bytesToNat
+   sha256CompressFast sha256CompressTabled sha256CompressTabled_eq_spqr witnessSha256Rows)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealX25519
   (x25519DhFast x25519DhFast_eq_ref x25519PubFast x25519PubFast_eq_ref)
 open Symbolic.BugInjection.Proofs.RealPrims.KyberEval
@@ -116,11 +116,21 @@ theorem sha256CompressFast_eq_tabled : sha256CompressFast = sha256CompressTabled
 theorem sha256CompressFast_eq_spqr : sha256CompressFast = sha256Compress :=
   sha256CompressFast_eq_tabled.trans sha256CompressTabled_eq_spqr
 
-/-- Forced real HMAC-SHA-256 (`HKDF-Extract`) using `sha256CompressFast`. -/
+/-- Forced real HMAC-SHA-256 (`HKDF-Extract`) using pure-`Nat` streaming `hmacPureFast`. -/
 @[expose] def hmacSha256Fast (key msg : HwBytes) : HwBytes :=
   forceListBV8 key fun k =>
   forceListBV8 msg fun m =>
-  forceListBV8 (hmacWith sha256CompressFast k m) id
+  forceListBV8 (hmacPureFast k m) id
+
+theorem hmacSha256Fast_eq_hmacWith (key msg : HwBytes) :
+    hmacSha256Fast key msg = hmacWith sha256CompressFast key msg := by
+  unfold hmacSha256Fast
+  simp only [forceListBV8_eq, id_eq, hmacPureFast_eq_fast]
+
+theorem hmacSha256Fast_length (key msg : HwBytes) :
+    (hmacSha256Fast key msg).length = 32 := by
+  unfold hmacSha256Fast
+  simp only [forceListBV8_eq, id_eq, hmacPureFast_length]
 
 abbrev hkdfExtractFast : HwBytes → HwBytes → HwBytes := hmacSha256Fast
 
@@ -170,8 +180,7 @@ theorem sha256CompressFunction_real_eq {interp : ExternInterpretation}
 theorem hmacSha256Fast_eq_real {interp : ExternInterpretation}
     (hReal : RealPrimsMatch interp) (key msg : HwBytes) :
     hmacWith (sha256CompressFunction interp) key msg = hmacSha256Fast key msg := by
-  unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq, sha256CompressFunction_real_eq hReal]
+  rw [hmacSha256Fast_eq_hmacWith, sha256CompressFunction_real_eq hReal]
 
 theorem clamp_length_of_32 {s : HwBytes} (hs : s.length = 32) :
     (clamp s).length = 32 := by

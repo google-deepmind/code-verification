@@ -465,6 +465,9 @@ private theorem any_finEq_pair_eq_contains {n m : ℕ} (l : List (Fin n × Fin m
     rw [Bool.eq_iff_iff]; simp only [Bool.and_eq_true, beq_iff_eq, Prod.mk.injEq]
     constructor <;> rintro ⟨h1, h2⟩ <;> exact ⟨h1.symm, h2.symm⟩
 
+private theorem e2ePureOp_eval_finEq {ℓ n : ℕ} (p : Fin n × Fin n) :
+    E2EPureOp.eval ℓ (.finEq n) p = (p.1 == p.2) := rfl
+
 theorem eval_respNotRevealedE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (imE : Expr (e2eOps ℓ P C K decT encT) Γ (e2eInstMetaTy S ℓ))
     (revE : Expr (e2eOps ℓ P C K decT encT) Γ (.list (.prod (FinT S.N_id) (FinT S.N_recv))))
@@ -477,7 +480,7 @@ theorem eval_respNotRevealedE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
   simp only [eLet, eCaseOpt, eAny, v, Ext.wk, Expr.eval, ReductionDsl.Env.get, him, hrev,
     e2eInstMetaEnc, List.take_of_length_le hlen]
   rcases im.respPrin with _ | u <;> rcases im.respSpkIdx with _ | j <;>
-    simp only [eval_e2ePureOp, E2EPureOp.eval, Expr.eval, ReductionDsl.Env.get]
+    simp only [eval_e2ePureOp, e2ePureOp_eval_finEq, Expr.eval, ReductionDsl.Env.get]
   cases im.bobAccepted
   · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or]
     exact congrArg (fun b => !b) (any_finEq_pair_eq_contains revSpks u j)
@@ -593,7 +596,8 @@ def e2eGameDefaultRespE {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : ReductionDsl.Op
     (defaultPrefixCtxE (ℓ := ℓ) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT)).eval ρ =
       prefixCtxEnc { idA := bhIdKeyOf [], idB := bhIdKeyOf [], spkCoins := 0 } := by
-  simp [defaultPrefixCtxE, prefixCtxEnc, bhIdKeyOf, Expr.eval, eval_e2ePureOp, E2EPureOp.eval]
+  simp only [defaultPrefixCtxE, prefixCtxEnc, bhIdKeyOf, Expr.eval, eval_e2ePureOp]
+  rfl
 
 theorem size_e2eGameDefaultRespE {ℓ : ℕ} {S : SignalPqxdh.Setup} {O : ReductionDsl.Ops (e2eSig ℓ)}
     {Γ : List (Ty (e2eSig ℓ))} (qE : Expr O Γ (e2eGameQT S ℓ)) :

@@ -1041,7 +1041,7 @@ private theorem primGdh_spkPows (xs : List ((Nat × Nat) × SpkBundleEntry)) :
 private theorem primGdh_findMapMGdh {α : Type} (f : α → OracleComp GdhSimSpec Bytes) (c : ℕ)
     (hf : ∀ x, IsQueryBoundP (f x) isPrimGdh c) (U V : Bytes) :
     ∀ xs : List α, IsQueryBoundP (findMapMGdh f U V xs) isPrimGdh (xs.length * c)
-  | [] => primGdh_pure (none : Option Bytes) 0
+  | [] => by unfold findMapMGdh; exact primGdh_pure (none : Option Bytes) _
   | x :: xs => by
     unfold findMapMGdh
     refine (primGdh_bind (n₂ := 0 + xs.length * c) (hf x) fun cand =>

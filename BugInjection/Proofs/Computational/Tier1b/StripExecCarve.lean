@@ -9,16 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64.Process.StaticCarve
 public import BugInjection.Proofs.Computational.Tier1b.StripExecAvoid
 public meta import Lean
 public meta import Arm64.Trusted.Surface.IncludeBytes
-public meta import ProofLib.Logic
-public meta import ProofLib.Core.ObjUnit
-public meta import ProofLib.Object.StaticTypes
-public meta import ProofLib.Process.ElfInit
-public meta import ProofLib.Process.FastElf
-public meta import ProofLib.Process.StaticCarve
+public meta import ProofLib.Arm64.Logic
+public meta import ProofLib.Arm64.Core.ObjUnit
+public meta import ProofLib.Arm64.Object.StaticTypes
+public meta import ProofLib.Arm64.Process.ElfInit
+public meta import ProofLib.Arm64.Process.FastElf
+public meta import ProofLib.Arm64.Process.StaticCarve
 public meta import BugInjection.Proofs.Computational.Tier1b.StripExecAvoid
 
 /-!

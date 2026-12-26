@@ -1,0 +1,15 @@
+[package]
+name = "x86-native-oracle"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Native Linux x86-64 silicon single-step oracle via `ptrace` implementing
+# `isa_oracle::x86::X86Oracle` (`[TEST ONLY]`).
+
+[dependencies]
+isa-oracle = { path = "../isa-oracle" }
+libc = "0.2"
+
+[dev-dependencies]
+unicorn-x86 = { path = "../unicorn-x86" }

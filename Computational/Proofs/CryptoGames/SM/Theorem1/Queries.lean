@@ -88,12 +88,12 @@ lemma isQueryBoundP_simOracles [DecidableEq C] (Δ qep : ℕ) (challMsg : ℕ �
     unfold simChall
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases s.epMgmt Δ qep P r.isSome with
-    | none => trivial
+    | none => exact isQueryBoundP_pure _ _ _
     | some s₁ =>
       dsimp only
       cases hsafe : s₁.safeCh Δ P
       · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]
-        trivial
+        exact isQueryBoundP_pure _ _ _
       · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
           stateT_lift_run, bind_assoc, pure_bind]
         refine isQueryBoundP_simSend challMsg real P (s₁.epoch P) (if s.b then m₁ else m₀) r _
@@ -156,14 +156,14 @@ theorem simRun_queries [DecidableEq C] (Δ qep : ℕ) (challMsg : ℕ → Option
       (Prod.fst <$> (simulateQ (simImpl (St := St) (Coins := Coins) Δ qep challMsg real) A).run
         ({ st := fun _ => (), b } : Mirror Msg C))
       (· matches Sum.inr _) q := (isQueryBoundP_map_iff _ _ _).mpr hsim
-  exact isQueryBoundP_bind hmap fun _ _ => trivial
+  exact isQueryBoundP_bind hmap fun _ _ => isQueryBoundP_pure _ _ _
 
 theorem challSim_queries_proof [DecidableEq C] (Δ qep : ℕ) (A : Adversary St Msg Coins C) (q : ℕ)
     (hq : MakesAtMostQueries A q) :
     MakesAtMostQueries (challSim Δ qep A) q := by
   unfold MakesAtMostQueries challSim
   rw [← Nat.add_zero q]
-  exact isQueryBoundP_bind (simRun_queries Δ qep (fun _ => none) none A q hq) fun _ _ => trivial
+  exact isQueryBoundP_bind (simRun_queries Δ qep (fun _ => none) none A q hq) fun _ _ => isQueryBoundP_pure _ _ _
 
 end Queries
 

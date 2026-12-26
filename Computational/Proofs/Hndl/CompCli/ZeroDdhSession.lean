@@ -277,7 +277,7 @@ section NoCorrHelpers
 
 theorem isQueryBoundP_zero_pure {ι : Type} {spec : OracleSpec ι} {α : Type}
     {p : ι → Prop} [DecidablePred p] (a : α) :
-    (pure a : OracleComp spec α).IsQueryBoundP p 0 := trivial
+    (pure a : OracleComp spec α).IsQueryBoundP p 0 := by simp
 
 theorem isQueryBoundP_zero_bind {ι : Type} {spec : OracleSpec ι} {α β : Type}
     {p : ι → Prop} [DecidablePred p] {mx : OracleComp spec α} {my : α → OracleComp spec β}
@@ -303,7 +303,7 @@ theorem isQueryBoundP_zero_map {ι : Type} {spec : OracleSpec ι} {α β : Type}
     (hx : mx.IsQueryBoundP p 0) :
     (f <$> mx).IsQueryBoundP p 0 := by
   rw [map_eq_bind_pure_comp]
-  exact isQueryBoundP_zero_bind hx fun _ => trivial
+  exact isQueryBoundP_zero_bind hx fun _ => isQueryBoundP_zero_pure _
 
 theorem isQueryBoundP_zero_query {ι : Type} {spec : OracleSpec ι}
     {p : ι → Prop} [DecidablePred p] (q : ι) (hq : ¬ p q) :
@@ -317,7 +317,7 @@ theorem isQueryBoundP_zero_liftComp_unif {ι : Type} {spec : OracleSpec ι} {α 
     (hp : ∀ u : ℕ, ¬ p (.inl u)) (mx : ProbComp α) :
     (liftComp mx (unifSpec + spec)).IsQueryBoundP p 0 := by
   induction mx using OracleComp.inductionOn with
-  | pure a => trivial
+  | pure a => simp
   | query_bind q cont ih =>
     rw [liftComp_bind, liftComp_liftM_query]
     exact isQueryBoundP_zero_bind (isQueryBoundP_zero_query (Sum.inl q) (hp q)) ih
@@ -335,7 +335,7 @@ theorem smNoCorr_stripSmCorr {St Msg Coins C α : Type}
     (oa : AdversaryComp St Msg Coins C α) :
     SmNoCorr (stripSmCorr oa) := by
   induction oa using OracleComp.inductionOn with
-  | pure a => trivial
+  | pure a => simp [stripSmCorr, SmNoCorr]
   | query_bind q cont ih =>
     rw [stripSmCorr]
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
@@ -359,7 +359,7 @@ theorem makesAtMostQueries_stripSmCorr {St Msg Coins C : Type}
     induction oa using OracleComp.inductionOn with
     | pure a =>
       intro _ _
-      trivial
+      simp [stripSmCorr]
     | query_bind t cont ih =>
       intro n hqn
       rw [isQueryBoundP_query_bind_iff] at hqn
@@ -405,26 +405,34 @@ theorem refuseCorrB0_eq_of_smNoCorr {PQ PQC : Type} {ℓ : ℕ}
           QueryImpl.add_apply_inl, CryptoVerification.E2E.RefuseCorrB0.refuseTransmit,
           CryptoGames.SM.transmitQuery, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
         exact bind_congr fun res => by cases res <;> simpa [StateT.run'_eq, StateT.run_pure, pure_bind,
-                                        CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl] using ih _ _ (hcont _)
+                                        CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl,
+                                        CryptoVerification.E2E.RefuseCorrB0.refuseTransmit,
+                                        CryptoGames.SM.transmitQuery] using ih _ _ (hcont _)
       · simp only [CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl, QueryImpl.add_apply_inr,
           QueryImpl.add_apply_inl, CryptoVerification.E2E.RefuseCorrB0.refuseChall,
           CryptoGames.SM.challQuery, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
         exact bind_congr fun res => by cases res <;> simpa [StateT.run'_eq, StateT.run_pure, pure_bind,
-                                        CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl] using ih _ _ (hcont _)
+                                        CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl,
+                                        CryptoVerification.E2E.RefuseCorrB0.refuseChall,
+                                        CryptoGames.SM.challQuery] using ih _ _ (hcont _)
       · simp only [CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl, QueryImpl.add_apply_inr,
           QueryImpl.add_apply_inl, CryptoVerification.E2E.RefuseCorrB0.refuseDeliver,
           CryptoGames.SM.deliverQuery, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
         refine bind_congr fun res => ?_
         rcases res with _ | (_ | ⟨t', i', m'⟩) <;>
           simpa [StateT.run'_eq, StateT.run_pure, pure_bind,
-            CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl] using ih _ _ (hcont _)
+            CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl,
+            CryptoVerification.E2E.RefuseCorrB0.refuseDeliver,
+            CryptoGames.SM.deliverQuery] using ih _ _ (hcont _)
       · simp only [CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl, QueryImpl.add_apply_inr,
           QueryImpl.add_apply_inl, CryptoVerification.E2E.RefuseCorrB0.refuseInject,
           CryptoGames.SM.injectQuery, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
         refine bind_congr fun res => ?_
         rcases res with _ | (_ | ⟨t', i', m'⟩) <;>
           simpa [StateT.run'_eq, StateT.run_pure, pure_bind,
-            CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl] using ih _ _ (hcont _)
+            CryptoVerification.E2E.RefuseCorrB0.refuseCorrB0Impl,
+            CryptoVerification.E2E.RefuseCorrB0.refuseInject,
+            CryptoGames.SM.injectQuery] using ih _ _ (hcont _)
       · exact absurd rfl hnt
   exact hgen A {} hnc
 
@@ -436,7 +444,7 @@ theorem smNoCorr_simulateQ_stateT {St₁ Msg₁ Coins₁ C₁ St₂ Msg₂ Coins
     (oa : AdversaryComp St₁ Msg₁ Coins₁ C₁ α) (hnc : SmNoCorr oa) (s : σ) :
     SmNoCorr ((simulateQ impl oa).run s) := by
   induction oa using OracleComp.inductionOn generalizing s with
-  | pure a => trivial
+  | pure a => simp [SmNoCorr]
   | query_bind q cont ih =>
     rw [SmNoCorr, isQueryBoundP_query_bind_iff] at hnc
     have hnq : ¬ isSmCorrQuery (St := St₁) q = true := hnc.1.elim id (fun h => by omega)
@@ -459,7 +467,7 @@ private theorem smNoCorr_challSim_nonCorr {St Msg Coins C : Type} [DecidableEq M
       Δ qep challMsg real (.inr (.inl sq))).run s) := by
   have hQ : ∀ q, ¬ isSmCorrQuery (St := St) q = true →
       SmNoCorr ((liftM ((unifSpec + CryptoGames.SM.spec St Msg Coins C).query q) : AdversaryComp St Msg Coins C _) >>=
-        fun r => pure (r, s)) := fun q hq => isQueryBoundP_zero_bind (smNoCorr_query q hq) fun _ => trivial
+        fun r => pure (r, s)) := fun q hq => isQueryBoundP_zero_bind (smNoCorr_query q hq) fun _ => isQueryBoundP_zero_pure _
   rcases sq with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩)
   · simp only [CryptoGames.SM.Thm1.simImpl, CryptoGames.SM.Thm1.simOracles, CryptoGames.SM.Thm1.simTransmit,
       CryptoGames.SM.transmitQuery, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind,
@@ -469,17 +477,17 @@ private theorem smNoCorr_challSim_nonCorr {St Msg Coins C : Type} [DecidableEq M
   · simp only [CryptoGames.SM.Thm1.simImpl, CryptoGames.SM.Thm1.simOracles, CryptoGames.SM.Thm1.simChall,
       QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind, StateT.run_get, pure_bind]
     cases s.epMgmt Δ qep P r.isSome with
-    | none => trivial
+    | none => exact isQueryBoundP_zero_pure _
     | some _ =>
-      dsimp only; split_ifs; · trivial
+      dsimp only; split_ifs; · exact isQueryBoundP_zero_pure _
       all_goals
-        refine isQueryBoundP_zero_bind ?_ fun res => by rcases res with ⟨_ | c, _⟩ <;> trivial
+        refine isQueryBoundP_zero_bind ?_ fun res => by rcases res with ⟨_ | c, _⟩ <;> exact isQueryBoundP_zero_pure _
         unfold CryptoGames.SM.Thm1.simSend CryptoGames.SM.challQuery CryptoGames.SM.transmitQuery
         cases real with
-        | none => exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+        | none => exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
         | some _ =>
           dsimp only
-          split_ifs <;> exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+          split_ifs <;> exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
   · simp only [CryptoGames.SM.Thm1.simImpl, CryptoGames.SM.Thm1.simOracles, CryptoGames.SM.Thm1.simDeliver,
       CryptoGames.SM.deliverQuery, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind,
         StateT.run_get, StateT.run_lift, pure_bind]
@@ -499,9 +507,9 @@ theorem smNoCorr_challSim {St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq
     rw [← liftComp_eq_liftM]; exact isQueryBoundP_zero_liftComp_unif (fun _ => by simp [isSmCorrQuery])
                                                                                    ($ᵗ Bool)) fun _ =>
     isQueryBoundP_zero_bind
-      (isQueryBoundP_zero_map Prod.fst (smNoCorr_simulateQ_stateT _ ?_ A hnc _)) fun _ => trivial) fun _ => trivial
+      (isQueryBoundP_zero_map Prod.fst (smNoCorr_simulateQ_stateT _ ?_ A hnc _)) fun _ => isQueryBoundP_zero_pure _) fun _ => isQueryBoundP_zero_pure _
   intro q s hnq; rcases q with u | (sq | P)
-  · exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+  · exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
   · exact smNoCorr_challSim_nonCorr Δ qep _ _ sq s
   · exact absurd rfl hnq
 
@@ -512,7 +520,7 @@ private theorem smNoCorr_privRedB_nonCorr {St Msg Coins C : Type} [DecidableEq M
       Δ qep challMsg real (.inr (.inl sq))).run s) := by
   have hQ : ∀ q, ¬ isSmCorrQuery (St := St) q = true →
       SmNoCorr ((liftM ((unifSpec + CryptoGames.SM.spec St Msg Coins C).query q) : AdversaryComp St Msg Coins C _) >>=
-        fun r => pure (r, s)) := fun q hq => isQueryBoundP_zero_bind (smNoCorr_query q hq) fun _ => trivial
+        fun r => pure (r, s)) := fun q hq => isQueryBoundP_zero_bind (smNoCorr_query q hq) fun _ => isQueryBoundP_zero_pure _
   rcases sq with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩)
   · simp only [CryptoGames.SM.ThmB.simImpl, CryptoGames.SM.ThmB.simOracles, CryptoGames.SM.ThmB.simTransmit,
       CryptoGames.SM.transmitQuery, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind,
@@ -522,17 +530,17 @@ private theorem smNoCorr_privRedB_nonCorr {St Msg Coins C : Type} [DecidableEq M
   · simp only [CryptoGames.SM.ThmB.simImpl, CryptoGames.SM.ThmB.simOracles, CryptoGames.SM.ThmB.simChall,
       QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind, StateT.run_get, pure_bind]
     cases s.epMgmt Δ qep P r.isSome with
-    | none => trivial
+    | none => exact isQueryBoundP_zero_pure _
     | some _ =>
-      dsimp only; split_ifs; · trivial
+      dsimp only; split_ifs; · exact isQueryBoundP_zero_pure _
       all_goals
-        refine isQueryBoundP_zero_bind ?_ fun res => by rcases res with ⟨_ | c, _⟩ <;> trivial
+        refine isQueryBoundP_zero_bind ?_ fun res => by rcases res with ⟨_ | c, _⟩ <;> exact isQueryBoundP_zero_pure _
         unfold CryptoGames.SM.ThmB.simSend CryptoGames.SM.challQuery CryptoGames.SM.transmitQuery
         cases real with
-        | none => exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+        | none => exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
         | some _ =>
           dsimp only
-          split_ifs <;> exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+          split_ifs <;> exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
   · simp only [CryptoGames.SM.ThmB.simImpl, CryptoGames.SM.ThmB.simOracles, CryptoGames.SM.ThmB.simDeliver,
       CryptoGames.SM.deliverQuery, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, StateT.run_bind,
         StateT.run_get, StateT.run_lift, pure_bind]
@@ -552,9 +560,9 @@ theorem smNoCorr_privRedB {St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq
     rw [← liftComp_eq_liftM]; exact isQueryBoundP_zero_liftComp_unif (fun _ => by simp [isSmCorrQuery])
                                                                                    ($ᵗ Bool)) fun _ =>
     isQueryBoundP_zero_bind
-      (isQueryBoundP_zero_map Prod.fst (smNoCorr_simulateQ_stateT _ ?_ A hnc _)) fun _ => trivial) fun _ => trivial
+      (isQueryBoundP_zero_map Prod.fst (smNoCorr_simulateQ_stateT _ ?_ A hnc _)) fun _ => isQueryBoundP_zero_pure _) fun _ => isQueryBoundP_zero_pure _
   intro q s hnq; rcases q with u | (sq | P)
-  · exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+  · exact isQueryBoundP_zero_bind (smNoCorr_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
   · exact smNoCorr_privRedB_nonCorr Δ qep _ _ sq s
   · exact absurd rfl hnq
 
@@ -567,14 +575,14 @@ private theorem smNoCorr_semFwdAnswerHookS {PQ Pt : Type} [DecidableEq Pt] [Zero
       qep sC () Q w isDel ci? Tpk pq' c') := by
   unfold semFwdAnswerHookS
   simp only [fig8IdSemHook]
-  refine isQueryBoundP_zero_bind ?_ fun _ => trivial
+  refine isQueryBoundP_zero_bind ?_ fun _ => isQueryBoundP_zero_pure _
   split_ifs
   · exact isQueryBoundP_zero_bind
       (by unfold CryptoGames.SM.deliverQuery; exact isQueryBoundP_zero_query _ (by simp [isSmCorrQuery]))
-      fun _ => trivial
+      fun _ => isQueryBoundP_zero_pure _
   · exact isQueryBoundP_zero_bind
       (by unfold CryptoGames.SM.injectQuery; exact isQueryBoundP_zero_query _ (by simp [isSmCorrQuery]))
-      fun _ => trivial
+      fun _ => isQueryBoundP_zero_pure _
 
 private theorem smNoCorr_semRecvHookS {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
     (P : Params PQ (BitVec 512)) (Dh : DHFun (BitVec 256) Pt)
@@ -596,18 +604,17 @@ private theorem smNoCorr_semRecvHookS {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] 
       · cases Computational.Proofs.Game.PromotedCostedReds.SanOracleCore.evalCKS
             P Dh encPt encT lam T K B sC0 Q w c c' with
         | none =>
-          simp [fig8IdSemHook]
-          trivial
+          simp [fig8IdSemHook, SmNoCorr]
         | some r =>
           unfold semResyncHookS
           cases r with
-          | none => trivial
+          | none => exact isQueryBoundP_zero_pure _
           | some val =>
             simp only [fig8IdSemHook]
             refine isQueryBoundP_zero_bind
               (isQueryBoundP_zero_bind
                 (by unfold CryptoGames.SM.deliverQuery; exact isQueryBoundP_zero_query _ (by simp [isSmCorrQuery]))
-                fun _ => trivial)
+                fun _ => isQueryBoundP_zero_pure _)
               fun z => by cases z.1 <;> (try (rename_i rr; cases rr)) <;> simp
       · exact smNoCorr_semFwdAnswerHookS P Dh encPt encT lam T qep sC0 Q w isDel ci? Tpk pq' c'
   have hEvict : ∀ (sC0 : LibsignalToModularSchemeSimState PQ Pt ℓ) Tpk pq' c',
@@ -616,17 +623,16 @@ private theorem smNoCorr_semRecvHookS {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] 
     intro sC0 Tpk pq' c'
     unfold semFwdEvictHookS
     split_ifs
-    · simp [fig8IdSemHook]
-      trivial
+    · simp [fig8IdSemHook, SmNoCorr]
     · exact smNoCorr_semFwdAnswerHookS P Dh encPt encT lam T qep sC0 Q w isDel none Tpk pq' c'
   unfold semRecvHookS
   dsimp only
   split_ifs
-  · trivial
+  · exact isQueryBoundP_zero_pure _
   all_goals
     cases CryptoGames.Ratchet.LibsignalSim.simParseRecvC P decT (2 ^ 32)
         (CryptoGames.SM.partyEnc Q) (sC.base.pq Q) w with
-    | none => trivial
+    | none => exact isQueryBoundP_zero_pure _
     | some val =>
       rcases val with ⟨pq', i, pk, T?, lct⟩
       dsimp only
@@ -634,18 +640,18 @@ private theorem smNoCorr_semRecvHookS {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] 
       | none =>
         dsimp only
         split_ifs
-        · trivial
-        · trivial
-        · trivial
+        · exact isQueryBoundP_zero_pure _
+        · exact isQueryBoundP_zero_pure _
+        · exact isQueryBoundP_zero_pure _
         · cases T? with
-          | none => trivial
+          | none => exact isQueryBoundP_zero_pure _
           | some T₀ =>
             dsimp only
             first | exact hEvict _ pk pq' _ | exact hFwd _ none pk pq' _ _
       | some ci =>
         dsimp only
         split_ifs
-        · trivial
+        · exact isQueryBoundP_zero_pure _
         · exact hFwd sC (some ci) pk pq' _ _
 
 private theorem smNoCorr_simFig8OracleSanHalted_nonCorr {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
@@ -661,37 +667,37 @@ private theorem smNoCorr_simFig8OracleSanHalted_nonCorr {PQ Pt : Type} [Decidabl
     unfold semSendHookHalted Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simSendCTrackHalted
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     split_ifs
-    · trivial
+    · exact isQueryBoundP_zero_pure _
     · cases sC.base.mir.epMgmt 3 qep Q r.isSome with
-      | none => trivial
+      | none => exact isQueryBoundP_zero_pure _
       | some s₁ =>
         dsimp only; split_ifs
-        · trivial
+        · exact isQueryBoundP_zero_pure _
         all_goals
           simp only [StateT.run_bind, StateT.run_lift, CryptoGames.Ratchet.LibsignalSimC.idHook]
-          refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => trivial) fun rq => ?_
+          refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => isQueryBoundP_zero_pure _) fun rq => ?_
           · cases r with
-            | some _ => trivial
+            | some _ => exact isQueryBoundP_zero_pure _
             | none =>
               generalize ($ᵗ BitVec 512 : ProbComp (BitVec 512)) = m
               rw [← liftComp_eq_liftM]
               exact isQueryBoundP_zero_liftComp_unif (fun _ => by simp [isSmCorrQuery]) m
           · split_ifs
-            · trivial
+            · exact isQueryBoundP_zero_pure _
             · simp only [StateT.run_bind, StateT.run_lift]
-              refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => trivial) fun rc => ?_
+              refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => isQueryBoundP_zero_pure _) fun rc => ?_
               · cases r with
-                | none => trivial
+                | none => exact isQueryBoundP_zero_pure _
                 | some _ =>
                   generalize ($ᵗ BitVec 256 : ProbComp (BitVec 256)) = m
                   refine isQueryBoundP_zero_map some ?_
                   rw [← liftComp_eq_liftM]
                   exact isQueryBoundP_zero_liftComp_unif (fun _ => by simp [isSmCorrQuery]) m
               · cases CryptoGames.Ratchet.LibsignalSim.mkPub (P := P) sC.base Q rq.1 _ with
-                | none => trivial
+                | none => exact isQueryBoundP_zero_pure _
                 | some val =>
                   dsimp only; simp only [StateT.run_bind, StateT.run_lift]
-                  refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => trivial) fun res =>
+                  refine isQueryBoundP_zero_bind (isQueryBoundP_zero_bind ?_ fun _ => isQueryBoundP_zero_pure _) fun res =>
                     by cases res.1 <;> simp
                   cases chal with
                   | none =>
@@ -706,7 +712,7 @@ private theorem smNoCorr_simFig8OracleSanHalted_nonCorr {PQ Pt : Type} [Decidabl
   · simp only [simFig8OracleSanHalted, simFig8OracleSan, QueryImpl.add_apply_inr,
       QueryImpl.add_apply_inl, StateT.run_mk, semHandleHookDedupS]
     exact isQueryBoundP_zero_bind (isQueryBoundP_zero_map _ (isQueryBoundP_zero_bind
-      (smNoCorr_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC Q w true) fun _ => trivial)) fun _ => trivial
+      (smNoCorr_semRecvHookS P Dh encPt encT decT lam T Kc qep B sC Q w true) fun _ => isQueryBoundP_zero_pure _)) fun _ => isQueryBoundP_zero_pure _
   · simp only [simFig8OracleSanHalted, simFig8OracleSan, QueryImpl.add_apply_inr,
       QueryImpl.add_apply_inl, StateT.run_mk, semHandleHookDedupS]
     exact isQueryBoundP_zero_map _ (isQueryBoundP_zero_map _
@@ -729,7 +735,7 @@ theorem smNoCorr_simFig8ClampSanHalted {PQ Pt : Type} [DecidableEq Pt] [Zero Pt]
   rcases q with u | (sq | Q)
   · simp only [simFig8OracleSanHalted, simFig8OracleSan, QueryImpl.add_apply_inl,
       StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc]
-    exact isQueryBoundP_zero_bind (isQueryBoundP_zero_query _ (by simp [isSmCorrQuery])) fun _ => trivial
+    exact isQueryBoundP_zero_bind (isQueryBoundP_zero_query _ (by simp [isSmCorrQuery])) fun _ => isQueryBoundP_zero_pure _
   · exact smNoCorr_simFig8OracleSanHalted_nonCorr P K Dh encPt encT decT lam qep B T Kc Bsk sq sC tr
   · exact absurd rfl hnq
 
@@ -948,7 +954,7 @@ theorem makesAtMostQueries_guardPostCorrSm {St Msg Coins C : Type}
     induction oa using OracleComp.inductionOn with
     | pure a =>
       intro _ _ _
-      trivial
+      simp
     | query_bind t cont ih =>
       intro n c hqn
       rw [isQueryBoundP_query_bind_iff] at hqn
@@ -1303,10 +1309,11 @@ theorem hiddenSaltGameTrackHalted_eq_zero_of_smFsGuarded
       simp only [StateT.run_bind, StateT.run_get, pure_bind] at hu
       split_ifs at hu
       · cases htr : s0.mir.inTransit Q.other w <;>
-          (simp only [htr, StateT.run_bind, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff] at hu; subst hu; exact htL)
+          (simp only [htr, CryptoGames.Ratchet.LibsignalSim.putS, StateT.run_bind, StateT.run_set,
+            StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hu; subst hu; exact htL)
       all_goals
-        (simp only [StateT.run_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hu; subst hu; exact htL)
+        (simp only [CryptoGames.Ratchet.LibsignalSim.putS, StateT.run_bind, StateT.run_set,
+          StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hu; subst hu; exact htL)
   have hFwdAns : ∀ Q w isDel ci? T pq' c'
       (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
       (gh : GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt) × Bool),
@@ -1461,7 +1468,7 @@ theorem hiddenSaltGameTrackHalted_eq_zero_of_smFsGuarded
                         simp only [hzero, Bool.false_eq_true, ↓reduceIte] at hz
                         cases hamb : (CryptoGames.Ratchet.LibsignalSim.inReceiveOnlyEpoch sC.base.mir Q || spkAmb) <;>
                         · simp only [spkAmb] at hamb
-                          simp only [hamb, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind] at hz
+                          simp only [hamb, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind] at hz
                           cases hlim :
                             (CryptoGames.Ratchet.LibsignalSim.inReceiveOnlyEpoch sC.base.mir Q || 25000 <
                               hm.1.counter.toNat + 1 - 1 || 2 ^ 32 ≤ hm.1.counter.toNat + 1) with
@@ -2314,7 +2321,9 @@ private theorem evalDist_privAllGame_eq_privGame_none_of_smFsGuarded {Key St Msg
         map_bind, bind_assoc]
       refine bind_congr fun ⟨_, bad⟩ => ?_
       rw [pure_bind, pure_bind, epMgmt_flipB s Δ qep P bad]
-      cases s.epMgmt Δ qep P bad <;> (simp [flipB, GameState.record]; try rfl)
+      cases s.epMgmt Δ qep P bad with
+      | none => simp [flipB]
+      | some _ => simp [flipB, GameState.record]; rfl
     · exact absurd rfl (hne P m₀ m₁ r)
     · simp only [impl, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, CryptoGames.SM.oracleImpl,
         CryptoGames.SM.deliverImpl, StateT.run_bind, StateT.run_get, pure_bind]
@@ -2720,8 +2729,10 @@ private theorem evalDist_redCKAPrivUUniAll_eq_redCKAPrivUUniAt_none_of_smFsGuard
         have hL := hLiftHFlip (CryptoGames.SM.Engine.vSend hk s₁ P (s₁.st P) m none r) es
         simp only [flipBE] at hL
         rw [hv, hL, bind_map_left, map_bind]
-        exact bind_congr fun ⟨vr, _⟩ => by cases vr <;> (simp [abortE, flipB, flipBE, GameState.record,
-                                                          GameState.safeCh]; try rfl)
+        exact bind_congr fun ⟨vr, _⟩ => by
+          cases vr with
+          | none => simp [abortE, flipBE]
+          | some _ => simp [flipB, flipBE, GameState.record, GameState.safeCh]; rfl
     · exact absurd rfl (hne P m₀ m₁ r)
     · simp only [innerImpl, implE, deliverE, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
         StateT.run_bind, StateT.run_get, pure_bind]
@@ -2824,7 +2835,7 @@ private theorem evalDist_redCKAPrivUUniAll_eq_redCKAPrivUUniAt_none_of_smFsGuard
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CryptoGames.CKA.GameState Γ T) ProbComp) +
       CryptoGames.CKA.oracleImpl cka Δcka 0
   set os₀ : CryptoGames.CKA.GameState Γ T := CryptoGames.CKA.initState cka kc false
-  have hOfLiftId : QueryImpl.ofLift unifSpec ProbComp = QueryImpl.id' unifSpec := funext fun _ => rfl
+  have hOfLiftId : QueryImpl.ofLift unifSpec ProbComp = QueryImpl.id' unifSpec := QueryImpl.ext fun _ => rfl
   have hSampleT : ∀ (os : CryptoGames.CKA.GameState Γ T),
       (simulateQ outerImpl
         (sampleT Bool : CryptoGames.SM.Engine.TComp (CryptoGames.CKA.spec Γ CCoins T I) Bool)).run os =
@@ -2891,7 +2902,7 @@ private theorem evalDist_redCKAPrivUUniAll_eq_redCKAPrivUUniAt_none_of_smFsGuard
     let combImpl :
       QueryImpl
         (unifSpec + CryptoGames.SM.spec (CryptoGames.SM.Construction.PartyState Γ T Sig SS RS) M CCoins (Header T × E))
-        (StateT (ESt × CryptoGames.CKA.GameState Γ T) ProbComp) := fun q =>
+        (StateT (ESt × CryptoGames.CKA.GameState Γ T) ProbComp) := QueryImpl.mk fun q =>
       StateT.mk fun ⟨es, os⟩ => (fun z => (z.1.1, (z.1.2, z.2))) <$> (simulateQ outerImpl ((innerImpl q).run es)).run os
     have hCombRun : ∀ {α : Type} (oa : AdversaryComp _ M CCoins (Header T × E) α) es os,
         (simulateQ outerImpl ((simulateQ innerImpl oa).run es)).run os =
@@ -2914,12 +2925,12 @@ private theorem evalDist_redCKAPrivUUniAll_eq_redCKAPrivUUniAt_none_of_smFsGuard
       x.1.g.tL = none ∧ x.1.g.leaks = [] ∧ max (x.1.g.epoch .A) (x.1.g.epoch .B) < t
     have hCombFlip : ∀ q x, (∀ P m₀ m₁ r, q ≠ .inr (.inl (.inl (.inl (.inr (P, m₀, m₁, r)))))) →
         (combImpl q).run (flipC x) = Prod.map id flipC <$> (combImpl q).run x := fun q ⟨es, os⟩ hne => by
-      dsimp only [combImpl, flipC, StateT.run_mk]
+      dsimp only [combImpl, QueryImpl.mk_apply, flipC, StateT.run_mk]
       rw [hFlipComm q es hne, simulateQ_map, StateT.run_map, Functor.map_map, Functor.map_map]
       rfl
     have hCombSupp : ∀ q x (P' : _ → Prop), (∀ u ∈ support ((innerImpl q).run x.1), P' u) →
         ∀ z ∈ support ((combImpl q).run x), P' (z.1, z.2.1) := fun q ⟨es, os⟩ P' hP' z hz => by
-      dsimp only [combImpl, StateT.run_mk] at hz
+      dsimp only [combImpl, QueryImpl.mk_apply, StateT.run_mk] at hz
       rw [map_eq_bind_pure_comp, mem_support_bind_iff] at hz
       rcases hz with ⟨⟨⟨r, es'⟩, os'⟩, h1', h2'⟩; rw [Function.comp_apply, mem_support_pure_iff] at h2'; subst h2'
       exact mem_support_simulateQ_stateT_fst outerImpl ((innerImpl q).run es) P' hP' os h1'
@@ -3756,7 +3767,7 @@ theorem boolBias_gameRTrackHalted_hndl_le
       fun o ho => by simp [ho], fun o => ?_, fun o => ?_⟩
     · dsimp only; split_ifs with ho
       · exact hA o ho
-      · exact trivial
+      · simp [MakesAtMostQueries]
     · dsimp only; split_ifs with ho
       · exact hfs o ho
       · trivial

@@ -1,0 +1,117 @@
+# Tier1a bug-injection mutant V5 decompilation targets (Arm64AtomBridge).
+
+base_dir = "../../../.GeneratedLean"
+out_dir = "GeneratedLean/VDec"
+open = ["LibsignalBinary.Generated.Protocol"]
+max_block_insns = 128
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug02Accept"
+namespace = "GeneratedLean.VDec.BugV5Bug02AcceptDecomp"
+fn_name = "bug02Accept"
+out = "BugV5Bug02AcceptDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "smallSubgroupAccept"
+namespace = "GeneratedLean.VDec.BugV5SmallSubgroupAcceptDecomp"
+fn_name = "smallSubgroupAccept"
+out = "BugV5SmallSubgroupAcceptDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug20ChainClone"
+namespace = "GeneratedLean.VDec.BugV5Bug20ChainCloneDecomp"
+fn_name = "bug20ChainClone"
+out = "BugV5Bug20ChainCloneDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+call_sigs = { "atom:bug20MkCloneRefId" = [2, 1] }
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug20MkClone"
+namespace = "GeneratedLean.VDec.BugV5Bug20MkCloneDecomp"
+fn_name = "bug20MkClone"
+out = "BugV5Bug20MkCloneDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug20ConsumeMk"
+namespace = "GeneratedLean.VDec.BugV5Bug20ConsumeMkDecomp"
+fn_name = "bug20ConsumeMk"
+out = "BugV5Bug20ConsumeMkDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+call_sigs = { "atom:bug20MkCloneRefId" = [2, 1] }
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug22ConsumeMk"
+namespace = "GeneratedLean.VDec.BugV5Bug22ConsumeMkDecomp"
+fn_name = "bug22ConsumeMk"
+out = "BugV5Bug22ConsumeMkDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "bug25ComputeMac"
+namespace = "GeneratedLean.VDec.BugV5Bug25ComputeMacDecomp"
+fn_name = "bug25ComputeMac"
+out = "BugV5Bug25ComputeMacDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "wrongSenderNew"
+namespace = "GeneratedLean.VDec.BugV5WrongSenderNewDecomp"
+fn_name = "wrongSenderNew"
+out = "BugV5WrongSenderNewDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "../BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"
+atom_import = "BugInjection.Proofs.Computational.Tier1a.MutantAtoms"
+atom = "wrongReceiverNew"
+namespace = "GeneratedLean.VDec.BugV5WrongReceiverNewDecomp"
+fn_name = "wrongReceiverNew"
+out = "BugV5WrongReceiverNewDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true

@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-import Computational.Proofs.LibsignalCli.MainHaltedPrefixEndpoints
-public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.FSAEAD.CellForgery
-import Computational.Proofs.GameHop.GlobalHybrid
-import VCVio.EvalDist.Monad.Basic
-public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.ComposedPrefixHelpers
+import Computational.Proofs.LibsignalCli.MainHaltedPrefixEndpoints
+public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
+import Computational.Proofs.LibsignalCli.PrefixCouplingWith
+public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
+import VCVio.EvalDist.Monad.Basic
 
 /-!
 # Session-Tracked Stage-1 Prefix Factorization
@@ -28,43 +28,37 @@ import Computational.Proofs.E2E.ComposedPrefixHelpers
 public section
 
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 200000
-
-open scoped ENNReal BigOperators
-open OracleComp OracleSpec
 
 namespace Computational.Proofs.LibsignalCli.MainHaltedPrefixFactor
 
-open CryptoGames (Party SMSchemeR)
-open CryptoGames.CBC (Plain)
-open CryptoGames.CellForgery (run_simulateQ_query_bind)
-open CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
-open CryptoGames.SM (GameState initState)
-open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
-open ReductionDsl (Mid isGameQuery)
-open CryptoVerification.E2E (BHE2EDrvState BHE2ESmResp BHModelInst BHPrefixCtx BHTargetQuery
-  BHTargetResp BhShallowTwoStageRed Bytes ModelDriverInstanceMeta
-  SampledSessionKey bhBytesWord bhDrvKiQueryOk bhE2EDrvInstClean bhE2EDrvWon
-  bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhFwdU bhIdKeyOf
-  bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhKeySOf bhLiftP bhNoOpkRespPromoted bhPackSmResp
-  bhShallowCheckExtSm bhShallowRunFuel bhShallowRunFuel_query_inr_succ bhTargetGameSpec
-  bhTargetQenc bhTargetRdec bhUnpackSmResp configRefuseEarlyBobCorr paramsIdsWithSpqr
-  prob_bind_congr_of_support sessionSchemeFixedSpk stageOneAsProbComp)
-open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (ModelDriverKeyBitGen
-  SessionHaltTracker
-  bhClassifyTarget bhClassifyTargetOnly bhComposedPostObs bhComposedPostObsSessionTracked
+open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (
+  ModelDriverKeyBitGen SessionHaltTracker bhComposedPostObs bhComposedPostObsSessionTracked
   bhE2EDrvImplGenWithSessionTracked bhE2EDrvImplPrefixWithSessionTracked
   bhE2EDrvImplPrefixWithSessionTracked_run_eq_gen bhE2ELocalStartGenWithSessionTracked
   bhE2ELocalStartSessionTracked bhE2EStepLocalSmSessionTracked
   bhE2EStepLocalSmSessionTracked_eq_filter bhFilterSmQuery bhFinishStartSpkGen bhMkKeyBitConst
-  bhMkPrefixLazy bhPrefixHandlePostWithSessionTracked bhPrefixHandlePreWithSessionTracked
-  bhPrefixLazyFullExpWithSessionTracked bhPrefixRedWithSessionTracked
-  bhShallowStepPreCtlSessionTracked bhShallowStepPreNonCtlSessionTracked
-  oracleImplRSessionTracked stateT_run_lift stateT_run_liftM)
+  bhMkPrefixLazy bhPrefixHandlePreWithSessionTracked bhPrefixLazyFullExpWithSessionTracked
+  bhPrefixRedWithSessionTracked bhShallowStepPreCtlSessionTracked
+  bhShallowStepPreNonCtlSessionTracked stateT_run_liftM
+)
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixEndpoints (
   bhE2EDrvImplGenWithSessionTracked_step_length bhE2EDrvImplGenWithSessionTracked_with_b
-  bhE2ELocalStartGenWithSessionTracked_const_eq bhE2EStepLocalSmSessionTracked_insts_length_eq)
+  bhE2ELocalStartGenWithSessionTracked_const_eq bhE2EStepLocalSmSessionTracked_insts_length_eq
+)
+open CryptoGames.CBC (Plain)
+open CryptoGames.CellForgery (run_simulateQ_query_bind)
+open CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
+open CryptoGames.SM (GameState initState)
+open CryptoVerification.E2E (
+  BHE2EDrvState BHE2ESmResp BHModelInst BHPrefixCtx BhShallowTwoStageRed Bytes SampledSessionKey
+  bhBytesWord bhE2EDrvInstClean bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhFwdU bhIdKeyOf
+  bhIsBobRecvSMQuery bhKeySOf bhLiftP bhTargetGameSpec bhTargetQenc bhTargetRdec bhUnpackSmResp
+  paramsIdsWithSpqr prob_bind_congr_of_support sessionSchemeFixedSpk stageOneAsProbComp
+)
+open CryptoVerification.E2E.Prefix1Key (simulateQ_map_state start_not_succ_eqs)
+open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
+open OracleComp (construct_query_bind isQueryBoundP_query_bind_iff)
+open ReductionDsl (Mid isGameQuery)
 
 /-! ## External session-state plugging -/
 
@@ -111,37 +105,45 @@ theorem bhE2EStepLocalSmSessionTracked_preserves_allInstsSome {τ : Type}
     {p : BHE2ESmResp ℓ × (BHE2EDrvState S ℓ × List τ)}
     (hp : p ∈ support (bhE2EStepLocalSmSessionTracked T C K qep decT encT σH i sq)) :
     BHAllInstsSome p.2.1 ∧ p.2.1.paused = σH.1.paused := by
+  have hPure : ∀ {σ' : BHE2EDrvState S ℓ},
+      p ∈ support (pure ((none, none, none), (σ', σH.2)) : ProbComp _) →
+      σ'.insts = σH.1.insts → σ'.paused = σH.1.paused →
+      BHAllInstsSome p.2.1 ∧ p.2.1.paused = σH.1.paused := fun hmem hI hP => by
+    simp only [support_pure, Set.mem_singleton_iff] at hmem
+    subst hmem
+    exact ⟨fun d hd => hσ d (hI ▸ hd), hP⟩
   rw [bhE2EStepLocalSmSessionTracked_eq_filter] at hp
   by_cases hClean : (!bhE2EDrvInstClean σH.1 i) = true
-  · simp only [hClean, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp
-    subst hp; exact ⟨hσ, rfl⟩
+  · simp only [hClean, ↓reduceIte] at hp
+    exact hPure hp rfl rfl
   · simp only [hClean, Bool.false_eq_true, ↓reduceIte] at hp
     cases hi : σH.1.insts[i]? with
     | none =>
-      rw [hi] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp
-      subst hp; exact ⟨hσ, rfl⟩
+      rw [hi] at hp
+      exact hPure hp rfl rfl
     | some d =>
       rw [hi] at hp
       cases him : σH.1.instMeta[i]? with
       | none =>
-        rw [him] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp
-        subst hp; exact ⟨hσ, rfl⟩
+        rw [him] at hp
+        exact hPure hp rfl rfl
       | some im =>
-        rw [him] at hp; dsimp only at hp
+        rw [him] at hp
+        dsimp only at hp
         by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σH.1 d) = true
-        · simp only [hCorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp
-          subst hp; exact ⟨hσ, rfl⟩
+        · simp only [hCorr, ↓reduceIte] at hp
+          exact hPure hp rfl rfl
         · simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hp
           cases hd : d.gs with
           | none =>
-            rw [hd] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp
-            subst hp; exact ⟨hσ, rfl⟩
+            rw [hd] at hp
+            exact hPure hp rfl rfl
           | some gs =>
             rw [hd] at hp
             cases hf : bhFilterSmQuery d im sq with
             | none =>
-              rw [hf] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp
-              subst hp; exact ⟨hσ, rfl⟩
+              rw [hf] at hp
+              exact hPure hp rfl rfl
             | some q' =>
               rw [hf] at hp
               simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
@@ -191,25 +193,6 @@ theorem bhE2EStepLocalSmSessionTracked_with_paused {τ : Type}
             | some q' =>
               simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
 
-private theorem bhFinishStartSpkGen_with_paused {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (C : Crypto) (K : MlKem) (σ : BHE2EDrvState S ℓ) (paused' : Bool)
-    (sid : SignalPqxdh.SessionId S) (kr1 kr2 : SignalPqxdh.KeyIndResponse)
-    (kb : SampledSessionKey × Bool) :
-    bhFinishStartSpkGen C K { σ with paused := paused' } sid kr1 kr2 kb =
-      let (idx?, σ') := bhFinishStartSpkGen C K σ sid kr1 kr2 kb
-      (idx?, { σ' with paused := paused' }) := by
-  unfold bhFinishStartSpkGen
-  have hG : bhE2EGuard { σ with paused := paused' } sid = bhE2EGuard σ sid := rfl
-  rw [hG]
-  cases bhE2EGuard σ sid with
-  | none => rfl
-  | some val =>
-    rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-    cases kr1 <;> cases kr2 <;> try rfl
-    dsimp only
-    split_ifs <;> rfl
-
-set_option maxHeartbeats 800000 in
 theorem bhE2EDrvImplGenWithSessionTracked_with_paused {τ : Type}
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -240,32 +223,36 @@ theorem bhE2EDrvImplGenWithSessionTracked_with_paused {τ : Type}
     · simp [StateT.run_pure]
     · simp only [stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure,
         bind_assoc, pure_bind, map_eq_bind_pure_comp, Function.comp_def]
-      refine bind_congr fun ⟨kr, st'⟩ => ?_
-      have hMir : bhE2EMirror { σH.1 with paused := paused', st := st' } kq kr =
-          { bhE2EMirror { σH.1 with st := st' } kq kr with paused := paused' } := by
-        cases kq <;> cases kr <;> rfl
-      rw [hMir]
+      rfl
   · dsimp only [bhE2EDrvImplGenWithSessionTracked]
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, Prod.mk.eta, bind_pure]
     unfold bhE2ELocalStartGenWithSessionTracked
     have hG : bhE2EGuard { σH.1 with paused := paused' } sid = bhE2EGuard σH.1 sid := rfl
     rw [hG]
-    cases bhE2EGuard σH.1 sid with
+    cases hG0 : bhE2EGuard σH.1 sid with
     | none => simp
     | some val =>
-      rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+      rcases val with ⟨_, _, ⟨_, _⟩⟩
+      simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
       refine bind_congr fun ⟨kr1, st1⟩ => ?_
       cases kr1 with
       | drKeyResp dk =>
         simp only [bind_assoc, pure_bind]
         refine bind_congr fun ⟨kr2, st2⟩ => bind_congr fun kb => ?_
-        have hFin := bhFinishStartSpkGen_with_paused C K { σH.1 with st := st2 } paused' sid
-          (.drKeyResp dk) kr2 kb
-        have hSt : ({ σH.1 with paused := paused', st := st2 } : BHE2EDrvState S ℓ) =
-            { ({ σH.1 with st := st2 } : BHE2EDrvState S ℓ) with paused := paused' } := rfl
-        rw [hSt, hFin]
+        unfold bhFinishStartSpkGen
+        have hG1 : bhE2EGuard { ({ σH.1 with paused := paused' } : BHE2EDrvState S ℓ) with st := st2 }
+            sid = bhE2EGuard σH.1 sid := rfl
+        have hG2 : bhE2EGuard { σH.1 with st := st2 } sid = bhE2EGuard σH.1 sid := rfl
+        rw [hG1, hG2, hG0]
+        cases kr2 with
+        | spkSkResp spkSk =>
+          dsimp only
+          by_cases hL : (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
+            dk.pqrKey.length == 32 && spkSk.length == 32) = true
+          · simp [hL]
+          · simp [hL]
+        | _ => rfl
       | _ => simp only [pure_bind]
   · dsimp only [bhE2EDrvImplGenWithSessionTracked]
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
@@ -284,15 +271,11 @@ theorem simulateQ_bhE2EDrvImplGenWithSessionTracked_with_paused {τ : Type}
     (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run
         ({ σH.1 with paused := paused' }, σH.2) =
       (fun (r, σH') => (r, ({ σH'.1 with paused := paused' }, σH'.2))) <$>
-        (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run σH := by
-  induction oa using OracleComp.inductionOn generalizing σH with
-  | pure x => rfl
-  | query_bind q mx ih =>
-    rw [run_simulateQ_query_bind, run_simulateQ_query_bind,
-      bhE2EDrvImplGenWithSessionTracked_with_paused]
-    simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-    exact bind_congr fun ⟨r, σH'⟩ => by
-      simpa only [map_eq_bind_pure_comp, Function.comp_def] using ih r σH'
+        (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run σH :=
+  simulateQ_map_state _ (fun s => ({ s.1 with paused := paused' }, s.2))
+    (fun q s => bhE2EDrvImplGenWithSessionTracked_with_paused T ki P C K qep decT encT mkKeyBit
+      q s paused')
+    oa σH
 
 theorem simulateQ_bhE2EDrvImplGenWithSessionTracked_preserves_paused {τ : Type}
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type} {α : Type}
@@ -309,7 +292,8 @@ theorem simulateQ_bhE2EDrvImplGenWithSessionTracked_preserves_paused {τ : Type}
   have h := simulateQ_bhE2EDrvImplGenWithSessionTracked_with_paused T ki P C K qep decT encT
     mkKeyBit oa σH σH.1.paused
   have hσH : ({ σH.1 with paused := σH.1.paused }, σH.2) = σH := by
-    rcases σH with ⟨σ, tracks⟩; rfl
+    rcases σH with ⟨σ, tracks⟩
+    rfl
   rw [hσH] at h
   exact h.symm
 
@@ -325,15 +309,10 @@ theorem simulateQ_bhE2EDrvImplGenWithSessionTracked_with_b {τ : Type}
     (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run
         ({ σH.1 with b := b0 }, σH.2) =
       (fun (r, σH') => (r, ({ σH'.1 with b := b0 }, σH'.2))) <$>
-        (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run σH := by
-  induction oa using OracleComp.inductionOn generalizing σH with
-  | pure x => rfl
-  | query_bind q mx ih =>
-    rw [run_simulateQ_query_bind, run_simulateQ_query_bind,
-      bhE2EDrvImplGenWithSessionTracked_with_b]
-    simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-    exact bind_congr fun ⟨r, σH'⟩ => by
-      simpa only [map_eq_bind_pure_comp, Function.comp_def] using ih r σH'
+        (simulateQ (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT mkKeyBit) oa).run σH :=
+  simulateQ_map_state _ (fun s => ({ s.1 with b := b0 }, s.2))
+    (fun q s => bhE2EDrvImplGenWithSessionTracked_with_b T ki P C K qep decT encT mkKeyBit q s b0)
+    oa σH
 
 theorem bhMkPrefixLazy_eq_const_false_of_gt (k len : ℕ) (b_k : Bool) (hgt : k < len) :
     bhMkPrefixLazy k b_k len = bhMkKeyBitConst false := by
@@ -370,7 +349,6 @@ theorem simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_of_gt {τ : 
         q σH hp).2.1
     exact ih r σH' (lt_of_lt_of_le hgt hle)
 
-set_option maxHeartbeats 800000 in
 theorem bhE2EDrvImplGenWithSessionTracked_const_true_step_props {τ : Type}
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -384,6 +362,16 @@ theorem bhE2EDrvImplGenWithSessionTracked_const_true_step_props {τ : Type}
     (hp : p ∈ support
       ((bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT (bhMkKeyBitConst true) q).run σH)) :
     BHAllInstsSome p.2.1 ∧ p.2.1.paused = σH.1.paused ∧ p.2.2.length = p.2.1.insts.length := by
+  have hPure : ∀ {α : Type} {a : α} {σH' : BHE2EDrvState S ℓ × List τ}
+      {z : α × (BHE2EDrvState S ℓ × List τ)},
+      z ∈ support (pure (a, σH') : ProbComp _) →
+      σH'.1.insts = σH.1.insts → σH'.1.paused = σH.1.paused → σH'.2 = σH.2 →
+      BHAllInstsSome z.2.1 ∧ z.2.1.paused = σH.1.paused ∧ z.2.2.length = z.2.1.insts.length := by
+    intro _ _ _ _ hz hI hP hT
+    simp only [support_pure, Set.mem_singleton_iff] at hz
+    subst hz
+    refine ⟨fun d hd => hAll d (hI ▸ hd), hP, ?_⟩
+    rw [hT, hI, hTrackLen]
   rcases q with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
   · change p ∈ support ((query (spec := unifSpec) n : ProbComp _) >>= fun u => pure (u, σH)) at hp
     simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
@@ -392,21 +380,13 @@ theorem bhE2EDrvImplGenWithSessionTracked_const_true_step_props {τ : Type}
   · dsimp only [bhE2EDrvImplGenWithSessionTracked] at hp
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
     split_ifs at hp
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hp
-      subst hp; exact ⟨hAll, rfl, hTrackLen⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hp
-      subst hp; exact ⟨hAll, rfl, hTrackLen⟩
+    · exact hPure hp rfl rfl rfl
+    · exact hPure hp rfl rfl rfl
     · simp only [stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure,
         bind_assoc, pure_bind, support_bind, support_pure, Set.mem_iUnion,
         Set.mem_singleton_iff] at hp
-      rcases hp with ⟨⟨kr, st'⟩, _, rfl⟩
-      have hMirInsts : (bhE2EMirror { σH.1 with st := st' } kq kr).insts = σH.1.insts := by
-        cases kq <;> cases kr <;> rfl
-      have hMirPaused : (bhE2EMirror { σH.1 with st := st' } kq kr).paused = σH.1.paused := by
-        cases kq <;> cases kr <;> rfl
-      refine ⟨fun d hd => hAll d (hMirInsts ▸ hd), hMirPaused, ?_⟩
-      dsimp only
-      rw [hMirInsts, hTrackLen]
+      rcases hp with ⟨⟨_, _⟩, _, rfl⟩
+      exact ⟨hAll, rfl, hTrackLen⟩
   · rcases σH with ⟨σ, tracks⟩
     dsimp only [bhE2EDrvImplGenWithSessionTracked] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
@@ -416,11 +396,11 @@ theorem bhE2EDrvImplGenWithSessionTracked_const_true_step_props {τ : Type}
     cases hG : bhE2EGuard σ sid with
     | none =>
       rw [hG] at hp
-      simp only [support_pure, Set.mem_singleton_iff] at hp
-      subst hp; exact ⟨hAll, rfl, hTrackLen⟩
+      exact hPure hp rfl rfl rfl
     | some val =>
       rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      rw [hG] at hp; dsimp only at hp
+      rw [hG] at hp
+      dsimp only at hp
       simp only [support_bind, Set.mem_iUnion, exists_prop] at hp
       rcases hp with ⟨⟨kr1, st1⟩, _, hp⟩
       cases kr1 with
@@ -431,19 +411,19 @@ theorem bhE2EDrvImplGenWithSessionTracked_const_true_step_props {τ : Type}
         unfold bhE2EFinishStartSpk
         have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
         rw [hG2, hG]
-        cases kr2 <;> try exact ⟨hAll, rfl, hTrackLen⟩
-        dsimp only at hAll hTrackLen ⊢
-        split_ifs
-        · refine ⟨fun d' hd' => ?_, rfl, ?_⟩
-          · rcases List.mem_append.mp hd' with hd' | hd'
-            · exact hAll d' hd'
-            · rw [List.mem_singleton.mp hd']
-              simp
-          · simp [hTrackLen]
-        · exact ⟨hAll, rfl, hTrackLen⟩
-      | _ =>
-        simp only [support_pure, Set.mem_singleton_iff] at hp
-        subst hp; exact ⟨hAll, rfl, hTrackLen⟩
+        cases kr2 with
+        | spkSkResp spkSk =>
+          dsimp only at hAll hTrackLen ⊢
+          split_ifs
+          · refine ⟨fun d' hd' => ?_, rfl, ?_⟩
+            · rcases List.mem_append.mp hd' with hd' | hd'
+              · exact hAll d' hd'
+              · rw [List.mem_singleton.mp hd']
+                simp
+            · simp [hTrackLen]
+          · exact ⟨hAll, rfl, hTrackLen⟩
+        | _ => exact ⟨hAll, rfl, hTrackLen⟩
+      | _ => exact hPure hp rfl rfl rfl
   · dsimp only [bhE2EDrvImplGenWithSessionTracked] at hp
     simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
       StateT.run_pure, bind_assoc, pure_bind, support_bind, support_pure,
@@ -474,8 +454,7 @@ theorem bhStage1ToProb_bhLiftP {ℓ : ℕ} {α : Type} (mx : ProbComp α) :
   induction mx using OracleComp.inductionOn with
   | pure a => simp [simulateQ_pure]
   | query_bind n k ih =>
-    simp only [simulateQ_query_bind, bhFwdU, simulateQ_bind, QueryImpl.add_apply_inl,
-      QueryImpl.ofLift_apply, monadLift_self, bind_assoc]
+    simp only [simulateQ_bind]
     exact bind_congr ih
 
 theorem bhStage1ToProb_bhFwdU {ℓ : ℕ} (n : ℕ) :
@@ -604,72 +583,6 @@ theorem bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ {τ : Type}
     ProbComp Bool :=
   Prod.snd <$> bhPrefixExtPairExpWithSessionTracked T S ki P C K qep decT encT k b_k o
 
-private theorem bhFinishStartSpkGen_of_not_succ' {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (C : Crypto) (K : MlKem)
-    (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S) (kr1 kr2 : SignalPqxdh.KeyIndResponse)
-    (kb : SampledSessionKey × Bool)
-    (hNotSucc : ¬ ∃ (dk : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes),
-      kr1 = .drKeyResp dk ∧ kr2 = .spkSkResp spkSk ∧
-      (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-        dk.pqrKey.length == 32 && spkSk.length == 32) = true) :
-    bhFinishStartSpkGen C K σ sid kr1 kr2 kb = (none, σ) := by
-  unfold bhFinishStartSpkGen
-  cases bhE2EGuard σ sid with
-  | none => rfl
-  | some val =>
-    rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-    cases kr1 <;> cases kr2 <;> try rfl
-    rename_i dk spkSk
-    have hLenFalse :
-        (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-          dk.pqrKey.length == 32 && spkSk.length == 32) = false :=
-      Bool.eq_false_iff.mpr fun h => hNotSucc ⟨dk, spkSk, rfl, rfl, h⟩
-    simp [hLenFalse]
-
-private theorem bhE2EFinishStartSpk_of_not_succ' {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (C : Crypto) (K : MlKem) (b? : Option Bool)
-    (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S) (kr1 kr2 : SignalPqxdh.KeyIndResponse)
-    (ac : BitVec 256)
-    (hNotSucc : ¬ ∃ (dk : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes),
-      kr1 = .drKeyResp dk ∧ kr2 = .spkSkResp spkSk ∧
-      (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-        dk.pqrKey.length == 32 && spkSk.length == 32) = true) :
-    bhE2EFinishStartSpk C K b? σ sid kr1 kr2 ac = (none, σ) := by
-  unfold bhE2EFinishStartSpk
-  cases bhE2EGuard σ sid with
-  | none => rfl
-  | some val =>
-    rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-    cases kr1 <;> cases kr2 <;> try rfl
-    rename_i dk spkSk
-    have hLenFalse :
-        (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-          dk.pqrKey.length == 32 && spkSk.length == 32) = false :=
-      Bool.eq_false_iff.mpr fun h => hNotSucc ⟨dk, spkSk, rfl, rfl, h⟩
-    simp [hLenFalse]
-
-private theorem bhMkPrefixLazy_bind_of_not_succ' {α : Type}
-    (k : ℕ) (b_k : Bool) (kr1 kr2 : SignalPqxdh.KeyIndResponse)
-    (m : ProbComp α)
-    (hNotSucc : ¬ ∃ (dk : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes),
-      kr1 = .drKeyResp dk ∧ kr2 = .spkSkResp spkSk ∧
-      (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-        dk.pqrKey.length == 32 && spkSk.length == 32) = true) :
-    (bhMkPrefixLazy k b_k k kr1 kr2 >>= fun _ => m) =
-      (($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun _ => m) := by
-  unfold bhMkPrefixLazy
-  simp only [beq_self_eq_true, Bool.and_true, bind_assoc, pure_bind]
-  refine bind_congr fun _ => ?_
-  split
-  · rename_i dk spkSk
-    have hLenFalse :
-        (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-          dk.pqrKey.length == 32 && spkSk.length == 32) = false :=
-      Bool.eq_false_iff.mpr fun h => hNotSucc ⟨dk, spkSk, rfl, rfl, h⟩
-    simp [hLenFalse]
-  · simp
-  · simp
-
 theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (C : Crypto) (K : MlKem) (σ : BHE2EDrvState S ℓ) (hAll : BHAllInstsSome σ)
     (st2 : SignalPqxdh.KeyIndState S) (sid : SignalPqxdh.SessionId S)
@@ -696,34 +609,9 @@ theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq {S : SignalPqxdh.Setup} {ℓ : �
     bhPlugExt gs0 σ_p = { σ_lazy with paused := true } := by
   intro σ_true k spqr gs0 σ_p σ_lazy
   have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
-  have hTrue : σ_true =
-      { σ with st := st2,
-               insts := σ.insts ++ [{
-                 sid := sid, hdr := hdr,
-                 idA := bhIdKeyOf hdr.ikAPk, idB := bhIdKeyOf bnd.ikB,
-                 spkCoins := bhBytesWord spkSk,
-                 gs := some (initState (sessionSchemeFixedSpk
-                   (paramsIdsWithSpqr C spqr (bhIdKeyOf hdr.ikAPk) (bhIdKeyOf bnd.ikB))
-                   ℓ (bhBytesWord spkSk)).sendPart (bhKeySOf dk ac) true) }],
-               instMeta := σ.instMeta ++
-                 [{ respPrin := some u, respSpkIdx := some j, instOpkId? := hdr.opkId? }] } := by
-    dsimp only [σ_true, bhE2EFinishStartSpk, spqr]
-    rw [hG2, hG]
-    simp [hLen]
-  have hLazy : σ_lazy =
-      { σ with st := st2,
-               insts := σ.insts ++ [{
-                 sid := sid, hdr := hdr,
-                 idA := bhIdKeyOf hdr.ikAPk, idB := bhIdKeyOf bnd.ikB,
-                 spkCoins := bhBytesWord spkSk,
-                 gs := some gs0 }],
-               instMeta := σ.instMeta ++
-                 [{ respPrin := some u, respSpkIdx := some j, instOpkId? := hdr.opkId? }] } := by
-    dsimp only [σ_lazy, bhFinishStartSpkGen, spqr, gs0]
-    rw [hG2, hG]
-    simp [hLen]
-  dsimp only [bhPlugExt, σ_p]
-  rw [hTrue, hLazy]
+  dsimp only [bhPlugExt, σ_p, σ_true, σ_lazy, bhE2EFinishStartSpk, bhFinishStartSpkGen, spqr, gs0]
+  rw [hG2, hG]
+  simp only [hLen, ↓reduceIte]
   congr 1
   refine List.ext_getElem (by simp) fun i hi1 hi2 => ?_
   simp only [List.getElem_map, List.getElem_mapIdx]
@@ -732,15 +620,14 @@ theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq {S : SignalPqxdh.Setup} {ℓ : �
     simp only [List.getElem_append_left hlt, hik, ↓reduceIte]
     cases hgs : σ.insts[i].gs with
     | none => exact False.elim (hAll σ.insts[i] (List.getElem_mem hlt) hgs)
-    | some gs => exact bhPlugExtInst_of_some gs0 σ.insts[i] gs hgs
+    | some gs => exact bhPlugExtInst_of_some _ σ.insts[i] gs hgs
   · have hi_eq : i = σ.insts.length := by
       simp only [List.length_append, List.length_singleton] at hi2
       omega
     subst hi_eq
     have hk_eq : σ.insts.length = k := rfl
-    simp [List.getElem_append_right (le_refl _), hk_eq, bhPlugExtInst]
+    simp [hk_eq, bhPlugExtInst]
 
-set_option maxHeartbeats 1200000 in
 theorem simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_eq_run1_bind {τ : Type}
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -764,31 +651,25 @@ theorem simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_eq_run1_bind
             (match m with
              | .done _ _ => bhDefaultPrefixCtx
              | .paused _ c _ _ _ => c, m))) := by
+  let prefImpl := bhE2EDrvImplPrefixWithSessionTracked T ki P C K qep decT encT (bhMkPrefixLazy k b_k)
+  let genImpl := bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
   induction oa using OracleComp.inductionOn generalizing qB fuel σH with
   | pure x =>
     have hσH : ({ σH.1 with paused := false }, σH.2) = σH := by
-      rcases σH with ⟨σ, tracks⟩; cases σ; simp_all
-    simp [bhPrefixRedWithSessionTracked_run1_pure, bhStage1ToProb_pure,
-      bhPrefixPlugContWithSessionTracked, hσH]
+      rcases σH with ⟨σ, tracks⟩
+      cases σ
+      simp_all
+    simp [bhPrefixPlugContWithSessionTracked, hσH]
   | query_bind q mx ih =>
     rw [isQueryBoundP_query_bind_iff] at hQ
     cases q with
     | inl n =>
-      rw [run_simulateQ_query_bind]
-      have hRun1 :
-          stageOneAsProbComp ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false
-            (liftM (OracleSpec.query (Sum.inl n)) >>= mx) fuel σH) =
-          ((query (spec := unifSpec) n : ProbComp (Fin (n + 1))) >>= fun u =>
-            stageOneAsProbComp
-              ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false (mx u) fuel σH)) := by
-        rw [bhPrefixRedWithSessionTracked_run1_query_bind_inl, bhStage1ToProb_bind,
-          bhStage1ToProb_bhFwdU]
-      rw [hRun1]
+      rw [run_simulateQ_query_bind, bhPrefixRedWithSessionTracked_run1_query_bind_inl,
+        bhStage1ToProb_bind, bhStage1ToProb_bhFwdU]
       simp only [bhE2EDrvImplPrefixWithSessionTracked_run_eq_gen, map_eq_bind_pure_comp,
-        Function.comp_def, bind_assoc, pure_bind]
-      change ((query (spec := unifSpec) n : ProbComp (Fin (n + 1))) >>= fun u =>
-          (simulateQ (bhE2EDrvImplPrefixWithSessionTracked T ki P C K qep decT encT (bhMkPrefixLazy k b_k))
-            (mx u)).run σH) = _
+        Function.comp_def, bind_assoc]
+      change ((query (spec := unifSpec) n : ProbComp (Fin (n + 1))) >>=
+        fun u => (simulateQ prefImpl (mx u)).run σH) = _
       refine bind_congr fun u => ?_
       simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
         ih u (hQ.2 u) hfuel σH hAll hle hpaused hTrackLen
@@ -796,223 +677,153 @@ theorem simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_eq_run1_bind
       have hpos : 0 < qB := hQ.1.resolve_left (by simp [isGameQuery])
       obtain ⟨m, rfl⟩ : ∃ m, qB = m + 1 := ⟨qB - 1, by omega⟩
       have hqm : ∀ v, (mx v).IsQueryBoundP
-          (isGameQuery (G := bhTargetGameSpec S ℓ (BitVec 512))) m := by
-        intro v; simpa [isGameQuery] using hQ.2 v
+          (isGameQuery (G := bhTargetGameSpec S ℓ (BitVec 512))) m := fun v => by
+        simpa [isGameQuery] using hQ.2 v
       obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
       have hle_f : m ≤ f := by omega
       rw [run_simulateQ_query_bind, bhE2EDrvImplPrefixWithSessionTracked_run_eq_gen]
-      rcases t with (kq | ctl) | ⟨i, sq⟩
-      ·
-        have hRun1 :
-            stageOneAsProbComp ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false
-              (liftM (OracleSpec.query (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-                (Sum.inr (.inl (.inl kq)))) >>= mx) (f + 1) σH) =
-            ((bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT (bhMkKeyBitConst true)
-                (.inr (.inl (.inl kq)))).run σH >>= fun ⟨r, σH'⟩ =>
-              stageOneAsProbComp
-                ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false (mx r) f σH')) := by
-          rw [bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
-          simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
-            bhShallowStepPreNonCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
-            bhStage1ToProb_pure, bind_assoc, pure_bind]
-          dsimp only [bhE2EDrvImplGenWithSessionTracked]
+      rcases t with (kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩
+      · change ((genImpl (bhMkKeyBitConst true) (.inr (.inl (.inl kq)))).run σH >>=
+          fun x => (simulateQ prefImpl (mx x.1)).run x.2) = _
+        have hKi :
+            bhShallowStepPreNonCtlSessionTracked T P ki C K qep decT encT σH (.inl (.inl kq)) =
+              ((genImpl (bhMkKeyBitConst true) (.inr (.inl (.inl kq)))).run σH >>=
+                fun p => pure (Sum.inl (Sum.inl p.1), p.2)) := by
+          dsimp only [genImpl, bhE2EDrvImplGenWithSessionTracked,
+            bhShallowStepPreNonCtlSessionTracked]
           simp only [StateT.run_bind, StateT.run_get, pure_bind]
-          by_cases hOk : (!bhDrvKiQueryOk P σH.1.toModelDriverBase kq) = true
-          · simp only [hOk, ↓reduceIte, StateT.run_pure, pure_bind]
-          · simp only [hOk, Bool.false_eq_true, ↓reduceIte]
-            split_ifs
-            · simp only [StateT.run_pure, pure_bind]
-            · simp only [stateT_run_liftM, StateT.run_bind, StateT.run_map, StateT.run_set,
-                StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        have hLHS_step :
-            (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
-              (bhMkPrefixLazy k b_k σH.1.insts.length) (.inr (.inl (.inl kq)))).run σH =
-            (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT (bhMkKeyBitConst true)
-              (.inr (.inl (.inl kq)))).run σH := rfl
-        rw [hLHS_step, hRun1]
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+          split_ifs
+          · simp
+          · simp
+          · simp
+        rw [bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
+        simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
+          bhStage1ToProb_bind, bhStage1ToProb_bhLiftP, hKi, map_eq_bind_pure_comp,
+          Function.comp_def, bind_assoc, pure_bind]
         refine prob_bind_congr_of_support _ _ _ (fun ⟨r, σH'⟩ hp => ?_)
         obtain ⟨hAll', hpaused', hTrackLen'⟩ :=
           bhE2EDrvImplGenWithSessionTracked_const_true_step_props T ki P C K qep decT encT
             (.inr (.inl (.inl kq))) σH hAll hTrackLen hp
         have hlen' :=
-          (bhE2EDrvImplGenWithSessionTracked_step_length T ki P C K qep decT encT (bhMkKeyBitConst true)
-            (.inr (.inl (.inl kq))) σH hp).1 rfl
+          (bhE2EDrvImplGenWithSessionTracked_step_length T ki P C K qep decT encT
+            (bhMkKeyBitConst true) (.inr (.inl (.inl kq))) σH hp).1 rfl
         dsimp only at hlen'
         simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
           ih r (hqm r) hle_f σH' hAll' (by omega) (hpaused'.trans hpaused) hTrackLen'
-      ·
-        rcases ctl with ⟨sid⟩
-        have hRun1 :
-            stageOneAsProbComp ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false
-              (liftM (OracleSpec.query (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-                (Sum.inr (.inl (.inr (.startDR sid))))) >>= mx) (f + 1) σH) =
-            (bhE2ELocalStartSessionTracked T.init ki C K (some true) σH sid >>= fun ⟨idx?, (σ', tracks')⟩ =>
-              if k < σ'.insts.length then
-                let ctx : BHPrefixCtx := match σ'.insts[k]? with
-                  | some d => { idA := d.idA, idB := d.idB, spkCoins := d.spkCoins }
-                  | none => { idA := bhIdKeyOf [], idB := bhIdKeyOf [], spkCoins := 0 }
-                let insts' := σ'.insts.mapIdx (fun i d => if i = k then { d with gs := none } else d)
-                pure (.paused (.inl (.inr (.startDR sid))) ctx idx?
-                  ({ σ' with insts := insts', paused := true }, tracks') mx)
-              else
-                stageOneAsProbComp
-                  ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false (mx idx?) f
-                    (σ', tracks'))) := by
-          rw [bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
-          simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
-            bhShallowStepPreCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
-            bhStage1ToProb_pure, bind_assoc, pure_bind]
-          refine bind_congr fun p => ?_
-          rcases p with ⟨idx?, ⟨σ', tracks'⟩⟩
-          dsimp only
-          split_ifs
-          · rfl
-          · simp [bhStage1ToProb_pure]
-        rw [hRun1]
+      · rw [bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
+        simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
+          bhShallowStepPreCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
+          bind_assoc]
         by_cases hlt : σH.1.insts.length < k
-        ·
-          have hmk : bhMkPrefixLazy k b_k σH.1.insts.length = bhMkKeyBitConst true := by
+        · have hmk : bhMkPrefixLazy k b_k σH.1.insts.length = bhMkKeyBitConst true := by
             funext kr1 kr2
-            have hne : (σH.1.insts.length == k) = false := beq_eq_false_iff_ne.mpr (by omega)
-            have hlt_dec : decide (σH.1.insts.length < k) = true := decide_eq_true hlt
             unfold bhMkPrefixLazy bhMkKeyBitConst
-            simp only [hne, hlt_dec, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-            refine bind_congr fun ac => ?_
-            cases kr1 <;> cases kr2 <;> rfl
-          have hLHS_step :
-              (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
-                (bhMkPrefixLazy k b_k σH.1.insts.length) (.inr (.inl (.inr (.startDR sid))))).run σH =
+            simp only [beq_eq_false_iff_ne.mpr (by omega : σH.1.insts.length ≠ k),
+              decide_eq_true hlt, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+            refine bind_congr fun _ => ?_
+            cases kr1 with
+            | drKeyResp dk =>
+              cases kr2 with
+              | spkSkResp _ => rfl
+              | _ => rfl
+            | _ => rfl
+          have hGenStart :
+              (genImpl (bhMkKeyBitConst true) (.inr (.inl (.inr (.startDR sid))))).run σH =
               bhE2ELocalStartSessionTracked T.init ki C K (some true) σH sid := by
-            rw [hmk]
-            dsimp only [bhE2EDrvImplGenWithSessionTracked]
-            simp [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
-              StateT.run_pure, bind_assoc, pure_bind, Prod.mk.eta, bind_pure,
+            dsimp only [genImpl, bhE2EDrvImplGenWithSessionTracked]
+            simp [StateT.run_bind, StateT.run_get, StateT.run_set, pure_bind, Prod.mk.eta,
               bhE2ELocalStartGenWithSessionTracked_const_eq]
-          rw [hLHS_step]
-          simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+          change ((genImpl (bhMkPrefixLazy k b_k σH.1.insts.length)
+            (.inr (.inl (.inr (.startDR sid))))).run σH >>=
+              fun x => (simulateQ prefImpl (mx x.1)).run x.2) = _
+          rw [hmk, hGenStart]
+          simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
           refine prob_bind_congr_of_support _ _ _ (fun ⟨idx?, σH'⟩ hp => ?_)
-          have hp' : (idx?, σH') ∈ support ((bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
-              (bhMkKeyBitConst true) (.inr (.inl (.inr (.startDR sid))))).run σH) := by
-            dsimp only [bhE2EDrvImplGenWithSessionTracked]
-            simpa [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
-              StateT.run_pure, bind_assoc, pure_bind, Prod.mk.eta, bind_pure,
-              bhE2ELocalStartGenWithSessionTracked_const_eq] using hp
+          rw [← hGenStart] at hp
           obtain ⟨hAll', hpaused', hTrackLen'⟩ :=
             bhE2EDrvImplGenWithSessionTracked_const_true_step_props T ki P C K qep decT encT
-              (.inr (.inl (.inr (.startDR sid)))) σH hAll hTrackLen hp'
+              (.inr (.inl (.inr (.startDR sid)))) σH hAll hTrackLen hp
           have hlen_le :=
-            (bhE2EDrvImplGenWithSessionTracked_step_length T ki P C K qep decT encT (bhMkKeyBitConst true)
-              (.inr (.inl (.inr (.startDR sid)))) σH hp').2.2
+            (bhE2EDrvImplGenWithSessionTracked_step_length T ki P C K qep decT encT
+              (bhMkKeyBitConst true) (.inr (.inl (.inr (.startDR sid)))) σH hp).2.2
           dsimp only at hlen_le
           have hNotGt : ¬ (k < σH'.1.insts.length) := by omega
           rcases σH' with ⟨σ', tracks'⟩
           dsimp only at hNotGt hAll' hpaused' hTrackLen' hlen_le ⊢
-          simp only [hNotGt, ↓reduceIte]
+          simp only [hNotGt, ↓reduceIte, bhStage1ToProb_pure, pure_bind]
           simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
             ih idx? (hqm idx?) hle_f (σ', tracks') hAll' (by dsimp only; omega)
               (hpaused'.trans hpaused) hTrackLen'
-        ·
-          rcases σH with ⟨σ, tracks⟩
+        · rcases σH with ⟨σ, tracks⟩
           dsimp only at hAll hle hpaused hTrackLen hlt ⊢
           have hlen_eq : σ.insts.length = k := by omega
-          subst hlen_eq
-          dsimp only [bhE2EDrvImplGenWithSessionTracked]
+          let hNone (st' : SignalPqxdh.KeyIndState S) :=
+            ih none (hqm none) hle_f ({ σ with st := st' }, tracks) hAll hle hpaused hTrackLen
+          have hlt_false : ¬ (k < σ.insts.length) := by omega
+          change ((genImpl (bhMkPrefixLazy k b_k σ.insts.length)
+            (.inr (.inl (.inr (.startDR sid))))).run (σ, tracks) >>=
+              fun x => (simulateQ prefImpl (mx x.1)).run x.2) = _
+          dsimp only [genImpl, bhE2EDrvImplGenWithSessionTracked]
           simp only [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
-            StateT.run_pure, bind_assoc, pure_bind, Prod.mk.eta, bind_pure]
+            StateT.run_pure, bind_assoc, pure_bind, Prod.mk.eta, bind_pure, hlen_eq]
           unfold bhE2ELocalStartGenWithSessionTracked bhE2ELocalStartSessionTracked
           dsimp only
           cases hG : bhE2EGuard σ sid with
           | none =>
-            simp only [pure_bind, lt_irrefl, ↓reduceIte]
-            exact ih none (hqm none) hle_f (σ, tracks) hAll le_rfl hpaused hTrackLen
+            simp only [pure_bind, hlt_false, ↓reduceIte, bhStage1ToProb_pure]
+            exact hNone σ.st
           | some val =>
             rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-            refine bind_congr fun p1 => ?_
-            rcases p1 with ⟨kr1, st1⟩
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
+            refine bind_congr fun ⟨kr1, st1⟩ => ?_
             cases kr1 with
             | drKeyResp dk =>
               simp only [bind_assoc, pure_bind]
-              refine bind_congr fun p2 => ?_
-              rcases p2 with ⟨kr2, st2⟩
+              refine bind_congr fun ⟨kr2, st2⟩ => ?_
               dsimp only
               by_cases hSucc :
-                  ∃ (spkSk : SignalPqxdh.Bytes),
+                  ∃ (dk' : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes),
+                    SignalPqxdh.KeyIndResponse.drKeyResp dk = .drKeyResp dk' ∧
                     kr2 = .spkSkResp spkSk ∧
-                    (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
-                      dk.pqrKey.length == 32 && spkSk.length == 32) = true
-              · rcases hSucc with ⟨spkSk, rfl, hLen⟩
-                have hMkSucc :
-                    bhMkPrefixLazy σ.insts.length b_k σ.insts.length
-                      (.drKeyResp dk) (.spkSkResp spkSk) =
-                    (do
-                      let _ ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-                      let k_fresh ← ($ᵗ SampledSessionKey : ProbComp SampledSessionKey)
-                      return (k_fresh, b_k)) := by
-                  unfold bhMkPrefixLazy
-                  simp [hLen]
-                rw [hMkSucc]
-                simp only [bind_assoc, pure_bind]
+                    (dk'.rootKey.length == 32 && dk'.chainKey.length == 32 &&
+                      dk'.pqrKey.length == 32 && spkSk.length == 32) = true
+              · rcases hSucc with ⟨_, spkSk, hDk, rfl, hLen⟩
+                cases hDk
+                simp only [bhMkPrefixLazy, beq_self_eq_true, Bool.and_true, hLen, ↓reduceIte,
+                  bind_assoc, pure_bind]
                 refine bind_congr fun ac => ?_
+                have hG2 : bhE2EGuard { σ with st := st2 } sid = some (hdr, bnd, (u, j)) := hG
                 let σ_true := (bhE2EFinishStartSpk C K (some true) { σ with st := st2 } sid
                   (.drKeyResp dk) (.spkSkResp spkSk) ac).2
-                have hG2 : bhE2EGuard { σ with st := st2 } sid = bhE2EGuard σ sid := rfl
-                have hIdxTrue :
-                    (bhE2EFinishStartSpk C K (some true) { σ with st := st2 } sid
-                      (.drKeyResp dk) (.spkSkResp spkSk) ac).1 = some σ.insts.length := by
-                  unfold bhE2EFinishStartSpk
-                  rw [hG2, hG]
-                  simp [hLen]
-                have hFinishTrue :
+                have hTrue :
                     bhE2EFinishStartSpk C K (some true) { σ with st := st2 } sid
-                      (.drKeyResp dk) (.spkSkResp spkSk) ac = (some σ.insts.length, σ_true) :=
-                  Prod.ext hIdxTrue rfl
-                have hLenTrue : σ.insts.length < σ_true.insts.length := by
+                      (.drKeyResp dk) (.spkSkResp spkSk) ac = (some k, σ_true) ∧
+                    k < σ_true.insts.length ∧
+                    ∃ d, σ_true.insts[k]? = some d ∧ d.idA = bhIdKeyOf hdr.ikAPk ∧
+                      d.idB = bhIdKeyOf bnd.ikB ∧ d.spkCoins = bhBytesWord spkSk := by
                   dsimp only [σ_true, bhE2EFinishStartSpk]
-                  rw [hG2, hG]
-                  simp [hLen]
-                have hGetK : σ_true.insts[σ.insts.length]? =
-                    some { sid := sid, hdr := hdr,
-                           idA := bhIdKeyOf hdr.ikAPk, idB := bhIdKeyOf bnd.ikB,
-                           spkCoins := bhBytesWord spkSk,
-                           gs := some (initState (sessionSchemeFixedSpk
-                             (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K)
-                               (bhIdKeyOf hdr.ikAPk) (bhIdKeyOf bnd.ikB))
-                             ℓ (bhBytesWord spkSk)).sendPart (bhKeySOf dk ac) true) } := by
-                  dsimp only [σ_true, bhE2EFinishStartSpk]
-                  rw [hG2, hG]
-                  simp only [hLen, ↓reduceIte]
-                  rw [List.getElem?_append_right (le_refl _), Nat.sub_self]
-                  rfl
-                simp only [hFinishTrue, hLenTrue, ↓reduceIte, hGetK, bhStage1ToProb_pure, pure_bind]
+                  rw [hG2]
+                  simp only [hLen, ↓reduceIte, ← hlen_eq, List.length_append, List.length_singleton,
+                    Nat.lt_succ_self, List.getElem?_append_right (le_refl _), Nat.sub_self,
+                    List.getElem?_cons_zero, true_and]
+                  exact ⟨_, rfl, rfl, rfl, rfl⟩
+                rcases hTrue with ⟨hFinish, hLenK, d, hGetK, hidA, hidB, hspk⟩
+                simp only [hFinish, hLenK, ↓reduceIte, bhStage1ToProb_pure, pure_bind]
                 unfold bhPrefixPlugContWithSessionTracked
                 dsimp only [bhTargetRdec]
-                simp only [bind_assoc, pure_bind]
+                simp only [hGetK, hidA, hidB, hspk, bind_assoc]
                 refine bind_congr fun k_fresh => ?_
                 let σ_lazy := (bhFinishStartSpkGen C K { σ with st := st2 } sid
                   (.drKeyResp dk) (.spkSkResp spkSk) (k_fresh, b_k)).2
-                have hIdxLazy :
+                have hLazy :
                     (bhFinishStartSpkGen C K { σ with st := st2 } sid
-                      (.drKeyResp dk) (.spkSkResp spkSk) (k_fresh, b_k)).1 =
-                      some σ.insts.length := by
-                  unfold bhFinishStartSpkGen
-                  rw [hG2, hG]
-                  simp [hLen]
-                have hLenLazy : σ.insts.length < σ_lazy.insts.length := by
+                      (.drKeyResp dk) (.spkSkResp spkSk) (k_fresh, b_k)).1 = some k ∧
+                    k < σ_lazy.insts.length ∧ σ_lazy.paused = false := by
                   dsimp only [σ_lazy, bhFinishStartSpkGen]
-                  rw [hG2, hG]
-                  simp [hLen]
-                have hLazyPaused : σ_lazy.paused = false := by
-                  dsimp only [σ_lazy, bhFinishStartSpkGen]
-                  rw [hG2, hG]
-                  simp [hLen, hpaused]
-                have hTracksSet :
-                    (tracks ++ [T.init (bhKeySOf dk ac)]).set σ.insts.length (T.init k_fresh) =
-                      tracks ++ [T.init k_fresh] := by
-                  simp [List.set_append, hTrackLen]
+                  rw [hG2]
+                  simp [hLen, hlen_eq, hpaused]
                 have hPlugTracked :
-                    bhPlugExtSessionTracked σ.insts.length
+                    bhPlugExtSessionTracked k
                       (initState (sessionSchemeFixedSpk
                         (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K)
                           (bhIdKeyOf hdr.ikAPk) (bhIdKeyOf bnd.ikB))
@@ -1020,80 +831,58 @@ theorem simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_eq_run1_bind
                       (T.init k_fresh)
                       ({ σ_true with
                          insts := σ_true.insts.mapIdx
-                           (fun i d => if i = σ.insts.length then { d with gs := none } else d),
+                           (fun i d => if i = k then { d with gs := none } else d),
                          paused := true },
                        tracks ++ [T.init (bhKeySOf dk ac)]) =
                     ({ σ_lazy with paused := true }, tracks ++ [T.init k_fresh]) := by
                   unfold bhPlugExtSessionTracked
-                  exact Prod.ext
-                    (bhPlugExt_mapIdx_bhFinishStartSpkGen_eq C K σ hAll st2 sid hG dk spkSk
-                      hLen ac k_fresh b_k)
-                    hTracksSet
-                simp only [hIdxLazy, Option.isSome_some, ↓reduceIte]
-                rw [simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_of_gt T ki P C K qep
-                    decT encT σ.insts.length b_k (mx (some σ.insts.length))
-                    (σ_lazy, tracks ++ [T.init k_fresh]) hLenLazy,
+                  have hPlug := bhPlugExt_mapIdx_bhFinishStartSpkGen_eq C K σ hAll st2 sid hG dk
+                    spkSk hLen ac k_fresh b_k
+                  rw [hlen_eq] at hPlug
+                  refine Prod.ext hPlug ?_
+                  simp [← hlen_eq, hTrackLen]
+                simp only [hLazy.1, Option.isSome_some, ↓reduceIte]
+                rw [simulateQ_bhE2EDrvImplPrefixWithSessionTracked_mkPrefixLazy_of_gt T ki P C K
+                    qep decT encT k b_k (mx (some k)) (σ_lazy, tracks ++ [T.init k_fresh]) hLazy.2.1,
                   hPlugTracked,
                   simulateQ_bhE2EDrvImplGenWithSessionTracked_with_paused T ki P C K qep decT encT
-                    (bhMkKeyBitConst false) (mx (some σ.insts.length))
+                    (bhMkKeyBitConst false) (mx (some k))
                     (σ_lazy, tracks ++ [T.init k_fresh]) true]
-                have hPres := simulateQ_bhE2EDrvImplGenWithSessionTracked_preserves_paused T ki P C K
-                  qep decT encT (bhMkKeyBitConst false) (mx (some σ.insts.length))
+                have hPres := simulateQ_bhE2EDrvImplGenWithSessionTracked_preserves_paused T ki P
+                  C K qep decT encT (bhMkKeyBitConst false) (mx (some k))
                   (σ_lazy, tracks ++ [T.init k_fresh])
                 dsimp only at hPres
-                rw [hLazyPaused] at hPres
+                rw [hLazy.2.2] at hPres
                 simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
                   hPres.symm
-              · have hNotSucc' : ¬ ∃ (dk' : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes),
-                    SignalPqxdh.KeyIndResponse.drKeyResp dk = .drKeyResp dk' ∧
-                    kr2 = .spkSkResp spkSk ∧
-                    (dk'.rootKey.length == 32 && dk'.chainKey.length == 32 &&
-                      dk'.pqrKey.length == 32 && spkSk.length == 32) = true := by
-                  rintro ⟨dk', spkSk, hEq, rfl, hL⟩
-                  cases hEq
-                  exact hSucc ⟨spkSk, rfl, hL⟩
-                simp only [bhFinishStartSpkGen_of_not_succ' C K { σ with st := st2 } sid
-                    (.drKeyResp dk) kr2 _ hNotSucc',
-                  bhE2EFinishStartSpk_of_not_succ' C K (some true) { σ with st := st2 } sid
-                    (.drKeyResp dk) kr2 _ hNotSucc',
-                  bhMkPrefixLazy_bind_of_not_succ' σ.insts.length b_k (.drKeyResp dk) kr2 _ hNotSucc',
+              · obtain ⟨hFinishGen, hFinishSpk, hMkBind⟩ :=
+                  start_not_succ_eqs C K (some true) k b_k { σ with st := st2 } sid
+                    (.drKeyResp dk) kr2 hSucc
+                change ∀ kb, bhFinishStartSpkGen _ _ _ _ _ _ kb = _ at hFinishGen
+                change ∀ {α : Type} (m : ProbComp α),
+                  (bhMkPrefixLazy _ _ _ _ _ >>= fun _ => m) = _ at hMkBind
+                simp only [hFinishGen, hFinishSpk, hMkBind,
                   Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
                 refine bind_congr fun _ => ?_
-                have hlt_false :
-                    ¬ (σ.insts.length < ({ σ with st := st2 } : BHE2EDrvState S ℓ).insts.length) :=
-                  Nat.lt_irrefl _
-                simp only [hlt_false, ↓reduceIte]
+                simp only [hlt_false, ↓reduceIte, bhStage1ToProb_pure, pure_bind]
                 simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
-                  ih none (hqm none) hle_f ({ σ with st := st2 }, tracks) hAll le_rfl hpaused hTrackLen
+                  hNone st2
             | _ =>
-              have hlt_false :
-                  ¬ (σ.insts.length < ({ σ with st := st1 } : BHE2EDrvState S ℓ).insts.length) :=
-                Nat.lt_irrefl _
-              simp only [pure_bind, hlt_false, ↓reduceIte]
+              simp only [pure_bind, hlt_false, ↓reduceIte, bhStage1ToProb_pure]
               simpa only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind] using
-                ih none (hqm none) hle_f ({ σ with st := st1 }, tracks) hAll le_rfl hpaused hTrackLen
-      ·
-        have hRun1 :
-            stageOneAsProbComp ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false
-              (liftM (OracleSpec.query (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-                (Sum.inr (.inr ⟨i, sq⟩))) >>= mx) (f + 1) σH) =
-            (bhE2EStepLocalSmSessionTracked T C K qep decT encT σH i sq >>= fun ⟨sr, σH'⟩ =>
-              stageOneAsProbComp ((bhPrefixRedWithSessionTracked T P ki C K qep decT encT k).run1 false
-                (mx (bhUnpackSmResp sq sr)) f σH')) := by
-          rw [bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
-          simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
-            bhShallowStepPreNonCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
-            bhStage1ToProb_pure, bind_assoc, pure_bind]
+                hNone st1
+      · change ((genImpl (bhMkPrefixLazy k b_k σH.1.insts.length) (.inr (.inr ⟨i, sq⟩))).run σH >>=
+          fun x => (simulateQ prefImpl (mx x.1)).run x.2) = _
         have hLHS_step :
-            (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
-              (bhMkPrefixLazy k b_k σH.1.insts.length) (.inr (.inr ⟨i, sq⟩))).run σH =
+            (genImpl (bhMkPrefixLazy k b_k σH.1.insts.length) (.inr (.inr ⟨i, sq⟩))).run σH =
             (bhE2EStepLocalSmSessionTracked T C K qep decT encT σH i sq >>= fun ⟨sr, σH'⟩ =>
               pure (bhUnpackSmResp sq sr, σH')) := by
-          dsimp only [bhE2EDrvImplGenWithSessionTracked]
-          simp [StateT.run_bind, StateT.run_get, stateT_run_liftM, StateT.run_set,
-            StateT.run_pure, bind_assoc, pure_bind]
-        rw [hLHS_step, hRun1]
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+          dsimp only [genImpl, bhE2EDrvImplGenWithSessionTracked]
+          simp [StateT.run_bind, StateT.run_get, StateT.run_set, pure_bind]
+        rw [hLHS_step, bhPrefixRedWithSessionTracked_run1_query_bind_inr_succ]
+        simp only [bhPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
+          bhShallowStepPreNonCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
+          map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
         refine prob_bind_congr_of_support _ _ _ (fun ⟨sr, σH'⟩ hsm => ?_)
         obtain ⟨hAll', hpaused'⟩ :=
           bhE2EStepLocalSmSessionTracked_preserves_allInstsSome T C K qep decT encT σH hAll i sq hsm
@@ -1122,9 +911,11 @@ theorem bhStage1ToProb_eval1_withSessionTracked_eq_run1_bind {τ : Type}
             | .paused _ c _ _ _ => c, m)) := by
   unfold BhShallowTwoStageRed.eval1
   dsimp only [bhPrefixRedWithSessionTracked, bhDefaultPrefixCtx]
-  simp only [bhStage1ToProb_bind, bhStage1ToProb_pure, bind_assoc, pure_bind]
+  simp only [bhStage1ToProb_bind, pure_bind]
   refine bind_congr fun m => ?_
-  cases m <;> rfl
+  cases m with
+  | done _ _ => rfl
+  | paused _ _ _ _ _ => rfl
 
 theorem bhPrefixLazyFullExpWithSessionTracked_eq_bind_bhPrefixExtExpWithSessionTracked {τ : Type}
     {ℓ : ℕ}
@@ -1147,10 +938,11 @@ theorem bhPrefixLazyFullExpWithSessionTracked_eq_bind_bhPrefixExtExpWithSessionT
     bhStage1ToProb_eval1_withSessionTracked_eq_run1_bind]
   simp only [bhPrefixExtExpWithSessionTracked, bhPrefixExtPairExpWithSessionTracked,
     map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-  congr 1; funext m
-  cases m <;>
-  · congr 1; funext p; rcases p with ⟨_, _⟩
-    simp only [bhComposedPostObsSessionTracked, bhComposedPostObs, bind_pure]
-    rfl
+  congr 1
+  funext m
+  congr 1
+  funext ⟨_, _⟩
+  simp only [bhComposedPostObsSessionTracked, bhComposedPostObs, bind_pure]
+  rfl
 
 end Computational.Proofs.LibsignalCli.MainHaltedPrefixFactor

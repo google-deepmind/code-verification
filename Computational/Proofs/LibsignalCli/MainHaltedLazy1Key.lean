@@ -110,7 +110,8 @@ def bhE2EDrvImplGenWithTracked (initTrack : SampledSessionKey → τ)
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) (StateT τ ProbComp)))
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (mkKeyBit : ModelDriverKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp)
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) where
+  toFun
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
     let σH ← get
@@ -136,7 +137,7 @@ def bhE2EDrvImplPrefixWithTracked (initTrack : SampledSessionKey → τ)
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) (StateT τ ProbComp)))
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (mkP : BHDrvPrefixKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun σH => (bhE2EDrvImplGenWithTracked initTrack smImpl ki P C K (mkP σH.1.insts.length) q).run σH
 
 /-- Exact per-session tracked prefix experiment for hybrid step `k`. -/
@@ -206,7 +207,8 @@ private def bhKioImplGenTracked {M : Type → Type} [Monad M] [MonadLiftT ProbCo
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) (StateT τ ProbComp)))
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (kio : (q : SignalPqxdh.KeyIndQuery S) →
       M SignalPqxdh.KeyIndResponse) (mkKB : ModelDriverKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvMTracked τ S ℓ M)
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvMTracked τ S ℓ M) where
+  toFun
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => bhKioKeyIndTracked P kio kq
   | .inr (.inl (.inr (.startDR sid))) => bhKioStartGenTracked initTrack C K kio mkKB sid
@@ -219,7 +221,7 @@ private def bhKioImplPrefixTracked {M : Type → Type} [Monad M] [MonadLiftT Pro
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) (StateT τ ProbComp)))
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (kio : (q : SignalPqxdh.KeyIndQuery S) →
       M SignalPqxdh.KeyIndResponse) (mkP : BHDrvPrefixKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvMTracked τ S ℓ M) := fun q σH =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvMTracked τ S ℓ M) := QueryImpl.mk fun q σH =>
   (bhKioImplGenTracked initTrack smImpl P C K kio (mkP σH.1.insts.length) q).run σH
 
 private theorem simulateQ_bhE2EDrvImplPrefixWithTracked_eq_bhKioImplPrefixTracked {α : Type}
@@ -245,8 +247,12 @@ private theorem simulateQ_bhE2EDrvImplPrefixWithTracked_eq_bhKioImplPrefixTracke
     | none => rfl
     | some val =>
       rcases val with ⟨_, _, ⟨_, _⟩⟩
-      cases kr1 <;> cases kr2 <;> (dsimp only; try rfl)
-      split_ifs <;> rfl
+      cases kr1 with
+      | drKeyResp _ =>
+        cases kr2 with
+        | spkSkResp _ => dsimp only; split_ifs <;> rfl
+        | _ => rfl
+      | _ => rfl
   induction oa using OracleComp.inductionOn generalizing σH st with
   | pure _ => rfl
   | query_bind q mx ih =>
@@ -729,13 +735,14 @@ theorem evalDist_bhPrefixLazyFullExpWithTracked_1KeyReal_eq_bhPrefixExactFullExp
     𝒟[bhPrefixExactFullExpWithTracked initTrack smImpl (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) P C K k b_k B] := by
   let P' : SignalPqxdh.Primitives := { P with sigPkGen := P.x25519Base }
   have hKi : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P = CryptoVerification.E2E.pqxdhKeyIndImpl1KeyReal S P' :=
-    (show SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P = SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P' by funext q; cases q <;> rfl).trans (signalPqxdh_pqxdhKeyIndImpl1KeyReal_eq S P' rfl)
+    (show SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P = SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P' by apply QueryImpl.ext; intro q; cases q <;> rfl).trans (signalPqxdh_pqxdhKeyIndImpl1KeyReal_eq S P' rfl)
   have hImpl : ∀ ki mkP, bhE2EDrvImplPrefixWithTracked initTrack smImpl ki P C K mkP =
     bhE2EDrvImplPrefixWithTracked initTrack smImpl ki P' C K mkP := fun ki mkP => by
     have hOk : bhDrvKiQueryOk (S := S) P = bhDrvKiQueryOk (S := S) P' := by
       funext base kq
       cases kq <;> rfl
-    funext q
+    apply QueryImpl.ext
+    intro q
     unfold bhE2EDrvImplPrefixWithTracked bhE2EDrvImplGenWithTracked
     simp only [hOk]
   have hObs : bhComposedPostObsSessionTracked (τ := τ) (S := S) (ℓ := ℓ) P = bhComposedPostObsSessionTracked P' := rfl
@@ -792,7 +799,8 @@ theorem evalDist_bhPrefixLazyFullExpWithSessionTracked_1KeyReal_eq_bhPrefixExact
         (sessionSchemeFixedSpk (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins) (2 +
         1) qep (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT)) ki P C K mkP :=
         fun ki mkP => by
-    funext q
+    apply QueryImpl.ext
+    intro q
     ext σH
     dsimp only [bhE2EDrvImplPrefixWithSessionTracked, bhE2EDrvImplPrefixWithTracked]
     rcases q with _ | ((kq | ⟨⟨_⟩⟩) | ⟨i, sq⟩)

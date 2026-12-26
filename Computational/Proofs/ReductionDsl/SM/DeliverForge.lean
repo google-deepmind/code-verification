@@ -941,7 +941,7 @@ theorem deliverForgeE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E
     (L Δ qep : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     DeliverForge.deliverForgeE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg =
       DeliverForge.deliverForgeE (hooksFS cka prng fs Δcka mo j) Δ qep cfg := by
-  funext q; unfold DeliverForge.deliverForgeE; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
+  apply QueryImpl.ext; intro q; unfold DeliverForge.deliverForgeE; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
 
 theorem fs_inv_of_vRecv_commit [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]

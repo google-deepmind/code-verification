@@ -72,7 +72,6 @@ def allowedConfigKeys : Array String := #[
   "definition_names",
   "permitted_axioms",
   "external_kernels",
-  "enable_nanoda",
   "slice_id"
 ]
 
@@ -555,7 +554,7 @@ def analyzeOneConfig (cfg : InputConfig) (conesDir : System.FilePath) (cfgIdx : 
       seedMods := seedMods.insert declMod
     let modCone ← collectModuleDAG seedMods.toArray cache regions
     -- Filter out standard library (`Init.*`, `Std.*`, `Lean.*`) for cleaner clustering signal, while
-    -- keeping full workspace + Mathlib + arm64-semantics module closure for accurate counts & overlap.
+    -- keeping full workspace + Mathlib + asm-verify module closure for accurate counts & overlap.
     let modFile := conesDir / s!"c{cfgIdx}_t{idx}.mods"
     writeNameArrayLines modFile modCone
     targetObjs := targetObjs.push <| Json.mkObj [
@@ -617,12 +616,19 @@ def chooseRamBudgetGiB (memAvailGiB : Nat) : IO Nat := do
       if v > 0 then return v
   return max 16 ((memAvailGiB * 80) / 100)
 
+def defaultExternalJobs (memAvailGiB : Nat) (nproc : Nat) : Nat :=
+  -- `con-ron --verified` multiplies per-worker reduction caches across threads; on 25+ GiB
+  -- exports (e.g. `computational.json`), `--jobs=16` can exceed 160 GiB RSS + 79 GiB swap.
+  -- Keep the automatic default conservative (`4` on >= 96 GiB hosts, `2` below); callers can
+  -- override explicitly with `COMPARATOR_JOBS`.
+  let cap := if memAvailGiB >= 96 then 4 else 2
+  max 1 (min cap (nproc / 2))
+
 def chooseExternalJobs (memAvailGiB : Nat) (nproc : Nat) : IO Nat := do
   if let some raw ← IO.getEnv "COMPARATOR_JOBS" then
     if let some v := raw.trimAscii.toString.toNat? then
       if v > 0 then return v
-  let cap := if memAvailGiB >= 96 then 16 else 8
-  return max 1 (min cap (nproc / 2))
+  return defaultExternalJobs memAvailGiB nproc
 
 def buildExportTargets (thms : Array String) (defNames? : Option (Array String))
     (axioms : Array String) : Array String :=
@@ -799,7 +805,12 @@ def runUnitTests : IO Unit := do
       !challengeExportNeedsAllTargets cfg "closure" mods "Root" false then
     throw (IO.userError "unit-test FAILED: incorrect challenge export modules or target selection")
 
-  IO.println "ShardConfigs unit-test OK (8/8 checks passed)."
+  -- 9. Default external-kernel worker cap stays memory-safe on large exports.
+  if defaultExternalJobs 236 128 != 4 || defaultExternalJobs 96 32 != 4 ||
+      defaultExternalJobs 64 32 != 2 || defaultExternalJobs 64 2 != 1 then
+    throw (IO.userError "unit-test FAILED: unexpected defaultExternalJobs cap")
+
+  IO.println "ShardConfigs unit-test OK (9/9 checks passed)."
 
 structure CliOpts where
   mode : String := "plan" -- "unit-test" | "validate-targets" | "challenge-plan" | "analyze-one" | "plan"

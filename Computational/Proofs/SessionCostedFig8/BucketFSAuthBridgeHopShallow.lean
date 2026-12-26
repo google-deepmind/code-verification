@@ -388,7 +388,7 @@ theorem multiFsEager_le_real {CK MK AD M C : Type}
 
 @[expose] def keySlotSpec (K : Type) : OracleSpec Unit := fun _ => K
 
-@[expose] def keySlotImpl (K : Type) : QueryImpl (keySlotSpec K) (StateT K ProbComp) := fun _ => get
+@[expose] def keySlotImpl (K : Type) : QueryImpl (keySlotSpec K) (StateT K ProbComp) := QueryImpl.mk fun _ => get
 
 theorem keySlot_lazy_eq_eager {K : Type} [SampleableType K] (k0 : K) (M_sess : ℕ)
     (M : OracleComp (unifSpec + multiSessSpec (keySlotSpec K)) Bool)
@@ -474,9 +474,18 @@ theorem update_const_false (sIdx : ℕ) :
   funext fun j => by by_cases hj : j = sIdx <;> simp [hj]
 
 private def sessTag {Pt : Type} {ℓ : ℕ} (s : ℕ) :
-    QueryImpl (unifSpec + LFsSpec Pt ℓ) (OracleComp (unifSpec + multiSessSpec (LFsSpec Pt ℓ)))
-  | .inl n => liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inl n))
-  | .inr q => liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inr ⟨s, q⟩))
+    QueryImpl (unifSpec + LFsSpec Pt ℓ) (OracleComp (unifSpec + multiSessSpec (LFsSpec Pt ℓ))) where
+  toFun
+    | .inl n => liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inl n))
+    | .inr q => liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inr ⟨s, q⟩))
+
+private theorem sessTag_inl {Pt : Type} {ℓ : ℕ} (s n : ℕ) :
+    sessTag (Pt := Pt) (ℓ := ℓ) s (.inl n) =
+      liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inl n)) := rfl
+
+private theorem sessTag_inr {Pt : Type} {ℓ : ℕ} (s : ℕ) (q : (LFsSpec Pt ℓ).Domain) :
+    sessTag (Pt := Pt) (ℓ := ℓ) s (.inr q) =
+      liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inr ⟨s, q⟩)) := rfl
 
 private theorem simulateQ_sessLift_sessTag {Pt : Type} {ℓ : ℕ} {σ α : Type}
     (impl : QueryImpl (LFsSpec Pt ℓ) (StateT σ ProbComp)) (s : ℕ)
@@ -488,13 +497,13 @@ private theorem simulateQ_sessLift_sessTag {Pt : Type} {ℓ : ℕ} {σ α : Type
   | query_bind x k ih =>
     rw [simulateQ_query_bind, simulateQ_query_bind]
     rcases x with n | q
-    · simp only [OracleQuery.input_query, OracleQuery.cont_query, sessTag, monadLift_self]
+    · simp only [OracleQuery.input_query, OracleQuery.cont_query, sessTag_inl, monadLift_self]
       rw [simulateQ_query_bind]
       simp only [OracleQuery.input_query, OracleQuery.cont_query, sessLift_inl, fwd,
         QueryImpl.add_apply, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply,
         StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind, map_bind]
       exact bind_congr fun u => ih u tbl
-    · simp only [OracleQuery.input_query, OracleQuery.cont_query, sessTag, monadLift_self, id_eq]
+    · simp only [OracleQuery.input_query, OracleQuery.cont_query, sessTag_inr, monadLift_self, id_eq]
       change (simulateQ (sessLift impl)
           (liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inr ⟨s, q⟩)) >>=
             fun u => simulateQ (sessTag s) (k u))).run tbl =
@@ -513,14 +522,28 @@ private theorem simulateQ_sessLift_sessTag {Pt : Type} {ℓ : ℕ} {σ α : Type
 
 @[expose] def pubFsMultiImpl {Pt : Type} {ℓ : ℕ} {σ : Type}
     (impl : QueryImpl (LFsSpec Pt ℓ) (StateT σ ProbComp)) :
-    QueryImpl (unifSpec + FSMultiSpec RSnd RRcv Pt (Pl ℓ) Ct) (StateT ((ℕ → Bool) × (ℕ → σ)) ProbComp)
-  | .inl n => StateT.lift (liftM (OracleSpec.query (spec := unifSpec) n))
-  | .inr ⟨s, q⟩ => StateT.mk fun (pubSt, tbl) => do
+    QueryImpl (unifSpec + FSMultiSpec RSnd RRcv Pt (Pl ℓ) Ct) (StateT ((ℕ → Bool) × (ℕ → σ)) ProbComp) where
+  toFun
+    | .inl n => StateT.lift (liftM (OracleSpec.query (spec := unifSpec) n))
+    | .inr ⟨s, q⟩ => StateT.mk fun (pubSt, tbl) => do
+        let ((ans, ended'), h') ←
+          (simulateQ (fwd impl)
+            ((pubRedImpl (SS := RSnd) (RS := RRcv) (AD := Header Pt) (M := Plain ℓ)
+              (fun c : Ct => lPubOf protoSignalCodec c.2) (.inr q)).run (pubSt s))).run (tbl s)
+        return (ans, (Function.update pubSt s ended', Function.update tbl s h'))
+
+private theorem pubFsMultiImpl_inl {Pt : Type} {ℓ : ℕ} {σ : Type}
+    (impl : QueryImpl (LFsSpec Pt ℓ) (StateT σ ProbComp)) (n : ℕ) :
+    pubFsMultiImpl impl (.inl n) = StateT.lift (liftM (OracleSpec.query (spec := unifSpec) n)) := rfl
+
+private theorem pubFsMultiImpl_inr {Pt : Type} {ℓ : ℕ} {σ : Type}
+    (impl : QueryImpl (LFsSpec Pt ℓ) (StateT σ ProbComp)) (s : ℕ) (q) :
+    pubFsMultiImpl impl (.inr ⟨s, q⟩) = StateT.mk fun (pubSt, tbl) => do
       let ((ans, ended'), h') ←
         (simulateQ (fwd impl)
           ((pubRedImpl (SS := RSnd) (RS := RRcv) (AD := Header Pt) (M := Plain ℓ)
             (fun c : Ct => lPubOf protoSignalCodec c.2) (.inr q)).run (pubSt s))).run (tbl s)
-      return (ans, (Function.update pubSt s ended', Function.update tbl s h'))
+      return (ans, (Function.update pubSt s ended', Function.update tbl s h')) := rfl
 
 theorem simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl
     {Pt : Type} [DecidableEq Pt] {ℓ : ℕ} {σ : Type}
@@ -531,12 +554,13 @@ theorem simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl
   unfold multiSessPubToAD
   rw [StateT.run'_eq, simulateQ_map, StateT.run_map, Functor.map_map]
   let redStep : QueryImpl (unifSpec + FSMultiSpec RSnd RRcv Pt (Pl ℓ) Ct)
-      (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec (LFsSpec Pt ℓ))))
-    | .inl n => StateT.lift (liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inl n)))
-    | .inr ⟨s, q⟩ => StateT.mk fun st => do
-        let r ← simulateQ (sessTag s)
-          ((pubRedImpl (fun c : Ct => lPubOf protoSignalCodec c.2) (.inr q)).run (st s))
-        return (r.1, Function.update st s r.2)
+      (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec (LFsSpec Pt ℓ)))) :=
+    QueryImpl.mk fun
+      | .inl n => StateT.lift (liftM (OracleSpec.query (spec := unifSpec + multiSessSpec (LFsSpec Pt ℓ)) (.inl n)))
+      | .inr ⟨s, q⟩ => StateT.mk fun st => do
+          let r ← simulateQ (sessTag s)
+            ((pubRedImpl (fun c : Ct => lPubOf protoSignalCodec c.2) (.inr q)).run (st s))
+          return (r.1, Function.update st s r.2)
   change (fun a => a.1.1) <$>
       (simulateQ (sessLift impl) ((simulateQ redStep oa).run (fun _ => false))).run tbl =
     Prod.fst <$> (simulateQ (pubFsMultiImpl impl) oa).run (fun _ => false, tbl)
@@ -548,27 +572,28 @@ theorem simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl
   | query_bind x _ ih =>
     intro pubSt tbl; rw [simulateQ_query_bind, simulateQ_query_bind]
     rcases x with n | ⟨s, q⟩
-    · simp only [OracleQuery.input_query, OracleQuery.cont_query, redStep, pubFsMultiImpl,
-        monadLift_self, StateT.run_bind, stateT_lift_run, bind_assoc, pure_bind, id_eq]
+    · simp only [OracleQuery.input_query, OracleQuery.cont_query, redStep,
+        pubFsMultiImpl_inl, monadLift_self, StateT.run_bind, stateT_lift_run, bind_assoc,
+        pure_bind, id_eq]
       rw [simulateQ_query_bind]
       simp only [OracleQuery.input_query, OracleQuery.cont_query, monadLift_self, sessLift_inl,
         QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply, StateT.run_bind, StateT.run_monadLift,
         bind_assoc, pure_bind, map_bind, id_eq]
       exact bind_congr fun u => ih u pubSt tbl
-    · simp only [OracleQuery.input_query, OracleQuery.cont_query, redStep, pubFsMultiImpl,
-        monadLift_self, StateT.run_bind, StateT.run_mk, simulateQ_bind, bind_assoc, pure_bind,
-        map_bind, simulateQ_sessLift_sessTag, bind_map_left, id_eq]
+    · simp only [OracleQuery.input_query, OracleQuery.cont_query, redStep,
+        pubFsMultiImpl_inr, monadLift_self, StateT.run_bind, StateT.run_mk, simulateQ_bind,
+        bind_assoc, pure_bind, map_bind, simulateQ_sessLift_sessTag, bind_map_left, id_eq]
       exact bind_congr fun z => ih z.1.1 (Function.update pubSt s z.1.2) (Function.update tbl s z.2)
 
 theorem pubFsMultiImpl_inl_run {Pt : Type} {ℓ : ℕ} {σ : Type}
     (impl : QueryImpl (LFsSpec Pt ℓ) (StateT σ ProbComp)) (n : ℕ) (s : (ℕ → Bool) × (ℕ → σ)) :
     (pubFsMultiImpl impl (.inl n)).run s =
       ((liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>= fun u => pure (u, s)) := by
-  simp [pubFsMultiImpl]
+  simp [pubFsMultiImpl_inl]
 
 local macro "pubFs_run_step" h:term : tactic =>
   `(tactic| (
-    simp only [pubFsMultiImpl, pubRedImpl, stateT_lift_run, query_eq_liftM,
+    simp only [pubFsMultiImpl_inr, pubRedImpl, QueryImpl.mk_apply, stateT_lift_run, query_eq_liftM,
       simulateQ_bind, simulateQ_query, simulateQ_pure, OracleQuery.input_query,
       OracleQuery.cont_query, id_map, StateT.run_bind, StateT.run_pure, StateT.run_mk,
       fwd, QueryImpl.add_apply, fsImpl, _root_.CryptoGames.FSAEAD.Thm5.oraclesWith,
@@ -588,7 +613,7 @@ theorem pubFsMultiImpl_transmit_run {Pt : Type} [DecidableEq Pt]
         (none : Option (SpecialOps _ _ _ ProbComp)) ((h, pm.1), pm.2)).run (tbl sIdx) = pure (u, s')) :
     (pubImplS C ℓ encT idOf la (.inr ⟨sIdx, .inl (.inl (.inl (.inl (.inl (h, pm)))))⟩)).run
       (fun _ => false, tbl) = pure (u, (fun _ => false, Function.update tbl sIdx s')) := by
-  simp only [pubFsMultiImpl, pubRedImpl, transmitQuery]; pubFs_run_step hstep
+  simp only [pubFsMultiImpl_inr, pubRedImpl, transmitQuery]; pubFs_run_step hstep
 
 theorem pubFsMultiImpl_corruptSender_run {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (sIdx : ℕ)
@@ -597,7 +622,7 @@ theorem pubFsMultiImpl_corruptSender_run {Pt : Type} [DecidableEq Pt]
         StateT (SessHSt' Pt ℓ) ProbComp _)).run (tbl sIdx) = pure (u, s')) :
     (pubImplS C ℓ encT idOf false (.inr ⟨sIdx, .inl (.inl (.inl (.inr ())))⟩)).run
       (fun _ => false, tbl) = pure (u, (fun _ => false, Function.update tbl sIdx s')) := by
-  simp only [pubFsMultiImpl, pubRedImpl, corruptSenderQuery]; pubFs_run_step hstep
+  simp only [pubFsMultiImpl_inr, pubRedImpl, corruptSenderQuery]; pubFs_run_step hstep
 
 theorem pubFsMultiImpl_deliver_some_run {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (la : Bool)
@@ -609,7 +634,7 @@ theorem pubFsMultiImpl_deliver_some_run {Pt : Type} [DecidableEq Pt]
         ((h, p), (i, ct))).run (tbl sIdx) = pure (u, s')) :
     (pubImplS C ℓ encT idOf la (.inr ⟨sIdx, .inl (.inr (h, (i, ct)))⟩)).run (fun _ => false, tbl) =
     pure (u.map (withPub p), (fun _ => false, Function.update tbl sIdx s')) := by
-  simp only [pubFsMultiImpl, pubRedImpl, hp_pub, deliverQuery]; pubFs_run_step hstep
+  simp only [pubFsMultiImpl_inr, pubRedImpl, hp_pub, deliverQuery]; pubFs_run_step hstep
 
 theorem pubFsMultiImpl_inject_none_run {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (la : Bool)
@@ -617,7 +642,7 @@ theorem pubFsMultiImpl_inject_none_run {Pt : Type} [DecidableEq Pt]
     (hp_none : lPubOf protoSignalCodec ct = none) (tbl : ℕ → SessHSt' Pt ℓ) :
     (pubImplS C ℓ encT idOf la (.inr ⟨sIdx, .inr (h, (i, ct))⟩)).run (fun _ => false, tbl) =
     pure (some .rejected, (fun _ => false, tbl)) := by
-  simp [pubFsMultiImpl, pubRedImpl, hp_none, Function.update_eq_self]
+  simp [pubFsMultiImpl_inr, pubRedImpl, hp_none, Function.update_eq_self]
 
 theorem pubFsMultiImpl_inject_some_run {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (la : Bool)
@@ -629,7 +654,7 @@ theorem pubFsMultiImpl_inject_some_run {Pt : Type} [DecidableEq Pt]
         ((h, p), (i, ct))).run (tbl sIdx) = pure (u, s')) :
     (pubImplS C ℓ encT idOf la (.inr ⟨sIdx, .inr (h, (i, ct))⟩)).run (fun _ => false, tbl) =
     pure (u.map (withPub p), (fun _ => false, Function.update tbl sIdx s')) := by
-  simp only [pubFsMultiImpl, pubRedImpl, hp_pub, injectQuery]; pubFs_run_step hstep
+  simp only [pubFsMultiImpl_inr, pubRedImpl, hp_pub, injectQuery]; pubFs_run_step hstep
 
 theorem injectL_lookahead_some_accepted {MK CK AD M C : Type}
     [SampleableType MK] [SampleableType CK] [DecidableEq AD] [DecidableEq C]

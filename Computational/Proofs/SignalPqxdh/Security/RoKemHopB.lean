@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.RoKemHopA -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.SigHop -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -746,7 +746,7 @@ abbrev runKeyIndShCrGenSPK (embedTarget : Bool) (S : Setup) (P : Primitives)
     (fun st bs => { st with spkBundles := bs }) KeyIndResponse.noneResp KeyIndResponse.bundleResp u j
 
 @[expose] def pqxdhKeyIndShCrImpl (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) := QueryImpl.mk fun
   | .genSPK u j => runKeyIndShCrGenSPK checkG2 S P u j
   | .initiateOPK u i bundle =>
     if bundle.opkB?.isNone then pure .noneResp else runKeyIndShCrInitiate checkG2 S P (.sendOPK u i) u bundle
@@ -759,7 +759,7 @@ abbrev runKeyIndShCrGenSPK (embedTarget : Bool) (S : Setup) (P : Primitives)
   | q_other => liftKeyIndShCrBase (pqxdhKeyIndImpl true S P q_other)
 
 @[expose] def pqxdhKeyIndShCrCachedImpl (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) := QueryImpl.mk fun
   | .genSPK u j => runKeyIndShCrGenSPK checkG2 S P u j
   | .initiateOPK u i bundle =>
     if bundle.opkB?.isNone then pure .noneResp else runKeyIndShCrInitiate checkG2 S P (.sendOPK u i) u bundle
@@ -907,8 +907,8 @@ theorem pqxdhKeyIndCachedImpl_preserves_spkBundles (q : KeyIndQuery S) (st : Key
   | genSPK u j => exact False.elim (hNotGen u j rfl)
   | revealSpkSk u j => exact False.elim (hNotRev u j rfl)
   | _ =>
-    unfold pqxdhKeyIndCachedImpl; try unfold pqxdhKeyIndImpl
-    try unfold runKeyIndInitiate; dsimp only; prove_preserves_at_rokem
+    unfold pqxdhKeyIndCachedImpl pqxdhKeyIndImpl runKeyIndInitiate
+    dsimp only; prove_preserves_at_rokem
 
 private theorem keyInd_init_supp (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput)
     (hst : KeyIndShCrState S) :

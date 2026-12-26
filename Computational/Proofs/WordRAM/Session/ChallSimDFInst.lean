@@ -13,7 +13,7 @@ public import Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst  -- pr
 import Computational.Proofs.WordRAM.Session.SessRestRegimeChallSimDF
 import Computational.Proofs.WordRAM.Session.OuterDFSimHCost
 import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `#53` (`SESS-ODF-3`, `challSimDF`) Concrete Instantiation (`ChallSimDFInst`)

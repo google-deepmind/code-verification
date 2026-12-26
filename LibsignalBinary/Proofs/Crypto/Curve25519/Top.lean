@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Object.StaticTypes
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519

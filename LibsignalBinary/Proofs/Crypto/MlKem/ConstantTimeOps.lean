@@ -9,21 +9,20 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeSelect -- proof-setup: allow-public-import
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import GeneratedLean.VDec.MlkemCtCompareDecomp
-import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.MlKemV5CtCompareDecomp
+import GeneratedLean.VDec.MlKemV5CtCompareCtDecomp
+import GeneratedLean.VDec.MlKemV5CtCompareSelectDecomp
 
 /-!
 # `libcrux_ml_kem::constant_time_ops` Verification (`LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeOps`)
 
 Re-exports `ConstantTimeSelect` (`inz`, `is_non_zero`, `select_ct`, `select_shared_secret_in_constant_time`)
-and proves `0-sorry` `AbiCallOk` contracts for `compare` (via ProofLib V2),
-`compare_ciphertexts_in_constant_time`, and
-`compare_ciphertexts_select_shared_secret_in_constant_time` (`LibsignalBinary`).
+and proves `0-sorry` `AbiCallOk` contracts for `compare`, `compare_ciphertexts_in_constant_time`, and
+`compare_ciphertexts_select_shared_secret_in_constant_time` via ProofLib V5 (`MidProg` + `Arm64AtomBridge`).
 -/
 
 set_option autoImplicit false
@@ -34,11 +33,15 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeOps
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac SepProp Entails Reaches ptsTo
-  ptsTo_append ptsToUninit regsOwn StackBelow sepConj_assoc sepConj_comm
-  sepConj_left_comm stackFrameSplitTac stackFrameJoinTac step_atom_tail_jump26_conseq)
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails emp ptsTo ptsTo_append
+  ptsToUninit sepConj_elim_left sepConj_elim_right pure_intro pure_sepConj_elim_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs)
+open ProofLib.V4 (AllocaId Val wpBlockTerm)
+open ProofLib.Arm64.V4 (Arm64AtomHints Arm64AbiLowerSoundTermNoTpidrWith AtomLiveVeneersLoaded
+  atomLiveVeneersLoaded_of_relocs checkArm64Atom arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds)
+open ProofLib.Core.V5 (MidProg progArch)
+open ProofLib.Arm64.V5 (Arm64ExtCallee abiCallOk_of_midFn_ext matchGprList)
 open LibsignalBinary.Generated.Crypto (
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom
@@ -49,18 +52,59 @@ open LibsignalBinary.Generated.Crypto (
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeSelect (
-  ctIsNonZero ubfm_beq_self IsNonZeroCtx isNonZeroSpec is_non_zero_atom_ok
+  ctIsNonZero IsNonZeroCtx isNonZeroSpec is_non_zero_atom_ok
   SelectCtCtx selectCt32Spec SelectSharedSecretCtx selectSharedSecretSpec
-  selectSharedSecretSpec_frameX30 select_shared_secret_atom_ok
+  select_shared_secret_atom_ok
 )
-open GeneratedLean.VDec.MlkemCtCompareDecomp (
-  mlkemCtCompareMachCFG mlkemCtCompareHints mlkemCtCompareIR mlkemCtCompare_decompiled
+open GeneratedLean.VDec.MlKemV5CtCompareDecomp (
+  mlkemV5CtCompare_cc mlkemV5CtCompare_ccTable mlkemV5CtCompare_hints
+  mlkemV5CtCompare_l1 mlkemV5CtCompare_l2
 )
-open VDec.IR (AllocaId Val)
-open VDec.V2 (CallCfg checkFnCallSpecShape wpBlock)
-open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs (
-  abiToCallSpec1 fnSpecAt_of_abiCallOk_1 liftFn_abiCallOk_liveVen noLiveVen_of_offsets
+open GeneratedLean.VDec.MlKemV5CtCompareCtDecomp (
+  mlkemV5CtCompareCt_ccTable mlkemV5CtCompareCt_hints mlkemV5CtCompareCt_l2
+  mlkemV5CtCompareCt_lowerSoundWith
 )
+open GeneratedLean.VDec.MlKemV5CtCompareSelectDecomp (
+  mlkemV5CtCompareSelect_cc mlkemV5CtCompareSelect_ccTable mlkemV5CtCompareSelect_hints
+  mlkemV5CtCompareSelect_l1 mlkemV5CtCompareSelect_l2
+)
+
+/-! ## 0. Veneer Discharge Helpers -/
+
+private theorem atomVeneersLoaded_of_single_offset
+    (atom : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) (off : Nat)
+    (hven : pl.veneerAt atom.id off = none)
+    (hchk : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) || decide (r.offset = off)) = true) :
+    emp ⊢ AtomVeneersLoaded atom pl := by
+  refine atomVeneersLoaded_of_relocs fun r hr hkind => ?_
+  have hall := List.all_eq_true.mp hchk r hr
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hkind with h | h <;> simp [h]
+  simp only [hk, Bool.not_true, Bool.false_or, decide_eq_true_eq] at hall
+  rw [hall]; exact hven
+
+private theorem atomLiveVeneersLoaded_of_offsets
+    (atom : AtomSep.ObjLink.CodeAtom) (hints : Arm64AtomHints) (pl : LinkPlacement)
+    (offs : List Nat) (hven : ∀ off ∈ offs, pl.veneerAt atom.id off = none)
+    (hchk : atom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      !hints.blocks.any (fun b =>
+        !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) ||
+      offs.any (fun o => decide (r.offset = o))) = true) :
+    emp ⊢ AtomLiveVeneersLoaded atom hints pl := by
+  refine atomLiveVeneersLoaded_of_relocs fun r hr hkind hlive => ?_
+  have hall := List.all_eq_true.mp hchk r hr
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hkind with h | h <;> simp [h]
+  rcases hlive with ⟨b, hb, hnd, hlo, hhi⟩
+  have hany : hints.blocks.any (fun b =>
+      !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+    List.any_eq_true.mpr ⟨b, hb, by simp [hnd, hlo, hhi]⟩
+  simp only [hk, hany, Bool.not_true, Bool.false_or] at hall
+  obtain ⟨o, ho, heq⟩ := List.any_eq_true.mp hall
+  rw [of_decide_eq_true heq]
+  exact hven o ho
 
 /-! ## 3. `constant_time_ops::compare` & `compare_ciphertexts_in_constant_time` -/
 
@@ -137,11 +181,6 @@ private theorem trunc8_zext64_32 (x : BitVec 32) :
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_setWidth, hi, show i < 64 by omega, decide_true, Bool.true_and]
 
-private theorem trunc32_zext64_32 (x : BitVec 32) :
-    BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_setWidth, hi, show i < 64 by omega, decide_true, Bool.true_and]
-
 private theorem trunc32_or64 (x y : BitVec 64) :
     BitVec.truncate 32 (x ||| y) = BitVec.truncate 32 x ||| BitVec.truncate 32 y := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
@@ -191,14 +230,9 @@ private theorem mul32_and_7e0_fin :
     ∀ k : Fin 64, BitVec.ofNat 64 (32 * k.val) &&& 2016#64 = BitVec.ofNat 64 (32 * k.val) := by
   decide
 
-private theorem mul32_sub1_ls_false_fin :
+private theorem mul32_sub1_ule_false_fin :
     ∀ k : Fin 64, 0 < k.val →
-      Arm64.ConditionHolds .LS (AtomSep.subPState (BitVec.ofNat 64 (32 * k.val)) (BitVec.ofNat 64 (32 * k.val) - 1#64)) = false := by
-  decide
-
-private theorem mul32_sub32_ne_fin :
-    ∀ k : Fin 64, 2 ≤ k.val →
-      Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 (32 * k.val)) 32#64) = true := by
+      (BitVec.ofNat 64 (32 * k.val)).ule (BitVec.ofNat 64 (32 * k.val) - 1#64) = false := by
   decide
 
 private theorem word128_beq_iff_slice16 {a b : List (BitVec 8)}
@@ -258,42 +292,61 @@ private theorem list_beq_split32 {xs ys : List (BitVec 8)}
   · have hne : xs ≠ ys := fun heq => h1 (by rw [heq])
     simp [beq_false_of_ne hne, beq_false_of_ne h1]
 
-private abbrev cmpCfg (pl : LinkPlacement) : CallCfg :=
-  CallCfg.ofFn pl mlkemCtCompareMachCFG mlkemCtCompareHints 16
+private def compareTailHints : Arm64AtomHints :=
+  { mlkemV5CtCompare_hints with
+    maxCalleeStack := 16,
+    callees := mlkemV5CtCompare_hints.callees.map fun d => { d with stackNeed := 32 } }
 
-private abbrev compare32CallSpec (n : Nat) (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) : CallSpec :=
-  CallSpec.fn4 (stackNeed := 32)
-    (pre := fun a0 a1 a2 a3 =>
-      ⌜1 ≤ n ∧ n ≤ 63 ∧ lhs.length = 32 * n ∧ rhs.length = 32 * n ∧
-        a1 = BitVec.ofNat 64 (32 * n) ∧ a3 = BitVec.ofNat 64 (32 * n)⌝ ∗
-      ptsTo a0 dqL lhs ∗
-      ptsTo a2 dqR rhs)
-    (post := fun a0 _ a2 _ r0 =>
-      ptsTo a0 dqL lhs ∗
-      ptsTo a2 dqR rhs ∗
-      ⌜r0 = if lhs == rhs then 0#64 else 1#64⌝)
+private theorem compare_tail_atom_ok :
+    checkArm64Atom rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom
+      mlkemV5CtCompare_ccTable compareTailHints mlkemV5CtCompare_l1 = true := by
+  decide +kernel
 
-private theorem compare_chkShape :
-    checkFnCallSpecShape mlkemCtCompareMachCFG mlkemCtCompareHints mlkemCtCompareIR
-      (CallSig.c 4 1).argLocs (CallSig.c 4 1).retLocs = true := by
-  decide
+private theorem compare_lowerSoundWith_tail
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [hPers : SepPersistent ctx]
+    (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
+    (calleeStack : ProofLib.Arm64.V4.Arm64AtomCalleeDesc → Nat)
+    (hCode : ctx ⊢ CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl)
+    (hVen : ctx ⊢ AtomLiveVeneersLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom
+      compareTailHints pl)
+    (hTailLe : ∀ d ∈ compareTailHints.callees, calleeStack d ≤ 32)
+    (hCalls : ∀ (desc : ProofLib.Arm64.V4.Arm64AtomCalleeDesc)
+        (calleeCc : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc)
+        (sig : AtomSep.ABI.V2.CallSig) (spec : ProofLib.V4.V4CallSpec SepProp),
+      desc ∈ compareTailHints.callees →
+      mlkemV5CtCompare_ccTable.lookup desc.ccId = some calleeCc →
+      ProofLib.Arm64.V4.callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig spec)) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit
+      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id)
+      ctx envCtx mlkemV5CtCompare_cc 32 .sysv
+      (ProofLib.Arm64.V4.FrameChunksAbLayout compareTailHints.frameSize compareTailHints.chunks)
+      mlkemV5CtCompare_l2 :=
+  Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := mlkemV5CtCompare_l2)
+    (fnLo := mlkemV5CtCompare_l1) (hPers := hPers) rfl Entails.rfl
+    (ProofLib.V4.L2.raiseFn_refines_term ProofLib.Arm64.V4.arm64V4Arch .erased ctx hPers
+      mlkemV5CtCompare_l1 ProofLib.V4.L2.L2Hints.default
+      (ProofLib.V4.L2.rodataCtxOk_nil ProofLib.Arm64.V4.arm64V4Arch ctx)
+      (ProofLib.V4.L2.rawTableConsistent_empty ProofLib.Arm64.V4.arm64V4Arch))
+    (arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds onExit
+      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ctx
+      mlkemV5CtCompare_ccTable mlkemV5CtCompare_cc compareTailHints mlkemV5CtCompare_l1
+      envCtx 16 calleeStack rfl (fun _ h => h) (by decide +kernel) hCode hVen
+      compare_tail_atom_ok
+      (fun d hd hle => by
+        have hd' := List.mem_singleton.mp hd; subst hd'
+        simp [compareTailHints, mlkemV5CtCompare_hints] at hle)
+      (fun d hd _ => hTailLe d hd)
+      hCalls)
 
-private theorem compare_noLiveVen {pl : LinkPlacement}
-    (hven_cmp : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id 0x100 = none) :
-    ∀ r ∈ rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.relocs,
-      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ mlkemCtCompareMachCFG.liveCallOffsets →
-      pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id r.offset = none :=
-  noLiveVen_of_offsets [0x100] (fun off hoff => by simp at hoff; subst hoff; exact hven_cmp) (by decide +kernel)
-
-private theorem compare_symAddr_0 (pl : LinkPlacement) :
-    (cmpCfg pl).symAddr 0 =
-      pl.atomAddr Generated.Crypto.rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtomId := by
-  dsimp [cmpCfg, CallCfg.ofFn, VDec.V2.symAddrOfSigs, mlkemCtCompareMachCFG, LinkPlacement.targetBase]
-  exact BitVec.add_zero _
-
-private theorem compare_loop_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
-    {dqL dqR : Dfrac} (x1 x10 x11 x0 x9 x2 : BitVec 64) :
+private theorem compare_loop_wp {P : MidProg} {ext : ProofLib.Arm64.V4.Arm64EnvCtx}
+    {cfg : ProofLib.Arm64.V4.Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {dqL dqR : Dfrac} (x0 x1 x2 x9 x10 x11 : BitVec 64) :
     ∀ (rem : Nat) (pL pR : BitVec 64) (v0 v1 : BitVec 128) (accEq : Bool)
       (lhsRem rhsRem : List (BitVec 8)) (R : SepProp),
       1 ≤ rem → rem ≤ 63 →
@@ -302,112 +355,99 @@ private theorem compare_loop_wp {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (∀ v0' v1' : BitVec 128,
         ((v0' ||| v1') == 0#128) = (accEq && (lhsRem == rhsRem)) →
         (ptsTo pL dqL lhsRem ∗ ptsTo pR dqR rhsRem ∗ R) ⊢
-        wpBlock onExit (cmpCfg pl) mlkemCtCompareIR ab post 3
-          [.v128 v1', .v128 v0', .i64 x1, .i64 x10, .i64 x11, .i64 x0, .i64 x9, .i64 x2]
-          tailPost) →
+        wpBlockTerm (progArch ProofLib.Arm64.V4.arm64V4Arch .erased P ext cfg onExit)
+          .erased ext cfg mlkemV5CtCompare_l2 ab post tailPost onExit 3
+          [.int .w64 x0, .int .w64 x1, .int .w64 x2, .int .w64 x9,
+           .int .w64 x10, .int .w64 x11, .v128 v0', .v128 v1']) →
       (ptsTo pL dqL lhsRem ∗ ptsTo pR dqR rhsRem ∗ R) ⊢
-      wpBlock onExit (cmpCfg pl) mlkemCtCompareIR ab post 2
-        [.i64 (pL + 16#64), .i64 (BitVec.ofNat 64 (32 * rem)), .i64 (pR + 16#64),
-         .v128 v0, .v128 v1, .i64 x1, .i64 x10, .i64 x11, .i64 x0, .i64 x9, .i64 x2]
-        tailPost := by
+      wpBlockTerm (progArch ProofLib.Arm64.V4.arm64V4Arch .erased P ext cfg onExit)
+        .erased ext cfg mlkemV5CtCompare_l2 ab post tailPost onExit 2
+        [.int .w64 x0, .int .w64 x1, .int .w64 x2, .int .w64 (pR + 16#64),
+         .int .w64 x9, .int .w64 x10, .int .w64 x11, .int .w64 (pL + 16#64),
+         .int .w64 (BitVec.ofNat 64 (32 * rem)), .v128 v0, .v128 v1] := by
   intro rem
   induction rem with
   | zero => intro _ _ _ _ _ _ _ _ h1; omega
   | succ k ih =>
-    intro pL pR v0 v1 accEq lhsRem rhsRem R _ hk63 hlLen hrLen hacc hcont
-    have hL16a : (lhsRem.take 16).length = 16 := by simp [List.length_take]; omega
-    have hL16b : ((lhsRem.drop 16).take 16).length = 16 := by simp [List.length_take, List.length_drop]; omega
-    have hR16a : (rhsRem.take 16).length = 16 := by simp [List.length_take]; omega
-    have hR16b : ((rhsRem.drop 16).take 16).length = 16 := by simp [List.length_take, List.length_drop]; omega
-    have hsplitL := ptsTo_split32_head pL dqL lhsRem (by omega) (by omega)
-    have hsplitR := ptsTo_split32_head pR dqR rhsRem (by omega) (by omega)
-    iStart as [hL hR hRfr]
-    iDestruct (Entails.of_eq hsplitL) with [hL] as [hL0 hL1 hLRest]
-    iDestruct (Entails.of_eq hsplitR) with [hR] as [hR0 hR1 hRRest]
-    wp_steps
-    rw [show pL + BitVec.ofNat 64 (16 + 18446744073709551600) = pL by
-      rw [show BitVec.ofNat 64 (16 + 18446744073709551600) = 0#64 from rfl, BitVec.add_zero]]
-    iApply (VDec.V2.wpOps_loadPairQ (dq := dqL) hL16a hL16b)
-    dsimp only [VDec.IR.envGet, VDec.IR.Val.as64]
-    iSplitL [hL0]; · iExact hL0
-    iSplitL [hL1]; · iExact hL1
-    iIntros [hL0 hL1]
-    wp_steps
-    rw [show pR + BitVec.ofNat 64 (16 + 18446744073709551600) = pR by
-      rw [show BitVec.ofNat 64 (16 + 18446744073709551600) = 0#64 from rfl, BitVec.add_zero]]
-    iApply (VDec.V2.wpOps_loadPairQ (dq := dqR) hR16a hR16b)
-    dsimp only [VDec.IR.envGet, VDec.IR.Val.as64]
-    iSplitL [hR0]; · iExact hR0
-    iSplitL [hR1]; · iExact hR1
-    iIntros [hR0 hR1]
-    wp_steps
-    let qL0 := word128OfBytesLE (lhsRem.take 16) 0
-    let qL1 := word128OfBytesLE ((lhsRem.drop 16).take 16) 0
-    let qR0 := word128OfBytesLE (rhsRem.take 16) 0
-    let qR1 := word128OfBytesLE ((rhsRem.drop 16).take 16) 0
-    have hacc' :
-        (((qR0 ^^^ qL0 ||| v0) ||| (qR1 ^^^ qL1 ||| v1)) == 0#128) =
-          (accEq && (lhsRem.take 16 == rhsRem.take 16) &&
-            ((lhsRem.drop 16).take 16 == (rhsRem.drop 16).take 16)) := by
-      have h := xor_or_zero_iff v0 v1 qL0 qL1 qR0 qR1
-      rw [hacc, word128_beq_iff_slice16 hL16a hR16a, word128_beq_iff_slice16 hL16b hR16b] at h
-      exact h
-    have hbackL : (ptsTo pL dqL (lhsRem.take 16) ∗ ptsTo (pL + 16#64) dqL ((lhsRem.drop 16).take 16) ∗
-        ptsTo (pL + 32#64) dqL (lhsRem.drop 32)) ⊢ ptsTo pL dqL lhsRem := by
-      rw [hsplitL]; exact Entails.rfl
-    have hbackR : (ptsTo pR dqR (rhsRem.take 16) ∗ ptsTo (pR + 16#64) dqR ((rhsRem.drop 16).take 16) ∗
-        ptsTo (pR + 32#64) dqR (rhsRem.drop 32)) ⊢ ptsTo pR dqR rhsRem := by
-      rw [hsplitR]; exact Entails.rfl
-    wp_branch hne
-    · cases k with
-      | zero => exfalso; simp [Arm64.ConditionHolds, AtomSep.subPState_z] at hne
-      | succ k' =>
-        have hstep32 : BitVec.ofNat 64 (32 * (k' + 1 + 1)) - 32#64 = BitVec.ofNat 64 (32 * (k' + 1)) := by
-          apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
-        rw [hstep32,
-            show pR + BitVec.ofNat 64 (16 + 32) = (pR + 32#64) + 16#64 by rw [BitVec.add_assoc]; rfl,
-            show pL + BitVec.ofNat 64 (16 + 32) = (pL + 32#64) + 16#64 by rw [BitVec.add_assoc]; rfl,
-            show VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 qR0 qL0 0#128 = qR0 ^^^ qL0 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 qR1 qL1 0#128 = qR1 ^^^ qL1 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true false 2#2 3#5 (qR0 ^^^ qL0) v0 0#128 = (qR0 ^^^ qL0) ||| v0 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true false 2#2 3#5 (qR1 ^^^ qL1) v1 0#128 = (qR1 ^^^ qL1) ||| v1 from rfl]
-        iApply (ih (pL + 32#64) (pR + 32#64) ((qR0 ^^^ qL0) ||| v0) ((qR1 ^^^ qL1) ||| v1)
-          (accEq && (lhsRem.take 16 == rhsRem.take 16) && ((lhsRem.drop 16).take 16 == (rhsRem.drop 16).take 16))
-          (lhsRem.drop 32) (rhsRem.drop 32)
-          (ptsTo pL dqL (lhsRem.take 16) ∗ ptsTo (pL + 16#64) dqL ((lhsRem.drop 16).take 16) ∗
-           ptsTo pR dqR (rhsRem.take 16) ∗ ptsTo (pR + 16#64) dqR ((rhsRem.drop 16).take 16) ∗ R)
-          (by omega) (by omega) (by simp; omega) (by simp; omega) hacc'
-          (fun v0' v1' hfin => by
-            iStart as [hLRest' hRRest' hL0' hL1' hR0' hR1' hRfr']
-            iDestruct (hbackL) with [hL0' hL1' hLRest'] as hLAll
-            iDestruct (hbackR) with [hR0' hR1' hRRest'] as hRAll
-            have hfin' : ((v0' ||| v1') == 0#128) = (accEq && (lhsRem == rhsRem)) := by
-              rw [hfin, list_beq_split32 (xs := lhsRem) (ys := rhsRem) (by omega) (by omega)]
-              simp [Bool.and_assoc]
-            iApply (hcont v0' v1' hfin'); iFrame))
-        iFrame
-    · cases k with
-      | succ k' =>
-        exfalso
-        have ht := mul32_sub32_ne_fin ⟨k' + 2, by omega⟩ (by dsimp; omega)
-        rw [ht] at hne; exact Bool.false_ne_true hne.symm
+      intro pL pR v0 v1 accEq lhsRem rhsRem R _ hk63 hlLen hrLen hacc hcont
+      have hL16a : (lhsRem.take 16).length = 16 := by simp [List.length_take]; omega
+      have hL16b : ((lhsRem.drop 16).take 16).length = 16 := by simp [List.length_take, List.length_drop]; omega
+      have hR16a : (rhsRem.take 16).length = 16 := by simp [List.length_take]; omega
+      have hR16b : ((rhsRem.drop 16).take 16).length = 16 := by simp [List.length_take, List.length_drop]; omega
+      have hsplitL := ptsTo_split32_head pL dqL lhsRem (by omega) (by omega)
+      have hsplitR := ptsTo_split32_head pR dqR rhsRem (by omega) (by omega)
+      rw [hsplitL, hsplitR]
+      prog_steps_block
+      let qL0 := word128OfBytesLE (lhsRem.take 16) 0
+      let qL1 := word128OfBytesLE ((lhsRem.drop 16).take 16) 0
+      let qR0 := word128OfBytesLE (rhsRem.take 16) 0
+      let qR1 := word128OfBytesLE ((rhsRem.drop 16).take 16) 0
+      have hacc' :
+          (((qR0 ^^^ qL0 ||| v0) ||| (qR1 ^^^ qL1 ||| v1)) == 0#128) =
+            (accEq && (lhsRem.take 16 == rhsRem.take 16) &&
+              ((lhsRem.drop 16).take 16 == (rhsRem.drop 16).take 16)) := by
+        have h := xor_or_zero_iff v0 v1 qL0 qL1 qR0 qR1
+        rw [hacc, word128_beq_iff_slice16 hL16a hR16a, word128_beq_iff_slice16 hL16b hR16b] at h
+        exact h
+      cases k with
       | zero =>
-        have hdL : lhsRem.drop 32 = [] := List.drop_eq_nil_of_le (by omega)
-        have hdR : rhsRem.drop 32 = [] := List.drop_eq_nil_of_le (by omega)
-        iDestruct (hbackL) with [hL0 hL1 hLRest] as hLAll
-        iDestruct (hbackR) with [hR0 hR1 hRRest] as hRAll
-        have hfin' : (((qR0 ^^^ qL0 ||| v0) ||| (qR1 ^^^ qL1 ||| v1)) == 0#128) =
-            (accEq && (lhsRem == rhsRem)) := by
-          rw [hacc', list_beq_split32 (xs := lhsRem) (ys := rhsRem) (by omega) (by omega), hdL, hdR]
-          simp [Bool.and_assoc]
-        rw [show VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 qR0 qL0 0#128 = qR0 ^^^ qL0 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 qR1 qL1 0#128 = qR1 ^^^ qL1 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true false 2#2 3#5 (qR0 ^^^ qL0) v0 0#128 = (qR0 ^^^ qL0) ||| v0 from rfl,
-            show VDec.IR.evalSimdThreeSameVal true false 2#2 3#5 (qR1 ^^^ qL1) v1 0#128 = (qR1 ^^^ qL1) ||| v1 from rfl]
-        iApply (hcont ((qR0 ^^^ qL0) ||| v0) ((qR1 ^^^ qL1) ||| v1) hfin')
-        iFrame
+          have hcond : (BitVec.ofNat 64 (32 * 1) == 32#64) = true := by decide
+          simp only [hcond, ↓reduceIte, ProofLib.V4.MemW.bytes, List.drop_zero,
+            List.take_of_length_le (Nat.le_of_eq hL16a), List.take_of_length_le (Nat.le_of_eq hL16b),
+            List.take_of_length_le (Nat.le_of_eq hR16a), List.take_of_length_le (Nat.le_of_eq hR16b)]
+          have hdL : lhsRem.drop 32 = [] := List.drop_eq_nil_of_le (by omega)
+          have hdR : rhsRem.drop 32 = [] := List.drop_eq_nil_of_le (by omega)
+          have hfin' : (((qR0 ^^^ qL0 ||| v0) ||| (qR1 ^^^ qL1 ||| v1)) == 0#128) =
+              (accEq && (lhsRem == rhsRem)) := by
+            rw [hacc', list_beq_split32 (xs := lhsRem) (ys := rhsRem) (by omega) (by omega), hdL, hdR]
+            simp [Bool.and_assoc]
+          refine Entails.trans ?_ (hcont ((qR0 ^^^ qL0) ||| v0) ((qR1 ^^^ qL1) ||| v1) hfin')
+          rw [hsplitL, hsplitR]; sep_perm
+      | succ k' =>
+          have hcond : (BitVec.ofNat 64 (32 * (k' + 1 + 1)) == 32#64) = false := by
+            apply beq_false_of_ne
+            intro heq
+            have := congrArg BitVec.toNat heq
+            simp [BitVec.toNat_ofNat] at this
+            omega
+          simp only [hcond, Bool.false_eq_true, ↓reduceIte, ProofLib.V4.MemW.bytes, List.drop_zero,
+            List.take_of_length_le (Nat.le_of_eq hL16a), List.take_of_length_le (Nat.le_of_eq hL16b),
+            List.take_of_length_le (Nat.le_of_eq hR16a), List.take_of_length_le (Nat.le_of_eq hR16b)]
+          have hstep32 : BitVec.ofNat 64 (32 * (k' + 1 + 1)) - 32#64 = BitVec.ofNat 64 (32 * (k' + 1)) := by
+            apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+          have hadd48 : ∀ p : BitVec 64, p + 48#64 = (p + 32#64) + 16#64 := fun p => by
+            rw [BitVec.add_assoc]; rfl
+          rw [hstep32, hadd48 pR, hadd48 pL]
+          refine Entails.trans ?_
+            (ih (pL + 32#64) (pR + 32#64) ((qR0 ^^^ qL0) ||| v0) ((qR1 ^^^ qL1) ||| v1)
+              (accEq && (lhsRem.take 16 == rhsRem.take 16) && ((lhsRem.drop 16).take 16 == (rhsRem.drop 16).take 16))
+              (lhsRem.drop 32) (rhsRem.drop 32)
+              (ptsTo pL dqL (lhsRem.take 16) ∗ ptsTo (pL + 16#64) dqL ((lhsRem.drop 16).take 16) ∗
+               ptsTo pR dqR (rhsRem.take 16) ∗ ptsTo (pR + 16#64) dqR ((rhsRem.drop 16).take 16) ∗ R)
+              (by omega) (by omega) (by simp; omega) (by simp; omega) hacc'
+              (fun v0' v1' hfin => by
+                have hfin' : ((v0' ||| v1') == 0#128) = (accEq && (lhsRem == rhsRem)) := by
+                  rw [hfin, list_beq_split32 (xs := lhsRem) (ys := rhsRem) (by omega) (by omega)]
+                  simp [Bool.and_assoc]
+                refine Entails.trans ?_ (hcont v0' v1' hfin')
+                rw [hsplitL, hsplitR]; sep_perm))
+          sep_perm
 
-set_option linter.unusedVariables false in
+private def compare32Pre (n : Nat) (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
+    List (BitVec 64) → SepProp
+  | [a0, a1, a2, a3] =>
+      ⌜1 ≤ n ∧ n ≤ 63 ∧ lhs.length = 32 * n ∧ rhs.length = 32 * n ∧
+        a1 = BitVec.ofNat 64 (32 * n) ∧ a3 = BitVec.ofNat 64 (32 * n)⌝ ∗
+      ptsTo a0 dqL lhs ∗ ptsTo a2 dqR rhs
+  | _ => ⌜False⌝
+
+private def compare32Post (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
+    List (BitVec 64) → List (BitVec 64) → SepProp
+  | [a0, _, a2, _], [r0] =>
+      ptsTo a0 dqL lhs ∗ ptsTo a2 dqR rhs ∗
+      ⌜r0 = if lhs == rhs then 0#64 else 1#64⌝
+  | _, _ => ⌜False⌝
+
 theorem compare_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hven_inz : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id 0x0c = none)
     (hven_cmp : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id 0x100 = none)
@@ -417,81 +457,84 @@ theorem compare_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
         IsNonZeroCtx pl)
       (compare32Spec n dqL dqR lhs rhs) := by
-  have hcode :
+  haveI : SepPersistent
       (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
-        IsNonZeroCtx pl) ⊢
-      CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl :=
-    AtomSep.sepConj_elim_left _ _
-  have hinz_fn :
-      (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
-        IsNonZeroCtx pl) ⊢
-      FnSpecAt onExit ((cmpCfg pl).symAddr 0) (abiToCallSpec1 isNonZeroSpec 32) := by
-    rw [compare_symAddr_0]
-    exact Entails.trans (AtomSep.sepConj_elim_right _ _)
-      (fnSpecAt_of_abiCallOk_1 (is_non_zero_atom_ok onExit pl hven_inz) (by decide))
-  refine liftFn_abiCallOk_liveVen
-    rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom
-    mlkemCtCompareMachCFG mlkemCtCompareHints mlkemCtCompareIR
-    (compare32CallSpec n dqL dqR lhs rhs) 16
-    hcode (compare_noLiveVen hven_cmp) mlkemCtCompare_decompiled ?_
-    (hstack := by dsimp [compare32CallSpec, CallSpec.fn4, CallSig.c]; rfl)
-    (hnonnull := VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by decide))
-    (hchkShape := compare_chkShape)
-  v2_start as [#hctx [%hpre hL hR]]
-  rcases hpre with ⟨hn1, hn63, hlLen, hrLen, hx1, hx3⟩
-  rw [hx1, hx3]
-  iDestruct (hinz_fn) with [#hctx] as #hinz
-  -- B0: bounds check (x1 > x3 - 1)
-  wp_steps
-  wp_branch hls
-  · exfalso
-    have hf := mul32_sub1_ls_false_fin ⟨n, by omega⟩ (by dsimp; omega)
-    rw [hf] at hls; exact Bool.false_ne_true hls
-  -- B1: init loop counters and jump B2
-  wp_steps; wp_jump
-  have hand : BitVec.ofNat 64 (32 * n) &&& 2016#64 = BitVec.ofNat 64 (32 * n) :=
-    mul32_and_7e0_fin ⟨n, by omega⟩
-  rw [hand]
-  iApply (compare_loop_wp (dqL := dqL) (dqR := dqR) (BitVec.ofNat 64 (32 * n)) (BitVec.ofNat 64 (32 * n))
-    (BitVec.ofNat 64 (32 * n) &&& 24#64) a0 (BitVec.ofNat 64 (32 * n)) a2
-    n a0 a2 0#128 0#128 true lhs rhs
-    (FnSpecAt onExit ((cmpCfg pl).symAddr 0) (abiToCallSpec1 isNonZeroSpec 32))
-    hn1 hn63 hlLen hrLen (by decide) ?_)
-  · iSplitL [hL]; · iExact hL
-    iSplitL [hR]; · iExact hR
-    rw [compare_symAddr_0]
-    iExact hinz
-  intro v0' v1' hfin
-  iStart as [hL hR #hinz]
-  -- B3: horizontal OR across 16 bytes, EQ check passes -> B10
-  wp_steps
-  wp_branch heq
-  · -- B10: tail-call is_non_zero
-    wp_steps
-    wp_tail_call (abiToCallSpec1 isNonZeroSpec 32)
-    iSplitL []; · dsimp [abiToCallSpec1, CallSpec.fn1, isNonZeroSpec]; iFrame
-    iSplitL []; · dsimp [mlkemCtCompareIR]; iFrame
-    dsimp only [mlkemCtCompareIR, abiToCallSpec1, CallSpec.fn1, CallSpec.a64, CallSpec.listGetD,
-      AtomSep.ABI.V2.AbiVal.as64, isNonZeroSpec]
-    iIntros %retVals %hr0
-    iModIntro
-    iSplitL [hL]; · iExact hL
-    iSplitL [hR]; · iExact hR
-    iPureIntro
-    rw [hr0]
-    have hhz := horiz_or128_zero_iff v0' v1'
-    dsimp only at hhz
-    simp only [Bool.true_and] at hfin
-    rw [hfin] at hhz
-    unfold ctIsNonZero
-    simp only [show VDec.IR.evalSimdThreeSameVal true false 2#2 3#5 v1' v0' 0#128 = v1' ||| v0' from rfl,
-      show ∀ u, VDec.IR.evalSimdExtVal true 8#4 u u = ((u ++ u) >>> 64).truncate 128 from fun _ => rfl,
-      show ∀ a b, VDec.IR.evalSimdThreeSameVal false false 2#2 3#5 a b 0#128 =
-        ((a ||| b).truncate 64).zeroExtend 128 from fun _ _ => rfl,
-      trunc64_zext128_64, trunc64_or128, trunc8_zext64_32, trunc32_zext64_32,
-      trunc32_or64, trunc8_or32, trunc8_trunc32, ← trunc8_or64]
-    simpa [trunc64_or128] using congrArg (fun b : Bool => if b then (0#64 : BitVec 64) else 1#64) hhz
-  · exfalso; simp [Arm64.ConditionHolds, AtomSep.subPState_z] at heq
+        IsNonZeroCtx pl) := by infer_instance
+  refine abiCallOk_of_midFn_ext (ccTable := mlkemV5CtCompare_ccTable) 1 0 4 1 mlkemV5CtCompare_l2
+    [ Arm64ExtCallee.ofAbiCallOk 0 1 1 1
+        (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id)
+        (fun _ => emp)
+        (fun xs rs => match xs, rs with
+          | [x0], [r0] => ⌜r0 = ctIsNonZero (x0.truncate 8)⌝
+          | _, _ => ⌜False⌝)
+        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (is_non_zero_atom_ok onExit pl hven_inz)) ]
+    32 (compare32Pre n dqL dqR lhs rhs) (compare32Post dqL dqR lhs rhs)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (fun envCtx _ _ _ hEnvCalls =>
+      compare_lowerSoundWith_tail onExit pl _ envCtx _
+        (sepConj_elim_left _ _)
+        (Entails.trans (by sep_frame)
+          (atomLiveVeneersLoaded_of_offsets _ compareTailHints pl [0x100]
+            (fun off ho => by simp at ho; subst ho; exact hven_cmp)
+            (by decide +kernel)))
+        (fun d hd => by
+          have hd' := List.mem_singleton.mp hd; subst hd'
+          simp [Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, isNonZeroSpec])
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+          intro d hd
+          have hd' := List.mem_singleton.mp hd; subst hd'
+          refine ⟨rfl, rfl, ?_⟩
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+            Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk]; rfl)))
+    (fun xs hLen => by
+      match xs, hLen with
+      | [a0, a1, a2, a3], _ =>
+          dsimp only [compare32Pre, compare32Post]
+          ipm enter as [hCtx, pure hpre, hL, hR]
+          ipm exit
+          obtain ⟨hn1, hn63, hlLen, hrLen, ha1, ha3⟩ := hpre
+          subst ha1 ha3
+          prog_inline; intro _ _
+          prog_steps_block
+          rw [mul32_sub1_ule_false_fin ⟨n, by omega⟩ (by dsimp; omega)]
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          prog_steps_block
+          have hand : BitVec.ofNat 64 (32 * n) &&& 2016#64 = BitVec.ofNat 64 (32 * n) :=
+            mul32_and_7e0_fin ⟨n, by omega⟩
+          rw [hand]
+          refine Entails.trans (by sep_perm)
+            (compare_loop_wp (dqL := dqL) (dqR := dqR)
+              a0 (BitVec.ofNat 64 (32 * n)) a2 (BitVec.ofNat 64 (32 * n))
+              (BitVec.ofNat 64 (32 * n)) (BitVec.ofNat 64 (32 * n) &&& 24#64)
+              n a0 a2 0#128 0#128 true lhs rhs
+              (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
+                IsNonZeroCtx pl)
+              hn1 hn63 hlLen hrLen (by decide) ?_)
+          intro v0' v1' hfin
+          -- Block 3: horizontal OR across 16 bytes -> Block 10
+          prog_steps_block
+          simp only [beq_self_eq_true, ↓reduceIte]
+          -- Block 10: tail-call is_non_zero
+          prog_steps_block
+          prog_ext_call! => r0
+          dsimp only [matchGprList, compare32Post]
+          ipm enter as [pure hr0, hL, hR, hCtx]
+          ipm frame [hL, hR]
+          ipm exit
+          refine pure_intro ?_
+          rw [hr0]
+          have hhz := horiz_or128_zero_iff v0' v1'
+          dsimp only at hhz
+          simp only [Bool.true_and] at hfin
+          rw [hfin] at hhz
+          unfold ctIsNonZero
+          simp only [show ∀ u, ProofLib.Arm64.V4.evalSimdExtVal true (8#4) u u =
+              ((u ++ u) >>> 64).truncate 128 from fun _ => rfl,
+            trunc64_zext128_64, trunc64_or128, trunc8_zext64_32,
+            trunc32_or64, trunc8_or32, trunc8_trunc32, ← trunc8_or64]
+          simpa [trunc64_or128] using
+            congrArg (fun b : Bool => if b then (0#64 : BitVec 64) else 1#64) hhz)
 
 /-- AAPCS64 contract for `compare_ciphertexts_in_constant_time`. -/
 @[expose] def compareCiphertextsSpec (n : Nat) (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
@@ -507,21 +550,52 @@ theorem compare_ciphertexts_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom.id)
       (CompareCtx pl)
       (compareCiphertextsSpec n dqL dqR lhs rhs) := by
-  have hcmp : AbiCallOk onExit
-      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id)
-      (CompareCtx pl) (compare32Spec n dqL dqR lhs rhs) :=
-    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right _ _)
-      (compare_atom_ok onExit pl hven_inz hven_cmp n dqL dqR lhs rhs)
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [compareCiphertextsSpec, compare32Spec, CompareCtx, IsNonZeroCtx] at hcmp ⊢
-  sym_stack_alloc 32
-  sym_steps
-  sym_call hcmp
-  sym_steps
-  sym_stack_free
-  sym_ret
-  rcases h : (lhs == rhs) <;> simp_all [beq_iff_eq, beq_eq_false_iff_ne]
+  haveI : SepPersistent (CompareCtx pl) := by unfold CompareCtx; infer_instance
+  refine abiCallOk_of_midFn_ext (ccTable := mlkemV5CtCompareCt_ccTable) 1 0 4 1 mlkemV5CtCompareCt_l2
+    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1
+        (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom.id)
+        (compare32Pre n dqL dqR lhs rhs) (compare32Post dqL dqR lhs rhs)
+        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx (sepConj_elim_right _ _)
+          (compare_atom_ok onExit pl hven_inz hven_cmp n dqL dqR lhs rhs)) ]
+    64 (compare32Pre n dqL dqR lhs rhs) (compare32Post dqL dqR lhs rhs)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (fun envCtx _ _ _ hEnvCalls =>
+      mlkemV5CtCompareCt_lowerSoundWith onExit pl _ envCtx 32 _
+        (sepConj_elim_left _ _)
+        (Entails.trans (by sep_frame)
+          (atomVeneersLoaded_of_single_offset _ pl 0x0c hven_cc (by decide +kernel)))
+        (fun d hd => by
+          have hd' := List.mem_singleton.mp hd; subst hd'
+          simp [Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, compare32Spec])
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+          intro d hd
+          have hd' := List.mem_singleton.mp hd; subst hd'
+          refine ⟨rfl, rfl, ?_⟩
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+            Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk]; rfl)))
+    (fun xs hLen => by
+      match xs, hLen with
+      | [a0, a1, a2, a3], _ =>
+          dsimp only [compare32Pre]
+          prog_inline; intro ab _
+          prog_alloca_split (ab 0) into [12, 1, 3]
+          prog_steps
+          prog_ext_call! => r0
+          dsimp only [compare32Post]
+          ipm enter as [[hL, hR, pure hr0], hCtx, pure hab, [hU0, hU1, hU2], _]
+          ipm exit
+          prog_steps
+          prog_reclaim
+          dsimp only [matchGprList, compare32Post]
+          rw [hr0]
+          have hbyte :
+              BitVec.zeroExtend 64
+                (BitVec.truncate 8 (if (lhs == rhs) = true then (0#64 : BitVec 64) else 1#64)) =
+              if (lhs == rhs) = true then 0#64 else 1#64 := by
+            rcases lhs == rhs <;> rfl
+          rw [hbyte]
+          sep_frame)
 
 /-! ## 4. `compare_ciphertexts_select_shared_secret_in_constant_time` -/
 
@@ -564,6 +638,56 @@ instance instSepPersistentConstantTimeOpsCtx (pl : LinkPlacement) :
 
 #derive_abi_frames compareCiphertextsSelectSharedSecretSpec
 
+private def compareSelectTailHints : Arm64AtomHints :=
+  { mlkemV5CtCompareSelect_hints with
+    maxCalleeStack := 64,
+    callees := mlkemV5CtCompareSelect_hints.callees.map fun d =>
+      if d.sym == 0 then { d with stackNeed := 64 } else { d with stackNeed := 112 } }
+
+private theorem compareSelect_tail_atom_ok :
+    checkArm64Atom
+      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom
+      mlkemV5CtCompareSelect_ccTable compareSelectTailHints mlkemV5CtCompareSelect_l1 = true := by
+  decide +kernel
+
+private theorem compareSelect_lowerSoundWith_tail
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [hPers : SepPersistent ctx]
+    (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
+    (calleeStack : ProofLib.Arm64.V4.Arm64AtomCalleeDesc → Nat)
+    (hCode : ctx ⊢ CodeAtomLoaded
+      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom pl)
+    (hVen : ctx ⊢ AtomLiveVeneersLoaded
+      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom
+      compareSelectTailHints pl)
+    (hCallLe : ∀ d ∈ compareSelectTailHints.callees, d.stackNeed ≤ 64 → calleeStack d ≤ 64)
+    (hTailLe : ∀ d ∈ compareSelectTailHints.callees, calleeStack d ≤ 112)
+    (hCalls : ∀ (desc : ProofLib.Arm64.V4.Arm64AtomCalleeDesc)
+        (calleeCc : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc)
+        (sig : AtomSep.ABI.V2.CallSig) (spec : ProofLib.V4.V4CallSpec SepProp),
+      desc ∈ compareSelectTailHints.callees →
+      mlkemV5CtCompareSelect_ccTable.lookup desc.ccId = some calleeCc →
+      ProofLib.Arm64.V4.callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig spec)) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit
+      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom.id)
+      ctx envCtx mlkemV5CtCompareSelect_cc 112 .sysv
+      (ProofLib.Arm64.V4.FrameChunksAbLayout compareSelectTailHints.frameSize compareSelectTailHints.chunks)
+      mlkemV5CtCompareSelect_l2 :=
+  Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := mlkemV5CtCompareSelect_l2)
+    (fnLo := mlkemV5CtCompareSelect_l1) (hPers := hPers) rfl Entails.rfl
+    (ProofLib.V4.L2.raiseFn_refines_term ProofLib.Arm64.V4.arm64V4Arch .erased ctx hPers
+      mlkemV5CtCompareSelect_l1 ProofLib.V4.L2.L2Hints.default
+      (ProofLib.V4.L2.rodataCtxOk_nil ProofLib.Arm64.V4.arm64V4Arch ctx)
+      (ProofLib.V4.L2.rawTableConsistent_empty ProofLib.Arm64.V4.arm64V4Arch))
+    (arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailBounds onExit
+      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom
+      pl ctx mlkemV5CtCompareSelect_ccTable mlkemV5CtCompareSelect_cc compareSelectTailHints
+      mlkemV5CtCompareSelect_l1 envCtx 64 calleeStack rfl (fun _ h => h) (by decide +kernel)
+      hCode hVen compareSelect_tail_atom_ok hCallLe (fun d hd _ => hTailLe d hd) hCalls)
+
 theorem compare_ciphertexts_select_shared_secret_atom_ok
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hven_inz : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id 0x0c = none)
@@ -584,126 +708,103 @@ theorem compare_ciphertexts_select_shared_secret_atom_ok
     dsimp only [ConstantTimeOpsCtx, CompareCtx]; sep_frame
   have hctx_ss : ConstantTimeOpsCtx pl ⊢ SelectSharedSecretCtx pl := by
     dsimp only [ConstantTimeOpsCtx, SelectSharedSecretCtx, SelectCtCtx]; sep_frame
-  have hcc : AbiCallOk onExit
-      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom.id)
-      (ConstantTimeOpsCtx pl) (compareCiphertextsSpec n dqCtL dqCtR lhsCt rhsCt) :=
-    AbiCallOk.mono_ctx hctx_cmp
-      (compare_ciphertexts_atom_ok onExit pl hven_inz hven_cmp hven_cc n dqCtL dqCtR lhsCt rhsCt)
-  have hss : AbiCallOk onExit
-      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom.id)
-      (ConstantTimeOpsCtx pl) (selectSharedSecretSpec dqSsL dqSsR lhsSs rhsSs) :=
-    AbiCallOk.mono_ctx hctx_ss
-      (select_shared_secret_atom_ok onExit pl hven_inz hven_sel hven_ss dqSsL dqSsR lhsSs rhsSs)
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [compareCiphertextsSelectSharedSecretSpec]
-  have hpure :
-      (ConstantTimeOpsCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp 112 ∗
-        (⌜1 ≤ n ∧ n ≤ 63 ∧ lhsCt.length = 32 * n ∧ rhsCt.length = 32 * n ∧
-          lhsSs.length = 32 ∧ rhsSs.length = 32 ∧
-          rb.x2 = BitVec.ofNat 64 (32 * n) ∧ rb.x4 = BitVec.ofNat 64 (32 * n)⌝ ∗
-          ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt ∗
-          ptsTo rb.x5 dqSsL lhsSs ∗ ptsTo rb.x6 dqSsR rhsSs ∗ ptsToUninit rb.x0 32)) =
-      (⌜1 ≤ n ∧ n ≤ 63 ∧ lhsCt.length = 32 * n ∧ rhsCt.length = 32 * n ∧
-          lhsSs.length = 32 ∧ rhsSs.length = 32 ∧
-          rb.x2 = BitVec.ofNat 64 (32 * n) ∧ rb.x4 = BitVec.ofNat 64 (32 * n)⌝ ∗
-        (ConstantTimeOpsCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp 112 ∗
-          ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt ∗
-          ptsTo rb.x5 dqSsL lhsSs ∗ ptsTo rb.x6 dqSsR rhsSs ∗ ptsToUninit rb.x0 32)) := by sep_perm
-  rw [hpure]
-  refine Reaches.pure_left fun ⟨hn1, hn63, hctL, hctR, hssL, hssR, hx2, hx4⟩ => ?_
-  dsimp only [ConstantTimeOpsCtx, IsNonZeroCtx] at hcc ⊢
-  sym_stack_alloc 48
-  sym_steps
-  sym_call hcc
-  have hpull_cc :
-      ∀ (rb_ret : AtomSep.MachineRegs) (P : SepProp),
-        (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom pl ∗
-          regsOwn rb_ret ∗ StackBelow (rb.sp - 48#64) 64 ∗
-          ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt ∗
-          ⌜rb_ret.x0 = if lhsCt == rhsCt then 0#64 else 1#64⌝ ∗ P) =
-        (⌜rb_ret.x0 = if lhsCt == rhsCt then 0#64 else 1#64⌝ ∗
-          (CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom pl ∗
-            CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom pl ∗
-            regsOwn rb_ret ∗ StackBelow (rb.sp - 48#64) 64 ∗
-            ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt ∗ P)) := by
-    intro _ _; sep_perm
-  rw [hpull_cc]
-  refine Reaches.pure_left fun hx0_cc => ?_
-  rw [hx0_cc]
-  sym_steps
-  sym_stack_free
-  change Reaches onExit
-    (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom.id + 0x50#64) _ _
-  have htail_ent :
-      ∀ rbT : AtomSep.MachineRegs,
-        rbT.x0 = rb.x0 → rbT.x1 = rb.x5 → rbT.x2 = 32#64 → rbT.x3 = rb.x6 →
-        (StackBelow rb.sp 112 ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom pl ∗
-          regsOwn rbT ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compareAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom pl ∗
-          CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom pl ∗
-          ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt ∗
-          ptsTo rb.x5 dqSsL lhsSs ∗ ptsTo rb.x6 dqSsR rhsSs ∗ ptsToUninit rb.x0 32) ⊢
-        (ConstantTimeOpsCtx pl ∗ regsOwn rbT ∗ StackBelow rb.sp 112 ∗
-          (selectSharedSecretSpec dqSsL dqSsR lhsSs rhsSs).pre rbT ∗
-          (ptsTo rb.x1 dqCtL lhsCt ∗ ptsTo rb.x3 dqCtR rhsCt)) := by
-    intro rbT h0 h1 h2 h3
-    dsimp [ConstantTimeOpsCtx, IsNonZeroCtx, selectSharedSecretSpec, selectCt32Spec]
-    rw [h0, h1, h2, h3]
-    sep_frame
-  refine Reaches.mono_pre (htail_ent _ ?_ ?_ ?_ ?_) ?_
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  refine step_atom_tail_jump26_conseq
-    (atom := rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom)
-    (off := 0x50)
-    (r := {
-      offset := 0x50
-      kind := .jump26
-      target := .atom
-        rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom.id
-        0
-      addend := 0 })
-    (rb0 := rb)
-    (spec := selectSharedSecretSpec dqSsL dqSsR lhsSs rhsSs)
-    (AtomSep.sepConj_elim_left _ _)
-    (by atom_decide) rfl rfl rfl (by atom_decide) (by decide)
-    rfl
-    { d8_eq := hcs.d8_eq, d9_eq := hcs.d9_eq, d10_eq := hcs.d10_eq, d11_eq := hcs.d11_eq,
-      d12_eq := hcs.d12_eq, d13_eq := hcs.d13_eq, d14_eq := hcs.d14_eq, d15_eq := hcs.d15_eq }
-    hsp (Nat.le_refl 112)
-    (by simpa [AtomSep.ObjLink.LinkPlacement.callTarget, hven_top2,
-      AtomSep.ObjLink.LinkPlacement.targetBase] using hss)
-    fun rb' _ => ?_
-  dsimp only [selectSharedSecretSpec, selectCt32Spec]
-  have hsel_eq :
-      (BitVec.truncate 8
-        (BitVec.zeroExtend 64
-          (BitVec.truncate 32
-            (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) |||
-              BitVec.zeroExtend 64 (BitVec.truncate 32
-                (if lhsCt == rhsCt then 0#64 else 1#64))))) == 0#8) =
-      (lhsCt == rhsCt) := by
-    rcases lhsCt == rhsCt <;> rfl
-  rw [hsel_eq]
-  sep_frame
+  refine abiCallOk_of_midFn_ext (ccTable := mlkemV5CtCompareSelect_ccTable) 2 0 7 0
+    mlkemV5CtCompareSelect_l2
+    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1
+        (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops36compare_ciphertexts_in_constant_timeAtom.id)
+        (compare32Pre n dqCtL dqCtR lhsCt rhsCt) (compare32Post dqCtL dqCtR lhsCt rhsCt)
+        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx hctx_cmp
+          (compare_ciphertexts_atom_ok onExit pl hven_inz hven_cmp hven_cc n dqCtL dqCtR lhsCt rhsCt)),
+      Arm64ExtCallee.ofAbiCallOk 1 2 5 0
+        (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops37select_shared_secret_in_constant_timeAtom.id)
+        (fun xs => match xs with
+          | [a0, a1, a2, a3, _] =>
+              ⌜lhsSs.length = 32 ∧ rhsSs.length = 32 ∧ a2 = 32#64⌝ ∗
+              ptsTo a1 dqSsL lhsSs ∗ ptsTo a3 dqSsR rhsSs ∗ ptsToUninit a0 32
+          | _ => ⌜False⌝)
+        (fun xs rs => match xs, rs with
+          | [a0, a1, _, a3, a4], [] =>
+              ptsTo a1 dqSsL lhsSs ∗ ptsTo a3 dqSsR rhsSs ∗
+              ptsTo a0 .full (if a4.truncate 8 == 0#8 then lhsSs else rhsSs)
+          | _, _ => ⌜False⌝)
+        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+        (AbiCallOk.mono_ctx hctx_ss
+          (select_shared_secret_atom_ok onExit pl hven_inz hven_sel hven_ss dqSsL dqSsR lhsSs rhsSs)) ]
+    112
+    (fun xs => match xs with
+      | [a0, a1, a2, a3, a4, a5, a6] =>
+          ⌜1 ≤ n ∧ n ≤ 63 ∧ lhsCt.length = 32 * n ∧ rhsCt.length = 32 * n ∧
+            lhsSs.length = 32 ∧ rhsSs.length = 32 ∧
+            a2 = BitVec.ofNat 64 (32 * n) ∧ a4 = BitVec.ofNat 64 (32 * n)⌝ ∗
+          ptsTo a1 dqCtL lhsCt ∗ ptsTo a3 dqCtR rhsCt ∗
+          ptsTo a5 dqSsL lhsSs ∗ ptsTo a6 dqSsR rhsSs ∗ ptsToUninit a0 32
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [a0, a1, _, a3, _, a5, a6], [] =>
+          ptsTo a1 dqCtL lhsCt ∗ ptsTo a3 dqCtR rhsCt ∗
+          ptsTo a5 dqSsL lhsSs ∗ ptsTo a6 dqSsR rhsSs ∗
+          ptsTo a0 .full (if lhsCt == rhsCt then lhsSs else rhsSs)
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (fun envCtx _ _ _ hEnvCalls =>
+      compareSelect_lowerSoundWith_tail onExit pl _ envCtx _
+        (by dsimp only [ConstantTimeOpsCtx]; sep_frame)
+        (Entails.trans (by sep_frame)
+          (atomLiveVeneersLoaded_of_offsets _ compareSelectTailHints pl [0x2c, 0x50]
+            (fun off ho => by
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
+              rcases ho with rfl | rfl
+              · exact hven_top1
+              · exact hven_top2)
+            (by decide +kernel)))
+        (fun d hd hle => by
+          simp only [compareSelectTailHints, mlkemV5CtCompareSelect_hints, List.map_cons,
+            List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl
+          · simp [Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, compareCiphertextsSpec,
+              compare32Spec]
+          · simp at hle)
+        (fun d hd => by
+          simp only [compareSelectTailHints, mlkemV5CtCompareSelect_hints, List.map_cons,
+            List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl
+          · simp [Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, compareCiphertextsSpec,
+              compare32Spec]
+          · simp [Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, selectSharedSecretSpec,
+              selectCt32Spec])
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+          intro d hd
+          simp only [compareSelectTailHints, mlkemV5CtCompareSelect_hints, List.map_cons,
+            List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl <;>
+          · refine ⟨rfl, rfl, ?_⟩
+            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+              Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk]; rfl)))
+    (fun xs hLen => by
+      match xs, hLen with
+      | [a0, a1, a2, a3, a4, a5, a6], _ =>
+          dsimp only
+          ipm enter as [hCtx, pure hpre, hCtL, hCtR, hSsL, hSsR, hUn]
+          ipm exit
+          obtain ⟨hn1, hn63, hctL, hctR, hssL, hssR, ha2, ha4⟩ := hpre
+          subst ha2 ha4
+          prog_inline; intro _ _
+          prog_steps
+          prog_ext_call! => r0
+          ipm enter as [[hCtL, hCtR, pure hr0], _hEmp, [[hCtx, hSsL], hSsR], hUn]
+          ipm exit
+          prog_steps
+          prog_ext_call! => _
+          dsimp only [matchGprList]
+          rw [hr0]
+          have hsel :
+              (BitVec.truncate 8
+                (BitVec.zeroExtend 64
+                  (BitVec.truncate 32 (if (lhsCt == rhsCt) = true then (0#64 : BitVec 64) else 1#64))) == 0#8) =
+              (lhsCt == rhsCt) := by
+            rcases lhsCt == rhsCt <;> rfl
+          rw [hsel]
+          sep_frame)
 
 end LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeOps

@@ -245,7 +245,7 @@ theorem skippedStoredEvents_append {E1 : Type} [ExecTraceTypes.Has E1]
        | _ => []) := by
   unfold skippedStoredEvents; rw [length_append, List.range_succ, List.filterMap_append]
   congr 1
-  · exact List.filterMap_congr fun i hi => by
+  · exact List.filterMap_congr rfl fun i hi => by
       simp only [DY.Trace.getEventAt_eq_1, at?_append_of_lt tr e (List.mem_range.mp hi)]
   · cases hge : (tr.append e).getEventAt TREvent tr.length with
     | none => simp [hge]

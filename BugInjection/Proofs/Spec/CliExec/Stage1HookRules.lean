@@ -11,9 +11,9 @@ module
 
 public import Arm64
 public import ProofLib.Core.GroundDefs
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.ABI
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Arm64.FastExec.HoareHookBridge
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
@@ -176,7 +176,20 @@ theorem hook_x25519_dh_stepReaches
     (hpl : Curve25519Placement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> Curve25519LoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> Curve25519LoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage1HookPost (x25519DhWritableDom s0.sp sretPtr) s0 sf ∧
       sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519 skBs pkBs) s0 := by
@@ -209,6 +222,7 @@ theorem hook_x25519_dh_stepReaches
       rcases hr with rfl | rfl
       · exact sepConj_elim_left _ _
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
+    hicache hfpcr
   dsimp only [spec, x25519Rfc7748DhCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -251,7 +265,20 @@ theorem hook_derive_pk_stepReaches
     (hplExtra : ProtocolPlacementExtra pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl)) :
+      memPool m frozenDom ⊢ |==> (Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage1HookPost (derivePkWritableDom s0.sp sretPtr) s0 sf ∧
       sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519Pubkey skBs) s0 := by
@@ -284,6 +311,7 @@ theorem hook_derive_pk_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, x25519PublicFromStaticCallSpec]; exact sepConj_elim_right _ _)
+    hicache hfpcr
   dsimp only [spec, x25519PublicFromStaticCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx8, hx0, hsk_len, hsret_bnd, hsk_bnd⟩ Entails.rfl
@@ -517,7 +545,20 @@ theorem hook_verify_sig_stepReaches
     (hpl : VerifySigPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> VerifySigLoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> VerifySigLoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage1HookPost (verifySigWritableDom pl s0.sp s0.tpidrEl0) s0 sf ∧
       sf.readReg64 Reg.x0 = (if publicKeyVerifySigPure pk msgBs sigBs then 1#64 else 0#64) ∧
@@ -637,6 +678,7 @@ theorem hook_verify_sig_stepReaches
       · exact Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
           (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
             (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))))))
+    hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨hpost, _, _, _, hrel, hpost_spec⟩
   dsimp only [spec, publicKeyVerifySigSpec, heap, hwcapInv] at hpost_spec

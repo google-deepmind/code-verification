@@ -791,8 +791,8 @@ private theorem simulateQ_prfCkRecvReduction_dist (S : Setup) (P : Primitives) (
   have hProj := evalDist_proj_inv_obs_m5
     (proj := cacheAuthAdvKeysSlot P)
     (Inv := fun sSt : AuthM5SlotState S => ValidAuthM5 S P sSt.mst)
-    (impl1 := fun q => StateT.mk (authM5SlotHaltStep (.eagerMkSeed mkSeedChal) S P cSlot q))
-    (impl2 := fun q => StateT.mk (fun s => simulateQ (primBaseImpl P) (prfCkRecvStepPrim S cSlot mkSeedChal q s)))
+    (impl1 := QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep (.eagerMkSeed mkSeedChal) S P cSlot q))
+    (impl2 := QueryImpl.mk fun q => StateT.mk (fun s => simulateQ (primBaseImpl P) (prfCkRecvStepPrim S cSlot mkSeedChal q s)))
     (fun gq sSt hV => ⟨fun f => by
       simp only [StateT.run_mk, simulateQ_prfCkRecvStepPrim S P cSlot mkSeedChal gq sSt hV, bind_map_left]; rfl,
       authM5SlotHaltStep_preserves_valid (.eagerMkSeed mkSeedChal) S P cSlot gq sSt hV⟩)
@@ -1191,11 +1191,18 @@ private theorem authM5SlotHaltStep_eager_preserves_seed (S : Setup) (P : Primiti
 
 private def slotPrfRandChal :
     QueryImpl prfMsgKeysSpec (StateT (List (List.Vector UInt8 32 × MessageKeys)) ProbComp) :=
-  fun (.derive salt) => do
+  QueryImpl.mk fun (.derive salt) => do
     let cache ← get
     match cache.find? (fun (s, _) => s == salt) with
     | some (_, out) => return out
     | none => let out ← liftM sampleMessageKeys80; set ((salt, out) :: cache); return out
+
+private theorem slotPrfRandChal_apply (salt : List.Vector UInt8 32) :
+    slotPrfRandChal (.derive salt) = (do
+      let cache ← get
+      match cache.find? (fun (s, _) => s == salt) with
+      | some (_, out) => return out
+      | none => let out ← liftM sampleMessageKeys80; set ((salt, out) :: cache); return out) := rfl
 
 /-- **Recv-side `PrfMsgKeys` bound:** switches the target slot's message keys from
     `P.deriveMsgKeys mkSeed spqrSalt?` (uniform `mkSeed`) to lazy uniform `MessageKeys`. -/
@@ -1214,7 +1221,7 @@ theorem sum_slotHalt_idealCk_sub_idealMk_le (S : Setup) (P : Primitives)
     let fBranch : Bool → ProbComp Bool := fun coin =>
       if coin then
         sampleBytes32 >>= fun mkSeed =>
-          let impl : QueryImpl prfMsgKeysSpec M := fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+          let impl : QueryImpl prfMsgKeysSpec M := QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
           (simulateQ ((primBaseImpl P).liftTarget M + impl) (prfMkRecvReductionAuth1Key S b A).run).run [] >>= fun x => pure x.1
       else
         sampleBytes32 >>= fun _ =>
@@ -1251,8 +1258,8 @@ theorem sum_slotHalt_idealCk_sub_idealMk_le (S : Setup) (P : Primitives)
       let proj : AuthM5SlotState S → AuthM5SlotState S × MkC :=
         fun st => ({ cacheAuthAdvKeysSlot P st with targetMkSeed? := none, targetMkCache := mkcMap st.targetMkCache }, st.targetMkCache)
       have hProj := evalDist_proj_inv_obs_m5 (proj := proj) (Inv := fun sSt : AuthM5SlotState S => ValidAuthM5 S P sSt.mst ∧ Inv sSt)
-        (impl1 := fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q))
-        (impl2 := fun q => StateT.mk fun s => (fun y => (y.1.1, (y.1.2, y.2))) <$> (simulateQ fullImpl (prfMkRecvStepChal S cSlot q s.1)).run s.2)
+        (impl1 := QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q))
+        (impl2 := QueryImpl.mk fun q => StateT.mk fun s => (fun y => (y.1.1, (y.1.2, y.2))) <$> (simulateQ fullImpl (prfMkRecvStepChal S cSlot q s.1)).run s.2)
         (fun gq sSt ⟨hV, hI⟩ => ⟨fun f => by
           have hSim := simulateQ_prfMkRecvStepChal_gen S P mode mkcMap chal cSlot gq sSt hV msBirth hBirth
             (fun dk p hS => hHit sSt dk p hI hS) (fun dk p => hBorn sSt dk p hI)
@@ -1270,12 +1277,12 @@ theorem sum_slotHalt_idealCk_sub_idealMk_le (S : Setup) (P : Primitives)
         𝒟[sampleIndexRange S.N_recv_tot >>= fun cSlot => runAuthM5SlotHalt (.sampleMkSeed sampleBytes32) S P A.1 cSlot] := by
       simp only [fBranch, ↓reduceIte]
       have h1 : ∀ mkSeed : Bytes,
-          𝒟[(let impl : QueryImpl prfMsgKeysSpec M := fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+          𝒟[(let impl : QueryImpl prfMsgKeysSpec M := QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
              (simulateQ ((primBaseImpl P).liftTarget M + impl) (prfMkRecvReductionAuth1Key S b A).run).run [] >>= fun x => pure x.1)] =
           𝒟[sampleIndexRange S.N_recv_tot >>= fun cSlot => runAuthM5SlotHalt (.eagerMkSeed mkSeed) S P A.1 cSlot] := fun mkSeed => by
-        let realChal : QueryImpl prfMsgKeysSpec ProbComp := fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
-        have hLift : (fun (.derive salt) => (pure (P.deriveMsgKeys mkSeed (some salt.toList)) : M MessageKeys)) = realChal.liftTarget M := by
-          funext q; cases q; rfl
+        let realChal : QueryImpl prfMsgKeysSpec ProbComp := QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList))
+        have hLift : (QueryImpl.mk fun (.derive salt) => (pure (P.deriveMsgKeys mkSeed (some salt.toList)) : M MessageKeys)) = realChal.liftTarget M := by
+          apply QueryImpl.ext; intro q; cases q; rfl
         have hForged : ∀ (sSt : AuthM5SlotState S) (drKey : DRKey) (p : PreparedAuthM5Recv S) (ms? : Option Bytes), ms? = some mkSeed →
             (fun r : Bool × MkC => ((r.1, sSt.targetMkCache), r.2)) <$>
               (simulateQ ((primBaseImpl P).liftTarget M + realChal.liftTarget M) (evalSlotTargetForgedChal drKey p)).run sSt.targetMkCache =
@@ -1317,7 +1324,7 @@ theorem sum_slotHalt_idealCk_sub_idealMk_le (S : Setup) (P : Primitives)
         | some sp =>
           rcases sp with ⟨_, spqrSalt?⟩; dsimp only
           rw [simulateQ_bind, StateT.run_bind, simulateQ_mkChalQ_stateT P slotPrfRandChal]
-          dsimp only [slotPrfRandChal, evalTargetMkCache]; rw [StateT.run_bind, StateT.run_get, pure_bind]
+          rw [slotPrfRandChal_apply]; dsimp only [evalTargetMkCache]; rw [StateT.run_bind, StateT.run_get, pure_bind]
           cases sSt.targetMkCache.find? (fun (s, _) => s == effectiveHkdfSaltBytes spqrSalt?) with
           | some _ =>
             rw [StateT.run_pure, pure_bind, simulateQ_bind, StateT.run_bind,
@@ -1549,9 +1556,9 @@ structure AuthM5MkBirthState (S : Setup) where
 @[expose] def runAuthM5MkBirth (S : Setup) (P : Primitives) (A : AuthAdversary S)
     (j_mk : Nat) : ProbComp Bool := do
   let secb ← $ᵗ Bool
-  let impl :=
+  let impl : QueryImpl (unifSpec + authSpec S) (StateT (AuthM5MkBirthState S) ProbComp) :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MkBirthState S) ProbComp) +
-    (fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
+    (QueryImpl.mk (spec := authSpec S) fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
   let (_, finalSt) ← (simulateQ impl A.run).run (AuthM5MkBirthState.empty S secb)
   return finalSt.forgedMk
 
@@ -1559,7 +1566,7 @@ private theorem recordMkKey_eq_recordKey {S : Setup} (born : List (MkKey S × Na
     recordMkKey born k = recordKey born k := by
   unfold recordMkKey recordKey
   have hF : born.find? (fun p => p.1 == k) = born.find? (fun p => decide (p.1 = k)) :=
-    List.find?_congr fun p _ => by by_cases h : p.1 = k <;> simp [h]
+    List.find?_congr rfl fun p _ => by by_cases h : p.1 = k <;> simp [h]
   rw [hF]; cases born.find? (fun p => decide (p.1 = k)) <;> rfl
 
 /-- Exact equivalence between `runAuthM5SlotHalt .idealMk` at slot `cSlot` and the `cSlot`-projection
@@ -1860,8 +1867,8 @@ private theorem runAuthM5MkBirth_eq_wrap (S : Setup) (P : Primitives) (A : AuthA
           | none => simp | some _ => dsimp only; split_ifs <;> simp
         · simp
   exact simulateQ_proj_inv_obs_m5 (proj := proj) (Inv := fun _ => True)
-    (impl1 := fun q => StateT.mk (authM5WrapStep P (onBKeyMkBirth P j_mk) q))
-    (impl2 := fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
+    (impl1 := QueryImpl.mk fun q => StateT.mk (authM5WrapStep P (onBKeyMkBirth P j_mk) q))
+    (impl2 := QueryImpl.mk fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
     (fun gq w _ => ⟨by
       simp only [StateT.run_mk]; cases gq with
       | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ =>

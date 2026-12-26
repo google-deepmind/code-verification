@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public meta import Lean
-public meta import ProofLib
+public meta import ProofLib.Arm64
 
 /-!
 # Unified ML-KEM Architectural Proof Engine (`AutoMlKemEngine`)

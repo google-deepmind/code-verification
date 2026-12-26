@@ -1542,7 +1542,7 @@ private theorem reSampC_support_subset {Pt : Type} [BitCodec Pt]
   | sample s e =>
       intro v hv; dsimp only [reSampC, Comp.eval, reSampI, Iface.liftP] at hv ⊢
       have hSim : ∀ {α} (p : ProbComp α),
-          support (simulateQ (e2eSessionTargetIface ℓ Pt).fwdU p) = support p := fun p => by
+          support (simulateQ (QueryImpl.mk (e2eSessionTargetIface ℓ Pt).fwdU) p) = support p := fun p => by
         induction p using OracleComp.inductionOn with
         | pure _ => simp
         | query_bind n _ ih =>

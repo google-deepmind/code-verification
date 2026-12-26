@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout -- proof-setup: allow-public-import
@@ -127,9 +127,12 @@ theorem string_clone_vec_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (stringCloneVecSpec m.Heap m.Block srcPtr sretPtr dq bs physAvail slotsAvail m.mallocStackNeed) := by
   apply AtomSep.AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [stringCloneVecSpec]
   refine reaches_pure_4th fun ⟨hx0, hx8, hs_ne, hs_al, hr_ne, hr_al, hr_24, hmax, hpa, hsa⟩ => ?_
-  change Reaches onExit _ (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp _ ∗
-    ((∃ₛ cap bufPtr, _) ∗ ptsToUninit sretPtr 24 ∗ m.Heap physAvail slotsAvail)) _
-  sym_open_inv as ⟨cap, bufPtr, hs_24, hle, hc63, hne, hbnd⟩
+  refine AtomSep.Reaches.mono_pre (by
+    dsimp only [RustVecU8Own]
+    simp only [sepExists_sepConj_left, AtomSep.sepExists_sepConj_right, sepConj_assoc]
+    exact AtomSep.Entails.rfl) ?_
+  refine AtomSep.Reaches.exists_left fun cap => AtomSep.Reaches.exists_left fun bufPtr => ?_
+  refine reaches_pure_4th fun ⟨hs_24, hle, hc63, hne, hbnd⟩ => ?_
   have hpack_src := pack_rustVecU8Src (block := m.Block) (ptr := srcPtr) (bufPtr := bufPtr)
     (dq := dq) (cap := cap) (bs := bs) ⟨hs_24, hle, hc63, hne, hbnd⟩
   by_cases hn : bs.length = 0

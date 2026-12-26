@@ -142,13 +142,13 @@ theorem simMPrimAdv_eq_simPrimAdv {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (ℓ : ℕ) (MP : ModelPrimBundle ℓ Pt) {ιW : Type} (W : OracleSpec ιW) :
     simMPrimAdv ℓ Pt MP W =
-      simPrimAdv (fun q : (MPrimGA ℓ Pt).Domain =>
+      simPrimAdv (QueryImpl.mk fun q : (MPrimGA ℓ Pt).Domain =>
         match q with
         | .inl p => primImpl MP.P p
         | .inr p =>
             sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT
               MP.sP.lam p) W := by
-  funext q; rcases q with u | ((p | p) | t) <;> rfl
+  apply QueryImpl.ext; intro q; rcases q with u | ((p | p) | t) <;> rfl
 
 private theorem simulateQ_restrictAnsAt_liftM {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]

@@ -39,7 +39,7 @@ open SignalPqxdh
 /-- KOSK-aligned stage-parameterised one-key `Auth` hybrid oracle for `G3 .. G5`. -/
 @[expose] def pqxdhAuthHybridKoskImpl1Key (stage : AuthHybridStage) (useRo checkAuth : Bool)
     (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) := QueryImpl.mk fun q => do
   let hst ← get
   let st := hst.base
   if checkAuth && st.hasWonAuth then return .noneResp
@@ -205,7 +205,7 @@ open SignalPqxdh
 keys up to effective HKDF salt (`mkSaltKeyMatch`, DEV-LS25) for stages `.g3_8 .. .g5`. -/
 @[expose] def pqxdhAuthHybridFixedImpl1Key (stage : AuthHybridStage) (useRo checkAuth : Bool)
     (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridStateFixed S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthHybridStateFixed S) ProbComp) := QueryImpl.mk fun q => do
   let hst ← get
   if !stage.idealMsgKeys then
     let (resp, hst') ←

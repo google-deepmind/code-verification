@@ -23,8 +23,8 @@ public import Computational.Proofs.WordRAM.Link.TransducerLink2
 public import Computational.Proofs.WordRAM.Compile.Spec
 import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.GsuppFits
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Generic Static Caps, Structural Preservation & Advice-Site Bounds (`Auto/StaticCaps`) -/
 

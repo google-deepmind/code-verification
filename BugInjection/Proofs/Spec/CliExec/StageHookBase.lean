@@ -11,8 +11,8 @@ module
 
 public import Arm64
 public import ProofLib.Core.GroundDefs
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.ABI
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Logic.ABI
 public import ProofLib.Arm64.FastExec.HoareHookBridge
 
 /-!
@@ -88,6 +88,8 @@ structure StageHookPost (writableDom : BitVec 64 → Bool) (nextPc : BitVec 64)
   mem_anon : ∀ a, sf.mem.isAnon a = s0.mem.isAnon a
   mem_lazyFree : ∀ a, sf.mem.isLazyFree a = s0.mem.isLazyFree a
   keepsFrozen : s0.mem.KeepsFrozen sf.mem
+  icache_synced : (∀ a, s0.icache a = .synced) → ∀ a, sf.icache a = .synced
+  fpcr_eq : sf.fpcr = 0#32
 
 namespace StageHookPost
 
@@ -195,6 +197,8 @@ theorem mono_writable {w1 w2 npc s0 sf} (hw : ∀ a, w1 a = true → w2 a = true
   mem_anon := h.mem_anon
   mem_lazyFree := h.mem_lazyFree
   keepsFrozen := h.keepsFrozen
+  icache_synced := h.icache_synced
+  fpcr_eq := h.fpcr_eq
 
 /-- Package `StageHookPost` as a `ProofLib.Arm64.FastExec.MaskedPostRel` for direct consumption
     by `ProofLib.Arm64.FastExec.State.applyHookReturn_agrees_of_maskedPostRel`. -/
@@ -209,6 +213,7 @@ theorem toMaskedPostRel {w npc s0 sf} (h : StageHookPost w npc s0 sf)
   mem_perm := h.mem_perm
   mem_anon := h.mem_anon
   mem_nlf := h.mem_nlf
+  icache_synced := h.icache_synced
 
 end StageHookPost
 
@@ -666,7 +671,8 @@ private theorem mkStageHookPost
     (hva_sf : UserVaMappedMem sf.mem)
     (hsig_sf : SigStateInvState sf)
     (hmem_out : ∀ a, w a = false → sf.mem.cells a = s0.mem.cells a)
-    (hw_rw : ∀ a, w a = true → s0.mem.perm a = some Perm.rw ∧ s0.mem.isLazyFree a = false) :
+    (hw_rw : ∀ a, w a = true → s0.mem.perm a = some Perm.rw ∧ s0.mem.isLazyFree a = false)
+    (hfpcr_sf : sf.fpcr = 0#32) :
     StageHookPost w nextPc s0 sf where
   status_eq := hsf_run
   pc_eq := hsf_pc
@@ -686,6 +692,8 @@ private theorem mkStageHookPost
       have h0 : s0.mem.isLazyFree a = false := (hw_rw a hw).2
       rw [hrel.mem_nlf a h0, h0]
   keepsFrozen := hrel.keeps_frozen
+  icache_synced := hrel.icache_synced
+  fpcr_eq := hfpcr_sf
 
 private theorem rw_ro_pre_setup
     {s0 : State} {frozenDom wDom : BitVec 64 → Bool}
@@ -775,7 +783,18 @@ theorem reaches_slices_stepReaches
         (fun pc' => ∃ₛ rb',
           ⌜pc' = nextPc ∧ CalleeSavedPreserved (MachineRegs.ofState s0) rb'⌝ ∗
           regsOwn rb' ∗ R_post rb'))
-    (hpost_ro : ∀ rb', ∀ r ∈ roSlices, R_post rb' ⊢ ptsTo r.1 .discarded r.2) :
+    (hpost_ro : ∀ rb', ∀ r ∈ roSlices, R_post rb' ⊢ ptsTo r.1 .discarded r.2)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       StageHookPost wDom nextPc s0 sf ∧
       ∃ keepDom wBridge h_post,
@@ -795,9 +814,10 @@ theorem reaches_slices_stepReaches
       (R_post := R_post) (h_pre := (rwListHeap s0.mem rwSlices).union (roListHeap roSlices))
       hrun hpc hva hsig hfrozen hpre_nx (fun _ hp _ => hp)
       hns_svc (carveTree_masked_carve hctx (fun _ hf => by simp [hf]))
-      hmPre hpre_exact hbupd hreaches
+      hmPre hpre_exact hbupd hreaches hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
+  have hsf_fpcr : sf.fpcr = 0#32 := hpost_at.fpcr_eq
   have hmem_out : ∀ a, wDom a = false → sf.mem.cells a = s0.mem.cells a := by
     intro a hnw
     cases hp : preDom a with
@@ -809,7 +829,7 @@ theorem reaches_slices_stepReaches
       · obtain ⟨r, hr, hrin⟩ := List.any_eq_true.mp hro_a
         exact cells_eq_of_ptsTo_discarded hrel (hro r hr).1
           (hpost_at.entails (hpost_ro _ r hr)) hrin
-  exact ⟨mkStageHookPost hrel hsf_run hsf_pc hsf_tp hcs hva_sf hsig_sf hmem_out hw_rw,
+  exact ⟨mkStageHookPost hrel hsf_run hsf_pc hsf_tp hcs hva_sf hsig_sf hmem_out hw_rw hsf_fpcr,
     _, _, h_post, hrel, hpost_at⟩
 
 /-- Generic `StepReaches` bridge for `AbiCallOk .sysv` transitions over arbitrary RW/RO slice lists. -/
@@ -840,7 +860,18 @@ theorem abiCallOk_slices_stepReaches
       |==> (StackBelow s0.sp cap ∗ spec.pre (MachineRegs.ofState s0)))
     (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
     (hpost_ro : ∀ rb', ∀ r ∈ roSlices,
-      spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo r.1 .discarded r.2) :
+      spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo r.1 .discarded r.2)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       StageHookPost wDom (s0.readReg64 Reg.x30) s0 sf ∧
       ∃ keepDom wBridge h_post,
@@ -859,9 +890,10 @@ theorem abiCallOk_slices_stepReaches
       (spec := spec) (h_pre := (rwListHeap s0.mem rwSlices).union (roListHeap roSlices))
       hrun hpc hsp16 hcap hva hsig hfrozen hpre_nx (fun _ hp _ => hp)
       hns_svc (carveTree_masked_carve hctx (fun _ hf => by simp [hf]))
-      hmPre hpre_exact hbupd hcall
+      hmPre hpre_exact hbupd hcall hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, hva_sf, hsig_sf, _, hpost_at⟩
+  have hsf_fpcr : sf.fpcr = 0#32 := hpost_at.fpcr_eq
   have hpost_spec := hpost_at.entails (sepConj_elim_right _ _)
   have hmem_out : ∀ a, wDom a = false → sf.mem.cells a = s0.mem.cells a := by
     intro a hnw
@@ -874,7 +906,7 @@ theorem abiCallOk_slices_stepReaches
       · obtain ⟨r, hr, hrin⟩ := List.any_eq_true.mp hro_a
         exact cells_eq_of_ptsTo_discarded hrel (hro r hr).1
           (hpost_spec.entails (hpost_ro _ r hr)) hrin
-  exact ⟨mkStageHookPost hrel hsf_run hsf_pc hsf_tp hcs hva_sf hsig_sf hmem_out hw_rw,
+  exact ⟨mkStageHookPost hrel hsf_run hsf_pc hsf_tp hcs hva_sf hsig_sf hmem_out hw_rw hsf_fpcr,
     _, _, h_post, hrel, hpost_spec⟩
 
 /-- Turnkey `StepReaches` bridge for single-`sret` AAPCS64 hooks whose writable footprint is
@@ -912,7 +944,18 @@ theorem abiCallOk_sret_stepReaches
     (hcall : AbiCallOk (fun _ => False) entryPc ctx spec .sysv)
     (hpost_out : ∀ rb', spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo sretPtr .full outBs)
     (hpost_ro : ∀ rb', ∀ r ∈ roSlices,
-      spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo r.1 .discarded r.2) :
+      spec.post (MachineRegs.ofState s0) rb' ⊢ ptsTo r.1 .discarded r.2)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       StageHookPost wDom (s0.readReg64 Reg.x30) s0 sf ∧
       sf.mem.readBytes sretPtr outLen = outBs) s0 := by
@@ -948,7 +991,7 @@ theorem abiCallOk_sret_stepReaches
     rw [sepConj_assoc]
     exact sepConj_mono_right _ hbupd_spec
   have hreach := abiCallOk_slices_stepReaches hwDom' hrun hpc hsp16 hcap hva hsig hfrozen hns_svc
-    hrw hrw_disj hro hdisj_wr hctx hbupd hcall hpost_ro
+    hrw hrw_disj hro hdisj_wr hctx hbupd hcall hpost_ro hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨hpost, _, _, _, hrel, hspec_post⟩
   exact ⟨hpost, by simpa only [hout_len] using

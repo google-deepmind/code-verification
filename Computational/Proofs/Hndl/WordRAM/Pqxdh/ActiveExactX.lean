@@ -71,13 +71,15 @@ open Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire (bv256ToVec32 encode_bv256ToVe
   pqKemCcaQuerySer)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileBase (pqECNatHkdfPrf pqECNatKemCca)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileShared (hndlHkdfPrfNativeAns hndlKemCcaNativeAns)
-open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveProgs (HExt acceptCoreC activeMOn bindV buIkB
-  buOpkB? buPqspkB buSpkB corruptIKArm eEmptyPb eFinVal ePbLen genOPKArm genSpkArm guardOnline
-  hdEkAPk hdIkAPk hdKemCt hkdfPrfDecPlug hkdfPrfInitPlug hndlHkdfPrfHandleC hndlHkdfPrfInitC
-  hndlKemCcaHandleC hndlStateT hv incOnState initPrinArm initiateCoreC kemCcaDecPlug kemCcaInitPlug
-  kemChalInT letV mkState partnerKeysT pqOp prfCacheEntryT rNone registerKeyArm revealDhSecretsArm
-  revealSessionKeyArm revealSpkSkArm roQueryArm sampBool sampIndex spkEntryT stCtrl stCtrs stOnCnt
-  testSessionArm)
+open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveProgs (HExt acceptCoreC activeMId activeMOn
+  activeMRecv bindV buIkB buOpkB? buPqspkB buSpkB caseOptV corruptIKArm deriveRealHkdfC
+  eBuildSecrets3 eBuildSecrets4 eEmptyPb eFX25519 eFinVal eOptU32Eq ePbLen eU32Eq eU32OfNat
+  evalSlotKdfPrfC genOPKArm genSpkArm guardOnline hdEkAPk hdIkAPk hdKemCt hdOpkId? hdPqspkId
+  hdSpkId hkdfPrfDecPlug hkdfPrfInitPlug hndlHkdfPrfHandleC hndlHkdfPrfInitC hndlKemCcaHandleC
+  hndlStateT hv incOnState initPrinArm initiateCoreC kemCcaDecPlug kemCcaInitPlug kemChalInT letV
+  mkState opkEntryT partnerKeysT pqOp prfCacheEntryT prinEntryT qPrim rNone registerKeyArm
+  revealDhSecretsArm revealSessionKeyArm revealSpkSkArm roQueryArm sampBool sampIndex spkEntryT
+  stCtrl stCtrs stOnCnt stPrins stRecvCnt testSessionArm wkE wkV)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveStateBounds (DrKeyLenLe HndlStateInv
   PartnerKeysLenLe hkdfPrfAnsByteBound_of_native hndlKemCcaClampedInitC kemCcaAnsByteBound_of_native)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveCostX (compLoopLe exprLoopLe
@@ -123,12 +125,35 @@ private def varIdx : {Γ : List (Ty pqAtomicSig)} → {t : Ty pqAtomicSig} → V
   | _, _, .zero => 0
   | _, _, .succ v => varIdx v + 1
 
+private def fastLe (a b : ℕ) : Bool := Nat.ble a b
+private def fastMax (a b : ℕ) : ℕ := cond (Nat.ble a b) b a
+private def fastMin (a b : ℕ) : ℕ := cond (Nat.ble a b) a b
+
+private theorem fastLe_eq_true_iff {a b : ℕ} : fastLe a b = true ↔ a ≤ b := by
+  simp [fastLe, Nat.ble_eq]
+
+private theorem le_fastMax_left (a b : ℕ) : a ≤ fastMax a b := by
+  dsimp only [fastMax]; cases h : Nat.ble a b
+  · exact le_rfl
+  · exact (fastLe_eq_true_iff.mp h)
+
+private theorem le_fastMax_right (a b : ℕ) : b ≤ fastMax a b := by
+  dsimp only [fastMax]; cases h : Nat.ble a b
+  · have : ¬ a ≤ b := fun hle => by
+      have h1 : Nat.ble a b = true := fastLe_eq_true_iff.mpr hle
+      rw [h1] at h; cases h
+    dsimp only [cond]; omega
+  · exact le_rfl
+
+private theorem le_fastMin {c a b : ℕ} (ha : c ≤ a) (hb : c ≤ b) : c ≤ fastMin a b := by
+  dsimp only [fastMin]; cases Nat.ble a b <;> assumption
+
 private inductive BShape where
   | any | sig | flat (B : ℕ) | pair (a b : BShape)
   deriving DecidableEq
 
 private def BShape.mkPair : BShape → BShape → BShape
-  | .flat x, .flat y => .flat (max x y)
+  | .flat x, .flat y => .flat (fastMax x y)
   | a, b => .pair a b
 
 private def BShape.fst : BShape → BShape
@@ -141,23 +166,23 @@ private def BShape.flatten : BShape → BShape
   | .flat B => .flat B
   | .pair a b =>
       match a.flatten, b.flatten with
-      | .flat x, .flat y => .flat (max x y)
+      | .flat x, .flat y => .flat (fastMax x y)
       | _, _ => .any
   | _ => .any
 
 private def BShape.flatMax (c : ℕ) : BShape → BShape
-  | .flat B => .flat (max B c)
+  | .flat B => .flat (fastMax B c)
   | _ => .any
 
 private def BShape.join : BShape → BShape → BShape
-  | .flat a, .flat b => .flat (max a b)
+  | .flat a, .flat b => .flat (fastMax a b)
   | .sig, .sig => .sig
   | .pair a1 b1, .pair a2 b2 => (a1.join a2).mkPair (b1.join b2)
   | _, _ => .any
 
 private def BShape.le : BShape → BShape → Bool
   | _, .any => true
-  | .flat a, .flat b => decide (a ≤ b)
+  | .flat a, .flat b => fastLe a b
   | .sig, .sig => true
   | .pair a1 b1, .pair a2 b2 => a1.le a2 && b1.le b2
   | .pair a1 b1, .flat b => a1.le (.flat b) && b1.le (.flat b)
@@ -176,7 +201,7 @@ private theorem BShape.val_mkPair {N : ℕ} {a b : BShape} {t u : Ty pqAtomicSig
     (a.mkPair b).val N (.prod t u) (x, y) := by
   cases a <;> cases b <;> first
     | exact ⟨hx, hy⟩
-    | exact ⟨ValBytesLe.mono (le_max_left _ _) hx, ValBytesLe.mono (le_max_right _ _) hy⟩
+    | exact ⟨ValBytesLe.mono (le_fastMax_left _ _) hx, ValBytesLe.mono (le_fastMax_right _ _) hy⟩
 
 private theorem BShape.val_fst {N : ℕ} {s : BShape} {t u : Ty pqAtomicSig}
     {p : (Ty.prod t u).denote} (h : s.val N (.prod t u) p) : s.fst.val N t p.1 := by
@@ -207,7 +232,7 @@ private theorem BShape.val_flatten {N : ℕ} :
           rcases a.flatten_cases with hfa | ⟨_, hfa⟩ <;>
             rcases b.flatten_cases with hfb | ⟨_, hfb⟩ <;>
             simp only [hfa, hfb, BShape.val] at ha hb ⊢
-          exact ⟨ValBytesLe.mono (le_max_left _ _) ha, ValBytesLe.mono (le_max_right _ _) hb⟩
+          exact ⟨ValBytesLe.mono (le_fastMax_left _ _) ha, ValBytesLe.mono (le_fastMax_right _ _) hb⟩
       | _ => exact False.elim h
 
 private theorem BShape.val_flatten_wrap {N : ℕ} {s : BShape} {t u : Ty pqAtomicSig}
@@ -221,7 +246,7 @@ private theorem BShape.val_flatten_wrap {N : ℕ} {s : BShape} {t u : Ty pqAtomi
 private theorem BShape.val_flatMax {N c : ℕ} {s : BShape} {t : Ty pqAtomicSig} {v : t.denote}
     (h : s.val N t v) : (s.flatMax c).val N t v := by
   cases s with
-  | flat _ => exact ValBytesLe.mono (le_max_left _ _) h
+  | flat _ => exact ValBytesLe.mono (le_fastMax_left _ _) h
   | _ => trivial
 
 private theorem BShape.val_join {N : ℕ} :
@@ -233,7 +258,7 @@ private theorem BShape.val_join {N : ℕ} :
   | flat _ =>
       intro b _ _ h; cases b with
       | flat _ =>
-          exact h.elim (ValBytesLe.mono (le_max_left _ _)) (ValBytesLe.mono (le_max_right _ _))
+          exact h.elim (ValBytesLe.mono (le_fastMax_left _ _)) (ValBytesLe.mono (le_fastMax_right _ _))
       | _ => trivial
   | pair _ _ ih1 ih2 =>
       intro b t v h; cases b with
@@ -255,7 +280,7 @@ private theorem BShape.val_of_le {N : ℕ} :
   | flat _ =>
       intro b _ _ hle hv; cases b with
       | any => trivial
-      | flat _ => exact ValBytesLe.mono (of_decide_eq_true hle) hv
+      | flat _ => exact ValBytesLe.mono (fastLe_eq_true_iff.mp hle) hv
       | _ => simp [BShape.le] at hle
   | pair _ _ ih1 ih2 =>
       intro b t v hle hv; cases b with
@@ -289,8 +314,8 @@ private theorem BShape.val_list_join {N : ℕ} {sa sb : BShape} {t : Ty pqAtomic
     simp only [hfa, hfb, BShape.join, BShape.val]
   intro y hy
   rcases h y hy with ha | hb
-  · rw [hfa] at ha; exact ValBytesLe.mono (le_max_left _ _) ha
-  · rw [hfb] at hb; exact ValBytesLe.mono (le_max_right _ _) hb
+  · rw [hfa] at ha; exact ValBytesLe.mono (le_fastMax_left _ _) ha
+  · rw [hfb] at hb; exact ValBytesLe.mono (le_fastMax_right _ _) hb
 
 private theorem BShape.val_take_direct {N : ℕ} {sl : BShape} {t : Ty pqAtomicSig}
     {k : ℕ} {xs : List t.denote} (hxs : sl.val N (.list t) xs) :
@@ -352,11 +377,11 @@ private def opXSpec (o : AtomicPureOp) (ba : ℕ) : ℕ × ℕ × Bool :=
   | .pbytesCons _ _ => (38 * ba + 66, ba + 1, true)
   | .pbytesCat _ _ => (76 * ba + 66, 2 * ba, true)
   | .pbytesEq _ _ => (3 * ba + 139, 0, true)
-  | .pbytesTakeK _ k => (38 * ba + 66, min k.val ba, true)
+  | .pbytesTakeK _ k => (38 * ba + 66, fastMin k.val ba, true)
   | .pbytesDrop _ => (38 * ba + 66, ba, true)
   | .pbytesLit m v =>
       (1377 * (m.val + v.length) + 1377 * (2 + (v.length + 31) / 32),
-        v.length, decide (v.length ≤ 36))
+        v.length, fastLe v.length 36)
   | _ => (0, 0, false)
 
 private theorem opXSpec_sound {w : ℕ} (hw : 64 ≤ w) (o : AtomicPureOp) (ba : ℕ)
@@ -395,13 +420,14 @@ private theorem opXSpec_sound {w : ℕ} (hw : 64 ≤ w) (o : AtomicPureOp) (ba :
   | pbytesTakeK _ k =>
       have hx' : x.length ≤ ba := hx
       exact ⟨by rw [pqEMF_opX_pbytesTakeK]; dsimp only [opXSpec]; omega,
-        by change (x.take k.val).length ≤ min k.val ba; simp only [List.length_take]; omega⟩
+        by change (x.take k.val).length ≤ fastMin k.val ba; simp only [List.length_take]
+           exact le_fastMin (Nat.min_le_left _ _) ((Nat.min_le_right _ _).trans hx')⟩
   | pbytesDrop _ =>
       have hbs : x.2.length ≤ ba := hx.2
       exact ⟨by rw [pqEMF_opX_pbytesDrop]; dsimp only [opXSpec]; omega,
         by change (x.2.drop x.1).length ≤ ba; simp only [List.length_drop]; omega⟩
   | pbytesLit m v =>
-      exact ⟨(pqEMF_opX_pbytesLit_le hw m v (of_decide_eq_true hok)).trans
+      exact ⟨(pqEMF_opX_pbytesLit_le hw m v (fastLe_eq_true_iff.mp hok)).trans
         (by dsimp only [opXSpec]; omega), le_rfl⟩
   | _ => simp [opXSpec] at hok
 
@@ -505,11 +531,12 @@ private structure XPoly where
 private def XPoly.eval (p : XPoly) (M N : ℕ) : ℕ := p.c0 + p.c1 * M + p.c2 * M * M + p.cn * N
 private def XPoly.zero : XPoly := ⟨0, 0, 0, 0⟩
 private def XPoly.add (p q : XPoly) : XPoly := ⟨p.c0 + q.c0, p.c1 + q.c1, p.c2 + q.c2, p.cn + q.cn⟩
-private def XPoly.maxP (p q : XPoly) : XPoly := ⟨max p.c0 q.c0, max p.c1 q.c1, max p.c2 q.c2, max p.cn q.cn⟩
+private def XPoly.maxP (p q : XPoly) : XPoly :=
+  ⟨fastMax p.c0 q.c0, fastMax p.c1 q.c1, fastMax p.c2 q.c2, fastMax p.cn q.cn⟩
 private def XPoly.addC (k : ℕ) (p : XPoly) : XPoly := ⟨p.c0 + k, p.c1, p.c2, p.cn⟩
 private def XPoly.mulM (p : XPoly) : XPoly := ⟨0, p.c0, p.c1, 0⟩
 private def XPoly.leP (p q : XPoly) : Bool :=
-  decide (p.c0 ≤ q.c0) && decide (p.c1 ≤ q.c1) && decide (p.c2 ≤ q.c2) && decide (p.cn ≤ q.cn)
+  fastLe p.c0 q.c0 && fastLe p.c1 q.c1 && fastLe p.c2 q.c2 && fastLe p.cn q.cn
 
 private theorem XPoly.eval_zero (M N : ℕ) : XPoly.zero.eval M N = 0 := by simp [XPoly.eval, XPoly.zero]
 private theorem XPoly.eval_add (p q : XPoly) (M N : ℕ) :
@@ -531,26 +558,47 @@ private theorem XPoly.add_le {p q : XPoly} {a b M N : ℕ}
 
 private theorem XPoly.add_max_l {p q r : XPoly} {a b M N : ℕ}
     (ha : a ≤ p.eval M N) (hb : b ≤ q.eval M N) : a + b ≤ (p.add (q.maxP r)).eval M N :=
-  XPoly.add_le ha (hb.trans (XPoly.eval_mono M N (le_max_left _ _) (le_max_left _ _)
-    (le_max_left _ _) (le_max_left _ _)))
+  XPoly.add_le ha (hb.trans (XPoly.eval_mono M N (le_fastMax_left _ _) (le_fastMax_left _ _)
+    (le_fastMax_left _ _) (le_fastMax_left _ _)))
 
 private theorem XPoly.add_max_r {p q r : XPoly} {a b M N : ℕ}
     (ha : a ≤ p.eval M N) (hb : b ≤ r.eval M N) : a + b ≤ (p.add (q.maxP r)).eval M N :=
-  XPoly.add_le ha (hb.trans (XPoly.eval_mono M N (le_max_right _ _) (le_max_right _ _)
-    (le_max_right _ _) (le_max_right _ _)))
+  XPoly.add_le ha (hb.trans (XPoly.eval_mono M N (le_fastMax_right _ _) (le_fastMax_right _ _)
+    (le_fastMax_right _ _) (le_fastMax_right _ _)))
 
 private theorem XPoly.eval_mulM (p : XPoly) (hp2 : p.c2 = 0) (hpn : p.cn = 0) (M N : ℕ) :
     M * p.eval M N = p.mulM.eval M N := by simp only [XPoly.eval, XPoly.mulM, hp2, hpn]; ring
 
 private theorem XPoly.eval_le_of_leP {p q : XPoly} (h : p.leP q = true) (M N : ℕ) :
     p.eval M N ≤ q.eval M N := by
-  simp only [XPoly.leP, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [XPoly.leP, Bool.and_eq_true, fastLe_eq_true_iff] at h
   exact XPoly.eval_mono M N h.1.1.1 h.1.1.2 h.1.2 h.2
+
+private theorem XPoly.leP_iff {p q : XPoly} :
+    p.leP q = true ↔ p.c0 ≤ q.c0 ∧ p.c1 ≤ q.c1 ∧ p.c2 ≤ q.c2 ∧ p.cn ≤ q.cn := by
+  simp only [XPoly.leP, Bool.and_eq_true, fastLe_eq_true_iff]; tauto
+
+private theorem XPoly.leP_trans {p q r : XPoly} (h1 : p.leP q = true) (h2 : q.leP r = true) :
+    p.leP r = true := by rw [XPoly.leP_iff] at h1 h2 ⊢; omega
+
+private theorem XPoly.add_leP {p1 q1 p2 q2 : XPoly} (h1 : p1.leP q1 = true) (h2 : p2.leP q2 = true) :
+    (p1.add p2).leP (q1.add q2) = true := by
+  rw [XPoly.leP_iff] at h1 h2 ⊢; simp only [XPoly.add]; omega
+
+private theorem XPoly.maxP_leP_mono {p1 q1 p2 q2 : XPoly}
+    (h1 : p1.leP q1 = true) (h2 : p2.leP q2 = true) :
+    (p1.maxP p2).leP (q1.maxP q2) = true := by
+  have fm : ∀ {a b c d : ℕ}, a ≤ c → b ≤ d → fastMax a b ≤ fastMax c d := by
+    intro a b c d ha hb; dsimp only [fastMax]; cases Nat.ble a b
+    · exact le_trans ha (le_fastMax_left _ _)
+    · exact le_trans hb (le_fastMax_right _ _)
+  rw [XPoly.leP_iff] at h1 h2 ⊢
+  exact ⟨fm h1.1 h2.1, fm h1.2.1 h2.2.1, fm h1.2.2.1 h2.2.2.1, fm h1.2.2.2 h2.2.2.2⟩
 
 private theorem nat_sSup_le {S : Set ℕ} {B : ℕ} (h : ∀ v ∈ S, v ≤ B) : sSup S ≤ B := by
   by_cases hne : S.Nonempty
   · exact csSup_le hne h
-  · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le B
+  · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le B
 
 private theorem list_sum_map_le {α : Type} {C : ℕ} (f : α → ℕ) :
     ∀ l : List α, (∀ x ∈ l, f x ≤ C) → (l.map f).sum ≤ l.length * C
@@ -627,21 +675,21 @@ private def exprXPoly : List BShape → {Γ : List (Ty pqAtomicSig)} → {t : Ty
   | envS, _, _, .findB _ l q =>
       let (pl, bl, okl) := exprXPoly envS l
       let (pq, _, okq) := exprXPoly (bl.flatten :: envS) q
-      (pl.add pq.mulM, bl.flatten, okl && okq && decide (pq.c2 == 0) && decide (pq.cn == 0))
+      (pl.add pq.mulM, bl.flatten, okl && okq && Nat.beq pq.c2 0 && Nat.beq pq.cn 0)
   | envS, _, _, .anyB _ l q =>
       let (pl, bl, okl) := exprXPoly envS l
       let (pq, _, okq) := exprXPoly (bl.flatten :: envS) q
-      (pl.add pq.mulM, .flat 0, okl && okq && decide (pq.c2 == 0) && decide (pq.cn == 0))
+      (pl.add pq.mulM, .flat 0, okl && okq && Nat.beq pq.c2 0 && Nat.beq pq.cn 0)
   | envS, _, _, .mapB _ l f =>
       let (pl, bl, okl) := exprXPoly envS l
       let (pf, bf, okf) := exprXPoly (bl.flatten :: envS) f
-      (pl.add pf.mulM, bf.flatten, okl && okf && decide (pf.c2 == 0) && decide (pf.cn == 0))
+      (pl.add pf.mulM, bf.flatten, okl && okf && Nat.beq pf.c2 0 && Nat.beq pf.cn 0)
   | envS, _, _, .foldrB _ l z f =>
       let (pl, bl, okl) := exprXPoly envS l; let (pz, bz, okz) := exprXPoly envS z
       let bInv := (bz.flatten.join bl.flatten).flatMax 14563
       let (pf, bf, okf) := exprXPoly (bl.flatten :: bInv :: envS) f
       ((pl.add pz).add pf.mulM, bInv,
-        okl && okz && okf && bf.le bInv && decide (pf.c2 == 0) && decide (pf.cn == 0))
+        okl && okz && okf && bf.le bInv && Nat.beq pf.c2 0 && Nat.beq pf.cn 0)
   | _, _, _, .tget _ _ | _, _, _, .tset _ _ _ => (.zero, .any, false)
 
 private theorem exprXPoly_sound {w : ℕ} (hw : 64 ≤ w) (M N : ℕ) :
@@ -668,8 +716,8 @@ private theorem exprXPoly_sound {w : ℕ} (hw : 64 ≤ w) (M N : ℕ) :
       obtain ⟨hXb, hVb⟩ := ihb envS ρ hρ hL.2.2 hok.2
       simp only [exprExtra, Expr.eval]
       refine ⟨XPoly.add_le hXc (max_le
-        (hXa.trans (XPoly.eval_mono M N (le_max_left _ _) (le_max_left _ _) (le_max_left _ _) (le_max_left _ _)))
-        (hXb.trans (XPoly.eval_mono M N (le_max_right _ _) (le_max_right _ _) (le_max_right _ _) (le_max_right _ _)))), ?_⟩
+        (hXa.trans (XPoly.eval_mono M N (le_fastMax_left _ _) (le_fastMax_left _ _) (le_fastMax_left _ _) (le_fastMax_left _ _)))
+        (hXb.trans (XPoly.eval_mono M N (le_fastMax_right _ _) (le_fastMax_right _ _) (le_fastMax_right _ _) (le_fastMax_right _ _)))), ?_⟩
       cases c.eval ρ <;> exact BShape.val_join (by first | exact .inl hVa | exact .inr hVb)
   | pair _ _ iha ihb =>
       intro envS ρ hρ hL hok; simp only [exprXPoly, Bool.and_eq_true] at hok ⊢
@@ -736,7 +784,7 @@ private theorem exprXPoly_sound {w : ℕ} (hw : 64 ≤ w) (M N : ℕ) :
         (fun h => .inr (BShape.val_list_mem hVb h))
   | findB K l q ihl ihq =>
       intro envS ρ hρ hL hok
-      simp only [exprXPoly, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok ⊢
+      simp only [exprXPoly, Bool.and_eq_true, Nat.beq_eq] at hok ⊢
       obtain ⟨hXl, hVl⟩ := ihl envS ρ hρ hL.2.1 hok.1.1.1
       have hLoop := loopX_mulM_le hL.1 hok.1.2 hok.2 fun x hx =>
         (ihq (_ :: envS) (.cons x ρ) ⟨BShape.val_list_mem hVl hx, hρ⟩ hL.2.2 hok.1.1.2).1
@@ -748,21 +796,21 @@ private theorem exprXPoly_sound {w : ℕ} (hw : 64 ≤ w) (M N : ℕ) :
             hl x (List.mem_of_mem_take (List.mem_of_find?_eq_some hf))
   | anyB _ _ _ ihl ihq =>
       intro envS ρ hρ hL hok
-      simp only [exprXPoly, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok ⊢
+      simp only [exprXPoly, Bool.and_eq_true, Nat.beq_eq] at hok ⊢
       obtain ⟨hXl, hVl⟩ := ihl envS ρ hρ hL.2.1 hok.1.1.1
       have hLoop := loopX_mulM_le hL.1 hok.1.2 hok.2 fun x hx =>
         (ihq (_ :: envS) (.cons x ρ) ⟨BShape.val_list_mem hVl hx, hρ⟩ hL.2.2 hok.1.1.2).1
       exact ⟨XPoly.add_le hXl hLoop, trivial⟩
   | mapB _ _ _ ihl ihf =>
       intro envS ρ hρ hL hok
-      simp only [exprXPoly, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok ⊢
+      simp only [exprXPoly, Bool.and_eq_true, Nat.beq_eq] at hok ⊢
       obtain ⟨hXl, hVl⟩ := ihl envS ρ hρ hL.2.1 hok.1.1.1
       have hSub := fun x hx => ihf (_ :: envS) (.cons x ρ) ⟨BShape.val_list_mem hVl hx, hρ⟩ hL.2.2 hok.1.1.2
       exact ⟨XPoly.add_le hXl (loopX_mulM_le hL.1 hok.1.2 hok.2 fun x hx => (hSub x hx).1),
         BShape.val_map fun x hx => (hSub x (List.mem_of_mem_take hx)).2⟩
   | foldrB K l z f ihl ihz ihf =>
       intro envS ρ hρ hL hok
-      simp only [exprXPoly, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok ⊢
+      simp only [exprXPoly, Bool.and_eq_true, Nat.beq_eq] at hok ⊢
       obtain ⟨hXl, hVl⟩ := ihl envS ρ hρ hL.2.1 hok.1.1.1.1.1
       obtain ⟨hXz, hVz⟩ := ihz envS ρ hρ hL.2.2.1 hok.1.1.1.1.2
       set bInv := ((exprXPoly envS z).2.1.flatten.join (exprXPoly envS l).2.1.flatten).flatMax 14563
@@ -950,7 +998,7 @@ private def compXPoly {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag �
   | envS, _, _, .iter _ e body =>
       let (pe, be, oke) := exprXPoly envS e; let bInv := be.flatten.flatMax 14563
       let (pb, bb, okb) := compXPoly qArity (bInv :: envS) body
-      (pe.add pb.mulM, bInv, oke && okb && bb.le bInv && decide (pb.c2 == 0) && decide (pb.cn == 0))
+      (pe.add pb.mulM, bInv, oke && okb && bb.le bInv && Nat.beq pb.c2 0 && Nat.beq pb.cn 0)
   | _, _, _, .findM _ _ _ | _, _, _, .anyM _ _ _ | _, _, _, .mapM _ _ _
   | _, _, _, .consumeFirstM _ _ _ _ | _, _, _, .foldM _ _ _ _ => (.zero, .any, false)
 
@@ -1026,7 +1074,7 @@ private theorem compXPoly_sound {C : ChallengerOracle} {w : ℕ} (hw : 64 ≤ w)
         fun v hv => ctx.ansVal g (e.eval ρ) v har (gsupp_query_inr_subset A g (e.eval ρ) hv)⟩
   | iter n e body ihb =>
       intro envS ρ hρ hL hok
-      simp only [compXPoly, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hok ⊢
+      simp only [compXPoly, Bool.and_eq_true, Nat.beq_eq] at hok ⊢
       obtain ⟨hXe, hVe⟩ := exprXPoly_sound hw M N e envS ρ hρ hL.2.1 hok.1.1.1.1
       set bInv := (exprXPoly envS e).2.1.flatten.flatMax 14563
       have hIterInv : ∀ k a, a ∈ gsupp (reSampI (pqAuthChalIface C) f) A
@@ -1179,6 +1227,98 @@ private theorem exactX_compRename {ι : Type} {T : OracleSpec ι} {I : Iface pqA
         and_congr_right fun _ => exists_congr fun acc => ?_
       rw [hw, ihf _ _ _ (env_lift1 (env_lift1 hρ acc) x)]
 
+/-! ### 3.2. Compositional `ExprXOk` / `CompXOk` Combinators & `deriveRealHkdfC` Bound -/
+
+section CompXOkSection
+variable {C : ChallengerOracle} {qArity : (pqAuthChalIface C).Tag → ℕ × Bool}
+  {Γ : List (Ty pqAtomicSig)} {t u : Ty pqAtomicSig}
+
+private structure CompXOk {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
+    (envS : List BShape) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t) (cap : XPoly) (outS : BShape) : Prop where
+  ok : (compXPoly qArity envS cm).2.2 = true
+  le : (compXPoly qArity envS cm).1.leP cap = true
+  out : (compXPoly qArity envS cm).2.1 = outS
+
+private def chkEOut (envS : List BShape) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) (cap : XPoly) (outS : BShape) : Bool :=
+  let r := exprXPoly envS e; r.2.2 && r.1.leP cap && (r.2.1 == outS)
+
+private def chkCOut {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool) (envS : List BShape)
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t) (cap : XPoly) (outS : BShape) : Bool :=
+  let r := compXPoly qArity envS cm; r.2.2 && r.1.leP cap && (r.2.1 == outS)
+
+private theorem CompXOk.of_chk {envS : List BShape} {cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t}
+    {cap : XPoly} {outS : BShape} (h : chkCOut qArity envS cm cap outS = true) :
+    CompXOk qArity envS cm cap outS := by
+  simp only [chkCOut, Bool.and_eq_true, beq_iff_eq] at h; exact ⟨h.1.1, h.1.2, h.2⟩
+
+private theorem CompXOk.weaken {envS : List BShape} {cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t}
+    {cap cap' : XPoly} {outS : BShape} (h : CompXOk qArity envS cm cap outS)
+    (hle : cap.leP cap' = true := by decide) : CompXOk qArity envS cm cap' outS :=
+  ⟨h.ok, XPoly.leP_trans h.le hle, h.out⟩
+
+private theorem CompXOk.bindV {envS : List BShape} {c : Comp pqAtomicOps (pqAuthChalIface C) Γ t}
+    {k : Var (t :: Γ) t → Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u} {pc pk : XPoly} {bc bk : BShape}
+    (hc : CompXOk qArity envS c pc bc) (hk : CompXOk qArity (bc :: envS) (k .zero) pk bk) :
+    CompXOk qArity envS (bindV c k) (pc.add pk) bk := by
+  rcases hc with ⟨okc, lec, eqbc⟩; rcases hk with ⟨okk, lek, eqbk⟩
+  refine ⟨?_, ?_, ?_⟩ <;> (unfold ActiveProgs.bindV; dsimp only [compXPoly]; rw [eqbc])
+  exacts [by rw [okc, okk]; rfl, XPoly.add_leP lec lek, eqbk]
+
+private theorem CompXOk.letV {envS : List BShape} {e : Expr pqAtomicOps Γ t}
+    {k : Var (t :: Γ) t → Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u} {pe pk : XPoly} {be bk : BShape}
+    (he : chkEOut envS e pe be = true) (hk : CompXOk qArity (be :: envS) (k .zero) pk bk) :
+    CompXOk qArity envS (letV e k) (pe.add pk) bk := by
+  simp only [chkEOut, Bool.and_eq_true, beq_iff_eq] at he; exact CompXOk.bindV ⟨he.1.1, he.1.2, he.2⟩ hk
+
+private theorem CompXOk.ite {envS : List BShape} {b : Expr pqAtomicOps Γ .bool}
+    {c d : Comp pqAtomicOps (pqAuthChalIface C) Γ t} {pb pc pd : XPoly} {bs bc bd outS : BShape}
+    (hb : chkEOut envS b pb bs = true) (hc : CompXOk qArity envS c pc bc)
+    (hd : CompXOk qArity envS d pd bd) (hJ : bc.join bd = outS := by rfl) :
+    CompXOk qArity envS (.ite b c d) (pb.add (pc.maxP pd)) outS := by
+  simp only [chkEOut, Bool.and_eq_true, beq_iff_eq] at hb
+  rcases hc with ⟨okc, lec, eqbc⟩; rcases hd with ⟨okd, led, eqbd⟩
+  refine ⟨?_, ?_, ?_⟩ <;> dsimp only [compXPoly]
+  exacts [by rw [hb.1.1, okc, okd]; rfl, XPoly.add_leP hb.1.2 (XPoly.maxP_leP_mono lec led), by rw [eqbc, eqbd, hJ]]
+
+private theorem CompXOk.caseOptV {envS : List BShape} {e : Expr pqAtomicOps Γ (.opt t)}
+    {kn : Comp pqAtomicOps (pqAuthChalIface C) Γ u}
+    {ks : Var (t :: Γ) t → Comp pqAtomicOps (pqAuthChalIface C) (t :: Γ) u} {pe pn ps : XPoly}
+    {be be' bn bs outS : BShape} (he : chkEOut envS e pe be = true) (hFl : be.flatten = be' := by rfl)
+    (hn : CompXOk qArity envS kn pn bn) (hs : CompXOk qArity (be' :: envS) (ks .zero) ps bs)
+    (hJ : bn.join bs = outS := by rfl) :
+    CompXOk qArity envS (caseOptV e kn ks) (pe.add (pn.maxP ps)) outS := by
+  simp only [chkEOut, Bool.and_eq_true, beq_iff_eq] at he
+  rcases hn with ⟨okn, len, eqbn⟩; rcases hs with ⟨oks, les, eqbs⟩
+  refine ⟨?_, ?_, ?_⟩ <;> (unfold ActiveProgs.caseOptV; dsimp only [compXPoly]; rw [he.2, hFl])
+  exacts [by rw [he.1.1, okn, oks]; rfl, XPoly.add_leP he.1.2 (XPoly.maxP_leP_mono len les), by rw [eqbn, eqbs, hJ]]
+
+private theorem compXOk_deriveRealHkdfC {cAr : ℕ} {Γ₀ : List (Ty pqAtomicSig)} [inst : HExt Γ₀ Γ]
+    (envS : List BShape) (dh1 dh2 dh3 ss : Var Γ₀ (PB 32)) (dh4? : Var Γ₀ (.opt (PB 32)))
+    {b4 : ℕ} (hb4 : b4 = 0 ∨ b4 = 14563)
+    (h1 : envS.getD (varIdx (wkV (Δ := Γ) dh1)) .any = .flat 14563)
+    (h2 : envS.getD (varIdx (wkV (Δ := Γ) dh2)) .any = .flat 14563)
+    (h3 : envS.getD (varIdx (wkV (Δ := Γ) dh3)) .any = .flat 14563)
+    (hss : envS.getD (varIdx (wkV (Δ := Γ) ss)) .any = .flat 14563)
+    (h4 : envS.getD (varIdx (wkV (Δ := Γ) dh4?)) .any = .flat b4) :
+    CompXOk (chalQueryArity C cAr) envS (deriveRealHkdfC (C := C) (Γ := Γ) dh1 dh2 dh3 ss dh4?)
+      ⟨300000000, 0, 0, 0⟩ (.flat 14563) := by
+  dsimp only [wkV] at h1 h2 h3 hss h4
+  have hw : ∀ {u} (v : Var Γ₀ u), (BShape.flat b4 :: envS).getD
+      (varIdx (@HExt.wk Γ₀ (PB 32 :: Γ) (@HExt.step _ _ _ inst) _ v)) .any =
+      envS.getD (varIdx (@HExt.wk Γ₀ Γ inst _ v)) .any := fun _ => rfl
+  have h0' : (BShape.flat b4 :: envS).getD
+      (varIdx (@HExt.wk (PB 32 :: Γ) (PB 32 :: Γ) HExt.refl _ .zero)) .any = .flat b4 := rfl
+  rcases hb4 with rfl | rfl <;>
+    (unfold deriveRealHkdfC ActiveProgs.caseOptV qPrim eBuildSecrets3 eBuildSecrets4 eFX25519 pqOp hv
+     refine ⟨?_, ?_, rfl⟩ <;>
+      (dsimp only [compXPoly, exprXPoly, queryXPolySpec, chalQueryArity, ptagArity]
+       simp only [hw, h4, BShape.flatten, h1, h2, h3, hss, h0']; rfl))
+
+end CompXOkSection
+
 end XPolyEngine
 
 /-! ## §4. Closed Per-Phase `exactX` Bounds for Both Active Reductions -/
@@ -1249,6 +1389,12 @@ private def chkC {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → �
     (envS : List BShape) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t) (cap : XPoly) : Bool :=
   let r := compXPoly qArity envS cm; r.2.2 && r.1.leP cap
+
+private theorem CompXOk.chkC {C : ChallengerOracle} {qArity : (pqAuthChalIface C).Tag → ℕ × Bool}
+    {envS : List BShape} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    {cm : Comp pqAtomicOps (pqAuthChalIface C) Γ t} {cap : XPoly} {outS : BShape}
+    (h : CompXOk qArity envS cm cap outS) : chkC qArity envS cm cap = true :=
+  Bool.and_eq_true _ _ |>.mpr ⟨h.ok, h.le⟩
 
 private theorem exprExtra_of_chkE {w : ℕ} (hw : 64 ≤ w) (M N : ℕ)
     {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
@@ -1369,10 +1515,10 @@ private theorem dispatchKeyIndQ_exactX {C : ChallengerOracle}
       | .revealDhSecrets => ex a11 () | .revealSessionKey sid => ex a12 (sidV sid)
       | .registerKey sk => ex a13 sk | .revealSpkSk u j => ex a14 (u, j) := by
   intro ρ ex
-  cases q <;> (
+  cases q <;>
     simp only [dispatchKeyIndQ, pqKeyIndCodec, keyIndCodec, keyIndQenc, reSampC, exactX,
       exprExtra, Expr.eval, Expr.v0, Env.get, Sum.elim, Nat.zero_add, ρ, ex]
-    try simp only [exactX_reSampC_wkRen1])
+  all_goals simp only [exactX_reSampC_wkRen1]
 
 /-! ### 4.2. Init & Finish `exactX` Bounds -/
 
@@ -1399,7 +1545,7 @@ theorem exactX_kemCcaInit_le (S : Setup) (b : QueryBudget)
   exactX_init_le hWin.1 (queryXCtx_kemCca hWin) (hndlKemCcaClampedInitC S b) x
     (by simp only [hndlKemCcaClampedInitC, letV, bindV, sampBool, sampIndex, mkState, ePbLen,
       eEmptyPb, pqOp, hv, compLoopLe, exprLoopLe, and_self])
-    (by dsimp only [chkC]; as_aux_lemma => kernel_rfl)
+    (by as_aux_lemma => kernel_rfl)
 
 /-- O(1) `exactX` bound (`≤ 1000000000`) for `hndlHkdfPrfRunRed.init`. -/
 theorem exactX_hkdfPrfInit_le (S : Setup) (b : QueryBudget)
@@ -1412,7 +1558,7 @@ theorem exactX_hkdfPrfInit_le (S : Setup) (b : QueryBudget)
   exactX_init_le hWin.1 (queryXCtx_hkdfPrf hWin) (hndlHkdfPrfInitC S b) ()
     (by simp only [hndlHkdfPrfInitC, bindV, sampBool, sampIndex, mkState, eEmptyPb, pqOp, hv,
       compLoopLe, exprLoopLe, and_self])
-    (by dsimp only [chkC]; as_aux_lemma => kernel_rfl)
+    (by as_aux_lemma => kernel_rfl)
 
 private theorem exactX_finishQuad_le {C : ChallengerOracle} {cAr : ℕ}
     (S : Setup) (b : QueryBudget) (hybridCheck : Bool) {w maxChal : ℕ}
@@ -1425,7 +1571,7 @@ private theorem exactX_finishQuad_le {C : ChallengerOracle} {cAr : ℕ}
       (.cons st (.cons (t := .bool) bOut .nil)) ≤ hndlXFin S b := by
   have hChk : chkC (chalQueryArity C cAr) [.flat 14563, .flat 0]
       (hndlFinishQuadC (C := C) S b hybridCheck) ⟨1000000000, 500000000, 500000000, 0⟩ = true := by
-    cases hybridCheck <;> (dsimp only [chkC]; as_aux_lemma => kernel_rfl)
+    cases hybridCheck <;> (as_aux_lemma => kernel_rfl)
   have h := exactX_of_chkC hw (chalQueryArity C cAr) ctx (activeMOn S b) 0
     (hndlFinishQuadC (C := C) S b hybridCheck) [.flat 14563, .flat 0]
     (.cons st (.cons (t := .bool) bOut .nil)) ⟨1000000000, 500000000, 500000000, 0⟩
@@ -1483,42 +1629,28 @@ private abbrev DecPlugT (C : ChallengerOracle) (S : Setup) :=
 private def envZ (k : ℕ) (s : BShape) : List BShape :=
   List.replicate k (.flat 0) ++ [s, .flat 14563, .any]
 
-private abbrev actInitOpk {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : InitPlugT C S) :=
-  initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q))))
-    (fun q => .fst q) (fun q => .snd (.snd q)) p
-
-private abbrev actInitNoOpk {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : InitPlugT C S) :=
-  initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
-    (fun q => .fst q) (fun q => .snd (.snd q)) p
-
-private abbrev actAcceptOpk {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : DecPlugT C S) :=
-  acceptCoreC S b true
-    (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-    (fun q => .snd (.snd (.snd q))) p
-
-private abbrev actAcceptNoOpk {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : DecPlugT C S) :=
-  acceptCoreC S b false
-    (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-    (fun q => .snd (.snd (.snd q))) p
-
 private def genericHandleC {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh isChalGen : Bool) (initPlug : InitPlugT C S) (decPlug : DecPlugT C S) :
     Comp pqAtomicOps (pqAuthChalIface C) [hndlStateT S, keyIndQT S] (.prod keyIndRT (hndlStateT S)) :=
   dispatchKeyIndQ S (.var (.succ .zero))
     (initPrinArm S b) (corruptIKArm S b) (genSpkArm S b isChalGen) (genOPKArm S b)
-    (actInitOpk S b initPlug) (actInitNoOpk S b initPlug)
-    (actAcceptOpk S b decPlug) (actAcceptNoOpk S b decPlug)
+    (initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q)))) (fun q => .fst q) (fun q => .snd (.snd q)) initPlug)
+    (initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q))))) (fun q => .fst q) (fun q => .snd (.snd q)) initPlug)
+    (acceptCoreC S b true (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+      (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q)))) (fun q => .snd (.snd (.snd q))) decPlug)
+    (acceptCoreC S b false (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+      (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q)))) (fun q => .snd (.snd (.snd q))) decPlug)
     (testSessionArm S b) (roQueryArm S roMode) (revealDhSecretsArm S b allowRevealDh)
     (revealSessionKeyArm S b) (registerKeyArm S b) (revealSpkSkArm S b)
 
+private theorem eval_ePbLen {Γ : List (Ty pqAtomicSig)} (m : ℕ+)
+    (e : Expr pqAtomicOps Γ (PB m)) (ρ : Env Γ) :
+    (ePbLen m e).eval ρ = (e.eval ρ).length := rfl
+
 private theorem exactX_registerKeyArm_le {C : ChallengerOracle} {cAr w : ℕ} (hw : 64 ≤ w)
-    {f : SampFn (pqAuthChalIface C)}
-    {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
-    {A : AnsPred (reSampI (pqAuthChalIface C) f)}
-    (ctx : QueryXCtx f (chalQueryArity C cAr) EC A) (S : Setup) (b : QueryBudget)
-    {maxChal n : ℕ} (hS : SetupFits32 S) {st : (hndlStateT S).denote}
+    {f : SampFn (pqAuthChalIface C)} {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
+    {A : AnsPred (reSampI (pqAuthChalIface C) f)} (ctx : QueryXCtx f (chalQueryArity C cAr) EC A)
+    (S : Setup) (b : QueryBudget) {maxChal n : ℕ} (hS : SetupFits32 S) {st : (hndlStateT S).denote}
     (hSt : HndlStateInv S b maxChal 14563 st) (sk : Bytes) (rawQ : (keyIndQT S).denote)
     (hL : compLoopLe (activeMOn S b) (registerKeyArm (C := C) S b)) :
     exactX A (pqEMF w) EC (reSampC f (registerKeyArm (C := C) S b))
@@ -1528,64 +1660,146 @@ private theorem exactX_registerKeyArm_le {C : ChallengerOracle} {cAr w : ℕ} (h
       registerKeyArm (C := C) S b = guardOnline S b (fun sk st =>
         .ite (.eqN (ePbLen 32 (hv sk)) (.nat 32)) c (.ret (.pair rNone (incOnState (hv st))))) →
       chkC (chalQueryArity C cAr) [.flat 32, .flat 14563, .any] c ⟨3998000000, 3999000000, 0, 0⟩ = true := by
-    intro _ h; cases h; dsimp only [chkC]; as_aux_lemma => kernel_rfl
+    intro _ h; cases h; as_aux_lemma => kernel_rfl
   refine exactX_guardOnline_le S b _ _ ?_
   have hIte := exactX_ite_branch_le hw (chalQueryArity C cAr) ctx (activeMOn S b) n _ _ _
     [.any, .flat 14563, .any] [.flat 32, .flat 14563, .any] [.any, .flat 14563, .any]
     (.cons (t := PB 32) sk (.cons st (.cons rawQ .nil)))
-    ⟨1000, 0, 0, 0⟩ ⟨3998000000, 3999000000, 0, 0⟩ ⟨1000, 0, 0, 0⟩
-    ⟨trivial, hStV, trivial, trivial⟩
-    (fun hc => by
-      simp only [Expr.eval, ePbLen, pqOp, hv, HExt.wk, Env.get, pqAtomicOps,
-        AtomicPureOp.eval, decide_eq_true_eq] at hc
-      exact ⟨le_of_eq hc, hStV, trivial, trivial⟩)
+    ⟨1000, 0, 0, 0⟩ ⟨3998000000, 3999000000, 0, 0⟩ ⟨1000, 0, 0, 0⟩ ⟨trivial, hStV, trivial, trivial⟩
+    (fun hc => by simp only [Expr.eval, eval_ePbLen, hv, HExt.wk, Env.get, decide_eq_true_eq] at hc; exact ⟨le_of_eq hc, hStV, trivial, trivial⟩)
     (fun _ => ⟨trivial, hStV, trivial, trivial⟩) hL.2.1
-    (by dsimp only [chkE]; as_aux_lemma => kernel_rfl) (hThenChk rfl)
-    (by dsimp only [chkC]; as_aux_lemma => kernel_rfl)
+    (by as_aux_lemma => kernel_rfl) (hThenChk rfl) (by as_aux_lemma => kernel_rfl)
   exact hIte.trans (by simp only [XPoly.eval, kind0Cap]; omega)
 
-private abbrev AcceptCoreOk {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
-    (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : Ty pqAtomicSig}
-    (mkSid : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S))
-    (getK : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id))
-    (getJ : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_recv))
-    (getOL : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ .nat)
-    (getHdr : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ hdrT)
-    (decKdfPlug : DecPlugT C S) (qShape : BShape) : Prop :=
-  ∀ {cond c d},
-    acceptCoreC S b isOpk mkSid getK getJ getOL getHdr decKdfPlug =
-      guardOnline S b (fun q _ =>
-        letV (mkSid (hv q)) fun _ => letV (eFinVal (getK (hv q))) fun _ =>
-        letV (eFinVal (getJ (hv q))) fun _ => letV (getOL (hv q)) fun _ =>
-        letV (getHdr (hv q)) fun _ => .ite cond c d) →
-    (chkE (envZ 0 qShape) (mkSid (Δ := [qT, hndlStateT S, keyIndQT S]) (.var .zero)) ⟨100000, 0, 0, 0⟩ &&
-     chkE (envZ 1 qShape) (eFinVal (getK (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero)))) ⟨100000, 0, 0, 0⟩ &&
-     chkE (envZ 2 qShape) (eFinVal (getJ (Δ := [.nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ .zero))))) ⟨100000, 0, 0, 0⟩ &&
-     chkE (envZ 3 qShape) (getOL (Δ := [.nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ (.succ .zero))))) ⟨100000, 0, 0, 0⟩ &&
-     chkE (envZ 4 qShape) (getHdr (Δ := [.nat, .nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ (.succ (.succ .zero)))))) ⟨100000, 0, 0, 0⟩ &&
-     chkE (.any :: envZ 4 qShape) cond ⟨1000000, 1000000, 0, 0⟩ &&
-     chkC qArity (.flat 1568 :: envZ 4 qShape) c ⟨3997000000, 3998000000, 0, 0⟩ &&
-     chkC qArity (.any :: envZ 4 qShape) d ⟨1000, 0, 0, 0⟩) = true
+local macro "ex_k" cap:term "," s:term : tactic =>
+  `(tactic| { show chkEOut _ _ $cap $s = true; as_aux_lemma => kernel_rfl })
+local macro "cx_k" cap:term "," s:term : tactic =>
+  `(tactic| exact (CompXOk.of_chk (cap := $cap) (outS := $s) (by as_aux_lemma => kernel_rfl)))
+local macro "hkdf_ok" : term =>
+  `(compXOk_deriveRealHkdfC _ _ _ _ _ _ (by first | exact .inl rfl | exact .inr rfl) rfl rfl rfl rfl rfl)
+local macro "evalSlot_ok" : tactic =>
+  `(tactic| { unfold evalSlotKdfPrfC
+              refine (CompXOk.ite (by ex_k .zero, .flat 0) (by cx_k ⟨10000, 500000, 0, 0⟩, .flat 14563)
+                (CompXOk.ite (by ex_k .zero, .flat 0)
+                  (CompXOk.ite (by ex_k .zero, .flat 0) (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) (CompXOk.bindV hkdf_ok (by cx_k .zero, .flat 14563)))
+                  (CompXOk.bindV hkdf_ok (by cx_k .zero, .flat 14563)))).weaken (cap' := ⟨400000000, 1000000, 0, 0⟩) })
+local macro "initNone_ok" : term =>
+  `(CompXOk.bindV (by cx_k ⟨5000, 0, 0, 0⟩, .flat 32) <| CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <|
+    CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 0) <|
+    CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563)
+local macro "accept_body" c1:term "," s1:term "," c2:term "," s2:term "," hP:term : tactic =>
+  `(tactic| { dsimp +zetaHave only [↓reduceIte]
+              refine (CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.ite (by ex_k ⟨0, 500000, 0, 0⟩, .flat 0)
+                (CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <|
+                 CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <|
+                 CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.caseOptV (by ex_k $c1, $s1) rfl (by cx_k .zero, .flat 14563) <|
+                 CompXOk.ite (by ex_k ⟨0, 500000, 0, 0⟩, .flat 0)
+                   (CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.ite (by ex_k .zero, .flat 14563)
+                      (CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <|
+                       CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k $c2, $s2) <|
+                       CompXOk.ite (pb := ⟨5000000, 0, 0, 0⟩) (bs := .flat 0) (pd := .zero) (bd := .flat 14563) ?_
+                         (CompXOk.bindV (pk := ⟨50000000, 10000000, 0, 0⟩) (bk := .flat 14563) $hP ?_) ?_)
+                      (by cx_k .zero, .flat 14563)) (by cx_k .zero, .flat 14563)) (by cx_k .zero, .flat 14563)).weaken
+              · ex_k ⟨5000000, 0, 0, 0⟩, .flat 0
+              · cx_k ⟨50000000, 10000000, 0, 0⟩, .flat 14563
+              · cx_k .zero, .flat 14563 })
 
-private abbrev InitCoreOk {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
-    (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : Ty pqAtomicSig}
-    (mkSid : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S))
-    (getU : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id))
-    (getBu : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ bundleT)
-    (kdfPlug : InitPlugT C S) (qShape : BShape) : Prop :=
-  ∀ {cond c d},
-    initiateCoreC S b isOpk mkSid getU getBu kdfPlug =
-      guardOnline S b (fun q _ => letV (mkSid (hv q)) fun _ => letV (getBu (hv q)) fun _ => .ite cond c d) →
-    (chkE (envZ 0 qShape) (mkSid (Δ := [qT, hndlStateT S, keyIndQT S]) (.var .zero)) ⟨100000, 0, 0, 0⟩ &&
-     chkE (envZ 1 qShape) (getBu (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero))) ⟨100000, 0, 0, 0⟩ &&
-     chkE (.any :: envZ 1 qShape) cond ⟨1000000, 1000000, 0, 0⟩ &&
-     chkC qArity (buShapeLenOk :: envZ 1 qShape) c ⟨3997000000, 3998000000, 0, 150⟩ &&
-     chkC qArity (.any :: envZ 1 qShape) d ⟨1000, 0, 0, 0⟩) = true
+private def envInitPlug : List BShape :=
+  List.replicate 5 (.flat 14563) ++ [.flat 32] ++ List.replicate 7 (.flat 14563) ++ (buShapeLenOk :: envZ 1 qShapeInit)
 
-private theorem exactX_acceptCore_le {C : ChallengerOracle} {w : ℕ} (hw : 64 ≤ w)
-    {f : SampFn (pqAuthChalIface C)} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
-    {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
-    {A : AnsPred (reSampI (pqAuthChalIface C) f)} (ctx : QueryXCtx f qArity EC A)
+private def envAcceptPlug (isOpk : Bool) : List BShape :=
+  let b := if isOpk then BShape.flat 14563 else .flat 0
+  [b, .flat 14563, .flat 14563, .flat 14563, .flat 14563, b,
+   .flat 14563, .flat 14563, .flat 14563, .flat 14563, .flat 1568] ++ envZ 4 qShapeAccept
+
+private def InitPlugXOk {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
+    (S : Setup) (p : InitPlugT C S) : Prop :=
+  ∀ {qT}, CompXOk qArity envInitPlug
+    (p (Δ := [.opt (PB 32), PB 32, PB 32, PB 32, PB 32, PB 32, .bool, .bool, PB 32, .opt (PB 32),
+        PB 32, PB 32, .prod .nat prinEntryT, bundleT, sidT S, qT, hndlStateT S, keyIndQT S])
+      (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))
+      (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))))
+      (.succ (.succ (.succ .zero))) (.succ (.succ .zero)) (.succ .zero) .zero) ⟨1000000000, 1000000000, 0, 0⟩ (.flat 14563)
+
+private def DecPlugXOk {C : ChallengerOracle} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
+    (S : Setup) (p : DecPlugT C S) : Prop :=
+  ∀ {qT} (isOpk : Bool), CompXOk qArity (envAcceptPlug isOpk)
+    (p (Δ := [.opt (PB 32), PB 32, PB 32, PB 32, .bool, opkEntryT, spkEntryT, .prod (.prod .nat .nat) spkEntryT,
+        .prod .nat prinEntryT, PB 32, hdrT, .nat, .nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S])
+      (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))
+      (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))
+      (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))
+      (.succ (.succ (.succ .zero))) (.succ (.succ .zero)) (.succ .zero) .zero) ⟨1000000000, 1000000000, 0, 0⟩ (.flat 14563)
+
+private structure PlugXChecks {C : ChallengerOracle} (cAr : ℕ) (S : Setup)
+    (initPlug : InitPlugT C S) (decPlug : DecPlugT C S) : Prop where
+  initPlugOk : InitPlugXOk (chalQueryArity C cAr) S initPlug
+  decPlugOk : DecPlugXOk (chalQueryArity C cAr) S decPlug
+
+private theorem acceptCond_valBytesLe (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : Ty pqAtomicSig}
+    (ρ4 : Env [.nat, .nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S]) (hdrV : hdrT.denote) :
+    let Δ := hdrT :: .nat :: .nat :: .nat :: sidT S :: qT :: hndlStateT S :: keyIndQT S :: []
+    let opkIdOk : Expr pqAtomicOps Δ .bool :=
+      if isOpk then eOptU32Eq (hdOpkId? (.var .zero)) (.some (eU32OfNat (.var (.succ .zero))))
+      else eOptU32Eq (hdOpkId? (.var .zero)) .none
+    let hdrOk : Expr pqAtomicOps Δ .bool :=
+      .and (eU32Eq (hdSpkId (.var .zero)) (eU32OfNat (.var (.succ (.succ .zero)))))
+      (.and (eU32Eq (hdPqspkId (.var .zero)) (eU32OfNat (.var (.succ (.succ .zero)))))
+      (.and opkIdOk (.and (.eqN (ePbLen 32 (hdIkAPk (.var .zero))) (.nat 32))
+      (.and (.eqN (ePbLen 32 (hdEkAPk (.var .zero))) (.nat 32))
+      (.and (.eqN (ePbLen 1568 (hdKemCt (.var .zero))) (.nat kyberCtLen))
+            (.lt (stRecvCnt (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))) (.nat (activeMRecv S b))))))))
+    ∀ (usedOk : Expr pqAtomicOps Δ .bool),
+      (Expr.and hdrOk usedOk).eval (.cons hdrV ρ4) = true → ValBytesLe 1568 hdrT hdrV := by
+  intro Δ opkIdOk hdrOk usedOk hc
+  simp only [hdrOk, Expr.eval, Bool.and_eq_true, decide_eq_true_eq, eval_ePbLen, hdIkAPk, hdEkAPk, hdKemCt, Env.get] at hc
+  have h3 : hdrV.2.2.2.2.2.length = kyberCtLen := hc.1.2.2.2.2.2.1
+  refine ⟨le_trans (le_of_eq hc.1.2.2.2.1) (by decide), le_trans (le_of_eq hc.1.2.2.2.2.1) (by decide),
+    trivial, by cases hdrV.2.2.2.1 <;> trivial, trivial, ?_⟩
+  change hdrV.2.2.2.2.2.length ≤ 1568; unfold kyberCtLen at h3; omega
+
+private theorem kem_plugXChecks (S : Setup) (b : QueryBudget) :
+    PlugXChecks (C := kemCcaOracle) 1 S (kemCcaInitPlug S b) (kemCcaDecPlug S b) where
+  initPlugOk := by
+    intro qT; unfold kemCcaInitPlug
+    refine (CompXOk.caseOptV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) rfl initNone_ok
+      (CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 0) <|
+       CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.letV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) <|
+       CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563)).weaken
+  decPlugOk := by
+    intro qT isOpk; cases isOpk <;> {
+      unfold kemCcaDecPlug
+      refine (CompXOk.caseOptV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) rfl
+        (CompXOk.ite (by ex_k .zero, .flat 0)
+          (CompXOk.ite (by ex_k .zero, .flat 0)
+            (CompXOk.letV (by ex_k .zero, .flat 0) <| CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <|
+             CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <| CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563)
+            (by cx_k .zero, .flat 14563))
+          (CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <|
+           CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <| CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563))
+        (CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563)).weaken }
+
+private theorem hkdf_plugXChecks (S : Setup) (b : QueryBudget) :
+    PlugXChecks (C := hkdfPrfOracle) 0 S (hkdfPrfInitPlug S b) (hkdfPrfDecPlug S b) where
+  initPlugOk := by
+    intro qT; unfold hkdfPrfInitPlug
+    refine (CompXOk.caseOptV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) rfl initNone_ok
+      (CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 0) <|
+       CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.caseOptV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) rfl (by cx_k .zero, .flat 0) <|
+       CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.letV (by ex_k .zero, .flat 14563) <|
+       CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.bindV (by evalSlot_ok) <| by cx_k .zero, .flat 14563)).weaken
+  decPlugOk := by
+    intro qT isOpk; cases isOpk <;> {
+      unfold hkdfPrfDecPlug
+      refine (CompXOk.caseOptV (by ex_k ⟨0, 100000, 0, 0⟩, .flat 14563) rfl
+        (CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <|
+         CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <| CompXOk.bindV hkdf_ok <| by cx_k .zero, .flat 14563)
+        (CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.letV (by ex_k .zero, .flat 14563) <|
+         CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.bindV (by evalSlot_ok) <| by cx_k .zero, .flat 14563)).weaken }
+
+private theorem exactX_acceptCore_le {C : ChallengerOracle} {cAr w : ℕ} (hw : 64 ≤ w)
+    {f : SampFn (pqAuthChalIface C)} {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
+    {A : AnsPred (reSampI (pqAuthChalIface C) f)} (ctx : QueryXCtx f (chalQueryArity C cAr) EC A)
     (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : Ty pqAtomicSig}
     (mkSid : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S))
     (getK : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id))
@@ -1594,126 +1808,119 @@ private theorem exactX_acceptCore_le {C : ChallengerOracle} {w : ℕ} (hw : 64 �
     (getHdr : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ hdrT)
     (decKdfPlug : DecPlugT C S) {maxChal n : ℕ} (hS : SetupFits32 S)
     {st : (hndlStateT S).denote} (hSt : HndlStateInv S b maxChal 14563 st)
-    (qShape : BShape) (q : qT.denote) (hqS : qShape.val n qT q) (rawQ : (keyIndQT S).denote)
+    (q : qT.denote) (hqS : qShapeAccept.val n qT q) (rawQ : (keyIndQT S).denote)
     (hL : compLoopLe (activeMOn S b) (acceptCoreC S b isOpk mkSid getK getJ getOL getHdr decKdfPlug))
-    (hAllOk : AcceptCoreOk qArity S b isOpk mkSid getK getJ getOL getHdr decKdfPlug qShape) :
+    (hC1 : chkE (envZ 0 qShapeAccept) (mkSid (Δ := [qT, hndlStateT S, keyIndQT S]) (.var .zero)) ⟨100000, 0, 0, 0⟩ = true)
+    (hC2 : chkE (envZ 1 qShapeAccept) (eFinVal (getK (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero)))) ⟨100000, 0, 0, 0⟩ = true)
+    (hC3 : chkE (envZ 2 qShapeAccept) (eFinVal (getJ (Δ := [.nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ .zero))))) ⟨100000, 0, 0, 0⟩ = true)
+    (hC4 : chkE (envZ 3 qShapeAccept) (getOL (Δ := [.nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ (.succ .zero))))) ⟨100000, 0, 0, 0⟩ = true)
+    (hC5 : chkE (envZ 4 qShapeAccept) (getHdr (Δ := [.nat, .nat, .nat, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ (.succ (.succ .zero)))))) ⟨100000, 0, 0, 0⟩ = true)
+    (hPlug : DecPlugXOk (chalQueryArity C cAr) S decKdfPlug) :
     exactX A (pqEMF w) EC (reSampC f (acceptCoreC S b isOpk mkSid getK getJ getOL getHdr decKdfPlug))
       (.cons q (.cons st (.cons rawQ .nil))) ≤ kind0Cap.eval (activeMOn S b) n := by
-  have hChk := hAllOk rfl; simp only [Bool.and_eq_true] at hChk
-  obtain ⟨⟨⟨⟨⟨⟨⟨hC1, hC2⟩, hC3⟩, hC4⟩, hC5⟩, hCc⟩, hCt⟩, hCd⟩ := hChk
   unfold acceptCoreC at hL ⊢; refine exactX_guardOnline_le S b _ _ ?_
   rw [exactX_letV, exactX_letV, exactX_letV, exactX_letV, exactX_letV]
   set ρ0 : Env [qT, hndlStateT S, keyIndQT S] := .cons q (.cons st (.cons rawQ .nil))
-  have hρ0 : EnvShapeLe n (envZ 0 qShape) ρ0 := ⟨hqS, hndlStateInv_valBytesLe hS hSt, trivial, trivial⟩
+  have hρ0 : EnvShapeLe n (envZ 0 qShapeAccept) ρ0 := ⟨hqS, hndlStateInv_valBytesLe hS hSt, trivial, trivial⟩
   have hX1 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ0 _ hρ0 hL.2.1.1 hC1
   set ρ1 := Env.cons ((mkSid (.var .zero)).eval ρ0) ρ0
-  have hρ1 : EnvShapeLe n (envZ 1 qShape) ρ1 := ⟨sid_valBytesLe hS _, hρ0⟩
+  have hρ1 : EnvShapeLe n (envZ 1 qShapeAccept) ρ1 := ⟨sid_valBytesLe hS _, hρ0⟩
   have hX2 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ1 _ hρ1 hL.2.1.2.1 hC2
   set ρ2 := Env.cons ((eFinVal (getK (.var (.succ .zero)))).eval ρ1) ρ1
-  have hρ2 : EnvShapeLe n (envZ 2 qShape) ρ2 := ⟨trivial, hρ1⟩
-  have hX3 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ2 _ hρ2 hL.2.1.2.2.1 hC3
+  have hX3 := exprExtra_of_chkE hw (activeMOn S b) n _ (envZ 2 qShapeAccept) ρ2 _ ⟨trivial, hρ1⟩ hL.2.1.2.2.1 hC3
   set ρ3 := Env.cons ((eFinVal (getJ (.var (.succ (.succ .zero))))).eval ρ2) ρ2
-  have hρ3 : EnvShapeLe n (envZ 3 qShape) ρ3 := ⟨trivial, hρ2⟩
-  have hX4 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ3 _ hρ3 hL.2.1.2.2.2.1 hC4
+  have hX4 := exprExtra_of_chkE hw (activeMOn S b) n _ (envZ 3 qShapeAccept) ρ3 _ ⟨trivial, trivial, hρ1⟩ hL.2.1.2.2.2.1 hC4
   set ρ4 := Env.cons ((getOL (.var (.succ (.succ (.succ .zero))))).eval ρ3) ρ3
-  have hρ4 : EnvShapeLe n (envZ 4 qShape) ρ4 := ⟨trivial, hρ3⟩
+  have hρ4 : EnvShapeLe n (envZ 4 qShapeAccept) ρ4 := ⟨trivial, trivial, trivial, hρ1⟩
   have hX5 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ4 _ hρ4 hL.2.1.2.2.2.2.1 hC5
   set hdrV := (getHdr (.var (.succ (.succ (.succ (.succ .zero)))))).eval ρ4
-  have hIte := exactX_ite_branch_le hw qArity ctx (activeMOn S b) n _ _ _
-    (.any :: envZ 4 qShape) (.flat 1568 :: envZ 4 qShape) (.any :: envZ 4 qShape)
+  have hIte := exactX_ite_branch_le hw (chalQueryArity C cAr) ctx (activeMOn S b) n _ _ _
+    (.any :: envZ 4 qShapeAccept) (.flat 1568 :: envZ 4 qShapeAccept) (.any :: envZ 4 qShapeAccept)
     (.cons hdrV ρ4) ⟨1000000, 1000000, 0, 0⟩ ⟨3997000000, 3998000000, 0, 0⟩ ⟨1000, 0, 0, 0⟩
-    ⟨trivial, hρ4⟩
-    (fun hc => by
-      simp only [Expr.eval, Bool.and_eq_true, decide_eq_true_eq, ePbLen, pqOp, hv, HExt.wk,
-        pqAtomicOps, AtomicPureOp.eval, hdIkAPk, hdEkAPk, hdKemCt, Env.get] at hc
-      have h3 : hdrV.2.2.2.2.2.length = kyberCtLen := hc.1.2.2.2.2.2.1
-      refine ⟨⟨le_trans (le_of_eq hc.1.2.2.2.1) (by decide), le_trans (le_of_eq hc.1.2.2.2.2.1) (by decide),
-        trivial, by cases hdrV.2.2.2.1 <;> trivial, trivial, ?_⟩, hρ4⟩
-      change hdrV.2.2.2.2.2.length ≤ 1568; unfold kyberCtLen at h3; omega)
-    (fun _ => ⟨trivial, hρ4⟩) hL.2.1.2.2.2.2.2 hCc hCt hCd
-  refine (Nat.add_le_add hX1 (Nat.add_le_add hX2 (Nat.add_le_add hX3
-    (Nat.add_le_add hX4 (Nat.add_le_add hX5 hIte))))).trans ?_
-  simp only [XPoly.eval, kind0Cap]; omega
+    ⟨trivial, hρ4⟩ (fun hc => ⟨acceptCond_valBytesLe S b isOpk ρ4 hdrV _ hc, hρ4⟩)
+    (fun _ => ⟨trivial, hρ4⟩) hL.2.1.2.2.2.2.2
+    (by cases isOpk <;> (as_aux_lemma => kernel_rfl))
+    (by
+      clear hw f EC A ctx maxChal n hS st hSt q hqS rawQ hL hC1 hC2 hC3 hC4 hC5 ρ0 hρ0 hX1 ρ1 hρ1 hX2 ρ2 hX3 ρ3 hX4 ρ4 hρ4 hX5 hdrV
+      refine CompXOk.chkC (outS := .flat 14563) ?_
+      cases isOpk
+      · accept_body ⟨1000000, 0, 0, 0⟩, .flat 0, .zero, .flat 0, (hPlug false)
+      · accept_body .zero, .flat 14563, ⟨30000000, 0, 0, 0⟩, .flat 14563, (hPlug true))
+    (by as_aux_lemma => kernel_rfl)
+  exact (Nat.add_le_add hX1 (Nat.add_le_add hX2 (Nat.add_le_add hX3
+    (Nat.add_le_add hX4 (Nat.add_le_add hX5 hIte))))).trans (by simp only [XPoly.eval, kind0Cap]; omega)
 
-private theorem exactX_initiateCore_le {C : ChallengerOracle} {w : ℕ} (hw : 64 ≤ w)
-    {f : SampFn (pqAuthChalIface C)} (qArity : (pqAuthChalIface C).Tag → ℕ × Bool)
-    {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
-    {A : AnsPred (reSampI (pqAuthChalIface C) f)} (ctx : QueryXCtx f qArity EC A)
+private theorem exactX_initiateCore_le {C : ChallengerOracle} {cAr w : ℕ} (hw : 64 ≤ w)
+    {f : SampFn (pqAuthChalIface C)} {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
+    {A : AnsPred (reSampI (pqAuthChalIface C) f)} (ctx : QueryXCtx f (chalQueryArity C cAr) EC A)
     (S : Setup) (b : QueryBudget) (isOpk : Bool) {qT : Ty pqAtomicSig}
     (mkSid : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (sidT S))
     (getU : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ (FinT S.N_id))
     (getBu : ∀ {Δ}, Expr pqAtomicOps Δ qT → Expr pqAtomicOps Δ bundleT)
     (kdfPlug : InitPlugT C S) {maxChal n : ℕ} (hS : SetupFits32 S)
     {st : (hndlStateT S).denote} (hSt : HndlStateInv S b maxChal 14563 st)
-    (qShape : BShape) (q : qT.denote) (hqS : qShape.val n qT q) (rawQ : (keyIndQT S).denote)
+    (q : qT.denote) (hqS : qShapeInit.val n qT q) (rawQ : (keyIndQT S).denote)
     (hSigLe : ∀ sidV : (sidT S).denote,
       (BitCodec.encode ((getBu (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero))).eval
         (.cons sidV (.cons q (.cons st (.cons rawQ .nil))))).2.2.2.1).length ≤ n ∧
       (BitCodec.encode ((getBu (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero))).eval
         (.cons sidV (.cons q (.cons st (.cons rawQ .nil))))).2.2.2.2.2.2.2).length ≤ n)
     (hL : compLoopLe (activeMOn S b) (initiateCoreC S b isOpk mkSid getU getBu kdfPlug))
-    (hAllOk : InitCoreOk qArity S b isOpk mkSid getU getBu kdfPlug qShape) :
+    (hC1 : chkE (envZ 0 qShapeInit) (mkSid (Δ := [qT, hndlStateT S, keyIndQT S]) (.var .zero)) ⟨100000, 0, 0, 0⟩ = true)
+    (hC2 : chkE (envZ 1 qShapeInit) (getBu (Δ := [sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ .zero))) ⟨100000, 0, 0, 0⟩ = true)
+    (hGetU : chkEOut (buShapeLenOk :: envZ 1 qShapeInit)
+      (Expr.findB (activeMId S b) (stPrins (.var (.succ (.succ (.succ .zero)))))
+        (.eqN (.fst (.var .zero)) (wkE (eFinVal (getU (Δ := [bundleT, sidT S, qT, hndlStateT S, keyIndQT S]) (.var (.succ (.succ .zero))))))))
+      ⟨0, 100000, 0, 0⟩ (.flat 14563) = true)
+    (hPlug : InitPlugXOk (chalQueryArity C cAr) S kdfPlug) :
     exactX A (pqEMF w) EC (reSampC f (initiateCoreC S b isOpk mkSid getU getBu kdfPlug))
       (.cons q (.cons st (.cons rawQ .nil))) ≤ kind0Cap.eval (activeMOn S b) n := by
-  have hChk := hAllOk rfl; simp only [Bool.and_eq_true] at hChk
-  obtain ⟨⟨⟨⟨hC1, hC2⟩, hCc⟩, hCt⟩, hCd⟩ := hChk
   unfold initiateCoreC at hL ⊢; refine exactX_guardOnline_le S b _ _ ?_
   rw [exactX_letV, exactX_letV]
   set ρ0 : Env [qT, hndlStateT S, keyIndQT S] := .cons q (.cons st (.cons rawQ .nil))
-  have hρ0 : EnvShapeLe n (envZ 0 qShape) ρ0 := ⟨hqS, hndlStateInv_valBytesLe hS hSt, trivial, trivial⟩
+  have hρ0 : EnvShapeLe n (envZ 0 qShapeInit) ρ0 := ⟨hqS, hndlStateInv_valBytesLe hS hSt, trivial, trivial⟩
   have hX1 := exprExtra_of_chkE hw (activeMOn S b) n _ _ ρ0 _ hρ0 hL.2.1.1 hC1
   set sidV := (mkSid (.var .zero)).eval ρ0
-  have hρ1 : EnvShapeLe n (envZ 1 qShape) (.cons sidV ρ0) := ⟨sid_valBytesLe hS sidV, hρ0⟩
+  have hρ1 : EnvShapeLe n (envZ 1 qShapeInit) (.cons sidV ρ0) := ⟨sid_valBytesLe hS sidV, hρ0⟩
   have hX2 := exprExtra_of_chkE hw (activeMOn S b) n _ _ (.cons sidV ρ0) _ hρ1 hL.2.1.2.1 hC2
   set buV := (getBu (.var (.succ .zero))).eval (.cons sidV ρ0)
   have hSig := hSigLe sidV
-  have hIte := exactX_ite_branch_le hw qArity ctx (activeMOn S b) n _ _ _
-    (.any :: envZ 1 qShape) (buShapeLenOk :: envZ 1 qShape) (.any :: envZ 1 qShape)
+  have hIte := exactX_ite_branch_le hw (chalQueryArity C cAr) ctx (activeMOn S b) n _ _ _
+    (.any :: envZ 1 qShapeInit) (buShapeLenOk :: envZ 1 qShapeInit) (.any :: envZ 1 qShapeInit)
     (.cons buV (.cons sidV ρ0))
-    ⟨1000000, 1000000, 0, 0⟩ ⟨3997000000, 3998000000, 0, 150⟩ ⟨1000, 0, 0, 0⟩
-    ⟨trivial, hρ1⟩
+    ⟨1000000, 1000000, 0, 0⟩ ⟨3997000000, 3998000000, 0, 150⟩ ⟨1000, 0, 0, 0⟩ ⟨trivial, hρ1⟩
     (fun hc => by
-      simp only [Expr.eval, Bool.and_eq_true, decide_eq_true_eq, ePbLen, pqOp, hv, HExt.wk,
-        pqAtomicOps, AtomicPureOp.eval, buIkB, buSpkB, buPqspkB, buOpkB?, Env.get] at hc
-      have h3 : buV.2.2.2.2.2.2.1.length = kyberPkLen := hc.2.1.2.2.1
-      have h4 := hc.2.1.2.2.2
+      simp only [Expr.eval, Bool.and_eq_true, decide_eq_true_eq, eval_ePbLen, hv, HExt.wk,
+        buIkB, buSpkB, buPqspkB, buOpkB?, Env.get] at hc
+      have h3 : buV.2.2.2.2.2.2.1.length = kyberPkLen := hc.2.1.2.2.1; have h4 := hc.2.1.2.2.2
       have hOpk : ValBytesLe 32 (.opt (.prod PU32 (PB 32))) buV.2.2.2.2.1 := by
         cases hOp : buV.2.2.2.2.1 with
         | none => trivial
         | some p => rw [hOp] at h4; simp only [decide_eq_true_eq] at h4; exact ⟨trivial, le_of_eq h4⟩
       refine ⟨⟨le_of_eq hc.2.1.1, trivial, le_of_eq hc.2.1.2.1, hSig.1, hOpk, trivial, ?_, hSig.2⟩, hρ1⟩
       change buV.2.2.2.2.2.2.1.length ≤ 1568; unfold kyberPkLen at h3; omega)
-    (fun _ => ⟨trivial, hρ1⟩) hL.2.1.2.2 hCc hCt hCd
+    (fun _ => ⟨trivial, hρ1⟩) hL.2.1.2.2 (by cases isOpk <;> (as_aux_lemma => kernel_rfl))
+    (by
+      clear hw f EC A ctx maxChal n hS st hSt q hqS rawQ hSigLe hL hC1 hC2 ρ0 hρ0 hX1 sidV hρ1 hX2 buV hSig
+      refine CompXOk.chkC (outS := .flat 14563) <|
+        (CompXOk.caseOptV hGetU rfl (by cx_k .zero, .flat 14563) <|
+         CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <|
+         CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.ite (by ex_k ⟨0, 1000000, 0, 0⟩, .flat 0)
+           (CompXOk.letV (by ex_k ⟨0, 200000, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 50⟩, .flat 14563) <|
+            CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 50⟩, .flat 14563) <| CompXOk.ite (by ex_k .zero, .flat 0)
+              (CompXOk.bindV (by cx_k ⟨5000, 0, 0, 0⟩, .flat 32) <| CompXOk.bindV (by cx_k ⟨20000000, 0, 0, 0⟩, .flat 14563) <|
+               CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <|
+               CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <| CompXOk.bindV (by cx_k ⟨30000000, 0, 0, 0⟩, .flat 14563) <|
+               CompXOk.bindV hPlug <| CompXOk.caseOptV (by ex_k .zero, .flat 14563) rfl (by cx_k .zero, .flat 14563) <|
+               CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.letV (by ex_k .zero, .flat 14563) <|
+               CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.letV (by ex_k .zero, .flat 14563) <|
+               CompXOk.letV (by ex_k .zero, .flat 14563) <| CompXOk.bindV (by cx_k ⟨5000000, 5000000, 0, 0⟩, .flat 14563) <|
+               CompXOk.letV (by ex_k ⟨0, 500000, 0, 0⟩, .flat 0) <| CompXOk.letV (by ex_k ⟨0, 2000000, 0, 0⟩, .flat 0) <|
+               by cx_k ⟨5000000, 500000, 0, 0⟩, .flat 14563)
+              (by cx_k .zero, .flat 14563))
+           (by cx_k .zero, .flat 14563)).weaken)
+    (by as_aux_lemma => kernel_rfl)
   exact (Nat.add_le_add hX1 (Nat.add_le_add hX2 hIte)).trans (by simp only [XPoly.eval, kind0Cap]; omega)
-
-private structure PlugXChecks {C : ChallengerOracle} (cAr : ℕ) (S : Setup) (b : QueryBudget)
-    (initPlug : InitPlugT C S) (decPlug : DecPlugT C S) : Prop where
-  initOpk : InitCoreOk (chalQueryArity C cAr) S b true
-    (fun q => .inl (.pair (.fst q) (.fst (.snd q)))) (fun q => .fst q) (fun q => .snd (.snd q)) initPlug qShapeInit
-  initNoOpk : InitCoreOk (chalQueryArity C cAr) S b false
-    (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q))))) (fun q => .fst q) (fun q => .snd (.snd q)) initPlug qShapeInit
-  acceptOpk : AcceptCoreOk (chalQueryArity C cAr) S b true
-    (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-    (fun q => .snd (.snd (.snd q))) decPlug qShapeAccept
-  acceptNoOpk : AcceptCoreOk (chalQueryArity C cAr) S b false
-    (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-    (fun q => .snd (.snd (.snd q))) decPlug qShapeAccept
-
-private theorem kem_plugXChecks (S : Setup) (b : QueryBudget) :
-    PlugXChecks (C := kemCcaOracle) 1 S b (kemCcaInitPlug S b) (kemCcaDecPlug S b) where
-  initOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  initNoOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  acceptOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  acceptNoOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-
-private theorem hkdf_plugXChecks (S : Setup) (b : QueryBudget) :
-    PlugXChecks (C := hkdfPrfOracle) 0 S b (hkdfPrfInitPlug S b) (hkdfPrfDecPlug S b) where
-  initOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  initNoOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  acceptOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
-  acceptNoOpk := by intro _ _ _ h; cases h; dsimp only [chkE, chkC]; as_aux_lemma => kernel_rfl
 
 private theorem sharedArms_xCheck {C : ChallengerOracle} {cAr : ℕ} (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh isChalGen : Bool) :
@@ -1725,17 +1932,13 @@ private theorem sharedArms_xCheck {C : ChallengerOracle} {cAr : ℕ} (S : Setup)
     chkC (chalQueryArity C cAr) [.sig, .flat 14563, .any] (roQueryArm (C := C) S roMode) kind1Cap = true ∧
     chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] (revealDhSecretsArm (C := C) S b allowRevealDh) kind0Cap = true ∧
     chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] (revealSessionKeyArm (C := C) S b) kind0Cap = true ∧
-    chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] (revealSpkSkArm (C := C) S b) kind0Cap = true := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
-  · cases isChalGen <;> (dsimp only [chkC]; as_aux_lemma => kernel_rfl)
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
-  · cases roMode <;> (dsimp only [chkC]; as_aux_lemma => kernel_rfl)
-  · cases allowRevealDh <;> (dsimp only [chkC]; as_aux_lemma => kernel_rfl)
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
-  · dsimp only [chkC]; as_aux_lemma => kernel_rfl
+    chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] (revealSpkSkArm (C := C) S b) kind0Cap = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by cases isChalGen <;> (as_aux_lemma => kernel_rfl),
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by cases roMode <;> (as_aux_lemma => kernel_rfl),
+   by cases allowRevealDh <;> (as_aux_lemma => kernel_rfl),
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
 
 private theorem bu_sigs_le_of_encQ {n : ℕ} {bu : PreKeyBundleInput} {p : List Bool}
     (hq : (p ++ BitCodec.encode bu).length ≤ n) :
@@ -1744,33 +1947,25 @@ private theorem bu_sigs_le_of_encQ {n : ℕ} {bu : PreKeyBundleInput} {p : List 
   have := bytes_encode_length bu.spkSig; have := bytes_encode_length bu.pqspkSig
   rw [List.length_append] at hq; exact ⟨by omega, by omega⟩
 
-private theorem exactX_handle_step {C : ChallengerOracle} {cAr : ℕ}
-    {S : Setup} {b : QueryBudget} (roMode allowRevealDh isChalGen : Bool)
-    (initPlug : InitPlugT C S) (decPlug : DecPlugT C S)
+private theorem exactX_handle_step {C : ChallengerOracle} {cAr : ℕ} {S : Setup} {b : QueryBudget}
+    (roMode allowRevealDh isChalGen : Bool) (initPlug : InitPlugT C S) (decPlug : DecPlugT C S)
     {w maxChal n : ℕ} {f : SampFn (pqAuthChalIface C)}
-    {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)}
-    {A : AnsPred (reSampI (pqAuthChalIface C) f)}
-    (hw : 64 ≤ w) (hCtx : QueryXCtx f (chalQueryArity C cAr) EC A)
-    (hS : SetupFits32 S) {st : (hndlStateT S).denote} (hSt : HndlStateInv S b maxChal 14563 st)
+    {EC : ExtCodeC pqAtomicOps (reSampI (pqAuthChalIface C) f)} {A : AnsPred (reSampI (pqAuthChalIface C) f)}
+    (hw : 64 ≤ w) (hCtx : QueryXCtx f (chalQueryArity C cAr) EC A) (hS : SetupFits32 S)
+    {st : (hndlStateT S).denote} (hSt : HndlStateInv S b maxChal 14563 st)
     (q : KeyIndQuery S) (hq : ((keyIndGame S).encQ q).length ≤ n)
     (hLoop : compLoopLe (activeMOn S b) (genericHandleC S b roMode allowRevealDh isChalGen initPlug decPlug))
-    (hPlug : PlugXChecks cAr S b initPlug decPlug) :
-    exactX A (pqEMF w) EC
-      (reSampC f (genericHandleC S b roMode allowRevealDh isChalGen initPlug decPlug))
+    (hPlug : PlugXChecks cAr S initPlug decPlug) :
+    exactX A (pqEMF w) EC (reSampC f (genericHandleC S b roMode allowRevealDh isChalGen initPlug decPlug))
       (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil)) ≤
-      if keyIndQueryKind q = 0 then kind0Cap.eval (activeMOn S b) n
-      else kind1Cap.eval (activeMOn S b) n := by
-  obtain ⟨hL0, hL1, hL2, hL3, hL4, hL5, hL6, hL7, hL8, hL9, hL10, hL11, hL12, hL13⟩ :=
-    compLoopLe_dispatchKeyIndQ_elim S hLoop
-  obtain ⟨hC0, hC1, hC2, hC3, hC8, hC9, hC10, hC11, hC13⟩ :=
-    sharedArms_xCheck (C := C) (cAr := cAr) S b roMode allowRevealDh isChalGen
+      if keyIndQueryKind q = 0 then kind0Cap.eval (activeMOn S b) n else kind1Cap.eval (activeMOn S b) n := by
+  obtain ⟨hL0, hL1, hL2, hL3, hL4, hL5, hL6, hL7, hL8, hL9, hL10, hL11, hL12, hL13⟩ := compLoopLe_dispatchKeyIndQ_elim S hLoop
+  obtain ⟨hC0, hC1, hC2, hC3, hC8, hC9, hC10, hC11, hC13⟩ := sharedArms_xCheck (C := C) (cAr := cAr) S b roMode allowRevealDh isChalGen
   have hStV := hndlStateInv_valBytesLe hS hSt
-  have k0 := fun {qT} (cm : ArmC C S qT (.prod keyIndRT (hndlStateT S))) (v : qT.denote)
-      (hv : ValBytesLe 0 qT v) (hl : compLoopLe (activeMOn S b) cm)
-      (hc : chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] cm kind0Cap = true) =>
+  have k0 := fun {qT} (cm : ArmC C S qT (.prod keyIndRT (hndlStateT S))) (v : qT.denote) (hv : ValBytesLe 0 qT v)
+      (hl : compLoopLe (activeMOn S b) cm) (hc : chkC (chalQueryArity C cAr) [.flat 0, .flat 14563, .any] cm kind0Cap = true) =>
     exactX_of_chkC hw _ hCtx (activeMOn S b) n cm [.flat 0, .flat 14563, .any]
-      (.cons v (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil))) kind0Cap
-      ⟨hv, hStV, trivial, trivial⟩ hl hc
+      (.cons v (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil))) kind0Cap ⟨hv, hStV, trivial, trivial⟩ hl hc
   unfold genericHandleC
   refine (le_of_eq (dispatchKeyIndQ_exactX f (A := A) S _ _ _ _ _ _ _ _ _ _ _ _ _ _ st q)).trans ?_
   cases q with
@@ -1778,37 +1973,20 @@ private theorem exactX_handle_step {C : ChallengerOracle} {cAr : ℕ}
   | corruptIK _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ hS.1 hL1 hC1
   | genSPK _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ ⟨hS.1, hS.2.1⟩ hL2 hC2
   | genOPK _ _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ ⟨hS.1, hS.2.1, hS.2.2.1⟩ hL3 hC3
-  | initiateOPK _ _ _ =>
-      simp only [keyIndQueryKind, ↓reduceIte]
-      exact exactX_initiateCore_le hw _ hCtx S b true _ _ _ initPlug hS hSt
-        qShapeInit _ (by exact ⟨hS.1, hS.2.2.2.2.1, trivial⟩) _
-        (fun _ => bu_sigs_le_of_encQ hq) hL4 hPlug.initOpk
-  | initiateNoOPK _ _ _ =>
-      simp only [keyIndQueryKind, ↓reduceIte]
-      exact exactX_initiateCore_le hw _ hCtx S b false _ _ _ initPlug hS hSt
-        qShapeInit _ (by exact ⟨hS.1, hS.2.2.2.2.2, trivial⟩) _
-        (fun _ => bu_sigs_le_of_encQ hq) hL5 hPlug.initNoOpk
-  | acceptOPK _ _ _ _ =>
-      simp only [keyIndQueryKind, ↓reduceIte]
-      exact exactX_acceptCore_le hw _ hCtx S b true _ _ _ _ _ decPlug hS hSt
-        qShapeAccept _ (by exact ⟨hS.1, hS.2.1, hS.2.2.1, trivial⟩) _ hL6 hPlug.acceptOpk
-  | acceptNoOPK _ _ _ _ =>
-      simp only [keyIndQueryKind, ↓reduceIte]
-      exact exactX_acceptCore_le hw _ hCtx S b false _ _ _ _ _ decPlug hS hSt
-        qShapeAccept _ (by exact ⟨hS.1, hS.2.1, hS.2.2.2.1, trivial⟩) _ hL7 hPlug.acceptNoOpk
+  | initiateOPK _ _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact exactX_initiateCore_le hw hCtx S b true _ _ _ initPlug hS hSt _ (by exact ⟨hS.1, hS.2.2.2.2.1, trivial⟩) _ (fun _ => bu_sigs_le_of_encQ hq) hL4 rfl rfl rfl hPlug.initPlugOk
+  | initiateNoOPK _ _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact exactX_initiateCore_le hw hCtx S b false _ _ _ initPlug hS hSt _ (by exact ⟨hS.1, hS.2.2.2.2.2, trivial⟩) _ (fun _ => bu_sigs_le_of_encQ hq) hL5 rfl rfl rfl hPlug.initPlugOk
+  | acceptOPK _ _ _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact exactX_acceptCore_le hw hCtx S b true _ _ _ _ _ decPlug hS hSt _ (by exact ⟨hS.1, hS.2.1, hS.2.2.1, trivial⟩) _ hL6 rfl rfl rfl rfl rfl hPlug.decPlugOk
+  | acceptNoOPK _ _ _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact exactX_acceptCore_le hw hCtx S b false _ _ _ _ _ decPlug hS hSt _ (by exact ⟨hS.1, hS.2.1, hS.2.2.2.1, trivial⟩) _ hL7 rfl rfl rfl rfl rfl hPlug.decPlugOk
   | testSession _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ (sid_valBytesLe hS _) hL8 hC8
   | roQuery sec =>
       have hk1 : keyIndQueryKind (S := S) (.roQuery sec) ≠ 0 := by simp [keyIndQueryKind]
       simp only [hk1, ↓reduceIte]
       have hSecLe : (BitCodec.encode sec).length ≤ n := by
         have := keyIndGame_encQ_roQuery_len_ge S sec; have := bytes_encode_length sec; omega
-      exact exactX_of_chkC hw _ hCtx (activeMOn S b) n _ [.sig, .flat 14563, .any] _ kind1Cap
-        ⟨hSecLe, hStV, trivial, trivial⟩ hL9 hC9
+      exact exactX_of_chkC hw _ hCtx (activeMOn S b) n _ [.sig, .flat 14563, .any] _ kind1Cap ⟨hSecLe, hStV, trivial, trivial⟩ hL9 hC9
   | revealDhSecrets => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ trivial hL10 hC10
   | revealSessionKey _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ (sid_valBytesLe hS _) hL11 hC11
-  | registerKey sk =>
-      simp only [keyIndQueryKind, ↓reduceIte]
-      exact exactX_registerKeyArm_le hw hCtx S b hS hSt sk _ hL12
+  | registerKey sk => simp only [keyIndQueryKind, ↓reduceIte]; exact exactX_registerKeyArm_le hw hCtx S b hS hSt sk _ hL12
   | revealSpkSk _ _ => simp only [keyIndQueryKind, ↓reduceIte]; exact k0 _ _ ⟨hS.1, hS.2.1⟩ hL13 hC13
 
 /-- Kind-0 (online) `exactX` bound (`≤ 3999000000 * (activeMOn S b + 1) + 150 * (n + 1)`) for

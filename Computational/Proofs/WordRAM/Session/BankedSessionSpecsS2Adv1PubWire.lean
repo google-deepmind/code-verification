@@ -110,7 +110,7 @@ import Computational.Proofs.WordRAM.Session.WireSurjIso
 import Computational.Proofs.WordRAM.Session.WireTransport
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unconditional `#22` (`TCH-2` Slice `s2`) Banked Phase Specs for Dynamic `pubRed` & `lWireRed` (`BankedSessionSpecsS2Adv1PubWire`)

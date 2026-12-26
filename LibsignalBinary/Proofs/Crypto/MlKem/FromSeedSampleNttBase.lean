@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase

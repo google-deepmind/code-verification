@@ -39,7 +39,8 @@ variable {ι : Type} {spec : OracleSpec ι}
 
 /-- Reroute every `spec` query to the restricted spec (coins unchanged) and forget the proof. -/
 @[expose] def implWhere (P : ∀ q : spec.Domain, spec.Range q → Prop) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specWhere spec P))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specWhere spec P)) :=
+  QueryImpl.mk fun
   | .inl u => (query (spec := unifSpec + specWhere spec P) (.inl u) :
       OracleComp (unifSpec + specWhere spec P) (unifSpec.Range u))
   | .inr q => Subtype.val <$> (query (spec := unifSpec + specWhere spec P) (.inr q) :

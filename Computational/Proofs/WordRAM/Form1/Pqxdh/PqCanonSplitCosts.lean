@@ -14,7 +14,7 @@ public import Computational.Proofs.WordRAM.Form1.GenOKCAt -- proof-setup: allow-
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.WordRAM.Form1.KindDispatchKeyInd
 import Computational.Proofs.WordRAM.Form1.SigHKindHalts
 import Computational.Proofs.WordRAM.Form1.GdhHgKindTagCap

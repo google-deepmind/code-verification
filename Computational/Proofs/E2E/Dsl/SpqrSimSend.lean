@@ -254,6 +254,24 @@ private theorem spqrUniform_send_rhs (F : ShaCompress) (K : MlKem) (pq : Bytes) 
     simp only [Bool.false_eq_true, ↓reduceIte]
     cases messageKeyToSalt? s.key <;> rfl
 
+private theorem e2ePureOp_eval_u64Lit {ℓ : ℕ} (v : BitVec 64) (u : Unit) :
+    E2EPureOp.eval ℓ (.u64Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u64Eq {ℓ : ℕ} (p : BitVec 64 × BitVec 64) :
+    E2EPureOp.eval ℓ .u64Eq p = (p.1 == p.2) := by
+  rcases p with ⟨_, _⟩; rfl
+
+private theorem e2ePureOp_eval_u64Sub {ℓ : ℕ} (p : BitVec 64 × BitVec 64) :
+    E2EPureOp.eval ℓ .u64Sub p = p.1 - p.2 := by
+  rcases p with ⟨_, _⟩; rfl
+
+private theorem e2ePureOp_eval_spqrStateSplit {ℓ : ℕ} (bs : Bytes) :
+    E2EPureOp.eval ℓ .spqrStateSplit bs = spqrSplitEval bs := rfl
+
+private theorem e2ePureOp_eval_spqrStateJoin {ℓ : ℕ}
+    (parts : (E2EPureOp.dom ℓ .spqrStateJoin).denote) :
+    E2EPureOp.eval ℓ .spqrStateJoin parts = spqrJoinEval parts := rfl
+
 private theorem eval_spqrRunSendChainComp_of_chain1 {ℓ : ℕ} {Pt : Type}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -333,8 +351,8 @@ private theorem eval_spqrRunSendChainComp_of_chain1 {ℓ : ℕ} {Pt : Type}
     simp only [Expr.eval, Expr.v0, Env.get]
   dsimp only [ρ3, ρ1, argsV, argsT] at hadd_eval hv0_3
   rw [hadd_eval]
-  simp only [pure_bind, hv0_3, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v4, Env.get, he_ne0, Bool.false_eq_true, ↓reduceIte]
+  simp only [pure_bind, hv0_3, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Lit,
+    e2ePureOp_eval_u64Eq, Expr.v4, Env.get, he_ne0, Bool.false_eq_true, ↓reduceIte]
   let ρ5 := Env.cons (t := spqrChainT) (spqrChainToV (ℓ := ℓ) chain1.intoPb)
     (Env.cons (t := .opt spqrChainT) (some (spqrChainToV (ℓ := ℓ) chain1.intoPb)) ρ3)
   have hsk_eval := eval_spqrChainSendKeyComp (ℓ := ℓ) (P := P) (C := C) (K := K)
@@ -342,6 +360,8 @@ private theorem eval_spqrRunSendChainComp_of_chain1 {ℓ : ℕ} {Pt : Type}
     (e2ePureOp .u64Sub (.pair (.snd (.snd .v4)) (e2ePureOp (.u64Lit 1#64) .unit)))
     ρ5 chain1 hlen4 hnext1 (by dsimp only [ρ5]; simp only [Expr.eval, Expr.v0, Env.get])
   dsimp only [ρ5, ρ3, ρ1, argsV, argsT, Expr.v4] at hsk_eval
+  simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Sub, e2ePureOp_eval_u64Lit,
+    Env.get] at hsk_eval
   exact hsk_eval
 
 /-- Functional equivalence between `spqrSendComp` and `(spqrV1SessionUniformCoins C.F K).send`
@@ -368,8 +388,8 @@ theorem spqrSendComp_eval {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {
   have hcodec : States.from_pb spqrPolyApi (spqrAuthApi C.F) w.st.into_pb = .ok w.st :=
     st_bCodec C.F w.st hw.hbok.1
   have hsplit := spqrSplitEval_topStateTightW (ℓ := ℓ) C.F K hw
-  simp only [spqrSendComp, Comp.eval, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    he, pure_bind, Expr.v0, Expr.v2, Env.get, hsplit,
+  simp only [spqrSendComp, Comp.eval, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_spqrStateSplit,
+    e2ePureOp_eval_spqrStateJoin, he, pure_bind, Expr.v0, Expr.v2, Env.get, hsplit,
     eval_spqrBraidSendC, spqrBraidSendEval_of_bOkTight C.F K w.st hw.hbok r]
   cases hsendB : w.st.send K (coinBytes r) with
   | error err =>

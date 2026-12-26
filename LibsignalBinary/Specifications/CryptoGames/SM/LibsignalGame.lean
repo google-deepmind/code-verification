@@ -100,7 +100,7 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
 
 /-- `deliver-P(c)` sampling fresh receive coins `RCoins` (DEV-LS1, DEV-SM4) and checking `cfg.must`. -/
 def deliverR : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win then return none
     match s.inTransit P.other c with
@@ -123,7 +123,7 @@ def deliverR : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
 /-- `inject-P(c)` sampling fresh receive coins `RCoins` and requiring `cfg.injOK c` (DEV-LS1,
 DEV-LS5, DEV-SM2, DEV-SM4, DEV-SM7). -/
 def injectR : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c) then return none
     let rc ← ($ᵗ RCoins : ProbComp RCoins)
@@ -141,7 +141,7 @@ def injectR : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
 
 /-- `corr-P` refusing queries inside the R1 window (`cfg.r1 && inWindow s P`, DEV-LS2) or failing
 `cfg.corrOK` (DEV-LS4), in addition to `corrAllowed` (DEV-SM6). -/
-def corrR : QueryImpl (Party →ₒ Option St) GameM := fun P => do
+def corrR : QueryImpl (Party →ₒ Option St) GameM := QueryImpl.mk fun P => do
   let s ← get
   if s.win || !(s.corrAllowed P) || (cfg.r1 && inWindow s P) || !(cfg.corrOK s P) then
     return none
@@ -150,14 +150,14 @@ def corrR : QueryImpl (Party →ₒ Option St) GameM := fun P => do
 
 /-- `transmit-P` gated by `cfg.sendOK s P` before `ep-mgmt` (DEV-LS3, DEV-SM1, DEV-SM2). -/
 def transmitR : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) GameM :=
-  fun x => do
+  QueryImpl.mk fun x => do
     let s ← get
     if !(cfg.sendOK s x.1) then return none
     transmitImpl sm.sendPart Δ qep x
 
 /-- `chall-P` gated by `cfg.sendOK s P` before `ep-mgmt` (DEV-LS3, DEV-SM1, DEV-SM8). -/
 def challR : QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) GameM :=
-  fun x => do
+  QueryImpl.mk fun x => do
     let s ← get
     if !(cfg.sendOK s x.1) then return none
     challImpl sm.sendPart Δ qep cfg.base x

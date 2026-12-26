@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.XeddsaRom.Statements -- proof-setup: allow-public-import
 import VCVio.OracleComp.EvalDist.Measure
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete and SHA-512 ROM XEdDSA sign-then-verify roundtrip

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
@@ -25,9 +25,8 @@ public import LibsignalBinary.Proofs.Protocol.CodecsPreKey1 -- proof-setup: allo
 public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg7 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc4h1 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6
+import LibsignalBinary.Proofs.Protocol.AutoArm64W1S6DeserDefs
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg7c
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4e
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4f
@@ -37,11 +36,9 @@ import LibsignalBinary.Proofs.Protocol.PoolAlloc4f
 
 Defines `signalMessageTryFromFullCapSpec` and `signalMessageTryFromCapSpec` (`bs.length ≤ FILE_CAP`)
 and proves the `0-sorry` pooled atom contract `signal_message_try_from_full_cap_pool_atom_ok` at
-`SM_POOL_PHYS = 33,554,432` (`32 MiB`) and `SM_POOL_SLOTS = 2,500` by instantiating
-`CodecsWireMsg7.signal_message_try_from_core_atom_ok` and
-`CodecsWireMsg6.sm_decode_loop_at_0f0` over `ProtoDeser4LoopIface.ofDeser4` in
-[LibsignalBinary](../../../README.md) —
-Phase 2 (Subsystem Proofs).
+`SM_POOL_PHYS = 33,554,432` (`32 MiB`) and `SM_POOL_SLOTS = 2,500` by instantiating the
+whole-function ProofLib V5 seam `CodecsWireMsg7c.signal_message_try_from_v5_core_ok` over
+`ProtoDeser4LoopIface.ofDeser4` in [LibsignalBinary](../../../README.md) — Phase 2 (Subsystem Proofs).
 -/
 
 set_option autoImplicit false
@@ -53,16 +50,16 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4h5
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails GName Reaches
-  SepPersistent SepProp
-  ptsTo ptsToUninit sepExists sepExists_intro sepExists_mono
-  pure_sepConj_elim_left pure_sepConj_intro_left
+  SepPersistent SepProp StackBelow
+  ptsTo ptsToUninit regsOwn sepExists sepExists_elim sepExists_intro sepExists_mono
+  sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left
 )
 open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred
 )
-open CryptoGames.LibsignalSession (SignalMessage macLength)
+open CryptoGames.LibsignalSession (SignalMessage)
 open CryptoVerification.LibsignalProtoCodec (emptyProtoSignalMessage protoSignalCodec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
@@ -82,16 +79,10 @@ open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx ProtocolExtWire
 open LibsignalBinary.Proofs.Protocol.CodecsPreKey1 (FILE_CAP)
 open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6a (RdlReallocShrinkOk)
 open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b (
-  SmProtoFieldsOwn smFieldsBounded_empty smPostPhys smPostSlots smSubStackNeed smTryFromStackNeed
+  SmProtoFieldsOwn smPostPhys smPostSlots smSubStackNeed smTryFromStackNeed
 )
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d (
-  SmErrJoinAt3b8 SmProtoFieldsL reaches_sep_exists smTryFromAtom
-)
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6 (sm_decode_loop_at_0f0)
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg7 (
-  signal_message_try_from_core_atom_ok
-)
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg7c (sm_proto_err_at_3b8)
+open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d (SmProtoFieldsL smTryFromAtom)
+open LibsignalBinary.Proofs.Protocol.CodecsWireMsg7c (signal_message_try_from_v5_core_ok)
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4e (OptVecU8CapOwn)
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4f (Deser4State enter_deser4)
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4h1 (
@@ -199,91 +190,80 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
           ⟨Nat.le_trans (Nat.sub_le_sub_left hpn physAvail) hpa,
            Nat.le_trans (Nat.sub_le_sub_left hsn slotsAvail) hsa⟩
           Entails.rfl
-  have hfc : FILE_CAP = 2097152 := rfl
-  have hp_pool : SM_POOL_PHYS = 33554432 := rfl
-  have hs_pool : SM_POOL_SLOTS = 2500 := rfl
-  have hsps : smPostSlots = 104 := rfl
-  refine signal_message_try_from_core_atom_ok m sretPtr slicePtr dqSlice bs
-    physAvail slotsAvail SM_POOL_PHYS SM_POOL_SLOTS (bs.length ≤ FILE_CAP)
-    (fun h => by omega)
-    (fun h hphys => by
-      have hpost_le := smPostPhys_le_of_file_cap h
-      generalize smPostPhys bs.length = sp at hpost_le ⊢; omega)
-    (fun _ hslots => by rw [hsps]; omega)
-    hpl hcore hcodecs hadrop hratchet hmerged hlog hrt hm hshrink hlog_align hlog_bnd ?_
-  intro rb0 r0f0 spF b0 protoTail hsp0 h432_le hspF_def hsp_al hspF hsret _
-    hbs_cap hbs9 hbs32 hphys hslots hv3 hv4 hpbs hpbs_bs hproto_bd hrecomb
-    hs_loop hx27 hx25 hx2 Post SliceFrame finalPost hjoin
-  let physOut := physAvail - SM_POOL_PHYS
-  let slotsOut := slotsAvail - SM_POOL_SLOTS
-  have hpost_le := smPostPhys_le_of_file_cap hbs_cap
-  have hm72 := m72_phys_le
-  have hm128 := m128_phys_le
-  have hsub_ge : 21760 ≤ smSubStackNeed m := by
-    dsimp only [m]; rw [mGib2_smSubStack_eq]
-  let L := ProtoDeser4LoopIface.ofDeser4 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    bs.length (smSubStackNeed m) (physOut + 6057680) (slotsOut + 392)
-    (smPostPhys bs.length + physOut) (smPostSlots + slotsOut) physOut slotsOut
-    hbs_cap hsub_ge (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-    hpl (Entails.trans hcodecs protocolCodecsCoreCtx_to_noTryFrom) hadrop hrt hm hwire hwireMod hwireCtx hslowCode hslowSym hslowVen
-  have henter := enter_deser4 γ pl (physAvail := physAvail) (slotsAvail := slotsAvail)
-    (paFloor := physOut + 6057680) (saFloor := slotsOut + 392)
-    (by dsimp only [physOut]; omega) (by dsimp only [slotsOut]; omega)
-  have hhp_m : m.Heap physAvail slotsAvail =
-      MallocngHeapPAt .gib2 Gib2IfacePred γ pl physAvail slotsAvail := rfl
-  refine reaches_sep_exists (fun gid0 : Nat =>
-    (Deser4State.init gid0).Heap γ pl (physOut + 6057680) (slotsOut + 392))
-    (by rw [hhp_m]; sep_rw [henter]; sep_frame; exact Entails.rfl) fun gid0 => ?_
-  have hp_init : SmProtoFieldsOwn m.Block spF emptyProtoSignalMessage ⊢
-      SmProtoFieldsL L spF (Deser4State.init gid0) emptyProtoSignalMessage := by
-    unfold SmProtoFieldsOwn SmProtoFieldsL
-    dsimp only [L, ProtoDeser4LoopIface.ofDeser4,
-      AutoArm64W1S6DeserDefs.ProtoDeser4LoopLaws.toIface, deser4Ops, deser4CapAt,
-      emptyProtoSignalMessage, Deser4State.init, OptVecU8CapOwn, m, mkMallocngIfaceGib2]
-    have h0 : ∀ P : SepProp, P ⊢ ⌜(0 : Nat) = 0⌝ ∗ P := fun _ => pure_sepConj_intro_left rfl Entails.rfl
-    sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (spF + 0x98#64) .full none)]
-    sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (spF + 0xb0#64) .full none)]
-    sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (spF + 0xc8#64) .full none)]
-    sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (spF + 0xe0#64) .full none)]
-    sep_frame
-  have herr : SmErrJoinAt3b8 ctx m rb0 spF sretPtr slicePtr (slicePtr + 1#64) dqSlice
-      bs.length (bs.headD 0) (b0 :: protoTail) physOut slotsOut
-      (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ AtomSep.emp) finalPost := by
-    intro hdec_none rErr paErr saErr hsErr hpaErr hsaErr hx24Err pErr
-    have htry_err : SignalMessage.tryFrom protoSignalCodec bs =
-        .error .invalidProtobufEncoding := by
-      have hnlt : ¬ (bs.length < macLength + 1) := by dsimp [macLength]; omega
-      unfold SignalMessage.tryFrom
-      dsimp only [macLength] at hnlt ⊢
-      rw [hpbs]
-      simp only [hnlt, hv3, hv4, ↓reduceIte, hdec_none]; rfl
-    refine Reaches.mono_pre ?_
-      (sm_proto_err_at_3b8 m rb0 rErr spF sretPtr slicePtr bs.length paErr saErr
-        (bs.headD 0) pErr (ptsTo slicePtr dqSlice bs ∗ AtomSep.emp) Post
-        hpl hcodecs hadrop hrt hm hsp0 h432_le hspF_def hsret hsErr hx24Err ?_)
-    · conv => rhs; rw [← hrecomb]
-      dsimp only [SliceFrame, AtomSep.ptsToU8]; sep_frame
-    · dsimp only [Post]
-      let G : Nat → Nat → SepProp := fun pa sa =>
-        ⌜physAvail - SM_POOL_PHYS ≤ pa ∧ slotsAvail - SM_POOL_SLOTS ≤ sa⌝ ∗
-        (match SignalMessage.tryFrom protoSignalCodec bs with
-         | .ok sm => SignalMessageOwn m.Block sretPtr .full sm sm.addresses
-         | .error e => SignalMessageResultOwn m.Block sretPtr .full (.error e)) ∗
-        ptsTo slicePtr dqSlice bs ∗ m.Heap pa sa
-      refine Entails.trans ?_
-        (Entails.trans (sepExists_intro (G paErr) saErr)
-          (sepExists_intro (fun pa => sepExists (G pa)) paErr))
-      dsimp only [G]; rw [htry_err]; dsimp only
-      exact pure_sepConj_intro_left ⟨hpaErr, hsaErr⟩ (by sep_frame)
-  have hhp_L : (Deser4State.init gid0).Heap γ pl (physOut + 6057680) (slotsOut + 392) =
-      L.ops.LoopHeap (Deser4State.init gid0) := rfl
-  exact Reaches.mono_pre (by rw [hhp_L]; sep_rw [hp_init]; sep_frame)
-    (sm_decode_loop_at_0f0 L rb0 r0f0 spF sretPtr slicePtr (slicePtr + 1#64) dqSlice
-      (bs.headD 0) b0 (b0 :: protoTail) protoTail emptyProtoSignalMessage
-      (Deser4State.init gid0) (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ AtomSep.emp) finalPost
-      hpl hcodecs hwire hsp_al hspF
-      (Nat.le_refl _) (by rw [Nat.sub_self, List.drop_zero])
-      hpbs_bs hbs32 hproto_bd (smFieldsBounded_empty bs.length) rfl
-      (Deser4State.init_inv gid0 (by omega)) hs_loop hx27 hx25 hx2 hjoin herr)
+  by_cases hpre : bs.length ≤ FILE_CAP ∧ SM_POOL_PHYS ≤ physAvail ∧ SM_POOL_SLOTS ≤ slotsAvail
+  · rcases hpre with ⟨hbs_cap, hphys, hslots⟩
+    have hfc : FILE_CAP = 2097152 := rfl
+    have hp_pool : SM_POOL_PHYS = 33554432 := rfl
+    have hs_pool : SM_POOL_SLOTS = 2500 := rfl
+    have hsps : smPostSlots = 104 := rfl
+    let physOut := physAvail - SM_POOL_PHYS
+    let slotsOut := slotsAvail - SM_POOL_SLOTS
+    have hpost_le := smPostPhys_le_of_file_cap hbs_cap
+    have hm72 := m72_phys_le
+    have hm128 := m128_phys_le
+    have hsub_ge : 21760 ≤ smSubStackNeed m := by
+      dsimp only [m]; rw [mGib2_smSubStack_eq]
+    let L := ProtoDeser4LoopIface.ofDeser4 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+      bs.length (smSubStackNeed m) (physOut + 6057680) (slotsOut + 392)
+      (smPostPhys bs.length + physOut) (smPostSlots + slotsOut) physOut slotsOut
+      hbs_cap hsub_ge (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+      hpl (Entails.trans hcodecs protocolCodecsCoreCtx_to_noTryFrom) hadrop hrt hm hwire hwireMod hwireCtx
+      hslowCode hslowSym hslowVen
+    have hpa_post : smPostPhys bs.length + physOut ≤ physAvail := by
+      dsimp only [physOut]; omega
+    have hsa_post : smPostSlots + slotsOut ≤ slotsAvail := by
+      dsimp only [slotsOut]; omega
+    have hv5 := signal_message_try_from_v5_core_ok m L sretPtr slicePtr dqSlice bs
+      physAvail slotsAvail physOut slotsOut (bs.length ≤ FILE_CAP)
+      (Nat.le_refl _) (by omega) hpa_post hsa_post (Nat.le_refl _) (Nat.le_refl _)
+      (Nat.le_refl _) (Nat.le_refl _)
+      (fun h10 ab0 => by
+        have henter := enter_deser4 γ pl (physAvail := physAvail) (slotsAvail := slotsAvail)
+          (paFloor := physOut + 6057680) (saFloor := slotsOut + 392)
+          (by dsimp only [physOut]; omega) (by dsimp only [slotsOut]; omega)
+        have hhp_m : m.Heap physAvail slotsAvail =
+            MallocngHeapPAt .gib2 Gib2IfacePred γ pl physAvail slotsAvail := rfl
+        rw [hhp_m]
+        refine Entails.trans (AtomSep.sepConj_mono_left _ henter) ?_
+        rw [sepExists_sepConj_left]
+        refine sepExists_elim fun gid0 => ?_
+        have hp_init : SmProtoFieldsOwn m.Block ab0 emptyProtoSignalMessage ⊢
+            SmProtoFieldsL L ab0 (Deser4State.init gid0) emptyProtoSignalMessage := by
+          unfold SmProtoFieldsOwn SmProtoFieldsL
+          dsimp only [L, ProtoDeser4LoopIface.ofDeser4,
+            AutoArm64W1S6DeserDefs.ProtoDeser4LoopLaws.toIface, deser4Ops, deser4CapAt,
+            emptyProtoSignalMessage, Deser4State.init, OptVecU8CapOwn, m, mkMallocngIfaceGib2]
+          have h0 : ∀ P : SepProp, P ⊢ ⌜(0 : Nat) = 0⌝ ∗ P := fun _ => pure_sepConj_intro_left rfl Entails.rfl
+          sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (ab0 + 0x98#64) .full none)]
+          sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (ab0 + 0xb0#64) .full none)]
+          sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (ab0 + 0xc8#64) .full none)]
+          sep_rw [h0 (OptVecU8Own (MallocngBlock γ) (ab0 + 0xe0#64) .full none)]
+          sep_frame
+        refine Entails.trans ?_ (sepExists_intro _ (Deser4State.init gid0))
+        refine pure_sepConj_intro_left (Deser4State.init_inv gid0 (by omega)) ?_
+        have hhp_L : (Deser4State.init gid0).Heap γ pl (physOut + 6057680) (slotsOut + 392) =
+            L.ops.LoopHeap (Deser4State.init gid0) := rfl
+        rw [hhp_L]; sep_rw [hp_init]; sep_frame)
+      hpl hcore hcodecs hadrop hratchet hmerged hlog hrt hm hwire hshrink hlog_align hlog_bnd
+    refine AbiCallOk.conseq (by exact Nat.le_refl _) (fun rb => ?_) (fun _ _ => by exact Entails.rfl) hv5
+    dsimp only [signalMessageTryFromFullCapSpec]
+    exact pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7, _, _⟩ =>
+      pure_sepConj_intro_left ⟨h1, h2, h3, h4, by omega, h5, h6, h7⟩ Entails.rfl
+  · rw [AbiCallOk.def_iff]; intro rb cap _ _
+    dsimp only [signalMessageTryFromFullCapSpec]
+    have hp : (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+        (⌜rb.x8 = sretPtr ∧ rb.x0 = slicePtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧
+          bs.length ≤ FILE_CAP ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 120 ≤ 2 ^ 64 ∧
+          slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
+          SM_POOL_PHYS ≤ physAvail ∧ SM_POOL_SLOTS ≤ slotsAvail⌝ ∗
+         ptsToUninit sretPtr 120 ∗ ptsTo slicePtr dqSlice bs ∗ m.Heap physAvail slotsAvail)) =
+        (⌜rb.x8 = sretPtr ∧ rb.x0 = slicePtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧
+          bs.length ≤ FILE_CAP ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 120 ≤ 2 ^ 64 ∧
+          slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
+          SM_POOL_PHYS ≤ physAvail ∧ SM_POOL_SLOTS ≤ slotsAvail⌝ ∗
+         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+          ptsToUninit sretPtr 120 ∗ ptsTo slicePtr dqSlice bs ∗ m.Heap physAvail slotsAvail)) := by sep_perm
+    rw [hp]
+    exact Reaches.pure_left fun h => False.elim (hpre ⟨h.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩)
 
 end LibsignalBinary.Proofs.Protocol.PoolAlloc4h5

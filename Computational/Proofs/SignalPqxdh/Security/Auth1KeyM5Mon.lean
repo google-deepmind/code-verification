@@ -200,7 +200,7 @@ structure AuthM5MonAState (S : Setup) where
 
 @[expose] def pqxdhAuthM5MonAImpl (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5MonAState S) ProbComp) :=
-  fun q => StateT.mk (authM5MonAStep S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5MonAStep S P q)
 
 @[expose] def runAuthM5MonA (S : Setup) (P : Primitives) (A : AuthAdversary S) : ProbComp Bool := do
   let secb ← $ᵗ Bool
@@ -483,7 +483,7 @@ structure AuthM5MonBState (S : Setup) where
 
 @[expose] def pqxdhAuthM5MonBImpl (unifCutoff : ℕ) (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5MonBState S) ProbComp) :=
-  fun q => StateT.mk (authM5MonBStep unifCutoff S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5MonBStep unifCutoff S P q)
 
 @[expose] def runAuthM5MonB (unifCutoff : ℕ) (S : Setup) (P : Primitives)
     (A : AuthAdversary S) : ProbComp Bool := do
@@ -866,7 +866,7 @@ private theorem isAuthG3Abort_mono_authM5Step (stage : AuthM5Stage)
     authHybridExtends_of_eqs (.refl _) (.refl _) (.refl _) (.refl _) (.refl _) (List.sublist_cons_self _ _)
   have hOther : ∀ (q' : AuthQuery S) (r : AuthResponse) (st' : AuthState S),
       ¬isAuthSendQuery (.inr q') → ¬isAuthRecvQuery (.inr q') →
-      (r, st') ∈ support ((pqxdhAuthImpl1KeyG true false S P q').run mst.hyb.base) →
+      (r, st') ∈ support ((pqxdhAuthImpl1KeyG true checkAuth S P q').run mst.hyb.base) →
       AuthHybridExtends P mst.hyb { mst.hyb with base := st' } := by
     intro q' r st' hNS hNR hq
     unfold pqxdhAuthImpl1KeyG at hq
@@ -929,7 +929,8 @@ private theorem isAuthG3Abort_mono_authM5Step (stage : AuthM5Stage)
       rcases hq with ⟨_, _, hEq⟩; rw [(Prod.mk.inj hEq).2]
       exact authHybridExtends_of_eqs (.refl _) (.refl _) (.refl _) (.refl _) (.refl _) (.refl _)
     | revealDhSecrets =>
-      simp only [StateT.run_bind, StateT.run_get, pure_bind] at hq
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, ↓reduceIte,
+        StateT.run_pure, mem_support_pure_iff] at hq
       rw [(Prod.mk.inj hq).2]; exact hRefl
   have hExt : AuthHybridExtends P mst.hyb x.2.hyb := by
     unfold authM5Step at hx

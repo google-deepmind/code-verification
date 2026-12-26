@@ -92,7 +92,7 @@ theorem dh_lookup_isSome_prob_le_hop2CreateCollUnit
 
 @[expose] def pureStepImpl (f : Pt → BitVec 256) : QueryImpl (unifSpec + prfSpec Pt (BitVec 256)) ProbComp :=
   QueryImpl.ofLift unifSpec ProbComp +
-    (fun I => (pure (f I) : ProbComp (BitVec 256)) : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp)
+    (QueryImpl.mk (fun I => (pure (f I) : ProbComp (BitVec 256))) : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp)
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 @[simp] theorem simulateQ_pureStepImpl_liftM {α : Type} (f : Pt → BitVec 256) (oa : ProbComp α) :

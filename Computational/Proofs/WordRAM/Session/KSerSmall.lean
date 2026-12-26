@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Session.OuterDFNativeKitSpqr  -- proof-setup: allow-public-import KSerI / spqrChainAddEpochDomSer appear in exported smallness lemmas
 public import Computational.Proofs.WordRAM.Native.PqQuerySer  -- proof-setup: allow-public-import SmallP appears in exported smallness lemmas
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `SmallP` for the constant-free `KSerI` serializers (#22)

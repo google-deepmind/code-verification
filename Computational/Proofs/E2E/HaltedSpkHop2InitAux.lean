@@ -64,11 +64,17 @@ theorem spkOracleImplTrackHalted_eq_cfg {ℓ : ℕ} {β : Type}
     · simp only [spkOracleImplTrackHalted, spkOracleCfgImpl, liftSpkGameTrackHaltedM, haltedRunCfg,
         StateT.run_mk]
       exact bind_congr fun z' => ih z'.1.1 z'.1.2 z'.2
-    · dsimp only [spkOracleImplTrackHalted, spkOracleCfgImpl]
-      rw [deliverSpkTrackHalted_run]
-      simp only [haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
-        Function.comp_apply]
-      exact bind_congr fun rs => ih rs.1 rs.2 _
+    · have hstep :
+          ((spkOracleImplTrackHalted P K ℓ Dh encT decT qep z
+              (Sum.inr (Sum.inl (Sum.inl (Sum.inr y_del))))).run st).run tr =
+            ((spkOracleCfgImpl (haltedRunCfg P K decT encT qep) Dh z
+              (Sum.inr (Sum.inl (Sum.inl (Sum.inr y_del))))).run st).run tr := by
+        dsimp only [spkOracleImplTrackHalted, spkOracleCfgImpl]
+        rw [deliverSpkTrackHalted_run]
+        simp only [haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp]
+        rfl
+      rw [hstep]
+      exact bind_congr fun rs => ih rs.1.1 rs.1.2 rs.2
     · simp only [spkOracleImplTrackHalted, spkOracleCfgImpl, liftSpkNoTrackM, StateT.run_mk,
         StateT.run_lift, bind_assoc, pure_bind]
       exact bind_congr fun rs => ih rs.1 rs.2 tr

@@ -66,7 +66,8 @@ transitioning to `dead` on non-lazy probes. -/
     QueryImpl
       (unifSpec + SM.spec (GhostState (List (BitVec 8))) (Plain ℓ) (BitVec 512)
         (List (BitVec 8)))
-      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ)
+      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ) where
+  toFun
   | .inr (.inl (.inl (.inr (Q, w)))) => do
     let ⟨sC, ⟨g, fl, dead⟩, tr⟩ ← get
     let r := simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, (g, false))
@@ -100,7 +101,8 @@ private noncomputable def evictOnlySimImpl'
     QueryImpl
       (unifSpec + SM.spec (GhostState (List (BitVec 8))) (Plain ℓ) (BitVec 512)
         (List (BitVec 8)))
-      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ)
+      (KemFailSimM' (List (BitVec 8)) Pt P.C.F ℓ) where
+  toFun
   | .inr (.inl (.inl (.inr (Q, w)))) => do
     let ⟨sC, ⟨g, fl, dead⟩, tr⟩ ← get
     let r := simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, (g, false))

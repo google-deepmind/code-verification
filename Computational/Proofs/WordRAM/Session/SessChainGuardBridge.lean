@@ -18,7 +18,7 @@ import Computational.Proofs.WordRAM.Link.BankedChainStages
 import Computational.Proofs.WordRAM.Link.BankedChainLinkers
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.NativeRelocCap
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Session Chain Target-Guard Bridge (`SessChainGuardBridge`)

@@ -300,8 +300,8 @@ theorem bhE2EStepLocalSm_eq_filtered {S : Setup} {ℓ : ℕ} {Pt : Type}
     (ρ : Env Γ) :
     (defaultE2eGsE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)).eval ρ =
       defaultE2eGsVal (ℓ := ℓ) := by
-  simp [defaultE2eGsE, defaultE2eGsVal, defaultGhostState, bhIdKeyOf, Expr.eval, eval_e2ePureOp,
-    E2EPureOp.eval]
+  simp only [defaultE2eGsE, defaultE2eGsVal, defaultGhostState, bhIdKeyOf, Expr.eval, eval_e2ePureOp]
+  rfl
 
 theorem cost_defaultE2eGsE {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))} :
@@ -534,6 +534,27 @@ theorem cost_eLet_le {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
   change (e2ePureOps ℓ).eval .parsePreKeyWire c = _
   rw [e2ePureOps_eval_parsePreKeyWire_lossless, e2eDecodePreKeyMsg_eq_bhDecodePreKeyMsgE]; rfl
 
+private theorem e2ePureOp_eval_u32Lit (v : BitVec 32) (u : PUnit) :
+    E2EPureOp.eval ℓ (.u32Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u32OfNat (n : ℕ) :
+    E2EPureOp.eval ℓ .u32OfNat n = BitVec.ofNat 32 n := rfl
+
+private theorem e2ePureOp_eval_finVal (n : ℕ) (k : Fin n) :
+    E2EPureOp.eval ℓ (.finVal n) k = k.val := rfl
+
+private theorem e2ePureOp_eval_pbytesEq (w₁ w₂ : ℕ+)
+    (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ (.pbytesEq w₁ w₂) p = (p.1 == p.2) := rfl
+
+private theorem e2ePureOp_eval_pu32Eq (p : UInt32 × UInt32) :
+    E2EPureOp.eval ℓ .pu32Eq p = (p.1 == p.2) := rfl
+
+private theorem e2ePureOp_eval_partneredInnerBytes
+    (p : (E2EPureOp.partneredInnerBytes.dom ℓ).denote) :
+    E2EPureOp.eval ℓ .partneredInnerBytes p =
+      e2ePartneredInnerBytes p.1 p.2.1 (hdrOfV p.2.2.1) p.2.2.2 := rfl
+
 @[expose] def initPrinOptE {Γ : List (Ty (e2eSig ℓ))} (sidE : Expr (e2eOps ℓ P C K decT encT) Γ (sidT S)) :
     Expr (e2eOps ℓ P C K decT encT) Γ (.opt (FinT S.N_id)) :=
   eCaseSum sidE (fun p => .some (.fst (v p)))
@@ -556,7 +577,8 @@ theorem cost_eLet_le {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
   unfold initRegIdE bhInitRegId
   simp only [eLet, eCaseOpt, Expr.eval, eval_initPrinOptVal, eval_v_refl, env_get_zero]
   cases bhDrvSessionInitPrin? (sidOfV (sidE.eval ρ)) <;>
-    simp [eval_v_refl, env_get_zero, eval_e2ePureOp, E2EPureOp.eval]
+    simp [eval_v_refl, env_get_zero, eval_e2ePureOp, e2ePureOp_eval_u32Lit,
+      e2ePureOp_eval_u32OfNat, e2ePureOp_eval_finVal]
 
 theorem cost_initRegIdE {Γ : List (Ty (e2eSig ℓ))}
     (sidE : Expr (e2eOps ℓ P C K decT encT) Γ (sidT S)) :
@@ -585,18 +607,19 @@ theorem cost_initRegIdE {Γ : List (Ty (e2eSig ℓ))}
   unfold hdrEqE; rw [Bool.eq_iff_iff]
   rcases o1 with _ | v1 <;> rcases o2 with _ | v2
   · simp [optEqByE, eLet, eCaseOpt, isNoneE, hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId, hdrKemCt,
-      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, E2EPureOp.eval, h1v, h2v, hdrOfV,
-      HandshakeHdr.mk.injEq]
+      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, e2ePureOp_eval_pbytesEq,
+      e2ePureOp_eval_pu32Eq, h1v, h2v, hdrOfV, HandshakeHdr.mk.injEq]
   · simp [optEqByE, eLet, eCaseOpt, isNoneE, hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId, hdrKemCt,
-      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, E2EPureOp.eval, h1v, h2v, hdrOfV,
-      HandshakeHdr.mk.injEq]
+      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, e2ePureOp_eval_pbytesEq,
+      e2ePureOp_eval_pu32Eq, h1v, h2v, hdrOfV, HandshakeHdr.mk.injEq]
   · simp [optEqByE, eLet, eCaseOpt, isNoneE, hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId, hdrKemCt,
-      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, E2EPureOp.eval, h1v, h2v, hdrOfV,
-      HandshakeHdr.mk.injEq]
+      Expr.eval, eval_v_refl, env_get_zero, eval_e2ePureOp, e2ePureOp_eval_pbytesEq,
+      e2ePureOp_eval_pu32Eq, h1v, h2v, hdrOfV, HandshakeHdr.mk.injEq]
   · by_cases hv : v1 = v2 <;>
       simp [optEqByE, eLet, eCaseOpt, isNoneE, hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId,
         hdrKemCt, Expr.eval, eval_v_cons, eval_v_refl, env_get_zero, eval_e2ePureOp,
-        E2EPureOp.eval, h1v, h2v, hdrOfV, HandshakeHdr.mk.injEq, hv]
+        e2ePureOp_eval_pbytesEq, e2ePureOp_eval_pu32Eq, h1v, h2v, hdrOfV,
+        HandshakeHdr.mk.injEq, hv]
 
 theorem cost_hdrEqE {Γ : List (Ty (e2eSig ℓ))} (h1 h2 : Expr (e2eOps ℓ P C K decT encT) Γ hdrT) :
     (hdrEqE h1 h2).cost ≤ h1.cost + h2.cost + 3400 := by
@@ -788,7 +811,8 @@ theorem eval_filterLocalSmQueryE {Γ : List (Ty (e2eSig ℓ))}
     · cases bobAccepted
       · simp only [smQenc, partyToBool, eCaseSum, eCaseOpt, Expr.eval, eval_v_cons,
           eval_v_refl, env_get_zero, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-          ↓reduceIte, eval_e2ePureOp, E2EPureOp.eval, eval_initRegIdVal, sidOfV_sidV, hdrOfV_hdrV,
+          ↓reduceIte, eval_e2ePureOp, e2ePureOp_eval_partneredInnerBytes, eval_initRegIdVal,
+          sidOfV_sidV, hdrOfV_hdrV,
           e2ePartneredInnerBytes_lossless, e2eDecodePreKeyMsg_eq_bhDecodePreKeyMsgE,
           e2eExpectedPreKeyMsg_eq_bhExpectedPreKeyMsg, bhFilterLocalSmQuery]
         cases bhDecodePreKeyMsgE cDl with

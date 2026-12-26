@@ -376,11 +376,9 @@ decreasing_by have : i < arr.size := ‹_›; omega
 private theorem textBytes_eq_fast (s : String) : textBytes s = textBytesFast s := by
   conv_lhs => rw [← String.ofList_toList (s := s)]
   unfold textBytes CryptoVerification.Wire.utf8 textBytesFast
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have hba : ∀ l : List UInt8, l.toByteArray.toList = l := fun l => by
-    have h1 : l.toByteArray = ⟨l.toArray⟩ := by ext1; exact List.data_toByteArray
-    rw [ByteArray.toList.eq_1, h1, byteArray_loop_eq]; simp
-  rw [hba]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
+    ByteArray.toList.eq_1, byteArray_loop_eq]
+  simp
 
 private theorem nat_repr_one : Nat.repr 1 = "1" := by
   rw [Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl

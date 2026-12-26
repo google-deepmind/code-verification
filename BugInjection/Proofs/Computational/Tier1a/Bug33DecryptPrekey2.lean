@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -24,8 +24,6 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr
 public import LibsignalBinary.Proofs.Cli.HandshakeBase
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
 public import LibsignalBinary.Proofs.Cli.StoresDropSpe
 public import LibsignalBinary.Proofs.Cli.RatchetClone0
@@ -90,14 +88,7 @@ open LibsignalBinary.Proofs.Cli.HandshakeBase (
   messageDecryptPrekeyClosureAtom pack_rustVecU8Own_full_exact
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs MdpFrontArgsValid neg1_add1_ne_zero neg2_add2_ne_zero
-  reaches_bupd_sub reaches_pers_extract reaches_with_fut_vt sepImp_mp_swap
-  simdV10To15Eq_upd
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (
-  reaches_bind_framed
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
 open LibsignalBinary.Proofs.Cli.RatchetClone0 (ptsToU64_pair_eq pure_eq_emp)
 open LibsignalBinary.Proofs.Cli.RatchetDefs (
@@ -145,12 +136,56 @@ abbrev Bug33Step45Stack (a : MdpFrontArgs) (spF : BitVec 64) : SepProp :=
 
 abbrev Bug33KpkDirs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (a : MdpFrontArgs) (dqKpkOt dqKpkLr dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry) (chKpkOt chKpkLr : DirChanges) : SepProp :=
+    (tree : FsTree) (chKpkOt chKpkLr : DirChanges) : SepProp :=
   DirOwn m.Block a.kyberPreKeyStorePtr
     (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗
   DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
     (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗
-  openatCap ∗ fsEntries dqFs entries
+  openatCap ∗ fsTreeOwn dqFs tree
+
+private theorem reaches_cond_dealloc_sub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (ctx : SepProp) [SepPersistent ctx] (subAtom : CodeAtom) (startOff : Nat)
+    (m : MallocngIface onExit pl) (r : MachineRegs) (spF bufPtr : BitVec 64) (cap pa sa rem : Nat)
+    {pcStart pcEnd : BitVec 64} {Pre Frame : SepProp} {post : BitVec 64 → SepProp}
+    (hframe : Pre ⊢ ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+      regsOwn r ∗ StackBelow spF rem ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ Frame)
+    (hstep : ∀ [SepPersistent (CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx)],
+      Reaches onExit pcStart
+        ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+          regsOwn r ∗ StackBelow spF rem ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa)
+        (fun pc' => ⌜pc' = pcEnd⌝ ∗ ∃ₛ r', ⌜CalleeSavedPreserved r r'⌝ ∗ regsOwn r' ∗ StackBelow spF rem ∗ m.Heap pa sa))
+    (hcont : ∀ r', CalleeSavedPreserved r r' →
+      Reaches onExit pcEnd ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+        regsOwn r' ∗ StackBelow spF rem ∗ m.Heap pa sa ∗ Frame) post) :
+    Reaches onExit pcStart Pre post := by
+  let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
+  have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ (c ∗ Frame) :=
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+  refine reaches_bind_framed hframe' (@hstep inferInstance) fun pc' => ?_
+  sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
+  exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
+
+private theorem reaches_cond_dealloc_slot {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (ctx : SepProp) [SepPersistent ctx] (subAtom : CodeAtom) (startOff : Nat)
+    (m : MallocngIface onExit pl) (r : MachineRegs) (spF slotPtr bufPtr : BitVec 64) (cap pa sa rem : Nat)
+    {pcStart pcEnd : BitVec 64} {Pre Frame : SepProp} {post : BitVec 64 → SepProp}
+    (hframe : Pre ⊢ ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+      regsOwn r ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ Frame)
+    (hstep : ∀ [SepPersistent (CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx)],
+      Reaches onExit pcStart
+        ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+          regsOwn r ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa)
+        (fun pc' => ⌜pc' = pcEnd⌝ ∗ ∃ₛ r', ⌜CalleeSavedPreserved r r'⌝ ∗ regsOwn r' ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ m.Heap pa sa))
+    (hcont : ∀ r', CalleeSavedPreserved r r' →
+      Reaches onExit pcEnd ((CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx) ∗
+        regsOwn r' ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ m.Heap pa sa ∗ Frame) post) :
+    Reaches onExit pcStart Pre post := by
+  let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
+  have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ (c ∗ Frame) :=
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+  refine reaches_bind_framed hframe' (@hstep inferInstance) fun pc' => ?_
+  sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
+  exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
 
 private theorem bug33_copy_spk_1260 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (ctx : SepProp)
@@ -219,7 +254,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 r3 : MachineRegs} {rem pa3 sa3 : Nat} {wD0 : BitVec 64}
-    {dqCt dqSpk dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqSpk dqFs : Dfrac} {tree : FsTree}
     {chSpk : DirChanges} {pm : PreKeySignalMessage}
     {innerAddrs : Option (List (BitVec 8))}
     {spkRec : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure}
@@ -235,11 +270,11 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hf_le : 3280 ≤ rb0.sp.toNat)
     (hrem : 304 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
     (hpa3 : 300000 + sops.spkPollPhys ≤ pa3) (hsa3 : 64 + sops.spkPollSlots ≤ sa3)
-    (hv_spk : DirValidRead entries signedPreKeysDirBytes chSpk
+    (hv_spk : DirValidRead tree signedPreKeysDirBytes chSpk
       (decimalBytes pm.signedPreKeyId.toNat))
-    (hb_spk : SpkFileBounded entries signedPreKeysDirBytes chSpk
+    (hb_spk : SpkFileBounded tree.entries signedPreKeysDirBytes chSpk
       (decimalBytes pm.signedPreKeyId.toNat))
-    (hspk : evalGetSignedPreKey entries chSpk pm.signedPreKeyId = some spkRec)
+    (hspk : evalGetSignedPreKey tree.entries chSpk pm.signedPreKeyId = some spkRec)
     (hspk_dec : curveKeyPairDecode spkRec.publicKey spkRec.privateKey = .ok ourSpkKp)
     (hkp_eq : pm.kyberPayload = some kp)
     (hsp3 : r3.sp = rb0.sp - 0xcd0#64) (hx8 : r3.x8 = a.ctPtr)
@@ -269,7 +304,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
          PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
          DirOwn m.Block a.signedPreKeyStorePtr
            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗
-         openatCap ∗ fsEntries dqFs entries ∗
+         openatCap ∗ fsTreeOwn dqFs tree ∗
          Bug33Step45Stack a spF ∗ m.Heap pa4 sa4 ∗ Keep) post) :
     let spF := rb0.sp - 0xcd0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x0ddc#64)
@@ -279,7 +314,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
        PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
        DirOwn m.Block a.signedPreKeyStorePtr
          (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗
-       openatCap ∗ fsEntries dqFs entries ∗
+       openatCap ∗ fsTreeOwn dqFs tree ∗
        ptsToUninit spF 0xb0 ∗
        ptsToU64 (spF + 0xb0#64) .full (a.futPtr + 0x378#64) ∗
        ptsToU64 (spF + 0xb8#64) .full a.cxPtr ∗
@@ -316,7 +351,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (by rw [show rCallSpk.sp = spF from rfl]
         dsimp only [getSignedPreKeySpec, boxed16IdTraitSpec]
         rw [pure_eq_emp ⟨rfl, by simp [rCallSpk], by omega, by omega⟩, emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rS1 hcsS1 => ?_
+        sep_frame; exact Entails.rfl) fun rS1 hcsS1 => ?_
   rw [show rCallSpk.sp = spF from rfl]
   dsimp only [getSignedPreKeySpec, boxed16IdTraitSpec]; sym_open_inv as ⟨hvt_s1⟩
   have hsimdS1 : SimdV10To15Eq rb0 rS1 := simdV10To15Eq_step hsimdCS hcsS1
@@ -325,14 +360,14 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hsimdPS : SimdV10To15Eq rb0 rPollSpk := simdV10To15Eq_upd hsimdS1
   refine reaches_mdp_blr rPollSpk rem
     (hs.poll_get_spk_ok (spF + 0x3d0#64) rS1.x0 a.signedPreKeyStorePtr
-        pm.signedPreKeyId dqSpk dqFs entries chSpk
+        pm.signedPreKeyId dqSpk dqFs tree chSpk
         (pa3 - mallocPhysCost 16) (sa3 - mallocSlotsCost 16))
     hspF_al (by dsimp [getSignedPreKeyPollSpec]; omega)
     (by rw [show rPollSpk.sp = spF from rfl]
         dsimp only [getSignedPreKeyPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h3d0_al, h3d0_88, hv_spk, hb_spk, by omega, by omega⟩,
           emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rS2 hcsS2 => ?_
+        sep_frame; exact Entails.rfl) fun rS2 hcsS2 => ?_
   rw [show rPollSpk.sp = spF from rfl]
   dsimp only [getSignedPreKeyPollSpec]; sym_open_inv as ⟨paS, saS, hpaS, hsaS⟩
   have hsimdS2 : SimdV10To15Eq rb0 rS2 := simdV10To15Eq_step hsimdPS hcsS2
@@ -406,7 +441,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         (spF + 0xd0#64) privPtr capPriv paS saS rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id
           bug33MdpWin_1260.id 0x1260).atomAddr bug33MdpWin_1260.id + 0xa0#64)
-        (by (try dsimp only [ptsToU64]); sep_frame; exact Entails.rfl)
+        (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl)
         (fun [_] => by mdp_cond_dealloc m hpl hrt hm bug33MdpWin_1260 0x1260
           capPriv hcapPriv63 privPtr paS saS) fun rK2 hcsK2 => ?_
       have hsimdK2 : SimdV10To15Eq rb0 rK2 := simdV10To15Eq_step hsimdK2P hcsK2
@@ -416,7 +451,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         (spF + 0x98#64) sigPtr capSig paS saS rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id
           bug33MdpWin_1260.id 0x1260).atomAddr bug33MdpWin_1260.id + 0xb4#64)
-        (by (try dsimp only [ptsToU64]); sep_frame; exact Entails.rfl)
+        (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl)
         (fun [_] => by mdp_cond_dealloc m hpl hrt hm bug33MdpWin_1260 0x1260
           capSig hcapSig63 sigPtr paS saS) fun rK3 hcsK3 => ?_
       have hsimdK3 : SimdV10To15Eq rb0 rK3 := simdV10To15Eq_step hsimdK3P hcsK3
@@ -439,7 +474,7 @@ theorem bug33_step4_get_spk {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           (by rw [show rCallKpk.sp = spF from rfl]
               dsimp only [getKyberPreKeySpec, boxed16IdTraitSpec]
               rw [pure_eq_emp ⟨rfl, by simp [rCallKpk], by omega, by omega⟩, emp_sepConj]
-              sep_frame; try exact Entails.rfl) fun rK4 hcsK4 => ?_
+              sep_frame; exact Entails.rfl) fun rK4 hcsK4 => ?_
         rw [show rCallKpk.sp = spF from rfl]
         dsimp only [getKyberPreKeySpec, boxed16IdTraitSpec]; sym_open_inv as ⟨hvt_k4⟩
         have hsimdK4 : SimdV10To15Eq rb0 rK4 := simdV10To15Eq_step hsimdCK hcsK4
@@ -588,7 +623,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 r4 : MachineRegs} {rem pa4 sa4 : Nat} {kpkFut : BitVec 64}
-    {dqCt dqKpkOt dqKpkLr dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqKpkOt dqKpkLr dqFs : Dfrac} {tree : FsTree}
     {chKpkOt chKpkLr : DirChanges} {pm : PreKeySignalMessage}
     {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {kpkRec : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure}
@@ -606,15 +641,15 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hrem : 64 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
     (hpa4 : 4500000 + sops.kpkPollPhys ≤ pa4) (hsa4 : 256 + sops.kpkPollSlots ≤ sa4)
     (hkp_eq : pm.kyberPayload = some kp) (hopk_id : pm.preKeyId = some opkId)
-    (hv_kpk_ot : DirValidRead entries oneTimeKyberDirBytes chKpkOt
+    (hv_kpk_ot : DirValidRead tree oneTimeKyberDirBytes chKpkOt
       (decimalBytes kp.preKeyId.toNat))
-    (hv_kpk_lr : DirValidRead entries lastResortKyberDirBytes chKpkLr
+    (hv_kpk_lr : DirValidRead tree lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat))
-    (hb_kpk_ot : SpkFileBounded entries oneTimeKyberDirBytes chKpkOt
+    (hb_kpk_ot : SpkFileBounded tree.entries oneTimeKyberDirBytes chKpkOt
       (decimalBytes kp.preKeyId.toNat))
-    (hb_kpk_lr : SpkFileBounded entries lastResortKyberDirBytes chKpkLr
+    (hb_kpk_lr : SpkFileBounded tree.entries lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat))
-    (hkpk : evalGetKyberPreKey entries chKpkOt chKpkLr kp.preKeyId = some kpkRec)
+    (hkpk : evalGetKyberPreKey tree.entries chKpkOt chKpkLr kp.preKeyId = some kpkRec)
     (hkem : kemKeyPairOpt kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec))
     (hsp4 : r4.sp = rb0.sp - 0xcd0#64) (hx0 : r4.x0 = kpkFut)
     (hx1 : r4.x1 = pl.atomAddr getKyberPreKeyFutVtAtom.id)
@@ -642,7 +677,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
          ptsToU64 (a.futPtr + 0x4e0#64) .full (pl.atomAddr getPreKeyFutVtAtom.id) ∗
          BoxedFuture16IdOwn m.Block opkFut a.preKeyStorePtr opkId 0#8 ∗
          PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
-         Bug33KpkDirs m a dqKpkOt dqKpkLr dqFs entries chKpkOt chKpkLr ∗
+         Bug33KpkDirs m a dqKpkOt dqKpkLr dqFs tree chKpkOt chKpkLr ∗
          Bug33Step45Stack a spF ∗ m.Heap pa5 sa5 ∗ Keep) post) :
     let spF := rb0.sp - 0xcd0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x0850#64)
@@ -654,7 +689,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
        ptsToU64 (a.futPtr + 0x4e0#64) .full (pl.atomAddr getKyberPreKeyFutVtAtom.id) ∗
        BoxedFuture16IdOwn m.Block kpkFut a.kyberPreKeyStorePtr kp.preKeyId 0#8 ∗
        PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
-       Bug33KpkDirs m a dqKpkOt dqKpkLr dqFs entries chKpkOt chKpkLr ∗
+       Bug33KpkDirs m a dqKpkOt dqKpkLr dqFs tree chKpkOt chKpkLr ∗
        Bug33Step45Stack a spF ∗ m.Heap pa4 sa4 ∗ Keep) post := by
   dsimp only [Bug33KpkDirs, Bug33Step45Stack]; set spF := rb0.sp - 0xcd0#64
   have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -678,13 +713,13 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   have hsimdPK : SimdV10To15Eq rb0 rPollK := simdV10To15Eq_upd hsimd4
   refine reaches_mdp_blr rPollK rem
     (hs.poll_get_kpk_ok (spF + 0x3d0#64) kpkFut a.kyberPreKeyStorePtr kp.preKeyId
-        dqKpkOt dqKpkLr dqFs entries chKpkOt chKpkLr pa4 sa4)
+        dqKpkOt dqKpkLr dqFs tree chKpkOt chKpkLr pa4 sa4)
     hspF_al (by dsimp [getKyberPreKeyPollSpec]; omega)
     (by rw [show rPollK.sp = spF from rfl]
         dsimp only [getKyberPreKeyPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h3d0_al, h3d0_88, hkpk_80, hv_kpk_ot, hv_kpk_lr,
           hb_kpk_ot, hb_kpk_lr, by omega, by omega⟩, emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rK2 hcsK2 => ?_
+        sep_frame; exact Entails.rfl) fun rK2 hcsK2 => ?_
   rw [show rPollK.sp = spF from rfl]
   dsimp only [getKyberPreKeyPollSpec]; sym_open_inv as ⟨paK, saK, hpaK, hsaK⟩
   have hsimdK2 : SimdV10To15Eq rb0 rK2 := simdV10To15Eq_step hsimdPK hcsK2
@@ -773,7 +808,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (spF + 0xd0#64) privPtr capPriv paK2 saK2 rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id
           bug33MdpWin_09f4.id 0x9f4).atomAddr bug33MdpWin_09f4.id + 0x1dc#64)
-        (by (try dsimp only [ptsToU64]); sep_frame; exact Entails.rfl)
+        (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl)
         (fun [_] => by mdp_cond_dealloc m hpl hrt hm bug33MdpWin_09f4 0x9f4
           capPriv hcapPriv63 privPtr paK2 saK2) fun rC2 hcsC2 => ?_
       have hsimdC2 : SimdV10To15Eq rb0 rC2 := simdV10To15Eq_step hsimdC2P hcsC2
@@ -783,7 +818,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (spF + 0x98#64) sigPtr capSig paK2 saK2 rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id
           bug33MdpWin_09f4.id 0x9f4).atomAddr bug33MdpWin_09f4.id + 0x1f4#64)
-        (by (try dsimp only [ptsToU64]); sep_frame; exact Entails.rfl)
+        (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl)
         (fun [_] => by mdp_cond_dealloc m hpl hrt hm bug33MdpWin_09f4 0x9f4
           capSig hcapSig63 sigPtr paK2 saK2) fun rC3 hcsC3 => ?_
       have hsimdC3 : SimdV10To15Eq rb0 rC3 := simdV10To15Eq_step hsimdC3P hcsC3
@@ -861,7 +896,7 @@ theorem bug33_step5a_get_kpk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (by rw [show rCallOpk.sp = spF from rfl]
             dsimp only [getPreKeySpec, boxed16IdTraitSpec]
             rw [pure_eq_emp ⟨rfl, by simp [rCallOpk], by omega, by omega⟩, emp_sepConj]
-            sep_frame; try exact Entails.rfl) fun rO1 hcsO1 => ?_
+            sep_frame; exact Entails.rfl) fun rO1 hcsO1 => ?_
       rw [show rCallOpk.sp = spF from rfl]
       dsimp only [getPreKeySpec, boxed16IdTraitSpec]; sym_open_inv as ⟨hvt_o1⟩
       have hsimdO1 : SimdV10To15Eq rb0 rO1 := simdV10To15Eq_step hsimdCO hcsO1
@@ -961,7 +996,7 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 r5 : MachineRegs} {rem pa5 sa5 : Nat} {opkFut : BitVec 64}
-    {dqOpk dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqOpk dqFs : Dfrac} {tree : FsTree}
     {chOpk : DirChanges} {opkId : BitVec 32}
     {opkRec : CryptoVerification.RecordCodecs.PreKeyRecord} {ourOpkKp : KeyPair}
     {post : BitVec 64 → SepProp}
@@ -974,8 +1009,8 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hf_le : 3280 ≤ rb0.sp.toNat)
     (hrem : 64 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack + pops.callStack ≤ rem)
     (hpa5 : 200000 + sops.keyPollPhys ≤ pa5) (hsa5 : 64 + sops.keyPollSlots ≤ sa5)
-    (hv_opk : DirValidRead entries oneTimePreKeysDirBytes chOpk (decimalBytes opkId.toNat))
-    (hopk : evalGetPreKey entries chOpk opkId = some opkRec)
+    (hv_opk : DirValidRead tree oneTimePreKeysDirBytes chOpk (decimalBytes opkId.toNat))
+    (hopk : evalGetPreKey tree.entries chOpk opkId = some opkRec)
     (hopk_dec : curveKeyPairDecode opkRec.preKey.publicKey opkRec.preKey.privateKey = .ok ourOpkKp)
     (hsp5 : r5.sp = rb0.sp - 0xcd0#64) (hx0 : r5.x0 = opkFut)
     (hx1 : r5.x1 = pl.atomAddr getPreKeyFutVtAtom.id)
@@ -998,7 +1033,7 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
          ptsToUninit (a.futPtr + 0x4d3#64) 0x2e5 ∗
          DirOwn m.Block a.preKeyStorePtr
            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗
-         openatCap ∗ fsEntries dqFs entries ∗
+         openatCap ∗ fsTreeOwn dqFs tree ∗
          Bug33Step45Stack a spF ∗ m.Heap pa6 sa6 ∗ Keep) post) :
     let spF := rb0.sp - 0xcd0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x0880#64)
@@ -1011,7 +1046,7 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
        BoxedFuture16IdOwn m.Block opkFut a.preKeyStorePtr opkId 0#8 ∗
        DirOwn m.Block a.preKeyStorePtr
          (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗
-       openatCap ∗ fsEntries dqFs entries ∗
+       openatCap ∗ fsTreeOwn dqFs tree ∗
        Bug33Step45Stack a spF ∗ m.Heap pa5 sa5 ∗ Keep) post := by
   dsimp only [Bug33Step45Stack]; set spF := rb0.sp - 0xcd0#64
   have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -1031,12 +1066,12 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   have hsimdPO : SimdV10To15Eq rb0 rPollO := simdV10To15Eq_upd hsimd5
   refine reaches_mdp_blr rPollO rem
     (hs.poll_get_opk_ok (spF + 0xa80#64) opkFut a.preKeyStorePtr opkId
-        dqOpk dqFs entries chOpk pa5 sa5)
+        dqOpk dqFs tree chOpk pa5 sa5)
     hspF_al (by dsimp [getPreKeyPollSpec]; omega)
     (by rw [show rPollO.sp = spF from rfl]
         dsimp only [getPreKeyPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, ha80_al, ha80_56, hv_opk, by omega, by omega⟩, emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rO2 hcsO2 => ?_
+        sep_frame; exact Entails.rfl) fun rO2 hcsO2 => ?_
   rw [show rPollO.sp = spF from rfl]
   dsimp only [getPreKeyPollSpec]; sym_open_inv as ⟨paO, saO, hpaO, hsaO⟩
   have hsimdO2 : SimdV10To15Eq rb0 rO2 := simdV10To15Eq_step hsimdPO hcsO2
@@ -1141,7 +1176,7 @@ theorem bug33_step5b_get_opk {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (spF + 0xd0#64) privPtr capPriv paO saO rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id
           bug33MdpWin_13dc.id 0x13dc).atomAddr bug33MdpWin_13dc.id + 0xa0#64)
-        (by (try dsimp only [ptsToU64]); sep_frame; exact Entails.rfl)
+        (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl)
         (fun [_] => by mdp_cond_dealloc m hpl hrt hm bug33MdpWin_13dc 0x13dc
           capPriv hcapPriv63 privPtr paO saO) fun rD2 hcsD2 => ?_
       have hsimdD2 : SimdV10To15Eq rb0 rD2 := simdV10To15Eq_step hsimdD1 hcsD2

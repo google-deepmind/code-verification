@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib.Logic.Core
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Core.FastExec.FastMem
 public import ProofLib.Core.FastExec.PartialOverlay
 public import ProofLib.Arm64.FastExec.State
@@ -71,7 +71,8 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge (
   partialExecInv_step_of_guardedPreserved partial_sret_hook_1 partial_sret_hook_2
   partial_sret_hook_3 perm_rw_of_inRange_resolved resolveRegPtr resolveRegPtr_sound
   resolvedDisjoint resolvedDisjoint_sound resolvedOverlapsGuarded_static resolved_realEa_noWrap
-  runElfHookLHS shadowMapsTo_inRange_real_imp_shadow stack_resolvedAddrValid
+  runElfHookLHS setFpcr_guardedStaticMapped setFpcr_zero_agrees
+  shadowMapsTo_inRange_real_imp_shadow stack_resolvedAddrValid
   writableDom_false_of_gap
 )
 open Symbolic.BugInjection.Proofs.CliExec.Stage2bHookRules (
@@ -110,6 +111,8 @@ open Symbolic.BugInjection.Proofs.CliExec.FastCrypto.FastMlKem (
     (expectedRes : Option (List (BitVec 8) × List (BitVec 8) × List (BitVec 8))) : Bool :=
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
+  !ps.fpcrPoison &&
+  (ps.fs.fpcr == 0#32) &&
   (ps.fs.pc == entryPc) &&
   (ps.getGprTag Reg.x30 == .conc) &&
   (ps.getGprTag Reg.x1 == .conc) &&
@@ -188,16 +191,16 @@ open Symbolic.BugInjection.Proofs.CliExec.FastCrypto.FastMlKem (
   | some esRa, some ssRa, some sretRa =>
     match expectedRes with
     | some (ct1Bs, esBs, ssBs) =>
-      some (ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
+      some ((ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
         [{ shadowAddr := sretRa.shadowEa, bytes := 0#8 :: ct1Bs },
          { shadowAddr := esRa.shadowEa, bytes := esBs },
          { shadowAddr := ssRa.shadowEa, bytes := ssBs }]
-        [(ps.fs.sp - 18336#64, 18336)])
+        [(ps.fs.sp - 18336#64, 18336)]).setFpcr 0#32)
     | none =>
-      some (ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
+      some ((ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
         [{ shadowAddr := sretRa.shadowEa, bytes := [1#8] }]
         [(ps.fs.sp - 18336#64, 18336),
-         (sretRa.shadowEa + 1#64, 960), (esRa.shadowEa, 2080), (ssRa.shadowEa, 32)])
+         (sretRa.shadowEa + 1#64, 960), (esRa.shadowEa, 2080), (ssRa.shadowEa, 32)]).setFpcr 0#32)
   | _, _, _ => none
 
 @[expose] def applyMlkem768DecapsHook (ps : Arm64PartialFastState)
@@ -355,65 +358,71 @@ private theorem encaps1_post_agrees {ρ : Nat → BitVec 64} {ps1 : Arm64Partial
     obtain ⟨_, hct1_len, hes_len, hss_len, henc_eq⟩ := fastMlkem768Encaps1_some_sound (rand := randVec) hfast
     have hsret_len : (0#8 :: ct1Bs).length = 961 := by simp [hct1_len]
     rw [henc_eq] at hmem_post; obtain ⟨hrb_sret, hrb_es, hrb_ss⟩ := hmem_post
-    refine ⟨Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
-        (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
-        (hpost.pc_eq.trans (hag.readReg64_eq_of_conc hlr))
-        hpost.calleeSaved hpost.tpidrEl0_eq hexcl (writableDom_false_of_gap hag hw_rw)
-        (fun _ hm _ => nomatch hm)
-        (fun w hw => by
-          rcases List.mem_cons.mp hw with rfl | hw1
-          · exact ⟨sretRa, rfl, hsret_len ▸ hsret_v, hsret_len ▸ hsret_map, hsret_len ▸ hrb_sret⟩
-          · rcases List.mem_cons.mp hw1 with rfl | hw2
-            · exact ⟨esRa, rfl, hes_len ▸ hes_v, hes_len ▸ hes_map, hes_len ▸ hrb_es⟩
-            · rcases List.mem_singleton.mp hw2 with rfl
-              exact ⟨ssRa, rfl, hss_len ▸ hss_v, hss_len ▸ hss_map, hss_len ▸ hrb_ss⟩)
-        (fun sa ra hsm hun hmw => by
-          cases hw : mlkem768Encaps1WritableDom s.sp (esRa.realEa ρ) (ssRa.realEa ρ) (sretRa.realEa ρ) ra with
-          | false => rfl
-          | true =>
-            exfalso; simp only [mlkem768Encaps1WritableDom, Bool.or_eq_true] at hw
-            rcases hw with ((hst | hes') | hss') | hsr
-            · rw [hag.sp] at hst
-              have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
-              dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hes_v hes_map hsm hes'; simp [hes_len, hin] at hmw
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hss_v hss_map hsm hss'; simp [hss_len, hin] at hmw
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hsret_v hsret_map hsm hsr; simp [hsret_len, hin] at hmw),
-      Arm64PartialFastState.applyHookReturn_guardedStaticMapped _ _ _ _ hgm, hpost.keepsFrozen, hgp⟩
+    refine ⟨setFpcr_zero_agrees
+        (Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
+          (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
+          (hpost.pc_eq.trans (hag.readReg64_eq_of_conc hlr))
+          hpost.calleeSaved hpost.tpidrEl0_eq hexcl (writableDom_false_of_gap hag hw_rw)
+          (fun _ hm _ => nomatch hm)
+          (fun w hw => by
+            rcases List.mem_cons.mp hw with rfl | hw1
+            · exact ⟨sretRa, rfl, hsret_len ▸ hsret_v, hsret_len ▸ hsret_map, hsret_len ▸ hrb_sret⟩
+            · rcases List.mem_cons.mp hw1 with rfl | hw2
+              · exact ⟨esRa, rfl, hes_len ▸ hes_v, hes_len ▸ hes_map, hes_len ▸ hrb_es⟩
+              · rcases List.mem_singleton.mp hw2 with rfl
+                exact ⟨ssRa, rfl, hss_len ▸ hss_v, hss_len ▸ hss_map, hss_len ▸ hrb_ss⟩)
+          (fun sa ra hsm hun hmw => by
+            cases hw : mlkem768Encaps1WritableDom s.sp (esRa.realEa ρ) (ssRa.realEa ρ) (sretRa.realEa ρ) ra with
+            | false => rfl
+            | true =>
+              exfalso; simp only [mlkem768Encaps1WritableDom, Bool.or_eq_true] at hw
+              rcases hw with ((hst | hes') | hss') | hsr
+              · rw [hag.sp] at hst
+                have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
+                dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hes_v hes_map hsm hes'; simp [hes_len, hin] at hmw
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hss_v hss_map hsm hss'; simp [hss_len, hin] at hmw
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hsret_v hsret_map hsm hsr; simp [hsret_len, hin] at hmw))
+        hpost.fpcr_eq,
+      setFpcr_guardedStaticMapped (Arm64PartialFastState.applyHookReturn_guardedStaticMapped _ _ _ _ hgm),
+      hpost.keepsFrozen, hgp⟩
   | none =>
     dsimp only at happly; injection happly with hps2_eq; subst hps2_eq
     obtain ⟨_, henc_eq⟩ := fastMlkem768Encaps1_none_sound (rand := randVec) hfast
     rw [henc_eq] at hmem_post
     dsimp only [Mlkem768Encaps1MemPost] at hmem_post
     have hrb_tag : sf.mem.readBytes (sretRa.realEa ρ) 1 = [1#8] := by simp [Mem.readBytes, hmem_post]
-    refine ⟨Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
-        (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
-        (hpost.pc_eq.trans (hag.readReg64_eq_of_conc hlr))
-        hpost.calleeSaved hpost.tpidrEl0_eq hexcl (writableDom_false_of_gap hag hw_rw)
-        (fun _ hm _ => nomatch hm)
-        (fun w hw => by
-          rcases List.mem_singleton.mp hw with rfl
-          exact ⟨sretRa, rfl, resolvedAddrValid_mono (by dsimp; omega) hsret_v,
-            fun hs k hk => hsret_map hs k (by dsimp at hk; omega), hrb_tag⟩)
-        (fun sa ra hsm hun hmw => by
-          cases hw : mlkem768Encaps1WritableDom s.sp (esRa.realEa ρ) (ssRa.realEa ρ) (sretRa.realEa ρ) ra with
-          | false => rfl
-          | true =>
-            exfalso; simp only [mlkem768Encaps1WritableDom, Bool.or_eq_true] at hw
-            rcases hw with ((hst | hes') | hss') | hsr
-            · rw [hag.sp] at hst
-              have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
-              dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hes_v hes_map hsm hes'; simp [hin] at hun
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hss_v hss_map hsm hss'; simp [hin] at hun
-            · have hin := shadowMapsTo_inRange_real_imp_shadow hag hsret_v hsret_map hsm hsr
-              by_cases h0 : sa = sretRa.shadowEa
-              · subst h0
-                simp only [List.any_cons, List.any_nil, Bool.or_false, inAddrRange,
-                  BitVec.sub_self, BitVec.toNat_zero, List.length_cons, List.length_nil] at hmw
-                cases hmw
-              · simp [inAddrRange_tail_of_ne hin h0] at hun),
-      Arm64PartialFastState.applyHookReturn_guardedStaticMapped _ _ _ _ hgm, hpost.keepsFrozen, hgp⟩
+    refine ⟨setFpcr_zero_agrees
+        (Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
+          (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
+          (hpost.pc_eq.trans (hag.readReg64_eq_of_conc hlr))
+          hpost.calleeSaved hpost.tpidrEl0_eq hexcl (writableDom_false_of_gap hag hw_rw)
+          (fun _ hm _ => nomatch hm)
+          (fun w hw => by
+            rcases List.mem_singleton.mp hw with rfl
+            exact ⟨sretRa, rfl, resolvedAddrValid_mono (by dsimp; omega) hsret_v,
+              fun hs k hk => hsret_map hs k (by dsimp at hk; omega), hrb_tag⟩)
+          (fun sa ra hsm hun hmw => by
+            cases hw : mlkem768Encaps1WritableDom s.sp (esRa.realEa ρ) (ssRa.realEa ρ) (sretRa.realEa ρ) ra with
+            | false => rfl
+            | true =>
+              exfalso; simp only [mlkem768Encaps1WritableDom, Bool.or_eq_true] at hw
+              rcases hw with ((hst | hes') | hss') | hsr
+              · rw [hag.sp] at hst
+                have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
+                dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hes_v hes_map hsm hes'; simp [hin] at hun
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hss_v hss_map hsm hss'; simp [hin] at hun
+              · have hin := shadowMapsTo_inRange_real_imp_shadow hag hsret_v hsret_map hsm hsr
+                by_cases h0 : sa = sretRa.shadowEa
+                · subst h0
+                  simp only [List.any_cons, List.any_nil, Bool.or_false, inAddrRange,
+                    BitVec.sub_self, BitVec.toNat_zero, List.length_cons, List.length_nil] at hmw
+                  cases hmw
+                · simp [inAddrRange_tail_of_ne hin h0] at hun))
+        hpost.fpcr_eq,
+      setFpcr_guardedStaticMapped (Arm64PartialFastState.applyHookReturn_guardedStaticMapped _ _ _ _ hgm),
+      hpost.keepsFrozen, hgp⟩
 
 /-! ## 4. Turnkey `Arm64PartialFastState`-to-`Arm64PartialFastState` Stage-2b Hook Transitions -/
 
@@ -440,13 +449,13 @@ theorem partial_hook_kyber1024_keygen
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       seedPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hseed_len hseed_nw hsret_nw
-      hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd => by
+      hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd hfpcr => by
     let seedVec : List.Vector (BitVec 8) 64 := ⟨seedBs, hseed_len⟩
     obtain ⟨hterm, hkp_eq, _, _⟩ := fastKyber1024KeyPair_vec_sound (seed := seedVec) hfast
     refine stepReaches_mono (fun sf hsf => ?_)
       (hook_kyber1024_keygen_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx8 hterm
         hseed_nw hsret_nw hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd
-        hag.userVa hag.sigInv hfrozen hns_svc hpl hctx)
+        hag.userVa hag.sigInv hfrozen hns_svc hpl hctx (hfpcr := hfpcr))
     rw [hkp_eq] at hsf; dsimp only at hsf; rwa [hout] at hsf
 
 theorem partial_hook_kyber1024_encaps
@@ -472,12 +481,12 @@ theorem partial_hook_kyber1024_encaps
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       pkPtr coinsPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hpk_len hcoins_len
-      hpk_nw hcoins_nw hsret_nw hstack_rw hsret_rw hpk_rd hcoins_rd hd_st_sr hd_w_pk hd_w_co => by
+      hpk_nw hcoins_nw hsret_nw hstack_rw hsret_rw hpk_rd hcoins_rd hd_st_sr hd_w_pk hd_w_co hfpcr => by
     obtain ⟨hterm, henc_eq, _, _⟩ := fastKyber1024Encaps_sound hfast
     refine stepReaches_mono (fun sf hsf => ?_)
       (hook_kyber1024_encaps_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx1 hx8
         hpk_len hcoins_len hterm hpk_nw hcoins_nw hsret_nw hstack_rw hsret_rw hpk_rd hcoins_rd
-        hd_st_sr hd_w_pk hd_w_co hag.userVa hag.sigInv hfrozen hns_svc hpl hkeccak hctx)
+        hd_st_sr hd_w_pk hd_w_co hag.userVa hag.sigInv hfrozen hns_svc hpl hkeccak hctx (hfpcr := hfpcr))
     rw [henc_eq] at hsf; dsimp only at hsf; rwa [hout] at hsf
 
 theorem partial_hook_kyber1024_decaps
@@ -502,12 +511,12 @@ theorem partial_hook_kyber1024_decaps
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       dkPtr ctPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hdk_len hct_len
-      hdk_nw hct_nw hsret_nw hstack_rw hsret_rw hdk_rd hct_rd hd_st_sr hd_w_dk hd_w_ct => by
+      hdk_nw hct_nw hsret_nw hstack_rw hsret_rw hdk_rd hct_rd hd_st_sr hd_w_dk hd_w_ct hfpcr => by
     obtain ⟨hterm, hdec_eq, _⟩ := fastKyber1024Decaps_sound hfast
     rw [← hdec_eq]
     exact hook_kyber1024_decaps_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx1 hx8
       hdk_len hct_len hterm hdk_nw hct_nw hsret_nw hstack_rw hsret_rw hdk_rd hct_rd
-      hd_st_sr hd_w_dk hd_w_ct hag.userVa hag.sigInv hfrozen hns_svc hpl hkeccak hctx
+      hd_st_sr hd_w_dk hd_w_ct hag.userVa hag.sigInv hfrozen hns_svc hpl hkeccak hctx (hfpcr := hfpcr)
 
 theorem partial_hook_mlkem768_from_seed
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
@@ -531,13 +540,13 @@ theorem partial_hook_mlkem768_from_seed
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       seedPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hseed_len hseed_nw hsret_nw
-      hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd => by
+      hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd hfpcr => by
     let seedVec : List.Vector (BitVec 8) 64 := ⟨seedBs, hseed_len⟩
     obtain ⟨hterm, hkp_eq, _⟩ := fastMlkem768FromSeed_sound (seed := seedVec) hfast
     rw [← hkp_eq]
     exact hook_mlkem768_from_seed_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx8 hterm
       hseed_nw hsret_nw hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd
-      hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+      hag.userVa hag.sigInv hfrozen hns_svc hpl hctx (hfpcr := hfpcr)
 
 theorem partial_hook_mlkem768_encaps1
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
@@ -562,8 +571,8 @@ theorem partial_hook_mlkem768_encaps1
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
   unfold checkHookPre_mlkem768Encaps1 at hpre
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpre
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hx1_c⟩, hx4_c⟩, hx6_c⟩,
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hpre
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hx1_c⟩, hx4_c⟩, hx6_c⟩,
     hx1_val⟩, hx4_val⟩, hx6_val⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hhdr_lt⟩, hrand_len⟩,
     _⟩, hrest⟩ := hpre
   cases hhdr : resolveRegPtr ps1 Reg.x0 hdrBs.length with
@@ -635,6 +644,7 @@ theorem partial_hook_mlkem768_encaps1
               (encaps1_disj_w hag hstack_v hes_v hss_v hsret_v hhdr_v hstack_map hes_map hss_map hsret_map hhdr_map hd_st_hdr hd_es_hdr hd_ss_hdr hd_sr_hdr)
               (encaps1_disj_w hag hstack_v hes_v hss_v hsret_v hrand_v hstack_map hes_map hss_map hsret_map hrand_map hd_st_rnd hd_es_rnd hd_ss_rnd hd_sr_rnd)
               hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+              (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
             refine stepReaches_mono ?_ hreach
             intro sf ⟨hpost, hmem_post⟩
             exact encaps1_post_agrees hag hgm hrunEq hexcl hlr hstack_v hes_v hss_v hsret_v
@@ -664,7 +674,7 @@ theorem partial_hook_mlkem768_decaps
   partial_sret_hook_3 (by omega) hag hgm hpre happly fun
       dkPtr ct1Ptr ct2Ptr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx2 hx8
       hdk_len hct1_len hct2_len hdk_nw hct1_nw hct2_nw hsret_nw
-      hstack_rw hsret_rw hdk_rd hct1_rd hct2_rd hd_st_sr hd_w_dk hd_w_ct1 hd_w_ct2 => by
+      hstack_rw hsret_rw hdk_rd hct1_rd hct2_rd hd_st_sr hd_w_dk hd_w_ct1 hd_w_ct2 hfpcr => by
     let dkVec : List.Vector (BitVec 8) 2400 := ⟨dkBs, hdk_len⟩
     let ct1Vec : List.Vector (BitVec 8) 960 := ⟨ct1Bs, hct1_len⟩
     let ct2Vec : List.Vector (BitVec 8) 128 := ⟨ct2Bs, hct2_len⟩
@@ -673,7 +683,7 @@ theorem partial_hook_mlkem768_decaps
     exact hook_mlkem768_decaps_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge
       hx0 hx1 hx2 hx8 hterm hdk_nw hct1_nw hct2_nw hsret_nw hstack_rw hsret_rw
       hdk_rd hct1_rd hct2_rd hd_st_sr hd_w_dk hd_w_ct1 hd_w_ct2
-      hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+      hag.userVa hag.sigInv hfrozen hns_svc hpl hctx (hfpcr := hfpcr)
 
 /-! ## 5. Unified `PartialExecInv` Step Combinators for All 6 Stage-2b Hooks -/
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Aes.Base
@@ -23,7 +23,7 @@ public import LibsignalBinary.Proofs.Crypto.SymBundle -- proof-setup: allow-publ
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Edwards -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Top -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Top -- proof-setup: allow-public-import
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 import LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs
 import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarWide

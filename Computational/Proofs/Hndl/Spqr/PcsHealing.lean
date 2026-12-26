@@ -73,7 +73,8 @@ variable {Sc Pt CKey RKey OutKey : Type} [Zero Pt] [DecidableEq RKey]
 broken-DH hybrid CKA game (`RevealDhSpec`) at challenge epoch `tStar = t_corr + 2`. -/
 @[expose] def pcsToRevealDhImpl (rootStep : RKey → CKey → RKey × OutKey) (t_corr : ℕ) :
     QueryImpl (unifSpec + PcsRootHealSpec Sc Pt RKey OutKey)
-      (StateT ((Party → ℕ) × RKey) (OracleComp (unifSpec + RevealDhSpec Sc Pt CKey)))
+      (StateT ((Party → ℕ) × RKey) (OracleComp (unifSpec + RevealDhSpec Sc Pt CKey))) where
+  toFun
   | .inl u =>
     StateT.lift (query (spec := unifSpec + RevealDhSpec Sc Pt CKey) (.inl u) :
       OracleComp (unifSpec + RevealDhSpec Sc Pt CKey) _)
@@ -201,7 +202,8 @@ theorem pcsToRevealDhRed_zero_probe_queries (rootStep : RKey → CKey → RKey �
     (rootStep : RKey → CKey → RKey × OutKey) (t_corr : ℕ) :
     QueryImpl (unifSpec + PcsRootHealSpec Sc Pt RKey OutKey)
       (StateT (PcsRootHealState Sc Pt RKey)
-        (OracleComp (unifSpec + MACScheme.prfSpec RKey (RKey × OutKey))))
+        (OracleComp (unifSpec + MACScheme.prfSpec RKey (RKey × OutKey)))) where
+  toFun
   | .inl u =>
     StateT.lift (query (spec := unifSpec + MACScheme.prfSpec RKey (RKey × OutKey)) (.inl u) :
       OracleComp (unifSpec + MACScheme.prfSpec RKey (RKey × OutKey)) _)
@@ -295,7 +297,7 @@ theorem pcsToRootPrfRed_at_most_one_query (D : DHFun Sc Pt) (K : MlKem)
       rcases t with u | (((((P | ⟨P, r⟩) | P) | ⟨⟩) | P) | P)
       · simp only [pcsToRootPrfImpl, StateT.run_lift, bind_assoc, pure_bind]
         rw [isQueryBoundP_query_bind]
-        exact ⟨Or.inl (by simp), fun _ => by simp; exact ih _ s⟩
+        exact ⟨Or.inl (by simp), fun _ => by simp only [Sum.isRight_inl, Bool.false_eq_true, ↓reduceIte]; exact ih _ s⟩
       · simp only [pcsToRootPrfImpl, StateT.run_bind, StateT.run_get, pure_bind]
         by_cases h1 : (!(s.cka.canSend P) || decide (t_corr + 2 ≤ s.cka.epoch P + 1)) = true
         · simp only [h1, ↓reduceIte, StateT.run_pure, pure_bind]
@@ -362,7 +364,8 @@ private def pcsRootHealCustomImpl (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → Ml
     (rootStep : RKey → CKey → RKey × OutKey) (t_corr : ℕ)
     (healFn : RKey → CKey → ProbComp (RKey × OutKey)) :
     QueryImpl (unifSpec + PcsRootHealSpec Sc Pt RKey OutKey)
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp)
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) where
+  toFun
   | .inl u =>
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (PcsRootHealState Sc Pt RKey) ProbComp) u
   | .inr (.inl (.inl (.inl (.inl (.inl P))))) => do
@@ -444,7 +447,8 @@ private theorem revealDhBranch_pcsToRevealDh_eq (D : DHFun Sc Pt) (K : MlKem)
   · dsimp only at hep hb; rcases t with u | (((((P | ⟨P, r⟩) | P) | ⟨⟩) | P) | P) <;> intro z hz
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsToRevealDhImpl,
         QueryImpl.add_apply_inl, StateT.run_lift, simulateQ_bind, simulateQ_pure, simulateQ_query_apply,
-        outer, StateT.run_bind, map_bind, mem_support_bind_iff] at hz
+        outer, StateT.run_bind, StateT.run_pure, map_bind, map_pure, mem_support_bind_iff,
+        mem_support_pure_iff] at hz
       rcases hz with ⟨w, hw, rfl⟩; have hw2 := mem_support_liftTarget_ofLift_run hw; exact ⟨hw2 ▸ hep, hw2 ▸ hb⟩
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsToRevealDhImpl, StateT.run_bind,
         StateT.run_get, pure_bind] at hz
@@ -713,7 +717,8 @@ private theorem pcsToRootPrf_sim_eq (D : DHFun Sc Pt) (K : MlKem)
   · dsimp only at hk hb htab; rcases t with u | (((((P | ⟨P, r⟩) | P) | ⟨⟩) | P) | P) <;> intro z hz
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsToRootPrfImpl,
         QueryImpl.add_apply_inl, StateT.run_lift, simulateQ_bind, simulateQ_pure, simulateQ_query_apply,
-        prfOuter, StateT.run_bind, map_bind, mem_support_bind_iff] at hz
+        prfOuter, StateT.run_bind, StateT.run_pure, map_bind, map_pure, mem_support_bind_iff,
+        mem_support_pure_iff] at hz
       rcases hz with ⟨w, hw, rfl⟩; have hw2 :=
                   mem_support_liftTarget_ofLift_run hw; exact ⟨hw2 ▸ hk, hw2 ▸ hb, fun hbt hlt => hw2 ▸ htab hbt hlt⟩
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsToRootPrfImpl, StateT.run_bind,
@@ -1084,7 +1089,8 @@ private theorem prfPrngAdvantage_eq_boolDist (prng : PRFPRNG RKey RState CKey Ou
 /-- Straight-line reduction from `PcsPrfPrngAdv` at `t_corr` to `RevealDhSpec` at `tStar = t_corr + 2`. -/
 @[expose] def pcsPrngToRevealDhImpl (prng : PRFPRNG RKey RState CKey OutKey) (t_corr : ℕ) :
     QueryImpl (unifSpec + PcsPrfPrngSpec Sc Pt RState OutKey)
-      (StateT ((Party → ℕ) × RState) (OracleComp (unifSpec + RevealDhSpec Sc Pt CKey)))
+      (StateT ((Party → ℕ) × RState) (OracleComp (unifSpec + RevealDhSpec Sc Pt CKey))) where
+  toFun
   | .inl u =>
     StateT.lift (query (spec := unifSpec + RevealDhSpec Sc Pt CKey) (.inl u) :
       OracleComp (unifSpec + RevealDhSpec Sc Pt CKey) _)
@@ -1229,7 +1235,8 @@ theorem pcsPrngToRevealDhRed_zero_probe_queries (prng : PRFPRNG RKey RState CKey
     (t_corr : ℕ) :
     QueryImpl (unifSpec + PcsPrfPrngSpec Sc Pt RState OutKey)
       (StateT (GameState (HybridState Sc Pt) (HybridMsg Pt))
-        (OracleComp (unifSpec + PRFPRNG.spec RState CKey OutKey)))
+        (OracleComp (unifSpec + PRFPRNG.spec RState CKey OutKey))) where
+  toFun
   | .inl u =>
     StateT.lift (query (spec := unifSpec + PRFPRNG.spec RState CKey OutKey) (.inl u) :
       OracleComp (unifSpec + PRFPRNG.spec RState CKey OutKey) _)
@@ -1311,7 +1318,8 @@ theorem pcsPrngToRevealDhRed_zero_probe_queries (prng : PRFPRNG RKey RState CKey
 private def pcsPrngMidImpl (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlKemSS → CKey)
     (prng : PRFPRNG RKey RState CKey OutKey) (t_corr : ℕ) (bHeal : Bool) :
     QueryImpl (unifSpec + PcsPrfPrngSpec Sc Pt RState OutKey)
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp)
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) where
+  toFun
   | .inl u =>
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) u
   | .inr (.inl (.inl (.inl (.inl (.inl P))))) => do
@@ -1397,7 +1405,8 @@ private theorem revealDhBranch_pcsPrngToRevealDh_eq (D : DHFun Sc Pt) (K : MlKem
   · dsimp only at hep hb; rcases t with u | (((((P | ⟨P, r⟩) | P) | ⟨⟩) | P) | P) <;> intro z hz
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsPrngToRevealDhImpl,
         QueryImpl.add_apply_inl, StateT.run_lift, simulateQ_bind, simulateQ_pure, simulateQ_query_apply,
-        outer, StateT.run_bind, map_bind, mem_support_bind_iff] at hz
+        outer, StateT.run_bind, StateT.run_pure, map_bind, map_pure, mem_support_bind_iff,
+        mem_support_pure_iff] at hz
       rcases hz with ⟨w, hw, rfl⟩; have hw2 := mem_support_liftTarget_ofLift_run hw; exact ⟨hw2 ▸ hep, hw2 ▸ hb⟩
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, pcsPrngToRevealDhImpl, StateT.run_bind,
         StateT.run_get, pure_bind] at hz

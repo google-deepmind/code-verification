@@ -780,8 +780,9 @@ private theorem eval_candK1EntryE {Γ : List (Ty ASig)}
         (e.2.2.session.receiverChains.find? (·.senderRatchetKey == Y)).map fun rc =>
           (rc.senderRatchetKey, (rc.chainKey.map fun ck => (ck.key, ck.index),
             rc.messageKeys.map fun mk => (bytesToKey32 mk.seed, mk.counter)))) ?_).trans ?_
-    · simp only [Expr.eval, gpRecvChains, eval_sOpPure, AtomicPureOp.eval, ghostSplitEval,
+    · simp only [Expr.eval, gpRecvChains, eval_sOpPure,
         snapEnc, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
+      dsimp only [AtomicPureOp.eval, ghostSplitEval]
       rw [List.take_of_length_le (by simp [hwf.1]), find?_map_local, List.take_of_length_le hwf.1]
     · rcases hrc : e.2.2.session.receiverChains.find? (·.senderRatchetKey == Y) with _ | rc <;>
         rw [hrc]
@@ -790,8 +791,9 @@ private theorem eval_candK1EntryE {Γ : List (Ty ASig)}
         refine (eval_caseOpt_eq (α := .prod BV256 U32) (v? :=
             (rc.messageKeys.find? (·.counter == n)).map fun mk =>
               (bytesToKey32 mk.seed, mk.counter)) ?_).trans ?_
-        · simp only [Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, Expr.v2,
+        · simp only [Expr.eval, eval_sOpPure, Expr.v0, Expr.v2,
             Env.get_cons_zero, Env.get_cons_succ]
+          dsimp only [AtomicPureOp.eval]
           rw [List.take_of_length_le (by simp [(hwf.2 rc (List.mem_of_find?_eq_some hrc)).1]),
             find?_map_local]
         · rcases hmk : rc.messageKeys.find? (·.counter == n) with _ | _ <;> rw [hmk]
@@ -1140,8 +1142,9 @@ private theorem eval_candK4CurE {Γ : List (Ty ASig)}
             (rc.senderRatchetKey, (rc.chainKey.map fun ck => (ck.key, ck.index),
               rc.messageKeys.map fun mk => (bytesToKey32 mk.seed, mk.counter)))) ?_).trans ?_
         · rw [eval_getLastOptB]
-          simp only [gpRecvChains, Expr.eval, eval_sOpPure, AtomicPureOp.eval, ghostSplitEval,
+          simp only [gpRecvChains, Expr.eval, eval_sOpPure,
             snapEnc, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
+          dsimp only [AtomicPureOp.eval, ghostSplitEval]
           rw [List.take_of_length_le (by simp [hwf.1]), getLast?_map_local,
             List.take_of_length_le hwf.1]
         · rcases e_cur.2.2.session.receiverChains.getLast? with _ | _ <;> rfl
@@ -1248,8 +1251,9 @@ private theorem eval_snapCandFastE (idA idB : IdentityKey) (Ls Lck : ℕ) {Γ : 
   · dsimp only
     refine Eq.trans (eval_eLet_eq (va := (snaps.map snapEnc, (partyEnc Q, (partyEnc Q.other,
         (t, (msg.senderRatchetKey, (msg.counter, (msg.counter.toNat, Lck))))))))
-      (by simp only [Expr.eval, otherE_eval, eval_sOpPure, AtomicPureOp.eval,
-        Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, (partyEnc_other Q).symm])) ?_
+      (by simp only [Expr.eval, otherE_eval, eval_sOpPure,
+        Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, (partyEnc_other Q).symm]
+          dsimp only [AtomicPureOp.eval])) ?_
     simp only [eval_orElseOptE, orElse_assoc_local]
     have htake : (snaps.map (snapEnc (ℓ := ℓ) (Pt := Pt))).take Ls = snaps.map snapEnc :=
       List.take_of_length_le (by simpa using hlen)
@@ -1348,7 +1352,8 @@ private theorem eval_candFinishIterC {ι : Type} {T : OracleSpec ι} (I' : Iface
   · rw [eval_compCaseOpt_eq hcand]; simp [Comp.eval, Expr.eval]
   · rw [eval_compCaseOpt_eq hcand]; dsimp only
     rw [eval_compCaseSum_eq (v := .inl sd) rfl]
-    simp [Comp.eval, Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, candEval]
+    simp [Comp.eval, Expr.eval, eval_sOpPure, Expr.v0, candEval]
+    dsimp only [AtomicPureOp.eval]
   · rw [eval_compCaseOpt_eq hcand]; dsimp only
     rw [eval_compCaseSum_eq (v := .inr (ckKey, steps)) rfl]
     dsimp only [Comp.eval, Option.map, candEval]
@@ -1356,8 +1361,8 @@ private theorem eval_candFinishIterC {ι : Type} {T : OracleSpec ι} (I' : Iface
       (.cons (t := Ty.prod BV256 .nat) (ckKey, steps)
         (.cons (t := candT ℓ Pt) (Sum.inr (ckKey, steps)) ρ))
       ckKey steps rfl (hsteps ckKey steps hcand), pure_bind]
-    simp only [Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, Env.get_cons_zero]
-    dsimp only [chainHmac]
+    simp only [Expr.eval, eval_sOpPure, Expr.v0, Env.get_cons_zero]
+    dsimp only [AtomicPureOp.eval, chainHmac]
     rw [keyToBytes32_bytesToKey32 _
       (hmacWith_length C.F (keyToBytes32 (chainKeyAfter C.F steps ckKey)) [messageKeySeed])]
 
@@ -1809,7 +1814,8 @@ theorem toWireAtomicE_eval {Γ : List (Ty ASig)}
     (c : Fig8C Pt) (hc : cE.eval ρ = fig8CtV c) :
     (toWireAtomicE cE).eval ρ = toWire c := by
   simp only [toWireAtomicE, toWire, eval_eLet, Expr.eval, hc, fig8CtV, lctV, wireSaltCtV,
-    eval_sOpPure, AtomicPureOp.eval, Expr.v0, Env.get_cons_zero]
+    eval_sOpPure, Expr.v0, Env.get_cons_zero]
+  dsimp only [AtomicPureOp.eval]
   rw [List.take_of_length_le (Nat.le_of_eq (toLEBytes8_length _)), toLEBytes8_eq_tagBytes]
 
 theorem toWireAtomicE_cost {Γ : List (Ty ASig)}
@@ -1839,8 +1845,9 @@ theorem lctSaltEqOfLctAtomicE_eval {Γ : List (Ty ASig)}
     (c : Fig8C Pt) (lct : ℕ × LibsignalCiphertextWithSalt32)
     (hc : cE.eval ρ = fig8CtV c) (hlct : lctE.eval ρ = lctV lct) :
     (lctSaltEqOfLctAtomicE cE lctE).eval ρ = decide (c.2.2.2 = lct.2.2) := by
-  simp only [lctSaltEqOfLctAtomicE, lctSaltEqAtomicE, eval_sOpPure, AtomicPureOp.eval,
+  simp only [lctSaltEqOfLctAtomicE, lctSaltEqAtomicE, eval_sOpPure,
     Expr.eval, hc, hlct, fig8CtV, lctV, wireSaltCtV]
+  dsimp only [AtomicPureOp.eval]
   by_cases h : c.2.2.2 = lct.2.2
   · simp [h]
   · simp [h, beq_eq_false_iff_ne.mpr fun heq => h (salt32V_inj heq)]

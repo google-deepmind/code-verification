@@ -225,8 +225,9 @@ theorem honestLookupE_eval (Lq : ℕ) {Γ : List (Ty ASig)}
     List.take_of_length_le (by simpa using hhon)
   unfold honestLookupE; rw [eval_eLet, eval_eMapOpt]
   simp only [ssHonest, scBase, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-    eval_sOpPure, AtomicPureOp.eval, boolEq_eval, senderOfE_eval, otherE_eval,
+    eval_sOpPure, boolEq_eval, senderOfE_eval, otherE_eval,
     hs, hq, hw, simFullEnc, simBaseEnc, htake]
+  dsimp only [AtomicPureOp.eval]
   rw [find?_map_eq, Option.map_map, Option.map_map]
   refine congrArg (Option.map _) (congrArg (fun p => sC.base.honest.find? p) (funext fun ⟨w', c⟩ => ?_))
   cases hsnd : Party.senderOf c.1.1 <;> cases Q <;> by_cases h : w' = w <;>

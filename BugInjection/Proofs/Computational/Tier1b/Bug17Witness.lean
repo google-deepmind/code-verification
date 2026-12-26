@@ -53,9 +53,9 @@ set_option maxRecDepth 200000
 
 namespace BugInjection.Proofs.Computational.Tier1b.Bug17Witness
 
-open Arm64 (FsEntry FsPath ancestorWalkErrno? normalizePath)
+open AsmCore (AT_FDCWD_W32 FsEntry FsPath FsState FsTree S_IRUSR normalizePath resolveAtPath)
 open Arm64.Process (bytesOfString initFsState)
-open AtomSep (cStringOfBytes)
+open AtomSep (cStringOfBytes fsResolveTargetIno? fsTreePathHasMode)
 open CryptoGames (Party)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (
@@ -113,7 +113,7 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt (ratchetEncFullDom)
 open LibsignalBinary.Proofs.Cli.MainDeps (concreteStoresSpqrOps hrmStackMax)
 open LibsignalBinary.Proofs.Cli.MainRunDefs (cliRunDom cliRunEval cmSerializedLen)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  CommitStoresValid commitDirChanges commitStoresEntries
+  CommitStoresValid commitDirChanges commitStoresEntries commitStoresTree
 )
 open LibsignalBinary.Proofs.Cli.MainBridge2 (
   reachPqFor_topStateTight serviceIdParse_validCliName validCliAddress_of_pair
@@ -600,26 +600,29 @@ theorem bug17_spqr_send_no_mlkem :
 /-- Main pure witness theorem for `Synthetic/Bug17`:
 - `cliExecPre` holds for clean `bug17Hops` on `bug17SendInp`,
 - `cliRunEval` succeeds with `.ok (st', outBytes)`, and
-- `"identity-key-pair"` remains readable in `commitStoresEntries fs0.entries st'` with
-  `bug17IdKeyPairBytes` (`length ≤ FILE_CAP`) and no ancestor walk error. -/
+- `"identity-key-pair"` remains readable in `commitStoresTree fs0.tree st'` with
+  `bug17IdKeyPairBytes` (`length ≤ FILE_CAP`), resolving cleanly with owner read permission. -/
 theorem bug17_send_exec :
     let fs0 := initFsState (cliProcessInputs bug17SendInp)
     let cmd := Cmd.send (partyAddress .B)
     let rName := bytesOfString (partyAddress .B).name
     let rDev := BitVec.ofNat 8 (partyAddress .B).device
-    cliExecPre (cliRunDom bug17Hops) (cliRunEval bug17Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug17Hops) (cliRunEval bug17Hops) cmd fs0.tree
       bug17SendSeed.toList bug17Plaintext ∧
     ∃ idPeerK idPeerV sessK sessV outBytes,
       let st' : StoresState :=
         { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] }
+      let postTree := commitStoresTree fs0.tree st'
       cliRunEval bug17Hops fs0.entries (.send rName rDev) emptyStoresState
         bug17Plaintext bug17SendSeed.toList = .ok (st', outBytes) ∧
-      CommitStoresValid fs0.entries st' ∧
+      CommitStoresValid fs0.tree st' ∧
       outBytes.length < 2 ^ 64 ∧
-      commitStoresEntries fs0.entries st' (normalizePath (cStringOfBytes idKeyPairPathBytes)) =
+      postTree.entries (normalizePath (cStringOfBytes idKeyPairPathBytes)) =
         some (.file bug17IdKeyPairBytes) ∧
-      ancestorWalkErrno? { entries := commitStoresEntries fs0.entries st' }
-        (cStringOfBytes idKeyPairPathBytes) = none ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := postTree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes idKeyPairPathBytes) (followLast := true)) =
+        some (postTree.lookupName (normalizePath (cStringOfBytes idKeyPairPathBytes))) ∧
+      fsTreePathHasMode postTree (normalizePath (cStringOfBytes idKeyPairPathBytes)) S_IRUSR = true ∧
       bug17IdKeyPairBytes.length ≤ FILE_CAP := by
   intro fs0 cmd rName rDev
   have hpair := validAddressPair_partyAddress
@@ -764,19 +767,52 @@ theorem bug17_send_exec :
       let h := hNoMl stPb pb st0 h1 h2 h3
       ⟨fun s hs => False.elim (h.1 s hs), fun s hs => False.elim (h.2 s hs)⟩)
     hnew_le hga2_eq
-  refine ⟨hpre, rName, idB_key.publicKey.serialize, addressTextBytes rName rDev,
-    CryptoVerification.E2E.encodeRecordUnderExtras (fun _ => stdXA)
-      { bug17GA2 with session := sA2 },
-    _, heval, hcommit_ok, hout_lt, ?_, ?_, ?_⟩
-  · unfold commitStoresEntries
-    dsimp only [emptyStoresState]
+  set idPeerV := idB_key.publicKey.serialize
+  set sessK := addressTextBytes rName rDev
+  set sessV := CryptoVerification.E2E.encodeRecordUnderExtras (fun _ => stdXA)
+    { bug17GA2 with session := sA2 }
+  set st' : StoresState :=
+    { identityPeers := [(rName, idPeerV)], sessions := [(sessK, sessV)] }
+  set postTree := commitStoresTree fs0.tree st'
+  have hdec1 : LibsignalBinary.Proofs.Cli.ExtDepsTypes.decimalBytes 1 = [0x31#8] := by
+    rw [LibsignalBinary.Proofs.Cli.ExtDepsTypes.decimalBytes]; decide
+  have haddrB : sessK = rName ++ [0x2e#8, 0x31#8] := by
+    dsimp only [sessK]; unfold addressTextBytes
+    rw [show rDev.toNat = 1 from rfl, hdec1]; rfl
+  have hstd0 : LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree fs0.tree :=
+    LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree.initFsState _
+  have hcm1 := hcommit_ok.2.2.1.1
+  have hcm2 := hcommit_ok.2.2.2.2.2.2.2.1.1
+  have hp1_ne : normalizePath (cStringOfBytes
+      (LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath identitiesDirBytes rName)) ≠ [] := by
+    decide
+  have hp2_ne : normalizePath (cStringOfBytes
+      (LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath sessionsDirBytes sessK)) ≠ [] := by
+    rw [haddrB]; decide
+  have hnd1 : fs0.tree.entries (normalizePath (cStringOfBytes
+      (LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath identitiesDirBytes rName))) ≠
+      some .dir := by
+    intro hdir; have hk := hcm1.2.2.2.2.2.2.2.1 .dir hdir; cases hk
+  have hstep1 := hstd0.writeFileTree hp1_ne hnd1 idPeerV
+  set t1 := LibsignalBinary.Proofs.Cli.IoDefs.writeFileTree fs0.tree
+    (normalizePath (cStringOfBytes
+      (LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath identitiesDirBytes rName))) idPeerV
+  have hnd2 : t1.entries (normalizePath (cStringOfBytes
+      (LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath sessionsDirBytes sessK))) ≠
+      some .dir := by
+    intro hdir; have hk := hcm2.2.2.2.2.2.2.2.1 .dir hdir; cases hk
+  have hstep2 := hstep1.1.writeFileTree hp2_ne hnd2 sessV
+  have hpost_std : LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree postTree := hstep2.1
+  have hpost_ent : postTree.entries = commitStoresEntries fs0.entries st' := by
+    change (LibsignalBinary.Proofs.Cli.IoDefs.writeFileTree t1 _ sessV).entries = _
+    rw [hstep2.2, hstep1.2]; rfl
+  have hfile : postTree.entries (normalizePath (cStringOfBytes idKeyPairPathBytes)) =
+      some (.file bug17IdKeyPairBytes) := by
+    rw [hpost_ent]
+    unfold commitStoresEntries
+    dsimp only [st']
     have hnil : ∀ d e, commitDirChanges d e [] = e := fun _ _ => rfl
     simp only [hnil]
-    have hdec1 : LibsignalBinary.Proofs.Cli.ExtDepsTypes.decimalBytes 1 = [0x31#8] := by
-      rw [LibsignalBinary.Proofs.Cli.ExtDepsTypes.decimalBytes]; decide
-    have haddrB : addressTextBytes rName rDev = rName ++ [0x2e#8, 0x31#8] := by
-      unfold addressTextBytes
-      rw [show rDev.toNat = 1 from rfl, hdec1]; rfl
     rw [haddrB,
         commitDirChanges_single_ne _ sessionsDirBytes _ _ _ (by decide) (by decide),
         commitDirChanges_single_ne _ identitiesDirBytes _ _ _ (by decide) (by decide)]
@@ -795,14 +831,23 @@ theorem bug17_send_exec :
     | none => rw [hfe] at hdg; dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirLookup] at hdg; cases hdg
     | some e =>
       cases e with
-      | dir => rw [hfe] at hdg; dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirLookup] at hdg; cases hdg
+      | dir | opaqueFile _ | symlink _ | opaqueSymlink _ =>
+        rw [hfe] at hdg; dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirLookup] at hdg; cases hdg
       | file bs =>
         rw [hfe] at hdg; dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirLookup] at hdg
         split at hdg
         · exact congrArg (fun b => some (FsEntry.file b)) (Option.some.inj hdg)
         · cases hdg
+  refine ⟨hpre, rName, idPeerV, sessK, sessV, _, heval, hcommit_ok, hout_lt, hfile, ?_, ?_, ?_⟩
   · have hcstr : cStringOfBytes idKeyPairPathBytes = "identity-key-pair" := by decide
-    rw [hcstr]; rfl
+    have hnorm : normalizePath "identity-key-pair" = ["identity-key-pair"] := by decide
+    rw [hcstr, hnorm]
+    have hnd_id : postTree.entries ["identity-key-pair"] ≠ some .dir := by
+      rw [← hnorm, ← hcstr, hfile]; intro h; cases h
+    rw [hpost_std.resolveAtPath_single
+      LibsignalBinary.Proofs.Cli.MainBridge2.validComp_rootFiles.2.1 hnd_id]
+    rfl
+  · exact (hpost_std.fsTreePathHasMode_file hfile).1
   · have hlt := idKeyPair_encode_lt256 stdMeA.idPriv
     unfold bug17IdKeyPairBytes FILE_CAP; omega
 

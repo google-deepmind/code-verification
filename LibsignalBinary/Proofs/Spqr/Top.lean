@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Proofs.Spqr.Spec
 public import LibsignalBinary.Proofs.Spqr.BundleSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesFromPbWf -- proof-setup: allow-public-import
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.Mallocng
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Wire.Prost

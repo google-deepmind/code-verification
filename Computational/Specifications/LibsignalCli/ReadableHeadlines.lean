@@ -12,7 +12,7 @@ module
 public import Computational.Specifications.LibsignalCli.ReadableCommon
 
 /-!
-# Computational Security Statements for `libsignal-cli` (Theorems 2a & 2b)
+# Computational Security Statements for `libsignal-cli` (Theorems 2a, 2b & 2c)
 
 **Trusted: the statement.**
 
@@ -29,6 +29,13 @@ Top-level computational security statements proved for the pinned `libsignal-cli
    `D ≥ 768` bits for fixed concrete SHA-256, an adversary can hardcode `hkdfDerive96 []`; read
    Theorem 2b (`CliSecureRandomOracleHkdf`) in an idealized black-box ROM or use
    `CliSecureStandardModel` for a ROM-free standard-model guarantee.
+3. **Theorem 2c (`CliSecurePostQuantumHndl`):** standard-model post-quantum HNDL (`-D KEM`)
+   multi-session reduction (zero ROM, zero wire-length cap, zero X25519/XEdDSA/CKA hardness
+   assumptions, `.revealDhSecrets` enabled), proving **Forward Secrecy only** (post-compromise
+   non-`corr` SM queries are refused once `gs.tL.isSome` in `cliDrvSMKeygenHndlM` — no
+   Post-Compromise Security / post-compromise continuation, unlike Theorems 2a–2b), with two-hop
+   advice `D_prim = 2 ^ 20 * D_A + 2 ^ 39 + 2 ^ 27 + 2 ^ 20` and uniform `≥ 2 ^ 28`-bit per-query
+   answer floor `sessionGameAnsBound`, conjoined with `CliProcessWellBehaved`.
 
 Concrete `T_A = 2 ^ 64` benchmark corollaries live in
 `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`.
@@ -47,14 +54,15 @@ open Arm64.Process (ElfImage)
 open MainSecurity (ramWireMax)
 open SignalPqxdh (KyberNoiseGap pqxdhKeyIndBoundActive sampleKemKeyGen)
 open SignalPqxdh.Security (kemDecapsFailureTermActive)
-open SignalPqxdh.Security.Abstract (pqxdhTimeH)
+open SignalPqxdh.Security.Abstract (pqxdhHndlKeyIndAdvantageBoundActiveδ pqxdhTimeH)
 open CryptoVerification.SignalSession (realPEParamsWithKeygen)
 open CryptoVerification.E2E (CliHonestSendCoins)
 open CryptoVerification.E2E.Abstract (
-  cliKeygenAdvKMPrimCap cliKeygenSessMPrimCap cliKeygenTimeKi cliKeygenTimeSess keygenPrimitives
+  cliKeygenAdvKMPrimCap cliKeygenHndlPrimDesc cliKeygenHndlPrimTime cliKeygenSessMPrimCap
+  cliKeygenTimeKi cliKeygenTimeSess keygenPrimitives
 )
 
-/-! ## Theorem 2a (Standard-Model Compositional Reduction) & Theorem 2b (Shared RO-HKDF) -/
+/-! ## Theorems 2a (Standard Model), 2b (Shared RO-HKDF), and 2c (Post-Quantum HNDL) -/
 
 /-- **Theorem 2a (standard-model binary security).** `bytes` parses as a well-behaved AArch64 ELF,
 and for every `keygen`-realizable deployment, Word-RAM budget, admissible adversary using honest
@@ -138,5 +146,63 @@ def CliSecureRandomOracleHkdf (bytes : List (BitVec 8)) : Prop :=
           2 * kemDecapsFailureTermActive d.setup d.queries.b.q_on δ_kem +
           2 * (d.queries.qDR : ℝ≥0∞) * δ_spqr +
           2 * SampleNttDivergenceProb elf d A.adv
+
+/-- **Theorem 2c (standard-model post-quantum HNDL binary security, Forward Secrecy only).**
+`bytes` parses as a well-behaved AArch64 ELF, and for every `keygen`-realizable deployment,
+admissible HNDL Word-RAM budget, admissible adversary using honest uniform SPQR send coins, and
+statistical KEM premises, multi-session HNDL distinguishing advantage — with `.revealDhSecrets`
+exposing all classical X25519 handshake scalars — is bounded in the standard model (zero random
+oracle, zero wire-length cap, and zero classical Gap-DH / X25519 / XEdDSA / CKA hardness
+assumptions) purely by Round-3 Kyber-1024 IND-CCA2, standard-model HKDF-SHA256 PRF, the 7
+symmetric/KDF/multi-wire-AEAD session bounds, KEM decapsulation failures, and `SampleNTT`
+divergence (`DEV-CLI22`).
+
+**Scope and tightness disclosures (distinct from Theorems 2a–2b):**
+* **Forward Secrecy only (no PCS / post-compromise continuation):** `cliDrvSMKeygenHndlM`
+  (`StatementPqKeygenHndl.lean`) refuses all non-`corr` SM queries (`transmit`, `chall`, `deliver`,
+  `inject`) on a session once `gs.tL.isSome` (a party has been corrupted).
+* **Two-hop primitive advice budget:** `D_prim = cliKeygenHndlPrimDesc budget.advice` unfolds to
+  `2 ^ 20 * budget.advice + 2 ^ 39 + 2 ^ 27 + 2 ^ 20` (`ramLinkFactor ^ 2 = 2 ^ 20`), whereas
+  `D_sess = 2 ^ 10 * budget.advice + 2 ^ 33` stays flat (exponent `1`).
+* **Uniform per-query answer floor:** `KeygenHndlWordRAMAdversary` uses the uniform answer
+  allowance `sessionGameAnsBound d.msgLen d.maxEpochs budget.n` (`≥ budget.n + 2 ^ 28` bits on
+  every oracle query, charging `≥ 2 ^ 22` Word-RAM steps/query at `w = 64`), rather than
+  `cliKeygenGameAnsBudget`.
+* **Static + active KEM decapsulation failure term:** `pqxdhHndlKeyIndAdvantageBoundActiveδ`
+  includes static `kemDecapsFailureTerm d.setup δ_kem` (`2 * N_send_tot * N_spk_tot * δ_kem`, so
+  `2 * ...` contributes `4 * N_send_tot * N_spk_tot * δ_kem`) alongside active
+  `2 * kemDecapsFailureTermActive d.setup d.queries.b.q_on δ_kem`. -/
+def CliSecurePostQuantumHndl (bytes : List (BitVec 8)) : Prop :=
+  ∃ elf, ElfImage.parse bytes = .ok elf ∧
+    CliProcessWellBehaved elf ∧
+    ∀ (d : KeygenDeployment)
+      (budget : KeygenHndlWordRAMBudget d)
+      (A : KeygenHndlWordRAMAdversary d budget)
+      (_hHonestSendCoins : CliHonestSendCoins A.adv)
+      (_hKemColl : ∀ targetPk,
+        𝒟[do let (pk, _) ← sampleKemKeyGen keygenPrimitives; pure (pk == targetPk)] {true}
+          ≤ 1 / (2 : ℝ≥0∞) ^ 255)
+      (ε_kyber : ℝ≥0∞) (_hKyberNoise : KyberNoiseGap ε_kyber)
+      (δ_spqr : ℝ≥0∞) (_hSpqrKem : realPEParamsWithKeygen.base.Q.K.CorrectWith δ_spqr),
+      let T_prim := cliKeygenHndlPrimTime d.setup d.msgLen d.maxEpochs d.queries.b
+                      d.queries.qStart d.queries.qs budget.steps budget.n
+      let D_prim := cliKeygenHndlPrimDesc budget.advice
+      let T_sess := cliKeygenTimeSess d.setup d.msgLen d.maxEpochs d.queries.b
+                      d.queries.qStart d.queries.qs budget.steps budget.n
+      let D_sess := 2 ^ 10 * budget.advice + 2 ^ 33
+      let cAdvK  := cliKeygenAdvKMPrimCap d.setup d.msgLen d.maxEpochs d.queries.b
+                      d.queries.qStart d.queries.qs
+      let cSess  := cliKeygenSessMPrimCap d.setup d.msgLen d.maxEpochs d.queries.b
+                      d.queries.qStart d.queries.qs
+      let δ_kem  := ε_kyber + 1 / (2 : ℝ≥0∞) ^ 112
+      CliHndlAdvantage elf d A.adv ≤
+        2 * pqxdhHndlKeyIndAdvantageBoundActiveδ d.setup d.b_ki.q_on δ_kem
+              (InSec_Kyber1024_KemIndCca_MPrim d budget.w T_prim D_prim cAdvK)
+              (InSec_HKDF_Prf_MPrim d budget.w T_prim D_prim cAdvK)
+              0 +
+        AllSessionsHndlBound d budget.w T_sess D_sess cSess +
+        2 * kemDecapsFailureTermActive d.setup d.queries.b.q_on δ_kem +
+        2 * (d.queries.qDR : ℝ≥0∞) * δ_spqr +
+        2 * SampleNttDivergenceProbHndl elf d A.adv
 
 end CryptoVerification.LibsignalCli.Readable

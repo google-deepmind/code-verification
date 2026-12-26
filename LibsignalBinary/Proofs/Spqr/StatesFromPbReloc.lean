@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-import ProofLib.IPM
+public import ProofLib.Arm64
+import ProofLib.Arm64.IPM
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-public-import
@@ -79,16 +79,16 @@ theorem unpack_flatVec (block : BitVec 64 → Nat → SepProp)
         FlatVecHeap block elemSize elemAlign elemBytes hdrBs := by
   unfold SpqrFlatVecOwn FlatVecHeap
   dsimp only; simp only [↓reduceIte]
-  iStart as ⟨%cap, %bufPtr, %hp, h0, h1, h2, hbuf⟩
+  ipm enter as ⟨pure cap, pure bufPtr, pure hp, h0, h1, h2, hbuf⟩
   rcases hp with ⟨_, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
   set hdrBs := leBytes64 (BitVec.ofNat 64 cap) ++
     (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 (elemBytes.length / elemSize)))
-  iExists hdrBs; iSplitL []; · iPureIntro; simp [hdrBs]
-  iSplitL [h0 h1 h2]
-  · rw [flatVec_hdr_pts]; iFrame!
-  · iExists cap; iExists bufPtr
-    iSplitL []; · iPureIntro; exact ⟨rfl, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
-    iExact hbuf
+  ipm goal exists hdrBs; ipm goal split left []; · ipm goal pure; simp [hdrBs]
+  ipm goal split left [h0, h1, h2]
+  · rw [flatVec_hdr_pts]; ipm frame!
+  · ipm goal exists cap, bufPtr
+    ipm goal split left []; · ipm goal pure; exact ⟨rfl, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
+    ipm goal exact hbuf
 
 theorem repack_flatVec (block : BitVec 64 → Nat → SepProp)
     (elemSize elemAlign : Nat) (dst : BitVec 64) (elemBytes hdrBs : List (BitVec 8))
@@ -97,12 +97,12 @@ theorem repack_flatVec (block : BitVec 64 → Nat → SepProp)
       SpqrFlatVecOwn block elemSize elemAlign dst .full elemBytes := by
   unfold FlatVecHeap SpqrFlatVecOwn
   dsimp only; simp only [↓reduceIte]
-  iStart as [hpts ⟨%cap, %bufPtr, %hp, hbuf⟩]
+  ipm enter as [hpts, ⟨pure cap, pure bufPtr, pure hp, hbuf⟩]
   rcases hp with ⟨rfl, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
-  iDestruct (Entails.of_eq (flatVec_hdr_pts dst cap bufPtr (elemBytes.length / elemSize))) with [hpts] as [h0 [h1 h2]]
-  iExists cap; iExists bufPtr
-  iSplitL []; · iPureIntro; exact ⟨hdst, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
-  iFrame!
+  ipm have [h0, [h1, h2]] consuming hpts by (Entails.of_eq (flatVec_hdr_pts dst cap bufPtr (elemBytes.length / elemSize)))
+  ipm goal exists cap, bufPtr
+  ipm goal split left []; · ipm goal pure; exact ⟨hdst, hmul, hle, hc63, hcsz, hne, hal, hbnd⟩
+  ipm frame!
 
 /-- Pointer-independent heap ownership for a slice of `SpqrFlatVecOwn` headers (`24 * items.length` B). -/
 @[expose] def FlatSliceHeap (block : BitVec 64 → Nat → SepProp)
@@ -135,13 +135,13 @@ private theorem unpack_flatSlice_cons (block : BitVec 64 → Nat → SepProp)
         FlatSliceHeap block elemSize elemAlign es br)) ⊢
       ∃ₛ bs : List (BitVec 8), ⌜bs.length = 24 * (es.length + 1)⌝ ∗ ptsTo ptr .full bs ∗
         FlatSliceHeap block elemSize elemAlign (e :: es) bs := by
-  iStart as [⟨%b0, %hb0, hp0, hf0⟩ ⟨%br, %hbr, hpr, hfr⟩]
-  iDestruct (unpack_flatSlice_step hb0) with [hp0 hpr] as [%hlen64 hp]
-  iExists (b0 ++ br); iSplitL []; · iPureIntro; simp [hb0, hbr]; omega
+  ipm enter as [⟨pure b0, pure hb0, hp0, hf0⟩, ⟨pure br, pure hbr, hpr, hfr⟩]
+  ipm have [pure hlen64, hp] consuming [hp0, hpr] by (unpack_flatSlice_step hb0)
+  ipm goal exists (b0 ++ br); ipm goal split left []; · ipm goal pure; simp [hb0, hbr]; omega
   have ht : (b0 ++ br).take 24 = b0 := by simp [List.take_append_of_le_length (Nat.le_of_eq hb0.symm), hb0]
   have hd : (b0 ++ br).drop 24 = br := by simp [List.drop_append_of_le_length (Nat.le_of_eq hb0.symm), hb0]
   simp only [FlatSliceHeap, ht, hd]
-  iFrame!
+  ipm frame!
 
 private theorem repack_flatSlice_split (block : BitVec 64 → Nat → SepProp)
     (elemSize elemAlign : Nat) (dst : BitVec 64) (e : List (BitVec 8))
@@ -158,10 +158,10 @@ private theorem repack_flatSlice_split (block : BitVec 64 → Nat → SepProp)
     conv_lhs => rw [← List.take_append_drop 24 bs]
     rw [ptsTo_append (by rw [ht24, hd_len]; omega), ht24]
   rw [hsplit]; simp only [FlatSliceHeap]
-  iStart as [[hp0 hpr] [hf0 hfr]]
-  iSplitL [hp0 hf0]
-  · iApply (repack_flatVec block elemSize elemAlign dst e (bs.take 24) (by omega)); iFrame!
-  · iFrame!
+  ipm enter as [[hp0, hpr], [hf0, hfr]]
+  ipm goal split left [hp0, hf0]
+  · ipm goal apply by (repack_flatVec block elemSize elemAlign dst e (bs.take 24) (by omega)); ipm frame!
+  · ipm frame!
 
 private theorem dst_add24_bound {dst : BitVec 64} {k : Nat}
     (hdst : dst.toNat + 24 * (k + 1) ≤ 2 ^ 64) :
@@ -268,7 +268,7 @@ theorem unpack_polyEncoderTag64 (block : BitVec 64 → Nat → SepProp)
         ptsTo (ptr + 0x18c#64) .full pad4 ∗
         PolyEncCoreHeap block enc core388 := by
   unfold PolyEncoderTag64Own PolyEncCoreHeap
-  iStart as ⟨%pad1, %hp, hidx, hpad1, hsl⟩
+  ipm enter as ⟨pure pad1, pure hp, hidx, hpad1, hsl⟩
   have hnorm : (match enc.s with
       | .points pts => ⌜pts.length = 16⌝ ∗ ptsToU64 ptr .full 0#64 ∗ Defs.PointSliceOwn block (ptr + 8#64) .full pts
       | .polys polys => ⌜polys.length = 16⌝ ∗ ptsToU64 ptr .full 1#64 ∗ PolySliceOwn block (ptr + 8#64) .full polys) ⊢
@@ -277,28 +277,28 @@ theorem unpack_polyEncoderTag64 (block : BitVec 64 → Nat → SepProp)
     cases hs : enc.s with
     | points pts =>
       simp only [polyEncPolys, polyEncTag64, hs]; rw [pointSliceOwn_eq_polySliceOwn]
-      iStart as [%h16 hrest]; iSplitL []; · iPureIntro; simp [h16]
-      iExact hrest
+      ipm enter as [pure h16, hrest]; ipm goal split left []; · ipm goal pure; simp [h16]
+      ipm goal exact hrest
     | polys polys => simp only [polyEncPolys, polyEncTag64, hs]; exact Entails.rfl
-  iDestruct (hnorm) with [hsl] as [%h16 [htag hps]]
-  iDestruct (unpack_polySlice block (polyEncPolys enc) (ptr + 8#64)) with [hps] as ⟨%sBs, %hsBs, hpts, hfh⟩
+  ipm have [pure h16, [htag, hps]] consuming hsl by hnorm
+  ipm have ⟨pure sBs, pure hsBs, hpts, hfh⟩ consuming hps by (unpack_polySlice block (polyEncPolys enc) (ptr + 8#64))
   have hs384 : sBs.length = 384 := by rw [hsBs, h16]
   have hm : ptsTo (ptr + 8#64) .full (sBs ++ leBytes32 enc.idx) =
       (ptsTo (ptr + 8#64) .full sBs ∗ ptsToU32 (ptr + 0x188#64) .full enc.idx) := by
     rw [ptsTo_append (by simp [hs384]), hs384,
       show (ptr + 8#64) + BitVec.ofNat 64 384 = ptr + 0x188#64 by rw [BitVec.add_assoc]; rfl]; rfl
-  iExists (sBs ++ leBytes32 enc.idx); iExists pad1
-  iSplitL []; · iPureIntro; exact ⟨hp.1, by simp [hs384], hp.2⟩
-  iSplitL [htag]; · iExact htag
-  iSplitL [hpts hidx]; · rw [hm]; iFrame!
-  iSplitL [hpad1]; · iExact hpad1
+  ipm goal exists (sBs ++ leBytes32 enc.idx), pad1
+  ipm goal split left []; · ipm goal pure; exact ⟨hp.1, by simp [hs384], hp.2⟩
+  ipm goal split left [htag]; · ipm goal exact htag
+  ipm goal split left [hpts, hidx]; · rw [hm]; ipm frame!
+  ipm goal split left [hpad1]; · ipm goal exact hpad1
   have ht : (sBs ++ leBytes32 enc.idx).take 384 = sBs := by
     simp [List.take_append_of_le_length (Nat.le_of_eq hs384.symm), hs384]
   have hd : (sBs ++ leBytes32 enc.idx).drop 384 = leBytes32 enc.idx := by
     simp [List.drop_append_of_le_length (Nat.le_of_eq hs384.symm), hs384]
   rw [ht, hd]
-  iSplitL []; · iPureIntro; exact ⟨h16, rfl⟩
-  iExact hfh
+  ipm goal split left []; · ipm goal pure; exact ⟨h16, rfl⟩
+  ipm goal exact hfh
 
 theorem extract_polySlice_from_core388 (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (enc : PolyEncoder) (core388 : List (BitVec 8))
@@ -308,7 +308,7 @@ theorem extract_polySlice_from_core388 (block : BitVec 64 → Nat → SepProp)
       PolySliceOwn block dst .full (polyEncPolys enc) ∗
       ptsToU32 (dst + 0x180#64) .full enc.idx := by
   unfold PolyEncCoreHeap
-  iStart as [hpts [%hp hfh]]
+  ipm enter as [hpts, [pure hp, hfh]]
   rcases hp with ⟨h16, hd⟩
   have hsplit : core388 = core388.take 384 ++ leBytes32 enc.idx := by
     rw [← hd]; exact (List.take_append_drop 384 core388).symm
@@ -317,12 +317,12 @@ theorem extract_polySlice_from_core388 (block : BitVec 64 → Nat → SepProp)
       (ptsTo dst .full (core388.take 384) ∗ ptsToU32 (dst + 0x180#64) .full enc.idx) := by
     conv_lhs => rw [hsplit]
     rw [ptsTo_append (by simp [ht384]), ht384]; rfl
-  iDestruct (Entails.of_eq hsp) with [hpts] as [h384 hidx]
-  iSplitL []; · iPureIntro; exact h16
-  iSplitL [h384 hfh]
-  · iApply (repack_polySlice block (polyEncPolys enc) dst (core388.take 384)
-      (by rw [h16]; omega) (by rw [h16, ht384])); iFrame!
-  · iExact hidx
+  ipm have [h384, hidx] consuming hpts by (Entails.of_eq hsp)
+  ipm goal split left []; · ipm goal pure; exact h16
+  ipm goal split left [h384, hfh]
+  · ipm goal apply by (repack_polySlice block (polyEncPolys enc) dst (core388.take 384)
+      (by rw [h16]; omega) (by rw [h16, ht384])); ipm frame!
+  · ipm goal exact hidx
 
 theorem repack_polyEncoderTag64 (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (enc : PolyEncoder) (core388 pad4 : List (BitVec 8))
@@ -335,22 +335,22 @@ theorem repack_polyEncoderTag64 (block : BitVec 64 → Nat → SepProp)
   have hex := extract_polySlice_from_core388 block (dst + 8#64) enc core388
     (add_ofNat_bound hdst (by decide)) hcore
   rw [show (dst + 8#64) + 0x180#64 = dst + 0x188#64 by rw [BitVec.add_assoc]; rfl] at hex
-  iStart as [htag [hcoreP [hpad4 hfh]]]
-  iDestruct (hex) with [hcoreP hfh] as [%h16 [hps hidx]]
+  ipm enter as [htag, [hcoreP, [hpad4, hfh]]]
+  ipm have [pure h16, [hps, hidx]] consuming [hcoreP, hfh] by hex
   unfold PolyEncoderTag64Own
-  iExists pad4; iSplitL []; · iPureIntro; exact ⟨hdst, hpad⟩
-  iSplitL [hidx]; · iExact hidx
-  iSplitL [hpad4]; · iExact hpad4
+  ipm goal exists pad4; ipm goal split left []; · ipm goal pure; exact ⟨hdst, hpad⟩
+  ipm goal split left [hidx]; · ipm goal exact hidx
+  ipm goal split left [hpad4]; · ipm goal exact hpad4
   cases hs : enc.s with
   | points pts =>
     simp only [polyEncPolys, polyEncTag64, hs] at h16 ⊢
     rw [pointSliceOwn_eq_polySliceOwn]
-    iSplitL []; · iPureIntro; simpa using h16
-    iFrame!
+    ipm goal split left []; · ipm goal pure; simpa using h16
+    ipm frame!
   | polys polys =>
     simp only [polyEncPolys, polyEncTag64, hs] at h16 ⊢
-    iSplitL []; · iPureIntro; exact h16
-    iFrame!
+    ipm goal split left []; · ipm goal pure; exact h16
+    ipm frame!
 
 theorem repack_polyEncoderOwn (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (enc : PolyEncoder) (pad0 core388 pad4 : List (BitVec 8))
@@ -365,23 +365,23 @@ theorem repack_polyEncoderOwn (block : BitVec 64 → Nat → SepProp)
   have hex := extract_polySlice_from_core388 block (dst + 8#64) enc core388
     (add_ofNat_bound hdst (by decide)) hcore
   rw [show (dst + 8#64) + 0x180#64 = dst + 0x188#64 by rw [BitVec.add_assoc]; rfl] at hex
-  iStart as [htag [hpad0 [hcoreP [hpad4 hfh]]]]
-  iDestruct (hex) with [hcoreP hfh] as [%h16 [hps hidx]]
+  ipm enter as [htag, [hpad0, [hcoreP, [hpad4, hfh]]]]
+  ipm have [pure h16, [hps, hidx]] consuming [hcoreP, hfh] by hex
   unfold PolyEncoderOwn
-  iExists pad0; iExists pad4; iSplitL []; · iPureIntro; exact ⟨hdst, hp0, hpad⟩
-  iSplitL [hpad0]; · iExact hpad0
-  iSplitL [hidx]; · iExact hidx
-  iSplitL [hpad4]; · iExact hpad4
+  ipm goal exists pad0, pad4; ipm goal split left []; · ipm goal pure; exact ⟨hdst, hp0, hpad⟩
+  ipm goal split left [hpad0]; · ipm goal exact hpad0
+  ipm goal split left [hidx]; · ipm goal exact hidx
+  ipm goal split left [hpad4]; · ipm goal exact hpad4
   cases hs : enc.s with
   | points pts =>
     simp only [polyEncPolys, polyEncTag32, hs] at h16 ⊢
     rw [pointSliceOwn_eq_polySliceOwn]
-    iSplitL []; · iPureIntro; simpa using h16
-    iFrame!
+    ipm goal split left []; · ipm goal pure; simpa using h16
+    ipm frame!
   | polys polys =>
     simp only [polyEncPolys, polyEncTag32, hs] at h16 ⊢
-    iSplitL []; · iPureIntro; exact h16
-    iFrame!
+    ipm goal split left []; · ipm goal pure; exact h16
+    ipm frame!
 
 /-- Pointer-independent heap ownership for `dec : PolyDecoder` (`cap0` at `+0x00` + `376` B `mid376`
 at `+0x08..+0x180`). -/
@@ -405,14 +405,14 @@ theorem unpack_polyDecoderOwn (block : BitVec 64 → Nat → SepProp)
   unfold PolyDecoderOwn PolyDecCoreHeap
   cases hpts : dec.pts with
   | nil =>
-    iStart as ⟨%pad7, %hp, hrest⟩; exfalso; simp at hp
+    ipm enter as ⟨pure pad7, pure hp, hrest⟩; exfalso; simp at hp
   | cons s0 sRest =>
     dsimp only [SortedSetSliceOwn, SortedSetPtOwn, SpqrFlatVecOwn]; simp only [↓reduceIte]
-    iStart as ⟨%pad7, %hp, [⟨%cap0, %buf0, %h0, hc0, hb0, hl0, hbuf0⟩ hrest], hpn, hdone, hpad7⟩
+    ipm enter as ⟨pure pad7, pure hp, [⟨pure cap0, pure buf0, pure h0, hc0, hb0, hl0, hbuf0⟩, hrest], hpn, hdone, hpad7⟩
     rcases hp with ⟨hbnd, h16, hpn64, hpad7_len⟩
     have hsRest : sRest.length = 15 := by simp at h16; omega
     rcases h0 with ⟨_, hmul0, hle0, hc0_63, hcsz0, hne0, hal0, hbnd0⟩
-    iDestruct (unpack_sortedSetSlice block sRest (ptr + 24#64)) with [hrest] as ⟨%rBs, %hrBs, hrPts, hrHeap⟩
+    ipm have ⟨pure rBs, pure hrBs, hrPts, hrHeap⟩ consuming hrest by (unpack_sortedSetSlice block sRest (ptr + 24#64))
     have hr360 : rBs.length = 360 := by rw [hrBs, hsRest]
     set len0 := (ptListLeBytes s0.vec).length / 4
     set mid376 := (leBytes64 buf0 ++ leBytes64 (BitVec.ofNat 64 len0)) ++ rBs
@@ -423,14 +423,14 @@ theorem unpack_polyDecoderOwn (block : BitVec 64 → Nat → SepProp)
       rw [ptsTo_append (by rw [hr360]; simp), show (leBytes64 buf0 ++ leBytes64 (BitVec.ofNat 64 len0)).length = 16 by simp,
         ptsTo_leBytes64_pair, show (ptr + 8#64) + 8#64 = ptr + 16#64 by rw [BitVec.add_assoc]; rfl,
         show (ptr + 8#64) + BitVec.ofNat 64 16 = ptr + 24#64 by rw [BitVec.add_assoc]; rfl, sepConj_assoc]
-    iExists cap0; iExists mid376; iExists pad7
-    iSplitL []; · iPureIntro; exact ⟨hbnd, hc0_63, by simp [mid376, hr360], hpad7_len⟩
-    iSplitL [hc0]; · iExact hc0
-    iSplitL [hb0 hl0 hrPts]; · rw [hmid_pts]; iFrame!
-    iSplitL [hpn]; · iExact hpn
-    iSplitL [hdone]; · iExact hdone
-    iSplitL [hpad7]; · iExact hpad7
-    iSplitL []; · iPureIntro; exact ⟨by simp [hsRest], hpn64, hc0_63⟩
+    ipm goal exists cap0, mid376, pad7
+    ipm goal split left []; · ipm goal pure; exact ⟨hbnd, hc0_63, by simp [mid376, hr360], hpad7_len⟩
+    ipm goal split left [hc0]; · ipm goal exact hc0
+    ipm goal split left [hb0, hl0, hrPts]; · rw [hmid_pts]; ipm frame!
+    ipm goal split left [hpn]; · ipm goal exact hpn
+    ipm goal split left [hdone]; · ipm goal exact hdone
+    ipm goal split left [hpad7]; · ipm goal exact hpad7
+    ipm goal split left []; · ipm goal pure; exact ⟨by simp [hsRest], hpn64, hc0_63⟩
     have ha : leBytes64 (BitVec.ofNat 64 cap0) ++ mid376 =
         (leBytes64 (BitVec.ofNat 64 cap0) ++ (leBytes64 buf0 ++ leBytes64 (BitVec.ofNat 64 len0))) ++ rBs := by
       simp [mid376, List.append_assoc]
@@ -441,11 +441,11 @@ theorem unpack_polyDecoderOwn (block : BitVec 64 → Nat → SepProp)
     have hd24 : (leBytes64 (BitVec.ofNat 64 cap0) ++ mid376).drop 24 = rBs := by
       rw [ha, List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega), List.nil_append]
     simp only [List.map_cons, FlatSliceHeap, ht24, hd24]
-    iSplitL [hbuf0]
-    · unfold FlatVecHeap; dsimp only; iExists cap0; iExists buf0
-      iSplitL []; · iPureIntro; exact ⟨rfl, hmul0, hle0, hc0_63, hcsz0, hne0, hal0, hbnd0⟩
-      iExact hbuf0
-    · iExact hrHeap
+    ipm goal split left [hbuf0]
+    · unfold FlatVecHeap; dsimp only; ipm goal exists cap0, buf0
+      ipm goal split left []; · ipm goal pure; exact ⟨rfl, hmul0, hle0, hc0_63, hcsz0, hne0, hal0, hbnd0⟩
+      ipm goal exact hbuf0
+    · ipm goal exact hrHeap
 
 theorem repack_polyDecoderOwn (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (dec : PolyDecoder) (cap0 : Nat) (mid376 pad7 : List (BitVec 8))
@@ -458,17 +458,17 @@ theorem repack_polyDecoderOwn (block : BitVec 64 → Nat → SepProp)
       PolyDecCoreHeap block dec cap0 mid376) ⊢
       PolyDecoderOwn block dst .full dec := by
   unfold PolyDecCoreHeap PolyDecoderOwn
-  iStart as [hc0 [hmidP [hpn [hdone [hpad7 [%hp hfh]]]]]]
+  ipm enter as [hc0, [hmidP, [hpn, [hdone, [hpad7, [pure hp, hfh]]]]]]
   rcases hp with ⟨h16, hpn64, _⟩
   have hm : (ptsToU64 dst .full (BitVec.ofNat 64 cap0) ∗ ptsTo (dst + 8#64) .full mid376) =
       ptsTo dst .full (leBytes64 (BitVec.ofNat 64 cap0) ++ mid376) := by
     rw [ptsTo_append (by rw [hmid]; simp), leBytes64_length]; rfl
-  iExists pad7; iSplitL []; · iPureIntro; exact ⟨hdst, h16, hpn64, hpad⟩
-  iSplitL [hc0 hmidP hfh]
-  · iApply (repack_sortedSetSlice block dec.pts dst (leBytes64 (BitVec.ofNat 64 cap0) ++ mid376)
+  ipm goal exists pad7; ipm goal split left []; · ipm goal pure; exact ⟨hdst, h16, hpn64, hpad⟩
+  ipm goal split left [hc0, hmidP, hfh]
+  · ipm goal apply by (repack_sortedSetSlice block dec.pts dst (leBytes64 (BitVec.ofNat 64 cap0) ++ mid376)
       (by rw [h16]; omega) (by simp [hmid, h16]))
-    rw [← hm]; iFrame!
-  · iFrame!
+    rw [← hm]; ipm frame!
+  · ipm frame!
 
 /-! ## 3. `ProtoPolyEncoderOwn` (`0x38` B) & `ProtoPolyDecoderOwn` (`0x28` B) Relocation -/
 
@@ -522,23 +522,23 @@ theorem unpack_protoPolyEncoderOwn (block : BitVec 64 → Nat → SepProp)
         ProtoPolyEncHeap block epb cap0 mid44 := by
   unfold ProtoPolyEncoderOwn SpqrNestedByteVecOwn ProtoPolyEncHeap NestedVecHeap
   simp only [↓reduceIte]
-  iStart as ⟨%pad4, %hp, ⟨%cap0, %buf0, %h0, hc0, hb0, hl0, hbuf0⟩,
-    ⟨%cap1, %buf1, %h1, hc1, hb1, hl1, hbuf1⟩, hidx, hpad4⟩
+  ipm enter as ⟨pure pad4, pure hp, ⟨pure cap0, pure buf0, pure h0, hc0, hb0, hl0, hbuf0⟩,
+    ⟨pure cap1, pure buf1, pure h1, hc1, hb1, hl1, hbuf1⟩, hidx, hpad4⟩
   set mid44 := leBytes64 buf0 ++ leBytes64 (BitVec.ofNat 64 epb.pts.length) ++
     leBytes64 (BitVec.ofNat 64 cap1) ++ leBytes64 buf1 ++
     leBytes64 (BitVec.ofNat 64 epb.polys.length) ++ leBytes32 epb.idx
   have hc0_63 : cap0 < 2 ^ 63 := by omega
-  iExists cap0; iExists mid44; iExists pad4
-  iSplitL []; · iPureIntro; exact ⟨hp.1, hc0_63, by simp [mid44], hp.2⟩
-  iSplitL [hc0]; · iExact hc0
-  iSplitL [hb0 hl0 hc1 hb1 hl1 hidx]; · rw [protoEnc_mid44_pts]; iFrame!
-  iSplitL [hpad4]; · iExact hpad4
-  iExists buf0; iExists cap1; iExists buf1
-  iSplitL []; · iPureIntro; exact ⟨hc0_63, rfl⟩
-  iSplitL [hbuf0]; · iSplitL []; · iPureIntro; exact h0.2
-                     iExact hbuf0
-  iSplitL []; · iPureIntro; exact h1.2
-  iExact hbuf1
+  ipm goal exists cap0, mid44, pad4
+  ipm goal split left []; · ipm goal pure; exact ⟨hp.1, hc0_63, by simp [mid44], hp.2⟩
+  ipm goal split left [hc0]; · ipm goal exact hc0
+  ipm goal split left [hb0, hl0, hc1, hb1, hl1, hidx]; · rw [protoEnc_mid44_pts]; ipm frame!
+  ipm goal split left [hpad4]; · ipm goal exact hpad4
+  ipm goal exists buf0, cap1, buf1
+  ipm goal split left []; · ipm goal pure; exact ⟨hc0_63, rfl⟩
+  ipm goal split left [hbuf0]; · ipm goal split left []; · ipm goal pure; exact h0.2
+                                 ipm goal exact hbuf0
+  ipm goal split left []; · ipm goal pure; exact h1.2
+  ipm goal exact hbuf1
 
 theorem repack_protoPolyEncoderOwn (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (epb : ProtoPolynomialEncoder) (cap0 : Nat) (mid44 pad4 : List (BitVec 8))
@@ -549,20 +549,20 @@ theorem repack_protoPolyEncoderOwn (block : BitVec 64 → Nat → SepProp)
       ProtoPolyEncHeap block epb cap0 mid44) ⊢
       ProtoPolyEncoderOwn block dst .full epb := by
   unfold ProtoPolyEncHeap NestedVecHeap ProtoPolyEncoderOwn SpqrNestedByteVecOwn
-  iStart as [hc0 [hmid [hpad4 ⟨%buf0, %cap1, %buf1, %hp, [%h0 hbuf0], [%h1 hbuf1]⟩]]]
+  ipm enter as [hc0, [hmid, [hpad4, ⟨pure buf0, pure cap1, pure buf1, pure hp, [pure h0, hbuf0], [pure h1, hbuf1]⟩]]]
   rcases hp with ⟨_, rfl⟩
-  iDestruct (Entails.of_eq (protoEnc_mid44_pts dst buf0 buf1 cap1 epb.pts.length epb.polys.length epb.idx))
-    with [hmid] as [hb0 [hl0 [hc1 [hb1 [hl1 hidx]]]]]
-  iExists pad4; iSplitL []; · iPureIntro; exact ⟨hdst, hpad⟩
-  iSplitL [hc0 hb0 hl0 hbuf0]
-  · iExists cap0; iExists buf0; simp only [↓reduceIte]
-    iSplitL []; · iPureIntro; exact ⟨by omega, h0⟩
-    iFrame!
-  iSplitL [hc1 hb1 hl1 hbuf1]
-  · iExists cap1; iExists buf1; simp only [↓reduceIte]
-    iSplitL []; · iPureIntro; exact ⟨add_ofNat_bound hdst (by decide), h1⟩
-    iFrame!
-  iFrame!
+  ipm have [hb0, [hl0, [hc1, [hb1, [hl1, hidx]]]]] consuming hmid by
+    (Entails.of_eq (protoEnc_mid44_pts dst buf0 buf1 cap1 epb.pts.length epb.polys.length epb.idx))
+  ipm goal exists pad4; ipm goal split left []; · ipm goal pure; exact ⟨hdst, hpad⟩
+  ipm goal split left [hc0, hb0, hl0, hbuf0]
+  · ipm goal exists cap0, buf0; simp only [↓reduceIte]
+    ipm goal split left []; · ipm goal pure; exact ⟨by omega, h0⟩
+    ipm frame!
+  ipm goal split left [hc1, hb1, hl1, hbuf1]
+  · ipm goal exists cap1, buf1; simp only [↓reduceIte]
+    ipm goal split left []; · ipm goal pure; exact ⟨add_ofNat_bound hdst (by decide), h1⟩
+    ipm frame!
+  ipm frame!
 
 /-- Pointer-independent heap ownership of `dpb : ProtoPolynomialDecoder` (`cap0` at `+0x00`, `25` B
 `mid25` at `+0x08..+0x21`). -/
@@ -602,18 +602,18 @@ theorem unpack_protoPolyDecoderOwn (block : BitVec 64 → Nat → SepProp)
         ProtoPolyDecHeap block dpb cap0 mid25 := by
   unfold ProtoPolyDecoderOwn SpqrNestedByteVecOwn ProtoPolyDecHeap NestedVecHeap
   simp only [↓reduceIte]
-  iStart as ⟨%pad7, %hp, ⟨%cap0, %buf0, %h0, hc0, hb0, hl0, hbuf0⟩, hpn, hpo, hdone, hpad7⟩
+  ipm enter as ⟨pure pad7, pure hp, ⟨pure cap0, pure buf0, pure h0, hc0, hb0, hl0, hbuf0⟩, hpn, hpo, hdone, hpad7⟩
   set mid25 := leBytes64 buf0 ++ leBytes64 (BitVec.ofNat 64 dpb.pts.length) ++
     leBytes32 dpb.ptsNeeded ++ leBytes32 dpb.polys ++ [if dpb.isComplete then 1#8 else 0#8]
   have hc0_63 : cap0 < 2 ^ 63 := by omega
-  iExists cap0; iExists mid25; iExists pad7
-  iSplitL []; · iPureIntro; exact ⟨hp.1, hc0_63, by simp [mid25], hp.2⟩
-  iSplitL [hc0]; · iExact hc0
-  iSplitL [hb0 hl0 hpn hpo hdone]; · rw [protoDec_mid25_pts]; iFrame!
-  iSplitL [hpad7]; · iExact hpad7
-  iExists buf0; iSplitL []; · iPureIntro; exact ⟨hc0_63, rfl⟩
-  iSplitL []; · iPureIntro; exact h0.2
-  iExact hbuf0
+  ipm goal exists cap0, mid25, pad7
+  ipm goal split left []; · ipm goal pure; exact ⟨hp.1, hc0_63, by simp [mid25], hp.2⟩
+  ipm goal split left [hc0]; · ipm goal exact hc0
+  ipm goal split left [hb0, hl0, hpn, hpo, hdone]; · rw [protoDec_mid25_pts]; ipm frame!
+  ipm goal split left [hpad7]; · ipm goal exact hpad7
+  ipm goal exists buf0; ipm goal split left []; · ipm goal pure; exact ⟨hc0_63, rfl⟩
+  ipm goal split left []; · ipm goal pure; exact h0.2
+  ipm goal exact hbuf0
 
 theorem repack_protoPolyDecoderOwn (block : BitVec 64 → Nat → SepProp)
     (dst : BitVec 64) (dpb : ProtoPolynomialDecoder) (cap0 : Nat) (mid25 pad7 : List (BitVec 8))
@@ -624,15 +624,15 @@ theorem repack_protoPolyDecoderOwn (block : BitVec 64 → Nat → SepProp)
       ProtoPolyDecHeap block dpb cap0 mid25) ⊢
       ProtoPolyDecoderOwn block dst .full dpb := by
   unfold ProtoPolyDecHeap NestedVecHeap ProtoPolyDecoderOwn SpqrNestedByteVecOwn
-  iStart as [hc0 [hmid [hpad7 ⟨%buf0, %hp, [%h0 hbuf0]⟩]]]
+  ipm enter as [hc0, [hmid, [hpad7, ⟨pure buf0, pure hp, [pure h0, hbuf0]⟩]]]
   rcases hp with ⟨_, rfl⟩
-  iDestruct (Entails.of_eq (protoDec_mid25_pts dst buf0 dpb.pts.length dpb.ptsNeeded dpb.polys dpb.isComplete))
-    with [hmid] as [hb0 [hl0 [hpn [hpo hdone]]]]
-  iExists pad7; iSplitL []; · iPureIntro; exact ⟨hdst, hpad⟩
-  iSplitL [hc0 hb0 hl0 hbuf0]
-  · iExists cap0; iExists buf0; simp only [↓reduceIte]
-    iSplitL []; · iPureIntro; exact ⟨by omega, h0⟩
-    iFrame!
-  iFrame!
+  ipm have [hb0, [hl0, [hpn, [hpo, hdone]]]] consuming hmid by
+    (Entails.of_eq (protoDec_mid25_pts dst buf0 dpb.pts.length dpb.ptsNeeded dpb.polys dpb.isComplete))
+  ipm goal exists pad7; ipm goal split left []; · ipm goal pure; exact ⟨hdst, hpad⟩
+  ipm goal split left [hc0, hb0, hl0, hbuf0]
+  · ipm goal exists cap0, buf0; simp only [↓reduceIte]
+    ipm goal split left []; · ipm goal pure; exact ⟨by omega, h0⟩
+    ipm frame!
+  ipm frame!
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbReloc

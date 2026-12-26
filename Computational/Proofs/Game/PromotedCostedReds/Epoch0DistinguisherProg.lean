@@ -135,8 +135,8 @@ private theorem eval_epoch0CorrOKE {q : ℕ} {Γ : List ET} (gsE : Expr EOps Γ 
     (mkCorr gsE pE).eval ρ = (cfgEp0).corrOK st party := by
   have hceps : (gpCEps (e2ePureOp (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT)
       .ghostStateSplit (.fst (e2eGsSt gsE)))).eval ρ = (st.st .A).chainEpochs := by
-    simp [gpCEps, eval_e2ePureOp, E2EPureOp.eval, CryptoVerification.E2E.Costed.ghostSplitEval,
-      e2eGsSt, e2eGsEnc, hgs, Expr.eval]
+    simp only [gpCEps, Expr.eval, eval_e2ePureOp, e2eGsSt, e2eGsEnc, hgs]
+    dsimp only [E2EPureOp.eval, CryptoVerification.E2E.Costed.ghostSplitEval]
   have hany : (Expr.anyB 5 (gpCEps (e2ePureOp (P := zeroPqxdhPrims) (C := C) (K := K)
       (decT := decT) (encT := encT) .ghostStateSplit (.fst (e2eGsSt gsE)))) (.eqN .v0 (.nat 0))).eval ρ =
       (st.st .A).chainEpochs.contains 0 := by

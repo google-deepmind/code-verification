@@ -1,0 +1,61 @@
+# Translation configuration for `VerifiedLibraries/MuslRustX86/Implementation` (`rust-obj2lean`).
+
+obj_name = "musl_rust_x86"
+arch = "x86_64"
+title = "`VerifiedLibraries/MuslRustX86/Implementation`"
+target = "x86_64-unknown-linux-musl"
+namespace_prefix = "VerifiedLibraries.MuslRustX86"
+hashed_inputs = ["build.sh"]
+build_script = "build.sh"
+c_archives = ["build/libmusl_rust_x86_runtime.a"]
+
+[atoms]
+atoms_file = "Generated/MuslRustX86Atoms.lean"
+prefix = "muslRustX86"
+exports = [
+  "_start",
+  "_start_c",
+  "__libc_start_main",
+  "__init_libc",
+  "_init",
+  "__init_ssp",
+  "__init_tp",
+  "__copy_tls",
+  "__set_thread_area",
+  "exit",
+  "_fini",
+  "__stdio_exit",
+  "__funcs_on_exit",
+  "_Exit",
+  "sysconf",
+  "getauxval",
+  "__vm_wait",
+  "mmap",
+  "mprotect",
+  "mremap",
+  "munmap",
+  "poll",
+  "__libc_sigaction",
+  "sigaction",
+  "sigaltstack",
+  "signal",
+  "__ofl_lock",
+  "read",
+  "write",
+  "__syscall_cp",
+  "__syscall_ret",
+  "__errno_location",
+  "memcpy",
+  "memset",
+  "memmove",
+  "__lock",
+  "__unlock",
+  "__restore_rt",
+  "__block_app_sigs",
+  "__block_all_sigs",
+  "__restore_sigs",
+  "raise",
+  "abort",
+]
+bind_strong_exports = false
+cone_only = false

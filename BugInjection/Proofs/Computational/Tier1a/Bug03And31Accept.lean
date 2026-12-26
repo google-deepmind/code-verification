@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -24,29 +24,26 @@ public import LibsignalBinary.Proofs.Protocol.Pqxdh1a
 public import LibsignalBinary.Proofs.Protocol.Pqxdh2
 public import LibsignalBinary.Proofs.Protocol.Pqxdh3a
 public import GeneratedLean.ProtocolAtoms
-public import GeneratedLean.VDec.PqxdhAcceptDecomp
 public import BugInjection.Proofs.Computational.Tier1a.InitBobSessionMutant
 public import BugInjection.Proofs.Computational.Tier1a.PqxdhAcceptTail
-public import BugInjection.Proofs.Computational.Tier1a.VDecPatch
-import LibsignalBinary.Proofs.Protocol.Pqxdh3VDecBase
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5PqxdhAcceptDecomp
+import BugInjection.Proofs.Computational.Tier1a.V5Patch
 
 /-!
-# VDec 1-Byte-Patch Proofs for `Natural/Bug03` & `Natural/Bug31` (`Bug03And31Accept`)
+# ProofLib V5 1-Byte-Patch Proofs for `Natural/Bug03` & `Natural/Bug31` (`Bug03And31Accept`)
 
-Both `Natural/Bug03` and `Natural/Bug31` differ from clean
-`<Pqxdh as Handshake>::accept` (`pqxdhAcceptAtom`, 1724 B) by a SINGLE byte:
-- `Bug03`: byte `41` (`0x80 → 0x00` in `blk_0`: checks `is_canonical(theirIk)`
-  instead of `theirEk`).
-- `Bug31`: byte `709` (`0x82 → 0x02` in `blk_31`: computes DH4 with `theirIk`
-  instead of `theirEk`).
+Both `Natural/Bug03` (canonicality check on `their_identity_key` instead of `their_ephemeral_key`)
+and `Natural/Bug31` (DH4 with `their_identity_key` instead of `their_ephemeral_key`) mutate
+`<Pqxdh as Handshake>::accept` (`pqxdhAcceptAtom`, 1724 B) by a single byte:
+- `Bug03`: byte `41` (`0x80` → `0x00`, changing `ADD X0, X0, #0xa0` to `#0x80` in block `0`).
+- `Bug31`: byte `709` (`0x82` → `0x02`, changing `ADD X1, X20, #0xa0` to `#0x80` in block `31`).
 
-Both atoms are certified against `VDec.Lift.checkFnDecompiled` in milliseconds
-via `VDecPatch.checkFnDecompiled_patch_block`, and the terminating `AbiCallOk`
-contract reuses `PqxdhAcceptTail` for `B6`, `B9..B30`, `B32`, `B37..B46`, and
-`B57..B60` with zero `ProtocolPlacementCore` / `Protocol*Ctx` dependencies.
+Single-block lowering soundness is certified via `V5Patch.checkArm64AtomNoTpidr_patch_block` +
+`V5Patch.abiLowerSoundTermNoTpidrWith_raiseFn`, and every unpatched stage (`B1..B28`, `B31..B37`
+for `Bug03`, and the entire `B6`/`B15`/`B32`/`B37..ret` tail) is reused directly from
+`PqxdhAcceptTail`.
 -/
-
-@[expose] public section
 
 set_option autoImplicit false
 
@@ -55,38 +52,63 @@ namespace BugInjection.Proofs.Computational.Tier1a.Bug03And31Accept
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  AbiCallOk Dfrac Entails SepPersistent SepProp emp ptsTo ptsToU8 ptsToU32
-  ptsToU64 ptsToUninit ptsTo_append pure_sepConj_elim_left
-  pure_sepConj_intro_left sepExists_intro
+  AbiCallOk Dfrac Entails Reaches SepPersistent SepProp bupd_frame_l
+  bupd_frame_r bupd_mono bupd_sepConj ptsTo ptsToU32 ptsToU64 ptsToU8
+  ptsToUninit pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
+  sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro
+  sepExists_mono
 )
 open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open BugInjection.Proofs.Computational.Tier1a.InitBobSessionMutant (
+  pqxdhAcceptSpecOf
+)
+open BugInjection.Proofs.Computational.Tier1a.PqxdhAcceptTail (
+  BlocksMatchClean PqxdhV5MutEnv ab0_mod16_of_pqxdh_layout bv64_add_add
+  bv64_and1_of_trunc32 calcAgrV4Spec forget_b0_stack forget_dh_sret24_lo32
+  forget_ptsTo intro_ro_invalidBaseKey_atoms intro_ro_pqxdhInfo_atom
+  isTailBlock isTailBlock_not_31 isTailBlock_not_zero pqxdhMutExt
+  pqxdhMutExt_calls_calcAgr pqxdhMutExt_calls_dealloc pqxdhMutExt_calls_isCanon
+  pqxdhMutExt_calls_vecAppend pqxdhMutExt_sound pqxdhMutStackOf
+  pqxdhMut_lowerSound_of_check pqxdhPatchAcceptEval pqxdhPatchPreDecapsOk
+  pqxdh_v5_b14_to_b28 pqxdh_v5_b15_dh_err pqxdh_v5_b1_to_b2 pqxdh_v5_b2_to_b9
+  pqxdh_v5_b31_to_b37 pqxdh_v5_b32_dh4_err pqxdh_v5_b37_to_ret
+  pqxdh_v5_b6_not_canon pqxdh_v5_b9_to_b14 pqxdh_v5_lift_accept_ok
+  pqxdh_v5_tail_transfer ptsToU64_split_lo32 sepExists_elim_left
+  split_dh_err_pad15 trunc32_and_ff_of_head3 uninit_merge uninit_split
+  wpBlockTerm_enter_from
+)
+open BugInjection.Proofs.Computational.Tier1a.V5Patch (
+  abiLowerSoundTermNoTpidrWith_raiseFn checkArm64AtomNoTpidr_patch_block
+  raiseFn_patch_getElem?_ne raiseFn_set_getElem?_self
+)
 open CryptoGames.LibsignalSession (
   ChainKey IdentityKey KeyPair PrivateKey PublicKey ShaCompress
   SignalProtocolError
 )
+open CryptoGames.MLKEM (Kyber1024DecapsTerminates)
 open CryptoGames.RFC7748 (x25519Ref)
-open GeneratedLean.VDec.PqxdhAcceptDecomp (
-  pqxdhAcceptHints pqxdhAcceptIR pqxdhAcceptMachCFG pqxdhAccept_all64
-  pqxdhAccept_blk_0 pqxdhAccept_blk_31 pqxdhAccept_decompiled pqxdhAccept_ir_0
-  pqxdhAccept_ir_31
+open GeneratedLean.VDec.ProtoV5PqxdhAcceptDecomp (
+  pqxdhAccept_atom_no_tpidr_ok pqxdhAccept_cc pqxdhAccept_ccTable
+  pqxdhAccept_hints pqxdhAccept_l1 pqxdhAccept_l2
 )
 open LibsignalBinary.Generated.Protocol (
   cst16_off4d0Atom lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom
   lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom
 )
 open LibsignalBinary.Proofs.Protocol.AllocGrow (
-  RustVecU8CapOwn VecAppendBudgetOk vecAppendCapAfter vecAppendElementsAtom
+  RustVecU8CapOwn vecAppendCapAfter vecAppendElementsAtom
   vecAppendElementsSpec vecAppendPhysAfter vecAppendSlotsAfter
 )
 open LibsignalBinary.Proofs.Protocol.CoreCurve (
-  privateKeyCalculateAgreementSpec privateKeyCalculateAgreementSym
+  CurveAgreementResultOwn privateKeyCalculateAgreementSpec
+  privateKeyCalculateAgreementSym
 )
 open LibsignalBinary.Proofs.Protocol.CryptoHkdf1 (
   hkdfExtractAtom hkdfExtractSpec
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   IdentityKeyAt IdentityKeyPairAt KemKeyPairOwn KeyPairAt PrivateKeyAt
-  PublicKeyAt
+  PublicKeyAt RustBoxSliceOwn
 )
 open LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf (
   hkdfExpandMultiInfoAtom hkdfExpandMultiInfoSpec kyberDecapsTermCallSpec
@@ -95,215 +117,239 @@ open LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf (
 open LibsignalBinary.Proofs.Protocol.DropGlue (freeBlockNoRefundSpec)
 open LibsignalBinary.Proofs.Protocol.Placement (kyber1024DecapsulateSym)
 open LibsignalBinary.Proofs.Protocol.Pqxdh1a (
-  RecipientParamsOwn pqxdhDeriveKeys publicKeyIsCanonicalSym
+  OptKeyPairAt RecipientParamsOwn pqxdhDeriveKeys pqxdhInfoBytes
+  publicKeyIsCanonicalSym
 )
 open LibsignalBinary.Proofs.Protocol.Pqxdh2 (pqxdhAcceptAtom)
-open LibsignalBinary.Proofs.Protocol.Pqxdh3VDecBase (
-  forget_ptsTo forget_u64 pqxdhAcceptCallees uninit_merge uninit_merge_off
-  uninit_split
-)
 open LibsignalBinary.Proofs.Protocol.Pqxdh3a (
   pqxdhAcceptPhysNeed pqxdhAcceptSlotsNeed pqxdhAcceptSubStack
 )
-open VDec.IR (BasicBlock IRCallSpec IRFn IRReachesExit Val)
-open VDec.Lift (FnMachBlock FnMachCFG abiCallSpecSret checkFnDecompiled)
-open VerifiedLibraries.Common (edSmul fpInv recoverXEven)
+open ProofLib.Arm64.V4 (FrameChunksAbLayout arm64V4Arch checkArm64AtomNoTpidr)
+open ProofLib.Arm64.V5 (matchGprList)
+open ProofLib.Core.V5 (
+  MidProg blockAbsorbsBupd progArch wpBlockTerm_bupd_of_absorbs_false
+)
+open ProofLib.V4 (BlockId V4Block V4Fn Val wpFnTerm)
+open ProofLib.V4.L2 (raiseFn raiseFn_meta)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
-open VerifiedLibraries.MuslRust (
-  memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
-)
+open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open VerifiedLibraries.RustStd (
   rdlAllocSpec rustAllocSym rustDeallocSym rustNoAllocShimSpec
   rustNoAllocShimSym
 )
-open BugInjection.Proofs.Computational.Tier1a.InitBobSessionMutant (
-  pqxdhAcceptSpecOf
-)
-open BugInjection.Proofs.Computational.Tier1a.PqxdhAcceptTail (
-  B31PreState PqxdhMutEnv PqxdhMutReaches forget_ff32 isTailBlock
-  isTailBlock_closed merge_sec_32 open_curve_agree_err open_curve_agree_ok
-  pack_ff32 pqxdhMutDp pqxdhMutEp pqxdhMutXp pqxdhNo31IR pqxdhPatchAcceptEval
-  pqxdhPatchPreDecapsOk pqxdh_forget_dh_err_slots pqxdh_forget_dh_slot
-  pqxdh_lift_accept_ok pqxdh_make_callees_ok pqxdh_mut_b15_dh_err
-  pqxdh_mut_b32_dh4_err pqxdh_mut_b37_ct_stage pqxdh_mut_b41_to_ret
-  pqxdh_mut_b6_not_canonical pqxdh_mut_b9_to_b31 pqxdh_repack_opt_some
-  pqxdh_repack_params_outer pqxdh_repack_spk_ik tail_transfer_to_no31
-)
-open BugInjection.Proofs.Computational.Tier1a.VDecPatch (
-  checkFnDecompiled_patch_block deadBlock irReachesExit_bind_map
-  irReachesExit_map_fn termSuccs
-)
 
-attribute [local irreducible] fpInv recoverXEven edSmul
-attribute [local simp] memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
+/-! ## 1. Public Mutant Atoms & Patch Selector -/
 
-/-! ## 1. Canonical Patched `CodeAtom`s, CFGs, IRs & Certificates -/
-
-/-- Canonical `Natural/Bug03` `Pqxdh::accept` `CodeAtom` (byte 41: `0x80→0x00`). -/
-def bug03AcceptAtom : CodeAtom :=
+@[expose] public def bug03AcceptAtom : CodeAtom :=
   { id := ⟨"tier1a_canon", 3⟩
     bytes := pqxdhAcceptAtom.bytes.set 41 0x00#8
     relocs := pqxdhAcceptAtom.relocs
     align := pqxdhAcceptAtom.align }
 
-/-- Canonical `Natural/Bug31` `Pqxdh::accept` `CodeAtom` (byte 709: `0x82→0x02`). -/
-def bug31AcceptAtom : CodeAtom :=
+@[expose] public def bug31AcceptAtom : CodeAtom :=
   { id := ⟨"tier1a_canon", 31⟩
     bytes := pqxdhAcceptAtom.bytes.set 709 0x02#8
     relocs := pqxdhAcceptAtom.relocs
     align := pqxdhAcceptAtom.align }
 
-/-- Patched `blk_0` for `Bug03`: `add x0, x0, #128` (`theirIk`) instead of `#160`. -/
-def bug03_blk_0 : FnMachBlock :=
-  { pqxdhAccept_blk_0 with
-    insts := pqxdhAccept_blk_0.insts.set 10
-      { inst := .addSubImm .W64 .ADD (.gpr 0#5) (.gpr 0#5) 128#12 false } }
-
-/-- Patched `ir_0` for `Bug03`: `0x80#64` instead of `0xa0#64`. -/
-def bug03_ir_0 : BasicBlock :=
-  { pqxdhAccept_ir_0 with
-    ops := pqxdhAccept_ir_0.ops.set 5 (.pure (.const64 0x80#64) []) }
-
-def bug03MachCFG : FnMachCFG :=
-  { pqxdhAcceptMachCFG with blocks := pqxdhAcceptMachCFG.blocks.set 0 bug03_blk_0 }
-
-def bug03IR : IRFn :=
-  { pqxdhAcceptIR with blocks := pqxdhAcceptIR.blocks.set 0 bug03_ir_0 }
-
-/-- Patched `blk_31` for `Bug31`: `add x1, x20, #128` (`theirIk`) instead of `#160`. -/
-def bug31_blk_31 : FnMachBlock :=
-  { pqxdhAccept_blk_31 with
-    insts := pqxdhAccept_blk_31.insts.set 2
-      { inst := .addSubImm .W64 .ADD (.gpr 1#5) (.gpr 20#5) 128#12 false } }
-
-/-- Patched `ir_31` for `Bug31`: `0x80#64` instead of `0xa0#64`. -/
-def bug31_ir_31 : BasicBlock :=
-  { pqxdhAccept_ir_31 with
-    ops := pqxdhAccept_ir_31.ops.set 2 (.pure (.const64 0x80#64) []) }
-
-def bug31MachCFG : FnMachCFG :=
-  { pqxdhAcceptMachCFG with blocks := pqxdhAcceptMachCFG.blocks.set 31 bug31_blk_31 }
-
-def bug31IR : IRFn :=
-  { pqxdhAcceptIR with blocks := pqxdhAcceptIR.blocks.set 31 bug31_ir_31 }
-
-/-- Variant selector for the two single-byte `Pqxdh::accept` patches. -/
-inductive PatchKind where
+public inductive PatchKind where
   | bug03
   | bug31
-  deriving DecidableEq
 
-def PatchKind.checkIk : PatchKind → Bool | .bug03 => true | .bug31 => false
-def PatchKind.dh4Ik : PatchKind → Bool | .bug03 => false | .bug31 => true
+@[expose] public def PatchKind.checkIk : PatchKind → Bool
+  | .bug03 => true
+  | .bug31 => false
 
-def PatchKind.atom : PatchKind → CodeAtom
+@[expose] public def PatchKind.dh4Ik : PatchKind → Bool
+  | .bug03 => false
+  | .bug31 => true
+
+@[expose] public def PatchKind.atom : PatchKind → CodeAtom
   | .bug03 => bug03AcceptAtom
   | .bug31 => bug31AcceptAtom
 
-def PatchKind.cfg : PatchKind → FnMachCFG
-  | .bug03 => bug03MachCFG
-  | .bug31 => bug31MachCFG
+/-! ## 2. V5 Patched IR & Single-Block Certification (`V5Patch`) -/
 
-def PatchKind.ir : PatchKind → IRFn
-  | .bug03 => bug03IR
-  | .bug31 => bug31IR
+private def bug03_l1_blk_0 : V4Block :=
+  { params := [.int .w64, .int .w64]
+    ops := [
+      .pure (.allocaAddr 0 4864) [],
+      .pure (.allocaAddr 0 768) [],
+      .pure (.const .w64 0#64) [],
+      .store .w64 1 0,
+      .pure (.const .w64 0#64) [],
+      .pure (.bin .or .w64) [0, 4],
+      .pure (.const .w64 0x80#64) [],
+      .pure (.bin .add .w64) [6, 0],
+      .pure (.const .w64 0#64) [],
+      .pure (.bin .or .w64) [0, 9],
+      .call 0 1 [2],
+      .pure (.const .w64 1#64) [],
+      .pure (.bin .and .w64) [1, 0],
+      .pure (.const .w64 0#64) [],
+      .pure (.cmp .eq .w64) [1, 0]
+    ]
+    term := .condBr 0 6 [5] 1 [5, 9, 13] }
 
-private theorem set_getElem?_outside {α : Type} (xs : List α) (idx i : Nat)
-    (v : α) (hne : i ≠ idx) : (xs.set idx v)[i]? = xs[i]? :=
-  List.getElem?_set_ne (Ne.symm hne)
+private def bug31_l1_blk_31 : V4Block :=
+  { params := [.int .w64, .int .w64, .int .w64]
+    ops := [
+      .pure (.allocaAddr 0 32) [],
+      .pure (.const .w64 0x109#64) [],
+      .pure (.bin .add .w64) [3, 0],
+      .pure (.const .w64 0x80#64) [],
+      .pure (.bin .add .w64) [5, 0],
+      .call 3 4 [2, 0, 4],
+      .pure (.allocaAddr 0 40) [],
+      .load .w64 0,
+      .pure (.const .w64 8#64) [],
+      .pure (.bin .add .w64) [2, 0],
+      .load .w64 0,
+      .pure (.allocaAddr 0 32) [],
+      .load .w32 0,
+      .pure (.zext .w32 .w64) [0],
+      .pure (.const .w64 1#64) [],
+      .pure (.bin .and .w64) [1, 0],
+      .pure (.const .w64 0#64) [],
+      .pure (.cmp .eq .w64) [1, 0]
+    ]
+    term := .condBr 0 35 [19, 18, 17, 7, 10] 32 [19, 7, 10] }
 
-theorem bug03_decompiled :
-    checkFnDecompiled bug03AcceptAtom bug03MachCFG pqxdhAcceptHints bug03IR = true := by
-  refine checkFnDecompiled_patch_block 0 0 56 bug03_blk_0 bug03_ir_0
-    pqxdhAccept_decompiled rfl (by simp [bug03AcceptAtom]) rfl
-    (fun i hi => by
-      dsimp only [bug03AcceptAtom]
-      exact (set_getElem?_outside _ 41 i 0x00#8 (by omega)).symm)
-    (fun mb hmb => by
-      have : mb = pqxdhAccept_blk_0 := Option.some.inj (hmb.symm.trans rfl)
-      subst this; rfl)
+private def bug03_l1 : V4Fn :=
+  { pqxdhAccept_l1 with blocks := pqxdhAccept_l1.blocks.set 0 bug03_l1_blk_0 }
+
+private def bug31_l1 : V4Fn :=
+  { pqxdhAccept_l1 with blocks := pqxdhAccept_l1.blocks.set 31 bug31_l1_blk_31 }
+
+private def bug03_l2 : V4Fn := raiseFn .erased bug03_l1 {}
+private def bug31_l2 : V4Fn := raiseFn .erased bug31_l1 {}
+
+private def PatchKind.l1 : PatchKind → V4Fn
+  | .bug03 => bug03_l1
+  | .bug31 => bug31_l1
+
+private def PatchKind.l2 (k : PatchKind) : V4Fn := raiseFn .erased k.l1 {}
+
+private theorem bug03_atom_no_tpidr_ok :
+    checkArm64AtomNoTpidr bug03AcceptAtom pqxdhAccept_ccTable pqxdhAccept_hints bug03_l1 = true := by
+  refine checkArm64AtomNoTpidr_patch_block 0 41 42 bug03_l1_blk_0
+    pqxdhAccept_atom_no_tpidr_ok rfl (by simp [bug03AcceptAtom]) rfl ?_
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
+  intro i hi
+  dsimp only [bug03AcceptAtom]
+  rw [List.getElem?_set_ne (by omega)]
 
-theorem bug31_decompiled :
-    checkFnDecompiled bug31AcceptAtom bug31MachCFG pqxdhAcceptHints bug31IR = true := by
-  refine checkFnDecompiled_patch_block 31 700 728 bug31_blk_31 bug31_ir_31
-    pqxdhAccept_decompiled rfl (by simp [bug31AcceptAtom]) rfl
-    (fun i hi => by
-      dsimp only [bug31AcceptAtom]
-      exact (set_getElem?_outside _ 709 i 0x02#8 (by omega)).symm)
-    (fun mb hmb => by
-      have : mb = pqxdhAccept_blk_31 := Option.some.inj (hmb.symm.trans rfl)
-      subst this; rfl)
+private theorem bug31_atom_no_tpidr_ok :
+    checkArm64AtomNoTpidr bug31AcceptAtom pqxdhAccept_ccTable pqxdhAccept_hints bug31_l1 = true := by
+  refine checkArm64AtomNoTpidr_patch_block 31 709 710 bug31_l1_blk_31
+    pqxdhAccept_atom_no_tpidr_ok rfl (by simp [bug31AcceptAtom]) rfl ?_
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
+  intro i hi
+  dsimp only [bug31AcceptAtom]
+  rw [List.getElem?_set_ne (by omega)]
 
-theorem PatchKind.decompiled : ∀ k : PatchKind,
-    checkFnDecompiled k.atom k.cfg pqxdhAcceptHints k.ir = true
-  | .bug03 => bug03_decompiled
-  | .bug31 => bug31_decompiled
+private theorem PatchKind.atom_no_tpidr_ok : ∀ k : PatchKind,
+    checkArm64AtomNoTpidr k.atom pqxdhAccept_ccTable pqxdhAccept_hints k.l1 = true
+  | .bug03 => bug03_atom_no_tpidr_ok
+  | .bug31 => bug31_atom_no_tpidr_ok
 
-/-! ## 2. Block-Graph Transfers & Pure Eval Lemmas -/
+private theorem PatchKind.l1_cc : ∀ k : PatchKind, k.l1.cc = 0
+  | .bug03 => rfl
+  | .bug31 => rfl
 
-private theorem no_jump_to_zero_check :
-    pqxdhAcceptIR.blocks.zipIdx.all (fun p =>
-      (termSuccs p.1.term).all (fun s => s != 0)) = true := by
+private theorem PatchKind.l2_allocas (k : PatchKind) :
+    k.l2.allocas = [{ size := 4864, align := 16 }] := by
+  cases k <;> simp only [PatchKind.l2, PatchKind.l1, raiseFn_meta] <;> rfl
+
+private theorem PatchKind.l2_entry (k : PatchKind) : k.l2.entry = 0 := by
+  cases k <;> simp only [PatchKind.l2, PatchKind.l1, raiseFn_meta] <;> rfl
+
+private theorem PatchKind.noJump26 : ∀ k : PatchKind,
+    k.atom.relocs.all (fun r => r.kind != .jump26) = true
+  | .bug03 => by decide +kernel
+  | .bug31 => by decide +kernel
+
+private theorem bug03_l2_blocks_ne {j : BlockId} (hne : j ≠ 0) :
+    bug03_l2.blocks[j]? = pqxdhAccept_l2.blocks[j]? :=
+  raiseFn_patch_getElem?_ne .erased {} (Or.inl rfl) (List.getElem?_set_ne (Ne.symm hne))
+
+private theorem bug31_l2_blocks_ne {j : BlockId} (hne : j ≠ 31) :
+    bug31_l2.blocks[j]? = pqxdhAccept_l2.blocks[j]? :=
+  raiseFn_patch_getElem?_ne .erased {} (Or.inl rfl) (List.getElem?_set_ne (Ne.symm hne))
+
+private theorem bug03_l2_block_0 : bug03_l2.blocks[0]? = some bug03_l1_blk_0 := by
+  have h := raiseFn_set_getElem?_self (fn := pqxdhAccept_l1) (k := 0) (blk' := bug03_l1_blk_0)
+    .erased {} (Or.inl rfl) (by decide)
+  exact h.trans (by decide +kernel)
+
+private theorem bug31_l2_block_31 : bug31_l2.blocks[31]? = some bug31_l1_blk_31 := by
+  have h := raiseFn_set_getElem?_self (fn := pqxdhAccept_l1) (k := 31) (blk' := bug31_l1_blk_31)
+    .erased {} (Or.inl rfl) (by decide)
+  exact h.trans (by decide +kernel)
+
+private theorem PatchKind.tail_match (k : PatchKind) :
+    ∀ b, isTailBlock b = true → k.l2.blocks[b]? = pqxdhAccept_l2.blocks[b]? := by
+  intro b hb
+  cases k with
+  | bug03 =>
+    exact bug03_l2_blocks_ne (fun h => by subst h; simp [isTailBlock_not_zero] at hb)
+  | bug31 =>
+    exact bug31_l2_blocks_ne (fun h => by subst h; simp [isTailBlock_not_31] at hb)
+
+private theorem PatchKind.blocksMatchClean_of_ne (k : PatchKind) (bs : List BlockId)
+    (h0 : 0 ∉ bs) (h31 : 31 ∉ bs) : BlocksMatchClean bs k.l2 := by
+  intro b hb
+  cases k with
+  | bug03 => exact bug03_l2_blocks_ne (fun h => h0 (h ▸ hb))
+  | bug31 => exact bug31_l2_blocks_ne (fun h => h31 (h ▸ hb))
+
+private theorem blockAbsorbsBupd_1_of_clean (k : PatchKind) :
+    blockAbsorbsBupd k.l2 1 1 false = true := by
+  have h : k.l2.blocks[1]? = pqxdhAccept_l2.blocks[1]? :=
+    k.blocksMatchClean_of_ne [1] (by decide) (by decide) 1 (by decide)
+  unfold blockAbsorbsBupd; rw [h]; simp only [blockAbsorbsBupd]; decide +kernel
+
+private theorem blockAbsorbsBupd_9_of_clean (k : PatchKind) :
+    blockAbsorbsBupd k.l2 1 9 false = true := by
+  have h : k.l2.blocks[9]? = pqxdhAccept_l2.blocks[9]? :=
+    k.blocksMatchClean_of_ne [9] (by decide) (by decide) 9 (by decide)
+  unfold blockAbsorbsBupd; rw [h]; simp only [blockAbsorbsBupd]; decide +kernel
+
+private theorem blockAbsorbsBupd_14_of_clean (k : PatchKind) :
+    blockAbsorbsBupd k.l2 1 14 false = true := by
+  have h : k.l2.blocks[14]? = pqxdhAccept_l2.blocks[14]? :=
+    k.blocksMatchClean_of_ne [14] (by decide) (by decide) 14 (by decide)
+  unfold blockAbsorbsBupd; rw [h]; simp only [blockAbsorbsBupd]; decide +kernel
+
+private theorem blockAbsorbsBupd_clean_6 : blockAbsorbsBupd pqxdhAccept_l2 2 6 false = true := by
   decide +kernel
 
-private theorem tail_transfer_to_patch (k : PatchKind)
-    {callees : VDec.IR.CalleeEnv} {ab : VDec.IR.AllocaId → BitVec 64}
-    {post tailPost : List Val → SepProp}
-    {exitHook : Nat → List Val → SepProp → Prop}
-    {bid : Nat} {args : List Val} {P : SepProp}
-    (hTail : isTailBlock bid = true)
-    (h : IRReachesExit pqxdhAcceptIR callees ab post tailPost exitHook bid args P) :
-    IRReachesExit k.ir callees ab post tailPost exitHook bid args P := by
-  refine irReachesExit_map_fn (fun b => isTailBlock b = true)
-    (by cases k <;> rfl) ?_ isTailBlock_closed hTail h
-  intro b hb
-  have hne0 : b ≠ 0 := by intro h0; subst h0; simp [isTailBlock] at hb
-  have hne31 : b ≠ 31 := by intro h31; subst h31; simp [isTailBlock] at hb
-  cases k with
-  | bug03 => exact (List.getElem?_set_ne (Ne.symm hne0)).symm
-  | bug31 => exact (List.getElem?_set_ne (Ne.symm hne31)).symm
+private theorem blockAbsorbsBupd_clean_15 : blockAbsorbsBupd pqxdhAccept_l2 5 15 false = true := by
+  decide +kernel
 
-private theorem no31_bind_to_patch (k : PatchKind)
-    {callees : VDec.IR.CalleeEnv} {ab : VDec.IR.AllocaId → BitVec 64}
-    {post tailPost : List Val → SepProp}
-    {exitHook1 exitHook2 : Nat → List Val → SepProp → Prop}
-    (hHook : ∀ bid args P, exitHook1 bid args P →
-      IRReachesExit k.ir callees ab post tailPost exitHook2 bid args P)
-    {bid : Nat} {args : List Val} {P : SepProp} (hne0 : bid ≠ 0)
-    (h : IRReachesExit pqxdhNo31IR callees ab post tailPost exitHook1 bid args P) :
-    IRReachesExit k.ir callees ab post tailPost exitHook2 bid args P := by
-  have hclean_of : ∀ b blk, pqxdhNo31IR.blocks[b]? = some blk → blk ≠ deadBlock →
-      b ≠ 31 ∧ pqxdhAcceptIR.blocks[b]? = some blk := by
-    intro b blk hblk hnd
-    have hne31 : b ≠ 31 := by
-      intro h31; subst h31
-      have h31get : pqxdhNo31IR.blocks[31]? = some deadBlock := by
-        dsimp only [pqxdhNo31IR]
-        rw [List.getElem?_set_self (by decide : 31 < pqxdhAcceptIR.blocks.length)]
-      exact hnd (Option.some.inj (hblk.symm.trans h31get))
-    exact ⟨hne31, by dsimp only [pqxdhNo31IR] at hblk; rwa [List.getElem?_set_ne (Ne.symm hne31)] at hblk⟩
-  refine irReachesExit_bind_map (fun b => b ≠ 0) (by cases k <;> rfl) ?_ ?_ hHook hne0 h
-  · intro b blk hb0 hblk hnd
-    rcases hclean_of b blk hblk hnd with ⟨hne31, hclean⟩
-    cases k with
-    | bug03 => dsimp only [PatchKind.ir, bug03IR]; rw [List.getElem?_set_ne (Ne.symm hb0), hclean]
-    | bug31 => dsimp only [PatchKind.ir, bug31IR]; rw [List.getElem?_set_ne (Ne.symm hne31), hclean]
-  · intro b blk _ hblk hnd b' hsucc
-    rcases hclean_of b blk hblk hnd with ⟨_, hclean⟩
-    have hmem : (blk, b) ∈ pqxdhAcceptIR.blocks.zipIdx := by
-      rw [List.mem_zipIdx_iff_getElem?]; simpa using hclean
-    have hnz := List.all_eq_true.mp (List.all_eq_true.mp no_jump_to_zero_check (blk, b) hmem) b' hsucc
-    simpa [bne_iff_ne] using hnz
+private theorem blockAbsorbsBupd_clean_32 : blockAbsorbsBupd pqxdhAccept_l2 5 32 false = true := by
+  decide +kernel
+
+private theorem wpBlk_elim_bupd
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {m : MallocngIface onExit pl} {F : ShaCompress}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {acceptRes : Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8))}
+    (e : PqxdhV5MutEnv ctx m F kyberDecaps acceptRes) {fn : V4Fn}
+    {fuel : Nat} {bid : BlockId} {args : List Val}
+    (hAbs : blockAbsorbsBupd fn fuel bid false = true) :
+    (|==> (e.mc fn).wpBlk bid args) ⊢ (e.mc fn).wpBlk bid args :=
+  wpBlockTerm_bupd_of_absorbs_false (A := arm64V4Arch) hAbs
+
+/-! ## 3. Pure Evaluation Helpers -/
 
 private theorem ct_eval_eq (k : PatchKind) {F : ShaCompress}
     {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
-    {ourIdSk : PrivateKey} {ourSpkKp : KeyPair}
-    {theirIk : IdentityKey} {theirEk : PublicKey}
+    {ourIdSk : PrivateKey} {ourSpkKp : KeyPair} {theirIk : IdentityKey} {theirEk : PublicKey}
     {kpkSec ctBs secPre : List (BitVec 8)} {ourOpkKp : Option KeyPair}
     (hcan : publicKeyIsCanonicalPure
       (if k.checkIk then theirIk.publicKey else theirEk) = true)
@@ -328,26 +374,32 @@ private theorem ct_eval_eq (k : PatchKind) {F : ShaCompress}
             (if k.dh4Ik then theirIk.publicKey else theirEk).bytes).toList ∧
         ((x25519Ref opk.privateKey.bytes
             (if k.dh4Ik then theirIk.publicKey else theirEk).bytes).toList ==
-            List.replicate 32 0#8) = false) :
-    pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk ourSpkKp
-      theirIk theirEk kpkSec ctBs ourOpkKp =
-      match ctBs with
-      | [] => .error .noKeyTypeIdentifier
-      | b0 :: ctRest =>
-        if b0 != 8#8 then .error (.badKeyType b0)
-        else if ctBs.length != 1569 then .error (.badKeyLength ctBs.length)
-        else .ok (pqxdhDeriveKeys F (secPre ++ kyberDecaps kpkSec ctRest)) := by
-  unfold pqxdhPatchAcceptEval; dsimp only
-  rw [hcan, hdh1f, hdh2f, hdh3f]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          List.replicate 32 0#8) = false) :
+    pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
+      ourIdSk ourSpkKp theirIk theirEk kpkSec ctBs ourOpkKp =
+    match ctBs with
+    | [] => .error .noKeyTypeIdentifier
+    | b0 :: ctRest =>
+      if b0 != 8#8 then .error (.badKeyType b0)
+      else if ctBs.length != 1569 then .error (.badKeyLength ctBs.length)
+      else .ok (pqxdhDeriveKeys F (secPre ++ kyberDecaps kpkSec ctRest)) := by
+  unfold pqxdhPatchAcceptEval
+  dsimp only
   cases ourOpkKp with
-  | none => dsimp only at hsec ⊢; cases ctBs <;> simp [hsec, List.append_assoc]
-  | some opk => dsimp only at hsec ⊢; rw [hsec.2]; cases ctBs <;> simp [hsec.1, List.append_assoc]
+  | none =>
+    dsimp only at hsec
+    simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1f, hdh2f, hdh3f, hsec]
+    cases ctBs <;> rfl
+  | some opk =>
+    rcases hsec with ⟨hsecEq, hdh4f⟩
+    simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1f, hdh2f, hdh3f, hdh4f,
+      hsecEq]
+    cases ctBs <;> rfl
 
 private theorem preDecapsOk_of_ct (k : PatchKind)
     {ourIk : IdentityKey} {ourIdSk : PrivateKey} {ourSpkKp : KeyPair}
-    {theirIk : IdentityKey} {theirEk : PublicKey}
-    {ctBs ctRest : List (BitVec 8)} {ourOpkKp : Option KeyPair}
+    {theirIk : IdentityKey} {theirEk : PublicKey} {ctBs ctRest : List (BitVec 8)}
+    {ourOpkKp : Option KeyPair}
     (hcan : publicKeyIsCanonicalPure
       (if k.checkIk then theirIk.publicKey else theirEk) = true)
     (hdh1f : ((x25519Ref ourSpkKp.privateKey.bytes
@@ -361,585 +413,1125 @@ private theorem preDecapsOk_of_ct (k : PatchKind)
       | some opk =>
         ((x25519Ref opk.privateKey.bytes
             (if k.dh4Ik then theirIk.publicKey else theirEk).bytes).toList ==
-            List.replicate 32 0#8) = false)
-    (hct : ctBs = 8#8 :: ctRest) (hct1568 : ctRest.length = 1568) :
-    pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp theirIk
-      theirEk ctBs ourOpkKp = true := by
+          List.replicate 32 0#8) = false)
+    (hct : ctBs = 8#8 :: ctRest) (hrest : ctRest.length = 1568) :
+    pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp
+      theirIk theirEk ctBs ourOpkKp = true := by
   unfold pqxdhPatchPreDecapsOk
-  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
-  refine ⟨⟨⟨⟨⟨⟨hcan, beq_eq_false_iff_ne.mp hdh1f⟩,
-    beq_eq_false_iff_ne.mp hdh2f⟩, beq_eq_false_iff_ne.mp hdh3f⟩, ?_⟩, ?_⟩, ?_⟩
-  · cases ourOpkKp with
-    | none => rfl
-    | some opk => exact bne_iff_ne.mpr (beq_eq_false_iff_ne.mp hdh4)
-  · rw [hct]; rfl
-  · rw [hct, List.length_cons, hct1568]
-
-/-! ## 3. Shared `B1..B30`, Patched `B31..B36` (`DH4`) & `B0..B40` Assembly -/
-
-section PatchPhases
-
-variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-  {ctx : SepProp} [SepPersistent ctx] {F : ShaCompress}
-  {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
-  {m : MallocngIface onExit pl} {dp ep xp : IRCallSpec → Prop}
-  {post tailPost : List Val → SepProp}
-  {exitHook : Nat → List Val → SepProp → Prop}
-  {acceptRes : Except SignalProtocolError
-    (List (BitVec 8) × ChainKey × List (BitVec 8))}
+  dsimp only
+  cases ourOpkKp with
+  | none =>
+    simp only [hcan, bne, hdh1f, hdh2f, hdh3f, hct, hrest,
+      List.head?_cons, List.length_cons, Bool.not_false, Bool.and_self, beq_self_eq_true]
+  | some opk =>
+    dsimp only at hdh4
+    simp only [hcan, bne, hdh1f, hdh2f, hdh3f, hdh4, hct, hrest,
+      List.head?_cons, List.length_cons, Bool.not_false, Bool.and_self, beq_self_eq_true]
 
 private theorem ctErrOk_of_match
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook)
-    {secPre : List (BitVec 8)}
-    (hctEq : acceptRes = match e.ctBs with
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {m : MallocngIface onExit pl} {F : ShaCompress}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {acceptRes : Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8))}
+    (e : PqxdhV5MutEnv ctx m F kyberDecaps acceptRes) {secPre : List (BitVec 8)}
+    (hctEq : acceptRes =
+      match e.ctBs with
       | [] => .error .noKeyTypeIdentifier
       | b0 :: ctRest =>
         if b0 != 8#8 then .error (.badKeyType b0)
         else if e.ctBs.length != 1569 then .error (.badKeyLength e.ctBs.length)
         else .ok (pqxdhDeriveKeys F (secPre ++ kyberDecaps e.kpkSec ctRest))) :
-    e.ctErrOk :=
-  ⟨fun hn => hctEq.trans (by rw [hn]),
-   fun b0 r hc hb => hctEq.trans (by rw [hc]; simp [hb]),
-   fun r hc hl => hctEq.trans (by
-     conv_lhs => rw [hc]
-     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-     rw [← hc]
-     have : (e.ctBs.length != 1569) = true := by rw [hc, bne_iff_ne]; exact hl
-     rw [this]; rfl)⟩
+    e.ctErrOk := by
+  intro err herr
+  rw [hctEq]
+  cases hct : e.ctBs with
+  | nil =>
+    rw [hct] at herr; injection herr with he; rw [he]
+  | cons b0 ctRest =>
+    rw [hct] at herr
+    cases hb0 : (b0 != 8#8) with
+    | true => simp only [hb0, ↓reduceIte] at herr ⊢; injection herr with he; rw [he]
+    | false =>
+      simp only [hb0, Bool.false_eq_true, ↓reduceIte] at herr ⊢
+      cases hlen : ((b0 :: ctRest).length != 1569) with
+      | true => simp only [hlen, ↓reduceIte] at herr ⊢; injection herr with he; rw [he]
+      | false =>
+        simp only [hlen, Bool.false_eq_true, ↓reduceIte] at herr
+        cases herr
 
-private abbrev B41Cont (k : PatchKind)
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook) : Prop :=
-  ∀ (secBuf ctPtr : BitVec 64) (pa sa : Nat) (secPre ctRest : List (BitVec 8)),
-    secBuf ≠ 0#64 → secBuf.toNat + 192 ≤ 2 ^ 64 →
-    e.ctBs = 8#8 :: ctRest → ctRest.length = 1568 →
-    e.ctBoxPtr.toNat + 16 ≤ 2 ^ 64 →
-    ctPtr ≠ 0#64 → ctPtr.toNat + 1569 ≤ 2 ^ 64 →
-    (secPre.length = 128 ∨ secPre.length = 160) →
-    pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
-      e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp =
-      .ok (pqxdhDeriveKeys F (secPre ++ kyberDecaps e.kpkSec ctRest)) →
-    pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik e.ourIk e.ourIdSk e.ourSpkKp
-      e.theirIk e.theirEk e.ctBs e.ourOpkKp = true →
-    mallocPhysCost 32 ≤ pa → mallocSlotsCost 32 ≤ sa →
-    e.physAvail - pqxdhAcceptPhysNeed ≤ pa - mallocPhysCost 32 →
-    e.slotsAvail - pqxdhAcceptSlotsNeed ≤ sa - mallocSlotsCost 32 →
-    PqxdhMutReaches e 41 [.i64 e.paramsPtr, .i64 ctPtr, .i64 e.sretPtr]
-      (e.b41State secBuf ctPtr secPre ctRest pa sa)
+/-! ## 4. Patched Block `B31..B36` for `Bug31` (DH4 with `theirIk`) -/
 
-/-- Proves `B1..B30` ONCE over `pqxdhNo31IR` (`B1..B5` here, then `B9..B30`
-delegated to `PqxdhAcceptTail.pqxdh_mut_b9_to_b31`). -/
-private theorem pqxdh_mut_b1_to_b31 (k : PatchKind)
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook)
-    (hcap : e.secCap = 192)
-    (hres : acceptRes = pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
-      e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp)
-    (hcan : publicKeyIsCanonicalPure
-      (if k.checkIk then e.theirIk.publicKey else e.theirEk) = true)
-    (b31Hook : Nat → List Val → SepProp → Prop)
-    (hb31_ok : ∀ opk secBuf pad6,
-      e.ourOpkKp = some opk → e.paramsPtr.toNat + 304 ≤ 2 ^ 64 → pad6.length = 6 →
-      secBuf ≠ 0#64 → secBuf.toNat + 192 ≤ 2 ^ 64 →
-      (e.dh1 == List.replicate 32 0#8) = false →
-      (e.dh2 == List.replicate 32 0#8) = false →
-      (e.dh3 == List.replicate 32 0#8) = false →
-      b31Hook 31 [.i64 e.paramsPtr, .i64 e.sretPtr]
-        (B31PreState e opk secBuf
-          (((List.replicate 32 0xff#8 ++ e.dh1) ++ e.dh2) ++ e.dh3) pad6
-          (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 -
-            mallocPhysCost 32 - mallocPhysCost 32)
-          (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 -
-            mallocSlotsCost 32 - mallocSlotsCost 32)))
-    (hb41 : B41Cont k (F := F) (kyberDecaps := kyberDecaps) e) :
-    IRReachesExit pqxdhNo31IR (pqxdhAcceptCallees pl m dp ep xp) e.ab
-      post tailPost (fun b a P => b31Hook b a P ∨ exitHook b a P)
-      1 [.i64 e.paramsPtr, .i64 e.sretPtr]
-      (ctx ∗ ptsToUninit (e.ab 0) 4856 ∗ ptsToUninit e.sretPtr 104 ∗
-        e.paramsOwn ∗ e.ctBoxOwn ∗ m.Heap e.physAvail e.slotsAvail) := by
-  let liftTail : ∀ {bid args P}, isTailBlock bid = true → PqxdhMutReaches e bid args P →
-      IRReachesExit pqxdhNo31IR (pqxdhAcceptCallees pl m dp ep xp) e.ab
-        post tailPost (fun b a P => b31Hook b a P ∨ exitHook b a P) bid args P :=
-    fun ht h => IRReachesExit.mono_exitHook (fun _ _ _ hx => Or.inr hx)
-      (tail_transfer_to_no31 ht h)
-  dsimp only [PqxdhMutEnv.paramsOwn, RecipientParamsOwn]
-  ir_exists pad6; ir_pure_left ⟨hpar304, hpad6⟩
-  ir_enter; ir_call rustNoAllocShimSpec; ir_steps
-  have h192_le : mallocPhysCost 192 ≤ e.physAvail ∧ mallocSlotsCost 192 ≤ e.slotsAvail := by
-    have := e.hpa0; have := e.hsa0
-    unfold pqxdhAcceptPhysNeed pqxdhAcceptSlotsNeed at *; omega
-  ir_call (rdlAllocSpec m.Heap m.Block e.physAvail e.slotsAvail m.mallocStackNeed) with secBuf
-  · ir_pure_left ⟨hsecNe, _, _, hsecBnd⟩; ir_steps
-    ir_branch hoom
-    · exfalso; simp [hsecNe] at hoom
-    · set pa1 := e.physAvail - mallocPhysCost 192
-      set sa1 := e.slotsAvail - mallocSlotsCost 192
-      have hpa1_32 : mallocPhysCost 32 ≤ pa1 := by
-        have := e.hpa0; unfold pqxdhAcceptPhysNeed at *; omega
-      have hsa1_32 : mallocSlotsCost 32 ≤ sa1 := by
-        have := e.hsa0; unfold pqxdhAcceptSlotsNeed at *; omega
-      ir_enter
-      ir_sep_apply (uninit_split (e.ab 0) 24 4832 (by decide))
-      ir_sep_apply (uninit_split (e.ab 0) 16 8 (by decide))
-      ir_sep_apply (uninit_split (e.ab 0 + 24#64) 24 4808 (by decide))
-      ir_sep_apply (uninit_split secBuf 32 160 (by decide))
-      dsimp only [KeyPairAt, IdentityKeyAt]; ir_pure_left _
-      simp only [BitVec.add_assoc]; ir_steps
-      ir_call (abiCallSpecSret 2 0 (privateKeyCalculateAgreementSpec m
-        (e.ab 0 + 24#64) (e.paramsPtr + 0x60#64) (e.paramsPtr + 0x80#64)
-        e.dqP e.dqP e.ourSpkKp.privateKey e.theirIk.publicKey pa1 sa1))
-      · have hdh1_len : e.dh1.length = 32 := (x25519Ref _ _).toList_length
-        by_cases hdh1z : (e.dh1 == List.replicate 32 0#8) = true
-        · ir_sep_apply (open_curve_agree_err hdh1z)
-          ir_exists pad15; ir_pure_left hpad15; ir_steps
-          ir_branch heq1
-          · ir_sep_apply (pqxdh_forget_dh_err_slots (e.ab 0) 32#64 pad15)
-            ir_sep_apply (forget_ff32 secBuf)
-            ir_sep_apply (uninit_merge secBuf 32 160 (by decide))
-            ir_sep_apply (pqxdh_repack_spk_ik e.paramsPtr e.dqP e.ourSpkKp e.theirIk hpar304)
-            ir_sep_apply (pqxdh_repack_params_outer m.Block e.paramsPtr e.ctBoxPtr e.dqP
-              e.ourIk e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkPub e.kpkSec
-              pad6 e.ourOpkKp e.selfSess hpar304 hpad6)
-            have heval : acceptRes = .error .invalidKeyAgreement :=
-              hres.trans (by unfold pqxdhPatchAcceptEval; dsimp only; rw [hcan, hdh1z]; rfl)
-            exact IRReachesExit.conseq
-              (by rw [hcap]; simp only [show BitVec.zeroExtend 64 192#32 = 192#64 from rfl]
-                  sep_frame)
-              (liftTail (by decide) (pqxdh_mut_b15_dh_err e (by simp [hpad15]) hsecNe heval
-                (by have := e.hpa0; unfold pqxdhAcceptPhysNeed at *; omega)
-                (by have := e.hsa0; unfold pqxdhAcceptSlotsNeed at *; omega)))
-          · exfalso; revert heq1; decide
-        · have hdh1f : (e.dh1 == List.replicate 32 0#8) = false := Bool.eq_false_iff.mpr hdh1z
-          ir_sep_apply (open_curve_agree_ok hdh1f)
-          ir_exists dh1Buf; ir_pure_left ⟨hdh1Ne, hdh1Bnd⟩; ir_steps
-          ir_branch heq1
-          · exfalso; revert heq1; decide
-          · ir_enter
-            ir_branch hcs1
-            · exfalso; revert hcs1; decide
-            · ir_enter
-              ir_branch hdh1z'
-              · exfalso; simp at hdh1z'
-              · ir_enter
-                ir_sep_apply (uninit_split (secBuf + 32#64) 32 128 (by decide))
-                simp only [BitVec.add_assoc]
-                ir_call (memcpyUninitSpec .full e.dh1)
-                · ir_pure_left _; ir_steps
-                  ir_sep_apply (forget_ptsTo dh1Buf e.dh1 32 hdh1_len)
-                  set pa2 := pa1 - mallocPhysCost 32
-                  set sa2 := sa1 - mallocSlotsCost 32
-                  ir_call (freeBlockNoRefundSpec m.Heap m.Block dh1Buf 32 pa2 sa2 m.freeStackNeed)
-                  · ir_steps
-                    ir_sep_apply (pack_ff32 secBuf)
-                    ir_sep_apply (merge_sec_32 secBuf (List.replicate 32 0xff#8) e.dh1
-                      (by decide) hdh1_len)
-                    ir_sep_apply (pqxdh_forget_dh_slot (e.ab 0) dh1Buf)
-                    dsimp only [IdentityKeyPairAt, IdentityKeyAt]; ir_pure_left _
-                    set secInit := List.replicate 32 0xff#8 ++ e.dh1
-                    have hinit64 : secInit.length = 64 := by simp [secInit, hdh1_len]
-                    have hct_of : (e.dh2 == List.replicate 32 0#8) = false →
-                        (e.dh3 == List.replicate 32 0#8) = false → e.ourOpkKp = none →
-                        acceptRes = match e.ctBs with
-                          | [] => .error .noKeyTypeIdentifier
-                          | b0 :: ctRest =>
-                            if b0 != 8#8 then .error (.badKeyType b0)
-                            else if e.ctBs.length != 1569 then .error (.badKeyLength e.ctBs.length)
-                            else .ok (pqxdhDeriveKeys F
-                              (((secInit ++ e.dh2) ++ e.dh3) ++ kyberDecaps e.kpkSec ctRest)) :=
-                      fun h2 h3 hopk => hres.trans (ct_eval_eq k hcan hdh1f h2 h3
-                        (by rw [hopk]))
-                    have hb9 := pqxdh_mut_b9_to_b31 e (secBuf := secBuf) (secInit := secInit)
-                      (pad6 := pad6) (pa2 := pa2) (sa2 := sa2) hpar304 hpad6 hsecNe
-                      (by rw [hcap]; simpa using hsecBnd) (by omega)
-                      (Nat.le_refl _) (Nat.le_refl _)
-                      (fun h2 => hres.trans (by
-                        unfold pqxdhPatchAcceptEval; dsimp only; rw [hcan, hdh1f, h2]; rfl))
-                      (fun h2 h3 => hres.trans (by
-                        unfold pqxdhPatchAcceptEval; dsimp only; rw [hcan, hdh1f, h2, h3]; rfl))
-                      (fun h2 h3 hopk => ctErrOk_of_match e (hct_of h2 h3 hopk))
-                      b31Hook
-                      (fun opk hopk h2 h3 =>
-                        hb31_ok opk secBuf pad6 hopk hpar304 hpad6 hsecNe
-                          (by simpa using hsecBnd) hdh1f h2 h3)
-                      (fun h2 h3 hopk ctPtr ctRest hct hct1568 hctBox16 hctNe hctBnd => by
-                        have hlen128 : ((secInit ++ e.dh2) ++ e.dh3).length = 128 := by
-                          simp [hinit64, (x25519Ref _ _).toList_length]
-                        exact hb41 secBuf ctPtr (pa2 - mallocPhysCost 32 - mallocPhysCost 32)
-                          (sa2 - mallocSlotsCost 32 - mallocSlotsCost 32)
-                          ((secInit ++ e.dh2) ++ e.dh3) ctRest hsecNe (by simpa using hsecBnd)
-                          hct hct1568 hctBox16 hctNe hctBnd (Or.inl hlen128)
-                          (by have hc := hres.symm.trans (hct_of h2 h3 hopk)
-                              conv_rhs at hc => rw [hct]
-                              simpa [hct1568] using hc)
-                          (preDecapsOk_of_ct k hcan hdh1f h2 h3 (by rw [hopk]; trivial) hct hct1568)
-                          (by have := e.hpa0; dsimp only [pa2, pa1]; unfold pqxdhAcceptPhysNeed at *; omega)
-                          (by have := e.hsa0; dsimp only [sa2, sa1]; unfold pqxdhAcceptSlotsNeed at *; omega)
-                          (by have := e.hpa0; dsimp only [pa2, pa1]; unfold pqxdhAcceptPhysNeed at *; omega)
-                          (by have := e.hsa0; dsimp only [sa2, sa1]; unfold pqxdhAcceptSlotsNeed at *; omega))
-                    rw [hcap, hinit64] at hb9
-                    exact IRReachesExit.conseq
-                      (by dsimp only [PqxdhMutEnv.unpackedParams]
-                          simp only [show BitVec.zeroExtend 64 192#32 = 192#64 from rfl]
-                          sep_frame)
-                      hb9
-                · exact ⟨by rw [hdh1_len]; rfl, by bv_omega, by simpa using hdh1Bnd⟩
-      · exact ⟨rfl, rfl, rfl, e.ab0_bnd 24 24 (by decide), hpa1_32, hsa1_32⟩
-  · exact ⟨by decide, by decide, by decide, by decide, h192_le.1, h192_le.2⟩
-
-private theorem pqxdh_patch_b35_to_b41 (k : PatchKind)
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook)
-    (hcap : e.secCap = 192)
-    (hres : acceptRes = pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
-      e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp)
-    (opk : KeyPair) (dh4Pk : PublicKey) (secBuf dh4Buf : BitVec 64)
-    (sec128 : List (BitVec 8)) (pa4 sa4 : Nat)
-    (hopk : e.ourOpkKp = some opk)
-    (hdh4Pk : dh4Pk = if k.dh4Ik then e.theirIk.publicKey else e.theirEk)
+private theorem pqxdh_bug31_b31_to_b37
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {m : MallocngIface onExit pl} {F : ShaCompress}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {acceptRes : Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8))}
+    (e : PqxdhV5MutEnv ctx m F kyberDecaps acceptRes)
+    (fn : V4Fn)
+    (hB31 : fn.blocks[31]? = some bug31_l1_blk_31)
+    (hMatch : BlocksMatchClean [35, 36] fn)
+    (hcap192 : e.secCap = 192)
+    (opkKp : KeyPair) (secBuf : BitVec 64) (sec128 : List (BitVec 8))
+    (pa sa : Nat) (Frame : SepProp)
+    (hsec128Len : sec128.length = 128)
     (hsecNe : secBuf ≠ 0#64) (hsecBnd : secBuf.toNat + 192 ≤ 2 ^ 64)
-    (hdh4Ne : dh4Buf ≠ 0#64) (hdh4Bnd : dh4Buf.toNat + 32 ≤ 2 ^ 64)
-    (hcan : publicKeyIsCanonicalPure
-      (if k.checkIk then e.theirIk.publicKey else e.theirEk) = true)
-    (hdh1f : (e.dh1 == List.replicate 32 0#8) = false)
-    (hdh2f : (e.dh2 == List.replicate 32 0#8) = false)
-    (hdh3f : (e.dh3 == List.replicate 32 0#8) = false)
-    (hdh4f : ((x25519Ref opk.privateKey.bytes dh4Pk.bytes).toList ==
-      List.replicate 32 0#8) = false)
-    (hsec128_eq : sec128 = List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2 ++ e.dh3)
-    (hsec128_len : sec128.length = 128)
-    (hpa4_eq : pa4 = e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 -
-      mallocPhysCost 32 - mallocPhysCost 32)
-    (hsa4_eq : sa4 = e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 -
-      mallocSlotsCost 32 - mallocSlotsCost 32)
-    (hb41 : B41Cont k (F := F) (kyberDecaps := kyberDecaps) e) :
-    let dh4 := (x25519Ref opk.privateKey.bytes dh4Pk.bytes).toList
-    IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-      post tailPost exitHook 35
-      [.i64 dh4Buf, .i64 32#64, .i64 e.paramsPtr, .i64 e.sretPtr]
-      (ctx ∗ ptsToU64 (e.ab 0) .full 192#64 ∗
-        ptsToU64 (e.ab 0 + 8#64) .full secBuf ∗
-        ptsToU64 (e.ab 0 + 16#64) .full 128#64 ∗
-        ptsToU64 (e.ab 0 + 24#64) .full 0#64 ∗
-        ptsToU64 (e.ab 0 + 32#64) .full dh4Buf ∗
-        ptsToU64 (e.ab 0 + 40#64) .full 32#64 ∗
-        ptsToUninit (e.ab 0 + 48#64) 4808 ∗
-        ptsToUninit e.sretPtr 104 ∗ ptsTo secBuf .full sec128 ∗
-        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗
-        ptsTo dh4Buf .full dh4 ∗ m.Block dh4Buf 32 ∗
-        e.paramsOwn ∗ e.ctBoxOwn ∗
-        m.Heap (pa4 - mallocPhysCost 32) (sa4 - mallocSlotsCost 32)) := by
-  intro dh4
-  set pa5 := pa4 - mallocPhysCost 32
-  set sa5 := sa4 - mallocSlotsCost 32
-  have hdh4_len : dh4.length = 32 := (x25519Ref _ _).toList_length
-  refine no31_bind_to_patch k (fun _ _ _ hx => IRReachesExit.exit_hook hx) (by decide) ?_
-  ir_enter
-  have hpackVec :
-      (ptsToU64 (e.ab 0) .full 192#64 ∗ ptsToU64 (e.ab 0 + 8#64) .full secBuf ∗
-        ptsToU64 (e.ab 0 + 16#64) .full 128#64 ∗ ptsTo secBuf .full sec128 ∗
-        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192) ⊢
-      RustVecU8CapOwn m.Block (e.ab 0) .full 192 sec128 := by
+    (hpa32 : mallocPhysCost 32 ≤ pa) (hsa32 : mallocSlotsCost 32 ≤ sa)
+    (hErr : ((x25519Ref opkKp.privateKey.bytes e.theirIk.publicKey.bytes).toList ==
+        List.replicate 32 0#8) = true →
+      ∀ (w1 w2 : BitVec 64), (BitVec.truncate 32 w2 &&& 255#32) = 3#32 →
+      (|==> (e.stackLive secBuf 128#64 ∗ ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        m.Heap pa sa ∗ Frame)) ⊢
+        (e.mc fn).wpBlk 32 [Val.int .w64 e.sretPtr, Val.int .w64 w1, Val.int .w64 w2])
+    (hOk : ((x25519Ref opkKp.privateKey.bytes e.theirIk.publicKey.bytes).toList ==
+        List.replicate 32 0#8) = false →
+      ∀ (secBuf' : BitVec 64), secBuf' ≠ 0#64 → secBuf'.toNat + 192 ≤ 2 ^ 64 →
+      (e.stackLive secBuf' 160#64 ∗
+        ptsTo secBuf' .full
+          (sec128 ++ (x25519Ref opkKp.privateKey.bytes e.theirIk.publicKey.bytes).toList) ∗
+        ptsToUninit (secBuf' + 160#64) 32 ∗ m.Block secBuf' 192 ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗ Frame) ⊢
+        (e.mc fn).wpBlk 37
+          [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr, Val.int .w64 (e.ab 0 + 4864#64)]) :
+    (e.stackLive secBuf 128#64 ∗ ptsTo secBuf .full sec128 ∗
+      ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗
+      PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+      PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+      m.Heap pa sa ∗ Frame) ⊢
+    (e.mc fn).wpBlk 31
+      [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr, Val.int .w64 (e.ab 0 + 4864#64)] := by
+  have hab32_24 : (e.ab 0 + 32#64).toNat + 24 ≤ 2 ^ 64 := e.ab0_bnd 32 24 (by omega)
+  have hab8_24 : (e.ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 := e.ab0_bnd 8 24 (by omega)
+  have hCalc : e.ext.calls 3 4 (calcAgrV4Spec 4 m (e.ab 0 + 32#64)
+      (e.paramsPtr + 265#64) (e.paramsPtr + 128#64) e.dqP e.dqP
+      opkKp.privateKey e.theirIk.publicKey pa sa) :=
+    e.hExtCalls (pqxdhMutExt_calls_calcAgr pl F kyberDecaps m (e.ab 0 + 32#64)
+      (e.paramsPtr + 265#64) (e.paramsPtr + 128#64) e.dqP e.dqP
+      opkKp.privateKey e.theirIk.publicKey pa sa)
+  have hsplit32 : ptsToUninit (e.ab 0 + 32#64) 4832 ⊢
+      ptsToUninit (e.ab 0 + 32#64) 24 ∗ ptsToUninit (e.ab 0 + 56#64) 4808 := by
+    refine Entails.trans (uninit_split (e.ab 0 + 32#64) 24 4808 (by omega)) ?_
+    rw [bv64_add_add]; exact Entails.rfl
+  dsimp only [PqxdhV5MutEnv.stackLive]
+  refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_right _
+    (sepConj_mono_right _ (sepConj_mono_right _ hsplit32))))) ?_
+  refine Entails.trans ?_ (wpBlockTerm_enter_from hB31)
+  prog_steps_block
+  prog_ext_call! hCalc => _
+  dsimp only [CurveAgreementResultOwn]
+  set dh4 := (x25519Ref opkKp.privateKey.bytes e.theirIk.publicKey.bytes).toList with hdh4_def
+  by_cases hdh4z : (dh4 == List.replicate 32 0#8) = true
+  · simp only [hdh4z, ↓reduceIte]
+    refine Entails.trans (by sep_perm : _ ⊢
+      (∃ₛ pad15 : List (BitVec 8),
+        ⌜(e.ab 0 + 32#64).toNat + 24 ≤ 2 ^ 64 ∧ pad15.length = 15⌝ ∗
+        ptsToU64 (e.ab 0 + 32#64) .full 1#64 ∗
+        ptsTo (e.ab 0 + 32#64 + 8#64) .full (3#8 :: pad15) ∗ m.Heap pa sa) ∗
+      (PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ ptsTo secBuf .full sec128 ∗
+        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗ Frame)) ?_
+    refine sepExists_elim_left fun pad15 => ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(e.ab 0 + 32#64).toNat + 24 ≤ 2 ^ 64 ∧ pad15.length = 15⌝ ∗
+      (ptsToU64 (e.ab 0 + 32#64) .full 1#64 ∗
+        ptsTo (e.ab 0 + 32#64 + 8#64) .full (3#8 :: pad15) ∗ m.Heap pa sa ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ ptsTo secBuf .full sec128 ∗
+        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗ Frame)) ?_
+    apply pure_sepConj_elim_left; intro ⟨_, hpad15⟩
+    have hsplitPad := split_dh_err_pad15 (e.ab 0) pad15 hpad15
+    have hsplitLo := ptsToU64_split_lo32 (e.ab 0 + 32#64) 1#64
+    refine Entails.trans (sepConj_mono_left _ hsplitLo) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hsplitPad)) ?_
+    prog_steps_block
+    have hcond : ((BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) &&& 1#64) == 0#64) = false := by
+      decide
+    simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+    have htr3 : (BitVec.truncate 32 (word64OfBytesLE (3#8 :: pad15.take 7) 0) &&& 255#32) = 3#32 :=
+      trunc32_and_ff_of_head3 (pad15.take 7) (by simp [hpad15])
+    have hforget24 : (ptsToU32 (e.ab 0 + 32#64) .full (BitVec.truncate 32 1#64) ∗
+        ptsTo (e.ab 0 + 32#64 + 4#64) .full ((leBytes64 1#64).drop 4) ∗
+        ptsToU64 (e.ab 0 + 40#64) .full (word64OfBytesLE (3#8 :: pad15.take 7) 0) ∗
+        ptsToU64 (e.ab 0 + 48#64) .full (word64OfBytesLE (pad15.drop 7) 0)) ⊢
+        |==> ptsToUninit (e.ab 0 + 32#64) 24 :=
+      Entails.trans (by rw [bv64_add_add]; sep_perm)
+        (forget_dh_sret24_lo32 (e.ab 0 + 32#64) 1#64
+          (word64OfBytesLE (3#8 :: pad15.take 7) 0) (word64OfBytesLE (pad15.drop 7) 0))
+    have hforgetSec : (ptsTo secBuf .full sec128 ∗ ptsToUninit (secBuf + 128#64) 64) ⊢
+        |==> ptsToUninit secBuf 192 := by
+      refine Entails.trans (sepConj_mono_left _ (forget_ptsTo secBuf sec128 128 hsec128Len)) ?_
+      refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+      exact uninit_merge secBuf 128 64 (by omega)
+    have hmerge4832 : (ptsToUninit (e.ab 0 + 32#64) 24 ∗ ptsToUninit (e.ab 0 + 56#64) 4808) ⊢
+        ptsToUninit (e.ab 0 + 32#64) 4832 := by
+      have h := uninit_merge (e.ab 0 + 32#64) 24 4808 (by omega)
+      rw [bv64_add_add] at h; exact h
+    refine Entails.trans ?_ (hErr hdh4z _ _ htr3)
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsToU32 (e.ab 0 + 32#64) .full (BitVec.truncate 32 1#64) ∗
+        ptsTo (e.ab 0 + 32#64 + 4#64) .full ((leBytes64 1#64).drop 4) ∗
+        ptsToU64 (e.ab 0 + 40#64) .full (word64OfBytesLE (3#8 :: pad15.take 7) 0) ∗
+        ptsToU64 (e.ab 0 + 48#64) .full (word64OfBytesLE (pad15.drop 7) 0)) ∗
+      ((ptsTo secBuf .full sec128 ∗ ptsToUninit (secBuf + 128#64) 64) ∗
+        (ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+          ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+          ptsToUninit (e.ab 0 + 56#64) 4808 ∗ m.Block secBuf 192 ∗
+          PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+          PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+          m.Heap pa sa ∗ Frame))) ?_
+    refine Entails.trans (sepConj_mono_left _ hforget24) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hforgetSec)) ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ((|==> ptsToUninit (e.ab 0 + 32#64) 24) ∗ (|==> ptsToUninit secBuf 192)) ∗
+      (ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ m.Block secBuf 192 ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        m.Heap pa sa ∗ Frame)) ?_
+    refine Entails.trans (sepConj_mono_left _ (bupd_sepConj _ _)) ?_
+    refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsToUninit (e.ab 0 + 32#64) 24 ∗ ptsToUninit (e.ab 0 + 56#64) 4808) ∗
+      (ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        m.Heap pa sa ∗ Frame)) ?_
+    refine Entails.trans (sepConj_mono_left _ hmerge4832) ?_
+    dsimp only [PqxdhV5MutEnv.stackLive]; sep_perm
+  · have hdh4f : (dh4 == List.replicate 32 0#8) = false := Bool.eq_false_iff.mpr hdh4z
+    have hdh4Len : dh4.length = 32 := by simp [dh4]
+    simp only [hdh4f, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [RustBoxSliceOwn]
+    refine Entails.trans (by sep_perm : _ ⊢
+      (∃ₛ dh4Ptr : BitVec 64,
+        ⌜(e.ab 0 + 32#64 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧ dh4.length < 2 ^ 63 ∧
+          dh4Ptr ≠ 0#64 ∧ dh4Ptr.toNat + dh4.length ≤ 2 ^ 64⌝ ∗
+        ptsToU64 (e.ab 0 + 32#64 + 8#64) .full dh4Ptr ∗
+        ptsToU64 (e.ab 0 + 32#64 + 8#64 + 8#64) .full (BitVec.ofNat 64 dh4.length) ∗
+        (if dh4.length = 0 then AtomSep.emp else ptsTo dh4Ptr .full dh4 ∗
+          (if Dfrac.full = .full then m.Block dh4Ptr dh4.length else AtomSep.emp))) ∗
+      (⌜(e.ab 0 + 32#64).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToU64 (e.ab 0 + 32#64) .full 0#64 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ ptsTo secBuf .full sec128 ∗
+        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗ Frame)) ?_
+    refine sepExists_elim_left fun dh4Ptr => ?_
+    simp only [hdh4Len, show (32 : Nat) ≠ 0 by omega, ↓reduceIte]
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(e.ab 0 + 32#64 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧ 32 < 2 ^ 63 ∧
+        dh4Ptr ≠ 0#64 ∧ dh4Ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗
+      (⌜(e.ab 0 + 32#64).toNat + 24 ≤ 2 ^ 64⌝ ∗
+        ptsToU64 (e.ab 0 + 32#64) .full 0#64 ∗
+        ptsToU64 (e.ab 0 + 32#64 + 8#64) .full dh4Ptr ∗
+        ptsToU64 (e.ab 0 + 32#64 + 8#64 + 8#64) .full (BitVec.ofNat 64 32) ∗
+        ptsTo dh4Ptr .full dh4 ∗ m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ ptsTo secBuf .full sec128 ∗
+        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗ Frame)) ?_
+    apply pure_sepConj_elim_left; intro ⟨_, _, hdh4Ne, hdh4Bnd⟩
+    apply pure_sepConj_elim_left; intro _
+    have hsplitLo := ptsToU64_split_lo32 (e.ab 0 + 32#64) 0#64
+    refine Entails.trans (sepConj_mono_left _ hsplitLo) ?_
+    rw [bv64_add_add, bv64_add_add]
+    prog_steps_block
+    have hcond : ((BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) &&& 1#64) == 0#64) = true := by
+      decide
+    simp only [hcond, ↓reduceIte]
+    have hforget24 : (ptsToU32 (e.ab 0 + 32#64) .full (BitVec.truncate 32 0#64) ∗
+        ptsTo (e.ab 0 + 36#64) .full ((leBytes64 0#64).drop 4) ∗
+        ptsToU64 (e.ab 0 + 40#64) .full dh4Ptr ∗
+        ptsToU64 (e.ab 0 + 48#64) .full (BitVec.ofNat 64 32)) ⊢
+        |==> ptsToUninit (e.ab 0 + 32#64) 24 :=
+      Entails.trans (by rw [bv64_add_add, bv64_add_add, bv64_add_add]; sep_perm)
+        (forget_dh_sret24_lo32 (e.ab 0 + 32#64) 0#64 dh4Ptr (BitVec.ofNat 64 32))
+    have hmerge4832 : (ptsToUninit (e.ab 0 + 32#64) 24 ∗ ptsToUninit (e.ab 0 + 56#64) 4808) ⊢
+        ptsToUninit (e.ab 0 + 32#64) 4832 := by
+      have h := uninit_merge (e.ab 0 + 32#64) 24 4808 (by omega)
+      rw [bv64_add_add] at h; exact h
+    have hB35_blk : fn.blocks[35]? = pqxdhAccept_l2.blocks[35]? := hMatch 35 (by decide)
+    have hB36_blk : fn.blocks[36]? = pqxdhAccept_l2.blocks[36]? := hMatch 36 (by decide)
+    have hAbs35 : blockAbsorbsBupd fn 1 35 false = true := by
+      unfold blockAbsorbsBupd; rw [hB35_blk]; simp only [blockAbsorbsBupd]; decide +kernel
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsToU32 (e.ab 0 + 32#64) .full (BitVec.truncate 32 0#64) ∗
+        ptsTo (e.ab 0 + 36#64) .full ((leBytes64 0#64).drop 4) ∗
+        ptsToU64 (e.ab 0 + 40#64) .full dh4Ptr ∗
+        ptsToU64 (e.ab 0 + 48#64) .full (BitVec.ofNat 64 32)) ∗
+      (ptsTo dh4Ptr .full dh4 ∗ m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsToUninit (e.ab 0 + 56#64) 4808 ∗ ptsTo secBuf .full sec128 ∗
+        ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗ Frame)) ?_
+    refine Entails.trans (sepConj_mono_left _ hforget24) ?_
+    refine Entails.trans (bupd_frame_r _ _) ?_
+    refine Entails.trans (bupd_mono ?_) (wpBlk_elim_bupd e hAbs35)
+    have hVecPack : (ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗
+        ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsTo secBuf .full sec128 ∗ ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192) ⊢
+        RustVecU8CapOwn m.Block (e.ab 0 + 8#64) .full 192 sec128 := by
+      rw [hcap192]
+      refine Entails.trans ?_ (sepExists_intro _ secBuf)
+      refine pure_sepConj_intro_left ⟨hab8_24, by omega, by omega, hsecNe, hsecBnd⟩ ?_
+      rw [bv64_add_add, bv64_add_add]
+      have h128 : BitVec.ofNat 64 sec128.length = 128#64 := by rw [hsec128Len]
+      have hsub : 192 - sec128.length = 64 := by omega
+      simp only [show (192 : Nat) ≠ 0 by omega, ↓reduceIte, h128, hsub]
+      exact Entails.rfl
+    have hAppend := e.hExtCalls (pqxdhMutExt_calls_vecAppend pl F kyberDecaps m
+      (e.ab 0 + 8#64) dh4Ptr .full 192 sec128 dh4
+      (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32))
+    have hB35_eq : fn.blocks[35]? = some {
+        params := [.int .w64, .int .w64, .int .w64, .int .w64, .int .w64]
+        ops := [
+          .pure (.allocaAddr 0 8) [],
+          .pure (.const .w64 0#64) [],
+          .pure (.bin .or .w64) [0, 2],
+          .pure (.const .w64 0#64) [],
+          .pure (.bin .or .w64) [0, 5],
+          .call 8 5 [4, 2, 0],
+          .pure (.const .w64 0#64) [],
+          .pure (.cmp .eq .w64) [8, 0]
+        ]
+        term := .condBr 0 37 [12, 11, 10] 36 [12, 11, 10, 9, 8] } :=
+      hB35_blk.trans (by decide +kernel)
+    have hB36_eq : fn.blocks[36]? = some {
+        params := [.int .w64, .int .w64, .int .w64, .int .w64, .int .w64]
+        ops := [
+          .pure (.const .w64 0#64) [],
+          .pure (.bin .or .w64) [0, 1],
+          .pure (.const .w64 0#64) [],
+          .pure (.bin .or .w64) [0, 4],
+          .pure (.const .w32 1#32) [],
+          .pure (.const .w64 1#64) [],
+          .call 5 6 [4, 2, 0]
+        ]
+        term := .br 37 [10, 9, 8] } :=
+      hB36_blk.trans (by decide +kernel)
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsToUninit (e.ab 0 + 32#64) 24 ∗ ptsToUninit (e.ab 0 + 56#64) 4808) ∗
+      (ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 e.secCap) ∗
+        ptsToU64 (e.ab 0 + 16#64) .full secBuf ∗ ptsToU64 (e.ab 0 + 24#64) .full 128#64 ∗
+        ptsTo secBuf .full sec128 ∗ ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192) ∗
+      (ptsTo dh4Ptr .full dh4 ∗ m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ Frame)) ?_
+    refine Entails.trans (sepConj_mono_left _ hmerge4832) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hVecPack)) ?_
+    refine Entails.trans ?_ (wpBlockTerm_enter_from hB35_eq)
+    prog_steps_block
+    prog_ext_call! hAppend => r0
+    · refine ⟨rfl, rfl, by simp [hdh4Len], by omega, by simpa [hdh4Len] using hdh4Bnd, by omega⟩
+    have hcapA : vecAppendCapAfter 192 sec128.length dh4.length = 192 := by
+      simp [vecAppendCapAfter, hsec128Len, hdh4Len]
+    have hpaA : vecAppendPhysAfter 192 sec128.length dh4.length (pa - mallocPhysCost 32) =
+        pa - mallocPhysCost 32 := by
+      simp [vecAppendPhysAfter, hsec128Len, hdh4Len]
+    have hsaA : vecAppendSlotsAfter 192 sec128.length dh4.length (sa - mallocSlotsCost 32) =
+        sa - mallocSlotsCost 32 := by
+      simp [vecAppendSlotsAfter, hsec128Len, hdh4Len]
+    rw [hcapA, hpaA, hsaA]
     dsimp only [RustVecU8CapOwn]
-    refine Entails.trans ?_ (sepExists_intro _ secBuf)
-    simp only [hsec128_len, show ¬(192 = 0) by decide, ↓reduceIte]
-    exact pure_sepConj_intro_left
-      ⟨by simpa using e.ab0_bnd 0 24 (by decide), by decide, by decide, hsecNe, hsecBnd⟩
-      (by sep_frame)
-  ir_sep_apply hpackVec
-  ir_call (vecAppendElementsSpec m.Heap m.Block (e.ab 0) dh4Buf .full 192 sec128 dh4 pa5 sa5
-    (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed)))
-  · simp only [vecAppendCapAfter, vecAppendPhysAfter, vecAppendSlotsAfter,
-      hsec128_len, hdh4_len, show 128 + 32 ≤ 192 by decide, ↓reduceIte]
-    ir_steps
-    ir_branch hdh4z'
-    · exfalso; simp at hdh4z'
-    · ir_enter; ir_sep_apply (forget_ptsTo dh4Buf dh4 32 hdh4_len)
-      ir_call (freeBlockNoRefundSpec m.Heap m.Block dh4Buf 32 pa5 sa5 m.freeStackNeed)
-      · ir_steps; dsimp only [RustVecU8CapOwn]
-        ir_exists secBuf'; ir_pure_left ⟨_, _, _, hsecNe', hsecBnd'⟩
-        simp only [show ¬(192 = 0) by decide, ↓reduceIte]
-        ir_sep_apply (pqxdh_forget_dh_slot (e.ab 0) dh4Buf)
-        ir_sep_apply (uninit_merge_off (e.ab 0) 24 24 4808 (by decide))
-        have hsec160_len : (sec128 ++ dh4).length = 160 := by
-          rw [List.length_append, hsec128_len, hdh4_len]
-        have hctEq := ct_eval_eq k hcan hdh1f hdh2f hdh3f
-          (F := F) (kyberDecaps := kyberDecaps) (ourOpkKp := e.ourOpkKp)
-          (secPre := sec128 ++ dh4) (kpkSec := e.kpkSec) (ctBs := e.ctBs)
-          (by rw [hopk]; exact ⟨by dsimp only [dh4]; rw [hsec128_eq, hdh4Pk],
-            by rw [← hdh4Pk]; exact hdh4f⟩)
-        exact IRReachesExit.conseq (by rw [hcap]; sep_frame)
-          (tail_transfer_to_no31 (by decide)
-            (pqxdh_mut_b37_ct_stage e hsecNe' (by omega)
-              (ctErrOk_of_match e (hres.trans hctEq))
-              (by have := e.hpa0; rw [show pa5 = pa4 - mallocPhysCost 32 from rfl, hpa4_eq]
-                  unfold pqxdhAcceptPhysNeed at *; omega)
-              (by have := e.hsa0; rw [show sa5 = sa4 - mallocSlotsCost 32 from rfl, hsa4_eq]
-                  unfold pqxdhAcceptSlotsNeed at *; omega)
-              fun ctPtr ctRest hct hct1568 hctBox16 hctNe hctBnd =>
-                hb41 secBuf' ctPtr pa5 sa5 (sec128 ++ dh4) ctRest hsecNe' hsecBnd' hct
-                  hct1568 hctBox16 hctNe hctBnd (Or.inr hsec160_len)
-                  (by rw [hctEq, hct]; simp [hct1568])
-                  (preDecapsOk_of_ct k hcan hdh1f hdh2f hdh3f
-                    (by rw [hopk, ← hdh4Pk]; exact hdh4f) hct hct1568)
-                  (by have := e.hpa0; rw [show pa5 = pa4 - mallocPhysCost 32 from rfl, hpa4_eq]
-                      unfold pqxdhAcceptPhysNeed at *; omega)
-                  (by have := e.hsa0; rw [show sa5 = sa4 - mallocSlotsCost 32 from rfl, hsa4_eq]
-                      unfold pqxdhAcceptSlotsNeed at *; omega)
-                  (by have := e.hpa0; rw [show pa5 = pa4 - mallocPhysCost 32 from rfl, hpa4_eq]
-                      unfold pqxdhAcceptPhysNeed at *; omega)
-                  (by have := e.hsa0; rw [show sa5 = sa4 - mallocSlotsCost 32 from rfl, hsa4_eq]
-                      unfold pqxdhAcceptSlotsNeed at *; omega)))
-  · exact ⟨rfl, rfl, by simp [hdh4_len], by simp [hdh4_len], by omega,
-      by dsimp only [VecAppendBudgetOk]; simp [hsec128_len, hdh4_len]⟩
+    refine Entails.trans (by sep_perm : _ ⊢
+      (∃ₛ secBuf' : BitVec 64,
+        ⌜(e.ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 ∧ (sec128 ++ dh4).length ≤ 192 ∧
+          192 < 2 ^ 63 ∧ secBuf' ≠ 0#64 ∧ secBuf'.toNat + 192 ≤ 2 ^ 64⌝ ∗
+        ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 192) ∗
+        ptsToU64 (e.ab 0 + 8#64 + 8#64) .full secBuf' ∗
+        ptsToU64 (e.ab 0 + 8#64 + 16#64) .full (BitVec.ofNat 64 (sec128 ++ dh4).length) ∗
+        (if (192 : Nat) = 0 then AtomSep.emp else ptsTo secBuf' .full (sec128 ++ dh4) ∗
+          (if Dfrac.full = .full then
+            ptsToUninit (secBuf' + BitVec.ofNat 64 (sec128 ++ dh4).length)
+              (192 - (sec128 ++ dh4).length) ∗ m.Block secBuf' 192
+          else AtomSep.emp))) ∗
+      (ptsTo dh4Ptr .full dh4 ∗ m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToUninit (e.ab 0 + 32#64) 4832 ∗ Frame)) ?_
+    refine sepExists_elim_left fun secBuf' => ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(e.ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 ∧ (sec128 ++ dh4).length ≤ 192 ∧
+        192 < 2 ^ 63 ∧ secBuf' ≠ 0#64 ∧ secBuf'.toNat + 192 ≤ 2 ^ 64⌝ ∗
+      (ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 192) ∗
+        ptsToU64 (e.ab 0 + 8#64 + 8#64) .full secBuf' ∗
+        ptsToU64 (e.ab 0 + 8#64 + 16#64) .full (BitVec.ofNat 64 (sec128 ++ dh4).length) ∗
+        (if (192 : Nat) = 0 then AtomSep.emp else ptsTo secBuf' .full (sec128 ++ dh4) ∗
+          (if Dfrac.full = .full then
+            ptsToUninit (secBuf' + BitVec.ofNat 64 (sec128 ++ dh4).length)
+              (192 - (sec128 ++ dh4).length) ∗ m.Block secBuf' 192
+          else AtomSep.emp)) ∗
+        ptsTo dh4Ptr .full dh4 ∗ m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToUninit (e.ab 0 + 32#64) 4832 ∗ Frame)) ?_
+    apply pure_sepConj_elim_left; intro ⟨_, _, _, hsecNe', hsecBnd'⟩
+    prog_steps_block
+    have hforgetDh4 : ptsTo dh4Ptr .full dh4 ⊢ |==> ptsToUninit dh4Ptr 32 :=
+      forget_ptsTo dh4Ptr dh4 32 hdh4Len
+    have hAbs36 : blockAbsorbsBupd fn 1 36 false = true := by
+      unfold blockAbsorbsBupd; rw [hB36_blk]; simp only [blockAbsorbsBupd]; decide +kernel
+    refine Entails.trans (by sep_perm : _ ⊢
+      ptsTo dh4Ptr .full dh4 ∗
+      (ptsToU64 (e.ab 0 + 8#64) .full (BitVec.ofNat 64 192) ∗
+        ptsToU64 (e.ab 0 + 8#64 + 8#64) .full secBuf' ∗
+        ptsToU64 (e.ab 0 + 8#64 + 16#64) .full (BitVec.ofNat 64 (sec128 ++ dh4).length) ∗
+        (if (192 : Nat) = 0 then AtomSep.emp else ptsTo secBuf' .full (sec128 ++ dh4) ∗
+          (if Dfrac.full = .full then
+            ptsToUninit (secBuf' + BitVec.ofNat 64 (sec128 ++ dh4).length)
+              (192 - (sec128 ++ dh4).length) ∗ m.Block secBuf' 192
+          else AtomSep.emp)) ∗
+        m.Block dh4Ptr 32 ∗
+        m.Heap (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32) ∗
+        PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        ptsToUninit (e.ab 0) 8 ∗ ptsToUninit (e.ab 0 + 32#64) 4832 ∗ Frame)) ?_
+    refine Entails.trans (sepConj_mono_left _ hforgetDh4) ?_
+    refine Entails.trans (bupd_frame_r _ _) ?_
+    refine Entails.trans (bupd_mono ?_) (wpBlk_elim_bupd e hAbs36)
+    have hDealloc := e.hExtCalls (pqxdhMutExt_calls_dealloc pl F kyberDecaps m
+      dh4Ptr 32 (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32))
+    refine Entails.trans ?_ (wpBlockTerm_enter_from hB36_eq)
+    prog_steps_block
+    prog_ext_call! hDealloc => _
+    prog_steps_block
+    refine Entails.trans ?_ (hOk hdh4f secBuf' hsecNe' hsecBnd')
+    dsimp only [PqxdhV5MutEnv.stackLive]
+    rw [hcap192, bv64_add_add, bv64_add_add]
+    have h160 : BitVec.ofNat 64 (sec128 ++ dh4).length = 160#64 := by
+      simp [hsec128Len, hdh4Len]
+    have hsub160 : 192 - (sec128 ++ dh4).length = 32 := by
+      simp [hsec128Len, hdh4Len]
+    simp only [show (192 : Nat) ≠ 0 by omega, ↓reduceIte, h160, hsub160]
+    sep_perm
 
-private theorem split_u64_const_u32 (addr : BitVec 64) (w : BitVec 32)
-    (h : leBytes64 (BitVec.zeroExtend 64 w) = leBytes32 w ++ leBytes32 0#32) :
-    ptsToU64 addr .full (BitVec.zeroExtend 64 w) =
-      (ptsToU32 addr .full w ∗ ptsToU32 (addr + 4#64) .full 0#32) := by
-  unfold ptsToU64 ptsToU32
-  rw [h, ptsTo_append (by simp [AtomSep.Pure.leBytes32_length]),
-      AtomSep.Pure.leBytes32_length]
+/-! ## 5. End-to-End Block-0 to Return Proof (`pqxdh_patch_b0_to_ret`) -/
 
-/-- Steps `B31..B36` on `k.ir` (`Bug03` uses `theirEk`, `Bug31` uses `theirIk`),
-dispatching DH4 zero errors to `B32` and DH4 ok to `B35..B40 → hb41`. -/
-private theorem pqxdh_patch_b31_to_b41 (k : PatchKind)
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook)
-    (hcap : e.secCap = 192)
+private theorem pqxdh_patch_b1_to_ret (k : PatchKind)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {m : MallocngIface onExit pl} {F : ShaCompress}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {acceptRes : Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8))}
+    (e : PqxdhV5MutEnv ctx m F kyberDecaps acceptRes)
+    (hcap192 : e.secCap = 192)
+    (hdecapsLen : ∀ dk ct, dk.length = 3168 → ct.length = 1568 →
+      (kyberDecaps dk ct).length = 32)
+    (hTermImp : pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik e.ourIk e.ourIdSk e.ourSpkKp
+      e.theirIk e.theirEk e.ctBs e.ourOpkKp = true → Kyber1024DecapsTerminates e.kpkSec)
     (hres : acceptRes = pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
       e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp)
-    (opk : KeyPair) (secBuf : BitVec 64) (sec128 pad6 : List (BitVec 8))
-    (pa4 sa4 : Nat)
-    (hopk : e.ourOpkKp = some opk)
-    (hpar304 : e.paramsPtr.toNat + 304 ≤ 2 ^ 64) (hpad6 : pad6.length = 6)
-    (hsecNe : secBuf ≠ 0#64) (hsecBnd : secBuf.toNat + 192 ≤ 2 ^ 64)
     (hcan : publicKeyIsCanonicalPure
       (if k.checkIk then e.theirIk.publicKey else e.theirEk) = true)
-    (hdh1f : (e.dh1 == List.replicate 32 0#8) = false)
-    (hdh2f : (e.dh2 == List.replicate 32 0#8) = false)
-    (hdh3f : (e.dh3 == List.replicate 32 0#8) = false)
-    (hsec128_eq : sec128 = List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2 ++ e.dh3)
-    (hsec128_len : sec128.length = 128)
-    (hpa4_eq : pa4 = e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 -
-      mallocPhysCost 32 - mallocPhysCost 32)
-    (hsa4_eq : sa4 = e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 -
-      mallocSlotsCost 32 - mallocSlotsCost 32)
-    (hb41 : B41Cont k (F := F) (kyberDecaps := kyberDecaps) e) :
-    IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-      post tailPost exitHook 31 [.i64 e.paramsPtr, .i64 e.sretPtr]
-      (B31PreState e opk secBuf sec128 pad6 pa4 sa4) := by
-  have hpa4_32 : mallocPhysCost 32 ≤ pa4 := by
-    have := e.hpa0; rw [hpa4_eq]; unfold pqxdhAcceptPhysNeed at *; omega
-  have hsa4_32 : mallocSlotsCost 32 ≤ sa4 := by
-    have := e.hsa0; rw [hsa4_eq]; unfold pqxdhAcceptSlotsNeed at *; omega
-  have hrepackAll :
+    (hro362Bnd : (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id).toNat + 46 ≤ 2 ^ 64)
+    (hExtra362 : e.extra ⊢
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
+        pqxdhInfoBytes)
+    (sretBs : List (BitVec 8)) (hsretBs : sretBs.length = 104) :
+    (ptsToUninit (e.ab 0) 4864 ∗ ptsTo e.sretPtr .full sretBs ∗
+      m.Heap e.physAvail e.slotsAvail ∗ e.paramsAndCt ∗ e.extra) ⊢
+    (e.mc k.l2).wpBlk 1
+      [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr, Val.int .w64 (e.ab 0 + 4864#64)] := by
+  have hTail := k.tail_match
+  have hpa0 := e.hpa0
+  have hsa0 := e.hsa0
+  dsimp only [pqxdhAcceptPhysNeed] at hpa0
+  dsimp only [pqxdhAcceptSlotsNeed] at hsa0
+  refine pqxdh_v5_b1_to_b2 e k.l2
+    (k.blocksMatchClean_of_ne [1] (by decide) (by decide)) sretBs ?_
+  intro secBuf hsecNe hsecBnd
+  -- Unpack `RecipientParamsOwn` once so DH1/DH2/DH3/DH4 share the same flat frame.
+  dsimp only [PqxdhV5MutEnv.paramsAndCt, RecipientParamsOwn]
+  refine Entails.trans (by sep_perm : _ ⊢
+    (∃ₛ pad6 : List (BitVec 8),
+      ⌜e.paramsPtr.toNat + 304 ≤ 2 ^ 64 ∧ pad6.length = 6⌝ ∗
+      IdentityKeyPairAt e.paramsPtr e.dqP e.ourIk e.ourIdSk ∗
+      KeyPairAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp ∗
+      IdentityKeyAt (e.paramsPtr + 0x80#64) e.dqP e.theirIk ∗
+      PublicKeyAt (e.paramsPtr + 0xa0#64) e.dqP e.theirEk ∗
+      KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+      ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+      OptKeyPairAt (e.paramsPtr + 0xe8#64) e.dqP e.ourOpkKp ∗
+      ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+      ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6) ∗
+    (ptsToUninit (e.ab 0) 4864 ∗ ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+      ptsTo e.sretPtr .full sretBs ∗
+      m.Heap (e.physAvail - mallocPhysCost 192) (e.slotsAvail - mallocSlotsCost 192) ∗
+      RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ?_
+  refine sepExists_elim_left fun pad6 => ?_
+  dsimp only [IdentityKeyPairAt, KeyPairAt, IdentityKeyAt]
+  rw [bv64_add_add]
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜e.paramsPtr.toNat + 304 ≤ 2 ^ 64 ∧ pad6.length = 6⌝ ∗
+    (⌜e.paramsPtr.toNat + 64 ≤ 2 ^ 64⌝ ∗
+      (⌜(e.paramsPtr + 0x40#64).toNat + 64 ≤ 2 ^ 64⌝ ∗
+        (ptsToUninit (e.ab 0) 4864 ∗ ptsToUninit secBuf 192 ∗
+          PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+          PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+          m.Heap (e.physAvail - mallocPhysCost 192) (e.slotsAvail - mallocSlotsCost 192) ∗
+          (PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+            PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+            PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+            PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+            KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+            ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+            OptKeyPairAt (e.paramsPtr + 232#64) e.dqP e.ourOpkKp ∗
+            ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+            ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+            m.Block secBuf 192 ∗ ptsTo e.sretPtr .full sretBs ∗
+            RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra))))) ?_
+  apply pure_sepConj_elim_left; intro ⟨hpar304, hpad6⟩
+  apply pure_sepConj_elim_left; intro hpar64
+  apply pure_sepConj_elim_left; intro hspk64
+  have hrepack :
       (PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
-        PrivateKeyAt (e.paramsPtr + 0x20#64) e.dqP e.ourIdSk ∗
+        PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
         PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
-        PrivateKeyAt (e.paramsPtr + 0x60#64) e.dqP e.ourSpkKp.privateKey ∗
+        PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+        KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+        ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+        OptKeyPairAt (e.paramsPtr + 232#64) e.dqP e.ourOpkKp ∗
+        ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+        ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+        RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs) ⊢ e.paramsAndCt := by
+    dsimp only [PqxdhV5MutEnv.paramsAndCt, RecipientParamsOwn, IdentityKeyPairAt, KeyPairAt,
+      IdentityKeyAt]
+    rw [bv64_add_add]
+    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ pad6))
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hpar304, hpad6⟩
+      (sepConj_mono_left _ (pure_sepConj_intro_left hpar64
+        (Entails.rfl : _ ⊢ _)))))
+    refine Entails.trans ?_ (sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_left _
+      (pure_sepConj_intro_left hspk64 (Entails.rfl : _ ⊢ _)))))
+    sep_perm
+  -- Stage 1: `B2..B5` (DH1)
+  refine pqxdh_v5_b2_to_b9 e k.l2
+    (k.blocksMatchClean_of_ne [2, 3, 4, 5] (by decide) (by decide)) hcap192 secBuf
+    (e.physAvail - mallocPhysCost 192) (e.slotsAvail - mallocSlotsCost 192) _
+    hsecBnd (by omega) (by omega) ?_ ?_
+  · intro hdh1z w1 w2 hw2
+    have heval : acceptRes = .error .invalidKeyAgreement := by
+      rw [hres]; unfold pqxdhPatchAcceptEval
+      simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1z]
+    refine Entails.trans (bupd_mono ?_)
+      (Entails.trans (bupd_mono (pqxdh_v5_b15_dh_err e sretBs hsretBs secBuf 32#64 w1 w2
+        (e.physAvail - mallocPhysCost 192) (e.slotsAvail - mallocSlotsCost 192)
+        (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+        (by dsimp only [pqxdhAcceptSlotsNeed]; omega) hsecNe hw2 heval))
+        (Entails.trans (wpBlk_elim_bupd e blockAbsorbsBupd_clean_15)
+          (pqxdh_v5_tail_transfer e (by decide +kernel) hTail)))
+    rw [hcap192]
+    exact Entails.trans (by sep_perm)
+      (Entails.trans (sepConj_mono_right
+        (e.stackLive secBuf 32#64 ∗ ptsTo e.sretPtr .full sretBs ∗ ptsToUninit secBuf 192 ∗
+          m.Block secBuf 192 ∗
+          m.Heap (e.physAvail - mallocPhysCost 192) (e.slotsAvail - mallocSlotsCost 192) ∗
+          e.extra) hrepack) (by sep_perm))
+  · intro hdh1f
+    refine Entails.trans (bupd_mono ?_)
+      (wpBlk_elim_bupd e (blockAbsorbsBupd_9_of_clean k))
+    have h64 : (List.replicate 32 0xff#8 ++ e.dh1).length = 64 := by simp [PqxdhV5MutEnv.dh1]
+    have h64bv : (64#64 : BitVec 64) = BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1).length := by
+      rw [h64]
+    rw [h64bv]
+    refine Entails.trans (by sep_perm : _ ⊢
+      e.stackLive secBuf (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1).length) ∗
+      ptsTo secBuf .full (List.replicate 32 0xff#8 ++ e.dh1) ∗
+      ptsToUninit (secBuf + BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1).length) 128 ∗
+      PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+      PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+      m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32)
+        (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32) ∗
+      (PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+        PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+        PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+        KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+        ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+        OptKeyPairAt (e.paramsPtr + 232#64) e.dqP e.ourOpkKp ∗
+        ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+        ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+        m.Block secBuf 192 ∗ ptsTo e.sretPtr .full sretBs ∗
+        RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ?_
+    -- Stage 2: `B9..B12` (DH2)
+    refine pqxdh_v5_b9_to_b14 e k.l2
+      (k.blocksMatchClean_of_ne [9, 10, 11, 12] (by decide) (by decide)) secBuf
+      (List.replicate 32 0xff#8 ++ e.dh1)
+      (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32)
+      (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32) _
+      (by omega) (by rw [hcap192]; exact hsecBnd) (by omega) (by omega) ?_ ?_
+    · intro hdh2z w1 w2 hw2
+      have heval : acceptRes = .error .invalidKeyAgreement := by
+        rw [hres]; unfold pqxdhPatchAcceptEval
+        simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1f, hdh2z]
+      refine Entails.trans (bupd_mono ?_)
+        (Entails.trans (bupd_mono (pqxdh_v5_b15_dh_err e sretBs hsretBs secBuf
+          (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1).length) w1 w2
+          (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32)
+          (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32)
+          (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+          (by dsimp only [pqxdhAcceptSlotsNeed]; omega) hsecNe hw2 heval))
+          (Entails.trans (wpBlk_elim_bupd e blockAbsorbsBupd_clean_15)
+            (pqxdh_v5_tail_transfer e (by decide +kernel) hTail)))
+      rw [hcap192]
+      exact Entails.trans (by sep_perm)
+        (Entails.trans (sepConj_mono_right
+          (e.stackLive secBuf (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1).length) ∗
+            ptsTo e.sretPtr .full sretBs ∗ ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+            m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32)
+              (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32) ∗
+            e.extra) hrepack) (by sep_perm))
+    · intro hdh2f
+      refine Entails.trans (bupd_mono ?_)
+        (wpBlk_elim_bupd e (blockAbsorbsBupd_14_of_clean k))
+      have h96 : (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2).length = 96 := by
+        simp [PqxdhV5MutEnv.dh1, PqxdhV5MutEnv.dh2]
+      refine Entails.trans (by sep_perm : _ ⊢
+        e.stackLive secBuf (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2).length) ∗
+        ptsTo secBuf .full (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2) ∗
+        ptsToUninit (secBuf + BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2).length) 96 ∗
+        PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+        PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+        OptKeyPairAt (e.paramsPtr + 232#64) e.dqP e.ourOpkKp ∗
+        m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32)
+          (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+        (PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+          PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+          PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+          PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+          KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+          ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+          ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+          ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+          m.Block secBuf 192 ∗ ptsTo e.sretPtr .full sretBs ∗
+          RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ?_
+      -- Stage 3: `B14, B26..B29` (DH3 + OPK branch)
+      refine pqxdh_v5_b14_to_b28 e k.l2
+        (k.blocksMatchClean_of_ne [14, 26, 27, 28, 29] (by decide) (by decide)) secBuf
+        (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2)
+        (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32)
+        (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32) _
+        (by omega) (by rw [hcap192]; exact hsecBnd) (by omega) (by omega) ?_ ?_ ?_
+      · intro hdh3z w1 w2 hw2
+        have heval : acceptRes = .error .invalidKeyAgreement := by
+          rw [hres]; unfold pqxdhPatchAcceptEval
+          simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1f, hdh2f, hdh3z]
+        refine Entails.trans (bupd_mono ?_)
+          (Entails.trans (bupd_mono (pqxdh_v5_b15_dh_err e sretBs hsretBs secBuf
+            (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2).length) w1 w2
+            (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32)
+            (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32)
+            (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+            (by dsimp only [pqxdhAcceptSlotsNeed]; omega) hsecNe hw2 heval))
+            (Entails.trans (wpBlk_elim_bupd e blockAbsorbsBupd_clean_15)
+              (pqxdh_v5_tail_transfer e (by decide +kernel) hTail)))
+        rw [hcap192]
+        exact Entails.trans (by sep_perm)
+          (Entails.trans (sepConj_mono_right
+            (e.stackLive secBuf
+                (BitVec.ofNat 64 (List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2).length) ∗
+              ptsTo e.sretPtr .full sretBs ∗ ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+              m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32)
+                (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+              e.extra) hrepack) (by sep_perm))
+      · intro hdh3f hnone
+        set sec128 := List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2 ++ e.dh3
+        have hsec128Len : sec128.length = 128 := by
+          simp [sec128, PqxdhV5MutEnv.dh1, PqxdhV5MutEnv.dh2, PqxdhV5MutEnv.dh3]
+        have hctEq : acceptRes =
+            match e.ctBs with
+            | [] => .error .noKeyTypeIdentifier
+            | b0 :: ctRest =>
+              if b0 != 8#8 then .error (.badKeyType b0)
+              else if e.ctBs.length != 1569 then .error (.badKeyLength e.ctBs.length)
+              else .ok (pqxdhDeriveKeys F (sec128 ++ kyberDecaps e.kpkSec ctRest)) :=
+          hres.trans (ct_eval_eq k hcan hdh1f hdh2f hdh3f (by simp [hnone, sec128]))
+        have hOkCt : ∀ ctRest : List (BitVec 8), e.ctBs = 8#8 :: ctRest → ctRest.length = 1568 →
+            Kyber1024DecapsTerminates e.kpkSec ∧
+            acceptRes = .ok (pqxdhDeriveKeys F (sec128 ++ kyberDecaps e.kpkSec ctRest)) := by
+          intro ctRest hct hrest
+          refine ⟨hTermImp (preDecapsOk_of_ct k hcan hdh1f hdh2f hdh3f (by simp [hnone]) hct hrest), ?_⟩
+          refine hctEq.trans ?_
+          generalize e.ctBs = ct at hct ⊢; subst hct; simp [hrest]
+        refine Entails.trans ?_
+          (Entails.trans (pqxdh_v5_b37_to_ret e hdecapsLen sretBs hsretBs secBuf sec128
+            (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+            (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32)
+            (Or.inl (by omega))
+            (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+            (by dsimp only [pqxdhAcceptSlotsNeed]; omega)
+            (by omega) (by omega) hsecNe (by rw [hcap192]; exact hsecBnd)
+            hro362Bnd hExtra362 (ctErrOk_of_match e hctEq) hOkCt)
+            (pqxdh_v5_tail_transfer e (by decide +kernel) hTail))
+        rw [hcap192, show (192 - sec128.length : Nat) = 64 by omega, ← hnone]
+        exact Entails.trans (by sep_perm)
+          (Entails.trans (sepConj_mono_right
+            (e.stackLive secBuf (BitVec.ofNat 64 sec128.length) ∗ ptsTo e.sretPtr .full sretBs ∗
+              ptsTo secBuf .full sec128 ∗ ptsToUninit (secBuf + BitVec.ofNat 64 sec128.length) 64 ∗
+              m.Block secBuf 192 ∗
+              m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+              e.extra) hrepack) (by sep_perm))
+      · -- Stage 4: `B31..B36` (DH4)
+        intro hdh3f opkKp hsome
+        set sec128 := List.replicate 32 0xff#8 ++ e.dh1 ++ e.dh2 ++ e.dh3
+        have hsec128Len : sec128.length = 128 := by
+          simp [sec128, PqxdhV5MutEnv.dh1, PqxdhV5MutEnv.dh2, PqxdhV5MutEnv.dh3]
+        have h128 : BitVec.ofNat 64 sec128.length = 128#64 := by rw [hsec128Len]
+        dsimp only [OptKeyPairAt, KeyPairAt]
+        rw [bv64_add_add, bv64_add_add]
+        refine Entails.trans (by sep_perm : _ ⊢
+          ⌜(e.paramsPtr + 232#64).toNat + 65 ≤ 2 ^ 64⌝ ∗
+          (⌜(e.paramsPtr + 233#64).toNat + 64 ≤ 2 ^ 64⌝ ∗
+            (e.stackLive secBuf (BitVec.ofNat 64 sec128.length) ∗
+              ptsTo secBuf .full sec128 ∗
+              ptsToUninit (secBuf + BitVec.ofNat 64 sec128.length) 64 ∗
+              m.Block secBuf 192 ∗
+              PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+              PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+              PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+              m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+              (ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+                PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+                PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+                PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+                PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+                PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+                KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+                ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+                ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+                ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+                ptsTo e.sretPtr .full sretBs ∗
+                RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)))) ?_
+        apply pure_sepConj_elim_left; intro hopk65
+        apply pure_sepConj_elim_left; intro hopk64
+        rw [h128]
+        have hrepackAll :
+            (PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+              PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+              PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+              ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+              PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+              PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+              PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+              KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+              ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+              ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+              ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+              RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs) ⊢ e.paramsAndCt := by
+          have hrepackOpk :
+              (ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+                PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+                PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey) ⊢
+              OptKeyPairAt (e.paramsPtr + 232#64) e.dqP e.ourOpkKp := by
+            rw [hsome]; dsimp only [OptKeyPairAt, KeyPairAt]
+            refine pure_sepConj_intro_left hopk65 ?_
+            rw [bv64_add_add, bv64_add_add]
+            refine sepConj_mono_right _ (pure_sepConj_intro_left hopk64 ?_); sep_perm
+          refine Entails.trans (by sep_perm : _ ⊢
+            (ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+              PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey) ∗ _) ?_
+          refine Entails.trans (sepConj_mono_left _ hrepackOpk) ?_
+          refine Entails.trans (by sep_perm) hrepack
+        -- Shared DH4 error and success continuations parameterized by `dh4Pk`.
+        let dh4Pk : PublicKey := if k.dh4Ik then e.theirIk.publicKey else e.theirEk
+        have hDh4Err :
+            ((x25519Ref opkKp.privateKey.bytes dh4Pk.bytes).toList ==
+              List.replicate 32 0#8) = true →
+            ∀ (w1 w2 : BitVec 64), (BitVec.truncate 32 w2 &&& 255#32) = 3#32 →
+            (|==> (e.stackLive secBuf 128#64 ∗ ptsToUninit secBuf 192 ∗ m.Block secBuf 192 ∗
+              PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+              PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+              PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+              m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+              ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+              PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+              PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+              PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+              KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+              ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+              ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+              ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+              ptsTo e.sretPtr .full sretBs ∗
+              RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ⊢
+            (e.mc k.l2).wpBlk 32 [Val.int .w64 e.sretPtr, Val.int .w64 w1, Val.int .w64 w2] := by
+          intro hdh4z w1 w2 hw2
+          have heval : acceptRes = .error .invalidKeyAgreement := by
+            rw [hres]; unfold pqxdhPatchAcceptEval
+            simp only [hcan, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdh1f, hdh2f, hdh3f,
+              hsome]
+            dsimp only [dh4Pk] at hdh4z
+            simp only [hdh4z, ↓reduceIte]
+          refine Entails.trans (bupd_mono ?_)
+            (Entails.trans (bupd_mono (pqxdh_v5_b32_dh4_err e sretBs hsretBs secBuf 128#64 w1 w2
+              (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+              (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32)
+              (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+              (by dsimp only [pqxdhAcceptSlotsNeed]; omega) hsecNe hw2 heval))
+              (Entails.trans (wpBlk_elim_bupd e blockAbsorbsBupd_clean_32)
+                (pqxdh_v5_tail_transfer e (by decide +kernel) hTail)))
+          rw [hcap192]
+          exact Entails.trans (by sep_perm)
+            (Entails.trans (sepConj_mono_right
+              (e.stackLive secBuf 128#64 ∗ ptsTo e.sretPtr .full sretBs ∗ ptsToUninit secBuf 192 ∗
+                m.Block secBuf 192 ∗
+                m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                  (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+                e.extra) hrepackAll) (by sep_perm))
+        have hDh4Ok :
+            ((x25519Ref opkKp.privateKey.bytes dh4Pk.bytes).toList ==
+              List.replicate 32 0#8) = false →
+            ∀ (secBuf' : BitVec 64), secBuf' ≠ 0#64 → secBuf'.toNat + 192 ≤ 2 ^ 64 →
+            (e.stackLive secBuf' 160#64 ∗
+              ptsTo secBuf' .full
+                (sec128 ++ (x25519Ref opkKp.privateKey.bytes dh4Pk.bytes).toList) ∗
+              ptsToUninit (secBuf' + 160#64) 32 ∗ m.Block secBuf' 192 ∗
+              PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+              PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+              PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+              m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+              ptsToU8 (e.paramsPtr + 232#64) e.dqP 1#8 ∗
+              PublicKeyAt (e.paramsPtr + 233#64) e.dqP opkKp.publicKey ∗
+              PublicKeyAt e.paramsPtr e.dqP e.ourIk.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 32#64) e.dqP e.ourIdSk ∗
+              PublicKeyAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp.publicKey ∗
+              PrivateKeyAt (e.paramsPtr + 96#64) e.dqP e.ourSpkKp.privateKey ∗
+              KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+              ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+              ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+              ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+              ptsTo e.sretPtr .full sretBs ∗
+              RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra) ⊢
+            (e.mc k.l2).wpBlk 37
+              [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr, Val.int .w64 (e.ab 0 + 4864#64)] := by
+          intro hdh4f secBuf' hsecNe' hsecBnd'
+          set sec160 := sec128 ++ (x25519Ref opkKp.privateKey.bytes dh4Pk.bytes).toList
+          have hsec160Len : sec160.length = 160 := by simp [sec160, hsec128Len]
+          have hctEq : acceptRes =
+              match e.ctBs with
+              | [] => .error .noKeyTypeIdentifier
+              | b0 :: ctRest =>
+                if b0 != 8#8 then .error (.badKeyType b0)
+                else if e.ctBs.length != 1569 then .error (.badKeyLength e.ctBs.length)
+                else .ok (pqxdhDeriveKeys F (sec160 ++ kyberDecaps e.kpkSec ctRest)) :=
+            hres.trans (ct_eval_eq k hcan hdh1f hdh2f hdh3f
+              (by rw [hsome]; exact ⟨rfl, hdh4f⟩))
+          have hOkCt : ∀ ctRest : List (BitVec 8), e.ctBs = 8#8 :: ctRest → ctRest.length = 1568 →
+              Kyber1024DecapsTerminates e.kpkSec ∧
+              acceptRes = .ok (pqxdhDeriveKeys F (sec160 ++ kyberDecaps e.kpkSec ctRest)) := by
+            intro ctRest hct hrest
+            refine ⟨hTermImp (preDecapsOk_of_ct k hcan hdh1f hdh2f hdh3f
+              (by rw [hsome]; exact hdh4f) hct hrest), ?_⟩
+            refine hctEq.trans ?_
+            generalize e.ctBs = ct at hct ⊢; subst hct; simp [hrest]
+          refine Entails.trans ?_
+            (Entails.trans (pqxdh_v5_b37_to_ret e hdecapsLen sretBs hsretBs secBuf' sec160
+              (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+              (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32)
+              (Or.inr (by omega))
+              (by dsimp only [pqxdhAcceptPhysNeed]; omega)
+              (by dsimp only [pqxdhAcceptSlotsNeed]; omega)
+              (by omega) (by omega) hsecNe' (by rw [hcap192]; exact hsecBnd')
+              hro362Bnd hExtra362 (ctErrOk_of_match e hctEq) hOkCt)
+              (pqxdh_v5_tail_transfer e (by decide +kernel) hTail))
+          rw [hcap192, show BitVec.ofNat 64 sec160.length = 160#64 by rw [hsec160Len],
+            show (192 - sec160.length : Nat) = 32 by omega]
+          exact Entails.trans (by sep_perm)
+            (Entails.trans (sepConj_mono_right
+              (e.stackLive secBuf' 160#64 ∗ ptsTo e.sretPtr .full sretBs ∗
+                ptsTo secBuf' .full sec160 ∗ ptsToUninit (secBuf' + 160#64) 32 ∗
+                m.Block secBuf' 192 ∗
+                m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+                  (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗
+                e.extra) hrepackAll) (by sep_perm))
+        cases k with
+        | bug03 =>
+          refine Entails.trans (by sep_perm : _ ⊢
+            e.stackLive secBuf 128#64 ∗ ptsTo secBuf .full sec128 ∗
+            ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗
+            PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+            PublicKeyAt (e.paramsPtr + 160#64) e.dqP e.theirEk ∗
+            m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+              (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗ _) ?_
+          refine pqxdh_v5_b31_to_b37 e bug03_l2
+            (by
+              intro b hb
+              exact bug03_l2_blocks_ne (by
+                rcases (by simpa using hb : b = 31 ∨ b = 35 ∨ b = 36) with rfl | rfl | rfl <;>
+                  decide))
+            hcap192 opkKp secBuf sec128
+            (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+            (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32)
+            _ hsec128Len hsecNe hsecBnd (by omega) (by omega) ?_ ?_
+          · intro hdh4z w1 w2 hw2
+            refine Entails.trans (bupd_mono (by sep_perm)) (hDh4Err hdh4z w1 w2 hw2)
+          · intro hdh4f secBuf' hsecNe' hsecBnd'
+            refine Entails.trans (by sep_perm) (hDh4Ok hdh4f secBuf' hsecNe' hsecBnd')
+        | bug31 =>
+          refine Entails.trans (by sep_perm : _ ⊢
+            e.stackLive secBuf 128#64 ∗ ptsTo secBuf .full sec128 ∗
+            ptsToUninit (secBuf + 128#64) 64 ∗ m.Block secBuf 192 ∗
+            PrivateKeyAt (e.paramsPtr + 265#64) e.dqP opkKp.privateKey ∗
+            PublicKeyAt (e.paramsPtr + 128#64) e.dqP e.theirIk.publicKey ∗
+            m.Heap (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+              (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32) ∗ _) ?_
+          refine pqxdh_bug31_b31_to_b37 e bug31_l2 bug31_l2_block_31
+            (by
+              intro b hb
+              exact bug31_l2_blocks_ne (by
+                rcases (by simpa using hb : b = 35 ∨ b = 36) with rfl | rfl <;> decide))
+            hcap192 opkKp secBuf sec128
+            (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 - mallocPhysCost 32 - mallocPhysCost 32)
+            (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 - mallocSlotsCost 32 - mallocSlotsCost 32)
+            _ hsec128Len hsecNe hsecBnd (by omega) (by omega) ?_ ?_
+          · intro hdh4z w1 w2 hw2
+            refine Entails.trans (bupd_mono (by sep_perm)) (hDh4Err hdh4z w1 w2 hw2)
+          · intro hdh4f secBuf' hsecNe' hsecBnd'
+            refine Entails.trans (by sep_perm) (hDh4Ok hdh4f secBuf' hsecNe' hsecBnd')
+
+private theorem pqxdh_patch_b0_to_ret (k : PatchKind)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {m : MallocngIface onExit pl} {F : ShaCompress}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {acceptRes : Except SignalProtocolError (List (BitVec 8) × ChainKey × List (BitVec 8))}
+    (e : PqxdhV5MutEnv ctx m F kyberDecaps acceptRes)
+    (hcap192 : e.secCap = 192)
+    (hdecapsLen : ∀ dk ct, dk.length = 3168 → ct.length = 1568 →
+      (kyberDecaps dk ct).length = 32)
+    (hTermImp : pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik e.ourIk e.ourIdSk e.ourSpkKp
+      e.theirIk e.theirEk e.ctBs e.ourOpkKp = true → Kyber1024DecapsTerminates e.kpkSec)
+    (hres : acceptRes = pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
+      e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp)
+    (hro362Bnd : (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id).toNat + 46 ≤ 2 ^ 64)
+    (hExtraEq : e.extra =
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+        lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes ∗
+      ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+        (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)) ∗
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
+        pqxdhInfoBytes)
+    (sretBs : List (BitVec 8)) (hsretBs : sretBs.length = 104) :
+    (ptsToUninit (e.ab 0) 4864 ∗ ptsTo e.sretPtr .full sretBs ∗
+      m.Heap e.physAvail e.slotsAvail ∗ e.paramsAndCt ∗ e.extra) ⊢
+    (e.mc k.l2).wpBlk 0 [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr] := by
+  have hTail := k.tail_match
+  have hExtra362 : e.extra ⊢
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
+        pqxdhInfoBytes := by
+    rw [hExtraEq]; sep_cancel
+  have hExtra400 : e.extra ⊢
+      e.extra ∗
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+        lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes ∗
+      ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+        (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)) := by
+    rw [hExtraEq]
+    have hd1 := AtomSep.pers_dup (ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+      lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes)
+    have hd2 := AtomSep.pers_dup (ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+      (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)))
+    refine Entails.trans (sepConj_mono_left _ (Entails.of_eq hd1)) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ (Entails.of_eq hd2))) ?_
+    sep_perm
+  have hsplitStack : ptsToUninit (e.ab 0) 4864 ⊢
+      ptsToUninit (e.ab 0) 768 ∗ ptsToUninit (e.ab 0 + 768#64) 8 ∗
+      ptsToUninit (e.ab 0 + 776#64) 4088 := by
+    refine Entails.trans (uninit_split (e.ab 0) 768 4096 (by omega)) ?_
+    refine sepConj_mono_right _ ?_
+    refine Entails.trans (uninit_split (e.ab 0 + 768#64) 8 4088 (by omega)) ?_
+    rw [bv64_add_add]; exact Entails.rfl
+  dsimp only [PqxdhV5MutEnv.paramsAndCt, RecipientParamsOwn, IdentityKeyAt]
+  refine Entails.trans (sepConj_mono_left _ hsplitStack) ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    (∃ₛ pad6 : List (BitVec 8),
+      ⌜e.paramsPtr.toNat + 304 ≤ 2 ^ 64 ∧ pad6.length = 6⌝ ∗
+      IdentityKeyPairAt e.paramsPtr e.dqP e.ourIk e.ourIdSk ∗
+      KeyPairAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp ∗
+      PublicKeyAt (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey ∗
+      PublicKeyAt (e.paramsPtr + 0xa0#64) e.dqP e.theirEk ∗
+      KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+      ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+      OptKeyPairAt (e.paramsPtr + 0xe8#64) e.dqP e.ourOpkKp ∗
+      ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+      ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6) ∗
+    (ptsToUninit (e.ab 0) 768 ∗ ptsToUninit (e.ab 0 + 768#64) 8 ∗
+      ptsToUninit (e.ab 0 + 776#64) 4088 ∗ ptsTo e.sretPtr .full sretBs ∗
+      m.Heap e.physAvail e.slotsAvail ∗
+      RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ?_
+  refine sepExists_elim_left fun pad6 => ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜e.paramsPtr.toNat + 304 ≤ 2 ^ 64 ∧ pad6.length = 6⌝ ∗
+    (ptsToUninit (e.ab 0) 768 ∗ ptsToUninit (e.ab 0 + 768#64) 8 ∗
+      ptsToUninit (e.ab 0 + 776#64) 4088 ∗ ptsTo e.sretPtr .full sretBs ∗
+      m.Heap e.physAvail e.slotsAvail ∗
+      IdentityKeyPairAt e.paramsPtr e.dqP e.ourIk e.ourIdSk ∗
+      KeyPairAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp ∗
+      PublicKeyAt (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey ∗
+      PublicKeyAt (e.paramsPtr + 0xa0#64) e.dqP e.theirEk ∗
+      KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+      ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+      OptKeyPairAt (e.paramsPtr + 0xe8#64) e.dqP e.ourOpkKp ∗
+      ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+      ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+      RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra)) ?_
+  apply pure_sepConj_elim_left; intro ⟨hpar304, hpad6⟩
+  have hrepack :
+      (IdentityKeyPairAt e.paramsPtr e.dqP e.ourIk e.ourIdSk ∗
+        KeyPairAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp ∗
         PublicKeyAt (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey ∗
         PublicKeyAt (e.paramsPtr + 0xa0#64) e.dqP e.theirEk ∗
         KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
         ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
-        ptsToU8 (e.paramsPtr + 0xe8#64) e.dqP 1#8 ∗
-        PublicKeyAt (e.paramsPtr + 0xe9#64) e.dqP opk.publicKey ∗
-        PrivateKeyAt (e.paramsPtr + 0x109#64) e.dqP opk.privateKey ∗
+        OptKeyPairAt (e.paramsPtr + 0xe8#64) e.dqP e.ourOpkKp ∗
         ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
-        ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6) ⊢ e.paramsOwn := by
-    have hopt := pqxdh_repack_opt_some e.paramsPtr e.dqP opk hpar304
-    rw [← hopk] at hopt
-    sep_rw [hopt]; exact Entails.trans (by sep_perm) (e.repack_unpacked hpar304 hpad6)
-  have hB32_err : ∀ (dh4Pk : PublicKey) (pad15 : List (BitVec 8)),
-      dh4Pk = (if k.dh4Ik then e.theirIk.publicKey else e.theirEk) →
-      pad15.length = 15 →
-      ((x25519Ref opk.privateKey.bytes dh4Pk.bytes).toList ==
-        List.replicate 32 0#8) = true →
-      IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-        post tailPost exitHook 32
-        [.i64 (word64OfBytesLE (3#8 :: pad15.take 7) 0),
-         .i64 (word64OfBytesLE (pad15.drop 7) 0), .i64 e.sretPtr]
-        (ctx ∗ ptsToU64 (e.ab 0) .full 192#64 ∗
-          ptsToU64 (e.ab 0 + 8#64) .full secBuf ∗
-          ptsToUninit (e.ab 0 + 16#64) 4840 ∗
-          ptsToUninit e.sretPtr 104 ∗ ptsToUninit secBuf 192 ∗
-          m.Block secBuf 192 ∗ e.paramsOwn ∗ e.ctBoxOwn ∗ m.Heap pa4 sa4) := by
-    intro dh4Pk pad15 hdh4Pk hpad15 hdh4z
-    have heval : acceptRes = .error .invalidKeyAgreement := hres.trans (by
-      unfold pqxdhPatchAcceptEval; dsimp only; rw [hcan, hdh1f, hdh2f, hdh3f, hopk]
-      dsimp only; rw [← hdh4Pk, hdh4z]; rfl)
-    exact IRReachesExit.conseq (by rw [hcap]; exact Entails.rfl)
-      (tail_transfer_to_patch k (by decide)
-        (pqxdh_mut_b32_dh4_err e (w2 := word64OfBytesLE (pad15.drop 7) 0)
-          (pa := pa4) (sa := sa4) (p7 := pad15.take 7) (by simp [hpad15]) hsecNe heval
-          (by have := e.hpa0; rw [hpa4_eq]; unfold pqxdhAcceptPhysNeed at *; omega)
-          (by have := e.hsa0; rw [hsa4_eq]; unfold pqxdhAcceptSlotsNeed at *; omega)))
-  have hsp1 : ptsToU64 (e.ab 0 + 24#64) .full 1#64 =
-      (ptsToU32 (e.ab 0 + 24#64) .full 1#32 ∗ ptsToU32 (e.ab 0 + 28#64) .full 0#32) := by
-    simpa only [show BitVec.zeroExtend 64 1#32 = 1#64 from rfl,
-      BitVec.add_assoc, BitVec.reduceAdd] using
-      split_u64_const_u32 (e.ab 0 + 24#64) 1#32 (by decide)
-  have hsp0 : ptsToU64 (e.ab 0 + 24#64) .full 0#64 =
-      (ptsToU32 (e.ab 0 + 24#64) .full 0#32 ∗ ptsToU32 (e.ab 0 + 28#64) .full 0#32) := by
-    simpa only [show BitVec.zeroExtend 64 0#32 = 0#64 from rfl,
-      BitVec.add_assoc, BitVec.reduceAdd] using
-      split_u64_const_u32 (e.ab 0 + 24#64) 0#32 (by decide)
-  dsimp only [B31PreState]
-  rw [hcap, hsec128_len]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  set dh4Pk : PublicKey := if k.dh4Ik then e.theirIk.publicKey else e.theirEk with hdh4Pk_def
-  cases k
-  on_goal 1 =>
-    simp only [PatchKind.dh4Ik, Bool.false_eq_true, ↓reduceIte] at hdh4Pk_def
-    ir_enter
-    ir_call (abiCallSpecSret 2 0 (privateKeyCalculateAgreementSpec m
-      (e.ab 0 + 24#64) (e.paramsPtr + 0x109#64) (e.paramsPtr + 0xa0#64)
-      e.dqP e.dqP opk.privateKey e.theirEk pa4 sa4))
-    swap; · exact ⟨rfl, rfl, rfl, e.ab0_bnd 24 24 (by decide), hpa4_32, hsa4_32⟩
-  on_goal 2 =>
-    simp only [PatchKind.dh4Ik, ↓reduceIte] at hdh4Pk_def
-    ir_enter
-    ir_call (abiCallSpecSret 2 0 (privateKeyCalculateAgreementSpec m
-      (e.ab 0 + 24#64) (e.paramsPtr + 0x109#64) (e.paramsPtr + 0x80#64)
-      e.dqP e.dqP opk.privateKey e.theirIk.publicKey pa4 sa4))
-    swap; · exact ⟨rfl, rfl, rfl, e.ab0_bnd 24 24 (by decide), hpa4_32, hsa4_32⟩
-  all_goals
-    rw [← hdh4Pk_def]
-    by_cases hdh4z : ((x25519Ref opk.privateKey.bytes dh4Pk.bytes).toList ==
-        List.replicate 32 0#8) = true
-    · ir_sep_apply (open_curve_agree_err hdh4z)
-      ir_exists pad15; ir_pure_left hpad15
-      ir_sep_rw [hsp1]; ir_steps
-      ir_branch hbz4
-      · exfalso; revert hbz4; decide
-      · ir_sep_rw [← hsp1]
-        ir_sep_apply (pqxdh_forget_dh_err_slots (e.ab 0) 128#64 pad15)
-        ir_sep_apply (forget_ptsTo secBuf sec128 128 hsec128_len)
-        ir_sep_apply (uninit_merge secBuf 128 64 (by decide))
-        rw [hdh4Pk_def]; ir_sep_apply hrepackAll
-        exact IRReachesExit.conseq (by sep_frame) (hB32_err dh4Pk pad15 hdh4Pk_def hpad15 hdh4z)
-    · have hdh4f : ((x25519Ref opk.privateKey.bytes dh4Pk.bytes).toList ==
-          List.replicate 32 0#8) = false := Bool.eq_false_iff.mpr hdh4z
-      ir_sep_apply (open_curve_agree_ok hdh4f)
-      ir_exists dh4Buf; ir_pure_left ⟨hdh4Ne, hdh4Bnd⟩
-      ir_sep_rw [hsp0]; ir_steps
-      ir_branch hbz4
-      · ir_sep_rw [← hsp0]; rw [hdh4Pk_def]; ir_sep_apply hrepackAll
-        exact IRReachesExit.conseq (by sep_frame)
-          (pqxdh_patch_b35_to_b41 _ e hcap hres opk dh4Pk secBuf dh4Buf sec128 pa4 sa4
-            hopk hdh4Pk_def hsecNe hsecBnd hdh4Ne hdh4Bnd hcan hdh1f hdh2f hdh3f hdh4f
-            hsec128_eq hsec128_len hpa4_eq hsa4_eq hb41)
-      · exfalso; revert hbz4; decide
+        ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+        RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs) ⊢ e.paramsAndCt := by
+    dsimp only [PqxdhV5MutEnv.paramsAndCt, RecipientParamsOwn, IdentityKeyAt]
+    refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ pad6))
+    refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hpar304, hpad6⟩
+      (Entails.rfl : _ ⊢ _)))
+    sep_perm
+  have hPostBranch : ∀ (can : Bool),
+      can = publicKeyIsCanonicalPure (if k.checkIk then e.theirIk.publicKey else e.theirEk) →
+      (ptsToUninit (e.ab 0) 768 ∗ ptsTo (e.ab 0 + 768#64) .full (leBytes64 0#64) ∗
+        ptsToUninit (e.ab 0 + 776#64) 4088 ∗ ptsTo e.sretPtr .full sretBs ∗
+        m.Heap e.physAvail e.slotsAvail ∗
+        IdentityKeyPairAt e.paramsPtr e.dqP e.ourIk e.ourIdSk ∗
+        KeyPairAt (e.paramsPtr + 0x40#64) e.dqP e.ourSpkKp ∗
+        PublicKeyAt (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey ∗
+        PublicKeyAt (e.paramsPtr + 0xa0#64) e.dqP e.theirEk ∗
+        KemKeyPairOwn m.Block (e.paramsPtr + 0xc0#64) e.dqP e.kpkPub e.kpkSec ∗
+        ptsToU64 (e.paramsPtr + 0xe0#64) e.dqP e.ctBoxPtr ∗
+        OptKeyPairAt (e.paramsPtr + 0xe8#64) e.dqP e.ourOpkKp ∗
+        ptsToU8 (e.paramsPtr + 0x129#64) e.dqP (if e.selfSess then 1#8 else 0#8) ∗
+        ptsTo (e.paramsPtr + 0x12a#64) e.dqP pad6 ∗
+        RustBoxSliceOwn m.Block e.ctBoxPtr e.dqCt e.ctBs ∗ e.extra) ⊢
+      (if (!can) = true then (e.mc k.l2).wpBlk 6 [Val.int .w64 e.sretPtr]
+       else (e.mc k.l2).wpBlk 1
+         [Val.int .w64 e.sretPtr, Val.int .w64 e.paramsPtr, Val.int .w64 (e.ab 0 + 4864#64)]) := by
+    intro can hcanEq
+    cases can with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte]
+      have heval : acceptRes = .error (.invalidMessage .preKey .decryptionFailed) := by
+        rw [hres]; simp only [pqxdhPatchAcceptEval, ← hcanEq, Bool.not_false, ↓reduceIte]
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsToUninit (e.ab 0) 768 ∗ ptsTo (e.ab 0 + 768#64) .full (leBytes64 0#64) ∗
+          ptsToUninit (e.ab 0 + 776#64) 4088) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ (forget_b0_stack (e.ab 0))) ?_
+      refine Entails.trans (bupd_frame_r _ _) ?_
+      refine Entails.trans (bupd_mono ?_)
+        (Entails.trans (wpBlk_elim_bupd e blockAbsorbsBupd_clean_6)
+          (pqxdh_v5_tail_transfer e (by decide +kernel) hTail))
+      refine Entails.trans ?_ (pqxdh_v5_b6_not_canon e sretBs hsretBs heval)
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsToUninit (e.ab 0) 4864 ∗ ptsTo e.sretPtr .full sretBs ∗
+          m.Heap e.physAvail e.slotsAvail) ∗ e.extra ∗ _) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hExtra400)) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hrepack)) ?_
+      sep_perm
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsToUninit (e.ab 0) 768 ∗ ptsTo (e.ab 0 + 768#64) .full (leBytes64 0#64) ∗
+          ptsToUninit (e.ab 0 + 776#64) 4088) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ (forget_b0_stack (e.ab 0))) ?_
+      refine Entails.trans (bupd_frame_r _ _) ?_
+      refine Entails.trans (bupd_mono ?_)
+        (wpBlk_elim_bupd e (blockAbsorbsBupd_1_of_clean k))
+      refine Entails.trans ?_
+        (pqxdh_patch_b1_to_ret k e hcap192 hdecapsLen hTermImp hres
+          hcanEq.symm hro362Bnd hExtra362 sretBs hsretBs)
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsToUninit (e.ab 0) 4864 ∗ ptsTo e.sretPtr .full sretBs ∗
+          m.Heap e.physAvail e.slotsAvail ∗ e.extra) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_right _ hrepack) ?_; sep_perm
+  have hB0_clean : bug31_l2.blocks[0]? = some {
+      params := [.int .w64, .int .w64]
+      ops := [
+        .pure (.allocaAddr 0 4864) [],
+        .pure (.allocaAddr 0 768) [],
+        .pure (.const .w64 0#64) [],
+        .store .w64 1 0,
+        .pure (.const .w64 0#64) [],
+        .pure (.bin .or .w64) [0, 4],
+        .pure (.const .w64 0xa0#64) [],
+        .pure (.bin .add .w64) [6, 0],
+        .pure (.const .w64 0#64) [],
+        .pure (.bin .or .w64) [0, 9],
+        .call 0 1 [2],
+        .pure (.const .w64 1#64) [],
+        .pure (.bin .and .w64) [1, 0],
+        .pure (.const .w64 0#64) [],
+        .pure (.cmp .eq .w64) [1, 0]
+      ]
+      term := .condBr 0 6 [5] 1 [5, 9, 13] } :=
+    (bug31_l2_blocks_ne (by decide)).trans (by decide +kernel)
+  cases k with
+  | bug03 =>
+    have hpkBnd : (e.paramsPtr + 0x80#64).toNat + 32 ≤ 2 ^ 64 := by bv_omega
+    have hCanon := e.hExtCalls (pqxdhMutExt_calls_isCanon pl F kyberDecaps m
+      (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey)
+    refine Entails.trans ?_ (wpBlockTerm_enter_from bug03_l2_block_0)
+    prog_steps_block
+    prog_ext_call! hCanon => rv
+    rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hrv
+    prog_steps_block
+    rw [bv64_and1_of_trunc32 rv (publicKeyIsCanonicalPure e.theirIk.publicKey) hrv]
+    exact Entails.trans (by sep_perm) (hPostBranch _ rfl)
+  | bug31 =>
+    have hpkBnd : (e.paramsPtr + 0xa0#64).toNat + 32 ≤ 2 ^ 64 := by bv_omega
+    have hCanon := e.hExtCalls (pqxdhMutExt_calls_isCanon pl F kyberDecaps m
+      (e.paramsPtr + 0xa0#64) e.dqP e.theirEk)
+    refine Entails.trans ?_ (wpBlockTerm_enter_from hB0_clean)
+    prog_steps_block
+    prog_ext_call! hCanon => rv
+    rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hrv
+    prog_steps_block
+    rw [bv64_and1_of_trunc32 rv (publicKeyIsCanonicalPure e.theirEk) hrv]
+    exact Entails.trans (by sep_perm) (hPostBranch _ rfl)
 
-/-- Complete `B0..B40` IR proof for both `Bug03` and `Bug31`, handing off to
-`hb41` at `B41` on `pqxdhAcceptIR`. -/
-private theorem pqxdh_patch_b0_to_b41 (k : PatchKind)
-    (e : PqxdhMutEnv ctx m acceptRes dp ep xp post tailPost exitHook)
-    (hcap : e.secCap = 192)
-    (hro400 : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom pl)
-    (hro4d0 : ctx ⊢ RODataAtomLoaded cst16_off4d0Atom pl)
-    (hres : acceptRes = pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps
-      e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkSec e.ctBs e.ourOpkKp)
-    (hb41 : B41Cont k (F := F) (kyberDecaps := kyberDecaps) e) :
-    IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-      post tailPost exitHook 0 [.i64 e.sretPtr, .i64 e.paramsPtr]
-      (ctx ∗ ptsToUninit (e.ab 0) 4856 ∗ ptsToUninit e.sretPtr 104 ∗
-        e.paramsOwn ∗ e.ctBoxOwn ∗ m.Heap e.physAvail e.slotsAvail) := by
-  have hB1 : publicKeyIsCanonicalPure
-      (if k.checkIk then e.theirIk.publicKey else e.theirEk) = true →
-      IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-        post tailPost exitHook 1 [.i64 e.paramsPtr, .i64 e.sretPtr]
-        (ctx ∗ ptsToUninit (e.ab 0) 4856 ∗ ptsToUninit e.sretPtr 104 ∗
-          e.paramsOwn ∗ e.ctBoxOwn ∗ m.Heap e.physAvail e.slotsAvail) := fun hcan => by
-    let b31Hook : Nat → List Val → SepProp → Prop := fun bid args P =>
-      bid = 31 ∧ args = [.i64 e.paramsPtr, .i64 e.sretPtr] ∧
-      ∃ opk secBuf pad6,
-        e.ourOpkKp = some opk ∧ e.paramsPtr.toNat + 304 ≤ 2 ^ 64 ∧ pad6.length = 6 ∧
-        secBuf ≠ 0#64 ∧ secBuf.toNat + 192 ≤ 2 ^ 64 ∧
-        (e.dh1 == List.replicate 32 0#8) = false ∧
-        (e.dh2 == List.replicate 32 0#8) = false ∧
-        (e.dh3 == List.replicate 32 0#8) = false ∧
-        P = B31PreState e opk secBuf
-          (((List.replicate 32 0xff#8 ++ e.dh1) ++ e.dh2) ++ e.dh3) pad6
-          (e.physAvail - mallocPhysCost 192 - mallocPhysCost 32 -
-            mallocPhysCost 32 - mallocPhysCost 32)
-          (e.slotsAvail - mallocSlotsCost 192 - mallocSlotsCost 32 -
-            mallocSlotsCost 32 - mallocSlotsCost 32)
-    refine no31_bind_to_patch k ?_ (by decide)
-      (pqxdh_mut_b1_to_b31 k e hcap hres hcan b31Hook
-        (fun opk secBuf pad6 h1 h2 h3 h4 h5 h6 h7 h8 =>
-          ⟨rfl, rfl, opk, secBuf, pad6, h1, h2, h3, h4, h5, h6, h7, h8, rfl⟩)
-        hb41)
-    intro bid args P hx
-    rcases hx with ⟨rfl, rfl, opk, secBuf, pad6, h1, h2, h3, h4, h5, h6, h7, h8, rfl⟩ | hex
-    · exact pqxdh_patch_b31_to_b41 k e hcap hres opk secBuf _ pad6 _ _
-        h1 h2 h3 h4 h5 hcan h6 h7 h8 (by simp [List.append_assoc])
-        (by simp [(x25519Ref _ _).toList_length]) rfl rfl hb41
-    · exact IRReachesExit.exit_hook hex
-  have hB6 : publicKeyIsCanonicalPure
-      (if k.checkIk then e.theirIk.publicKey else e.theirEk) = false →
-      IRReachesExit k.ir (pqxdhAcceptCallees pl m dp ep xp) e.ab
-        post tailPost exitHook 6 [.i64 e.sretPtr]
-        (ctx ∗ ptsToUninit (e.ab 0) 4856 ∗ ptsToUninit e.sretPtr 104 ∗
-          e.paramsOwn ∗ e.ctBoxOwn ∗ m.Heap e.physAvail e.slotsAvail) := fun hcanF =>
-    tail_transfer_to_patch k (by decide)
-      (pqxdh_mut_b6_not_canonical e hro400 hro4d0
-        (hres.trans (by unfold pqxdhPatchAcceptEval; simp [hcanF])))
-  set canPk : PublicKey := if k.checkIk then e.theirIk.publicKey else e.theirEk with hcanPk_def
-  cases k
-  on_goal 1 =>
-    simp only [PatchKind.checkIk, ↓reduceIte] at hcanPk_def
-    ir_enter
-    ir_sep_apply (uninit_split (e.ab 0) 760 4096 (by decide))
-    ir_sep_apply (uninit_split (e.ab 0 + 760#64) 8 4088 (by decide))
-    simp only [BitVec.add_assoc]; ir_steps
-    ir_sep_apply (forget_u64 (e.ab 0 + 760#64) 0#64)
-    ir_sep_apply (uninit_merge_off (e.ab 0) 760 8 4088 (by decide))
-    ir_sep_apply (uninit_merge (e.ab 0) 760 4096 (by decide))
-    dsimp only [PqxdhMutEnv.paramsOwn, RecipientParamsOwn, IdentityKeyAt]
-    ir_exists pad6; ir_pure_left ⟨hpar304, hpad6⟩
-    ir_call (publicKeyIsCanonicalSpec (e.paramsPtr + 0x80#64) e.dqP e.theirIk.publicKey)
-      with canRet
-    swap; · exact ⟨rfl, by bv_omega⟩
-  on_goal 2 =>
-    simp only [PatchKind.checkIk, Bool.false_eq_true, ↓reduceIte] at hcanPk_def
-    ir_enter
-    ir_sep_apply (uninit_split (e.ab 0) 760 4096 (by decide))
-    ir_sep_apply (uninit_split (e.ab 0 + 760#64) 8 4088 (by decide))
-    simp only [BitVec.add_assoc]; ir_steps
-    ir_sep_apply (forget_u64 (e.ab 0 + 760#64) 0#64)
-    ir_sep_apply (uninit_merge_off (e.ab 0) 760 8 4088 (by decide))
-    ir_sep_apply (uninit_merge (e.ab 0) 760 4096 (by decide))
-    dsimp only [PqxdhMutEnv.paramsOwn, RecipientParamsOwn, IdentityKeyAt]
-    ir_exists pad6; ir_pure_left ⟨hpar304, hpad6⟩
-    ir_call (publicKeyIsCanonicalSpec (e.paramsPtr + 0xa0#64) e.dqP e.theirEk)
-      with canRet
-    swap; · exact ⟨rfl, by bv_omega⟩
-  all_goals
-    ir_pure_left hcanRet; rw [← hcanPk_def] at hcanRet; ir_steps
-    have hrepack := pqxdh_repack_params_outer m.Block e.paramsPtr e.ctBoxPtr e.dqP
-      e.ourIk e.ourIdSk e.ourSpkKp e.theirIk e.theirEk e.kpkPub e.kpkSec pad6
-      e.ourOpkKp e.selfSess hpar304 hpad6
-    dsimp only [IdentityKeyAt] at hrepack
-    by_cases hcan : publicKeyIsCanonicalPure canPk = true
-    · simp only [hcan, ↓reduceIte] at hcanRet
-      ir_branch hbz
-      · exfalso
-        have h0 := congrArg (·.getLsbD 0) hcanRet
-        simp only [BitVec.truncate, BitVec.getLsbD_setWidth] at h0
-        rw [show canRet.getLsbD 0 = true by simpa using h0] at hbz; cases hbz
-      · ir_sep_apply hrepack; exact IRReachesExit.conseq (by sep_frame) (hB1 hcan)
-    · have hcanF : publicKeyIsCanonicalPure canPk = false := Bool.eq_false_iff.mpr hcan
-      simp only [hcanF] at hcanRet
-      ir_branch hbz
-      · ir_sep_apply hrepack; exact IRReachesExit.conseq (by sep_frame) (hB6 hcanF)
-      · exfalso
-        have h0 := congrArg (·.getLsbD 0) hcanRet
-        simp only [BitVec.truncate, BitVec.getLsbD_setWidth] at h0
-        rw [show canRet.getLsbD 0 = false by simpa using h0] at hbz; cases hbz
+/-! ## 6. Public Top-Level Theorem (`pqxdh_patch_accept_ok`) -/
 
-end PatchPhases
-
-/-! ## 4. Top-Level Terminating Contract (`Bug03` & `Bug31`) -/
-
-/-- Unified context-minimal terminating `AbiCallOk` contract for `Bug03` and
-`Bug31` (zero `ProtocolPlacementCore` / `Protocol*Ctx` deps). -/
-theorem pqxdh_patch_accept_ok (k : PatchKind)
+public theorem pqxdh_patch_accept_ok (k : PatchKind)
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (F : ShaCompress)
@@ -959,8 +1551,8 @@ theorem pqxdh_patch_accept_ok (k : PatchKind)
     (hro400 : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom pl)
     (hro4d0 : ctx ⊢ RODataAtomLoaded cst16_off4d0Atom pl)
     (hro362 : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom pl)
-    (hdecapsLen : ∀ dk ct,
-      dk.length = 3168 → ct.length = 1568 → (kyberDecaps dk ct).length = 32)
+    (hdecapsLen : ∀ dk ct, dk.length = 3168 → ct.length = 1568 →
+      (kyberDecaps dk ct).length = 32)
     (halloc : ∀ pa sa,
       AbiCallOk onExit (pl.symAddr rustAllocSym) ctx
         (rdlAllocSpec m.Heap m.Block pa sa m.mallocStackNeed))
@@ -982,15 +1574,15 @@ theorem pqxdh_patch_accept_ok (k : PatchKind)
       AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq src))
     (hexpand : ∀ hkdfP infoCellP infoP okmP dqH dqC dqI prk info okmLen pa sa,
       AbiCallOk onExit (pl.atomAddr hkdfExpandMultiInfoAtom.id) ctx
-        (hkdfExpandMultiInfoSpec F (m.Heap pa sa) hkdfP infoCellP infoP okmP
-          dqH dqC dqI prk info okmLen))
+        (hkdfExpandMultiInfoSpec F (m.Heap pa sa) hkdfP infoCellP infoP okmP dqH dqC dqI
+          prk info okmLen))
     (hextract : ∀ outP saltP ikmP dqS dqI salt? ikm pa sa,
       AbiCallOk onExit (pl.atomAddr hkdfExtractAtom.id) ctx
         (hkdfExtractSpec F (m.Heap pa sa) outP saltP ikmP dqS dqI salt? ikm))
     (happend : ∀ selfP otherP dq cap bs other pa sa,
       AbiCallOk onExit (pl.atomAddr vecAppendElementsAtom.id) ctx
-        (vecAppendElementsSpec m.Heap m.Block selfP otherP dq cap bs other
-          pa sa (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed)))) :
+        (vecAppendElementsSpec m.Heap m.Block selfP otherP dq cap bs other pa sa
+          (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed)))) :
     AbiCallOk onExit (pl.atomAddr k.atom.id) ctx
       (pqxdhAcceptSpecOf
         (pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp
@@ -998,50 +1590,148 @@ theorem pqxdh_patch_accept_ok (k : PatchKind)
         (pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk ourSpkKp
           theirIk theirEk kpkSec ctBs ourOpkKp)
         m.Heap m.Block sretPtr paramsPtr ctBoxPtr dqP dqCt
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp
-        selfSess physAvail slotsAvail physNeed slotsNeed stackNeed) := by
-  let preOk := pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp
-    theirIk theirEk ctBs ourOpkKp
-  let accRes := pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk
-    ourSpkKp theirIk theirEk kpkSec ctBs ourOpkKp
-  refine AbiCallOk.conseq
-    (spec := pqxdhAcceptSpecOf preOk accRes m.Heap m.Block sretPtr paramsPtr
-      ctBoxPtr dqP dqCt ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec
-      ctBs ourOpkKp selfSess physAvail slotsAvail pqxdhAcceptPhysNeed
-      pqxdhAcceptSlotsNeed (4944 + pqxdhAcceptSubStack m))
-    hstack
-    (fun _ => by
-      dsimp only [pqxdhAcceptSpecOf]
-      refine pure_sepConj_elim_left fun ⟨h8, h0, hal, h104, hterm, hpa, hsa⟩ => ?_
-      exact pure_sepConj_intro_left
-        ⟨h8, h0, hal, h104, hterm, Nat.le_trans hpNeed hpa,
-         Nat.le_trans hsNeed hsa⟩ Entails.rfl)
-    (fun _ _ => by
-      dsimp only [pqxdhAcceptSpecOf]
-      refine AtomSep.sepExists_mono fun pa => AtomSep.sepExists_mono fun sa => ?_
-      refine pure_sepConj_elim_left fun ⟨hpa, hsa⟩ => ?_
-      exact pure_sepConj_intro_left ⟨by omega, by omega⟩ Entails.rfl)
-    ?_
-  have hsymSigs : k.cfg.symSigs = pqxdhAcceptMachCFG.symSigs := by cases k <;> rfl
-  have hsretSyms : k.cfg.sretSyms = pqxdhAcceptMachCFG.sretSyms := by cases k <;> rfl
-  have hsymSimd : k.cfg.symSimdSigs = [] := by cases k <;> rfl
-  have hcallees := pqxdh_make_callees_ok k.atom m F kyberDecaps hnoVenAll
+        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
+        physAvail slotsAvail physNeed slotsNeed stackNeed) := by
+  have hExt := pqxdhMutExt_sound m F kyberDecaps
     halloc hdealloc hnoAlloc hcanon hagree hdecaps hmemcpy hexpand hextract happend
-  rw [← hsymSigs, ← hsretSyms, ← hsymSimd] at hcallees
-  refine pqxdh_lift_accept_ok k.atom k.cfg pqxdhAcceptHints k.ir
-    (pqxdhAcceptCallees pl m (pqxdhMutDp kyberDecaps) (pqxdhMutEp F m)
-      (pqxdhMutXp F m))
-    F kyberDecaps preOk sretPtr paramsPtr ctBoxPtr dqP dqCt ourIk ourIdSk ourSpkKp
-    theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess physAvail slotsAvail 192
-    (Or.inl rfl) hcode hro362 k.decompiled pqxdhAccept_all64
-    (by cases k <;> rfl) (by cases k <;> rfl) (by cases k <;> rfl)
-    (by cases k <;> rfl) hcallees ?_
-  intro ab hab_bnd hab_mod16 hsretAl hsret104 hterm_imp hpa0 hsa0 ps pTail pPost hret_any env
-  exact pqxdh_patch_b0_to_b41 k env rfl hro400 hro4d0 rfl
-    fun secBuf ctPtr pa sa secPre ctRest hsecNe hsecBnd hct hct1568 hctBox16
-        hctNe hctBnd hsecLen hevalOk hpreOk hp32 hs32 hpa hsa =>
-      pqxdh_mut_b41_to_ret env hdecapsLen hsecNe hsecBnd hct hct1568 hctBox16
-        hctNe hctBnd hsecLen hevalOk (hterm_imp hpreOk) hp32 hs32
-        (hret_any _ _ hpa hsa)
+  have hLowerL1 := pqxdhMut_lowerSound_of_check k.atom k.l1 m F kyberDecaps
+    (k.l1_cc) hcode hnoVenAll (k.atom_no_tpidr_ok) (k.noJump26)
+  have hLowerL2 := abiLowerSoundTermNoTpidrWith_raiseFn hLowerL1
+  have hBase : AbiCallOk onExit (pl.atomAddr k.atom.id) ctx
+      (pqxdhAcceptSpecOf
+        (pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp
+          theirIk theirEk ctBs ourOpkKp)
+        (pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk ourSpkKp
+          theirIk theirEk kpkSec ctBs ourOpkKp)
+        m.Heap m.Block sretPtr paramsPtr ctBoxPtr dqP dqCt
+        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
+        physAvail slotsAvail pqxdhAcceptPhysNeed pqxdhAcceptSlotsNeed
+        (4944 + pqxdhAcceptSubStack m)) := by
+    refine pqxdh_v5_lift_accept_ok m (pl.atomAddr k.atom.id) k.l2
+      (pqxdhMutExt pl F kyberDecaps m) (pqxdhMutStackOf m) pqxdhAccept_cc
+      (FrameChunksAbLayout pqxdhAccept_hints.frameSize pqxdhAccept_hints.chunks)
+      (pqxdhPatchPreDecapsOk k.checkIk k.dh4Ik ourIk ourIdSk ourSpkKp
+        theirIk theirEk ctBs ourOpkKp)
+      (pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk ourSpkKp
+        theirIk theirEk kpkSec ctBs ourOpkKp)
+      sretPtr paramsPtr ctBoxPtr dqP dqCt
+      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
+      physAvail slotsAvail hExt hLowerL2 (k.l2_allocas)
+      (fun _ hab => ab0_mod16_of_pqxdh_layout hab) rfl rfl ?_
+    intro sretBs ab hsretBs habBnd habMod16 hsretAl hsret104 hTermImp hpa0 hsa0 retPost
+    refine Entails.trans (sepConj_mono_left _ (intro_ro_invalidBaseKey_atoms hro400 hro4d0)) ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id).toNat + 28 ≤ 2 ^ 64 ∧
+        (pl.atomAddr cst16_off4d0Atom.id).toNat + 16 ≤ 2 ^ 64⌝ ∗
+      (ctx ∗
+        ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+          lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes ∗
+        ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+          (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)) ∗
+        ptsToUninit (ab 0) 4864 ∗ ptsTo sretPtr .full sretBs ∗
+        RecipientParamsOwn m.Block paramsPtr ctBoxPtr dqP
+          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
+        RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗ m.Heap physAvail slotsAvail)) ?_
+    apply pure_sepConj_elim_left; intro ⟨_, _⟩
+    refine Entails.trans (sepConj_mono_left _ (intro_ro_pqxdhInfo_atom hro362)) ?_
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id).toNat + 46 ≤ 2 ^ 64⌝ ∗
+      (ctx ∗
+        (ptsToUninit (ab 0) 4864 ∗ ptsTo sretPtr .full sretBs ∗
+          m.Heap physAvail slotsAvail ∗
+          (RecipientParamsOwn m.Block paramsPtr ctBoxPtr dqP
+            ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
+            RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs) ∗
+          (ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+              lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes ∗
+            ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+              (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)) ∗
+            ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
+              pqxdhInfoBytes)))) ?_
+    apply pure_sepConj_elim_left; intro hro362Bnd
+    let extra : SepProp :=
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.id) .discarded
+        lanon_c518ed943afc4d1f65a73b0e5cb56628_400Atom.bytes ∗
+      ptsTo (pl.atomAddr cst16_off4d0Atom.id) .discarded
+        (leBytes128 (word128OfBytesLE cst16_off4d0Atom.bytes 0)) ∗
+      ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
+        pqxdhInfoBytes
+    let e : PqxdhV5MutEnv ctx m F kyberDecaps
+        (pqxdhPatchAcceptEval k.checkIk k.dh4Ik F kyberDecaps ourIdSk ourSpkKp
+          theirIk theirEk kpkSec ctBs ourOpkKp) := {
+      ext := pqxdhMutExt pl F kyberDecaps m
+      ab := ab
+      sretPtr := sretPtr
+      paramsPtr := paramsPtr
+      ctBoxPtr := ctBoxPtr
+      dqP := dqP
+      dqCt := dqCt
+      ourIk := ourIk
+      ourIdSk := ourIdSk
+      ourSpkKp := ourSpkKp
+      theirIk := theirIk
+      theirEk := theirEk
+      kpkPub := kpkPub
+      kpkSec := kpkSec
+      ctBs := ctBs
+      ourOpkKp := ourOpkKp
+      selfSess := selfSess
+      physAvail := physAvail
+      slotsAvail := slotsAvail
+      secCap := 192
+      hsecCap := Or.inl rfl
+      retPost := retPost
+      extra := extra
+      hSymAddr := rfl
+      hExtCalls := fun h => h
+      hab_bnd := habBnd
+      hab_mod16 := habMod16
+      hsretAl := hsretAl
+      hsret104 := hsret104
+      hpa0 := hpa0
+      hsa0 := hsa0
+      hErrPost := fun err pa sa herr hpa hsa => by
+        dsimp only [retPost, matchGprList]
+        refine Entails.trans ?_ (sepExists_intro _ pa)
+        refine Entails.trans ?_ (sepExists_intro _ sa)
+        refine pure_sepConj_intro_left ⟨hpa, hsa⟩ ?_
+        rw [herr]; sep_cancel
+      hOkPost := fun sec pa sa hok hpa hsa => by
+        dsimp only [retPost, matchGprList]
+        refine Entails.trans ?_ (sepExists_intro _ pa)
+        refine Entails.trans ?_ (sepExists_intro _ sa)
+        refine pure_sepConj_intro_left ⟨hpa, hsa⟩ ?_
+        rw [hok]; sep_perm
+    }
+    have hEntry : wpFnTerm
+        (progArch arm64V4Arch .erased MidProg.empty e.ext { tlsBase := 0#64 }
+          (fun o _ => onExit o))
+        .erased e.ext { tlsBase := 0#64 } k.l2 e.ab
+        (e.mc k.l2).post (e.mc k.l2).tailPost (fun o _ => onExit o)
+        [Val.int .w64 sretPtr, Val.int .w64 paramsPtr] =
+        (e.mc k.l2).wpBlk 0 [Val.int .w64 sretPtr, Val.int .w64 paramsPtr] := by
+      unfold wpFnTerm
+      rw [k.l2_entry]
+      rfl
+    rw [hEntry]
+    refine Entails.trans (sepConj_elim_right _ _) ?_
+    exact pqxdh_patch_b0_to_ret k e rfl hdecapsLen hTermImp rfl hro362Bnd rfl sretBs hsretBs
+  -- Widen `(pqxdhAcceptPhysNeed, pqxdhAcceptSlotsNeed, 4944 + pqxdhAcceptSubStack m)` to
+  -- `(physNeed, slotsNeed, stackNeed)`.
+  rw [AbiCallOk.def_iff] at hBase ⊢
+  intro rb cap hsp hcap
+  dsimp only [pqxdhAcceptSpecOf] at hBase ⊢
+  refine Reaches.mono_pre (by
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    apply pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4, h5, h6, h7⟩
+    exact pure_sepConj_intro_left
+      ⟨h1, h2, h3, h4, h5, Nat.le_trans hpNeed h6, Nat.le_trans hsNeed h7⟩ Entails.rfl)
+    (Reaches.mono_post ?_ (hBase rb cap hsp (Nat.le_trans hstack hcap)))
+  intro pc'
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+  refine sepExists_mono fun pa => sepExists_mono fun sa => ?_
+  apply pure_sepConj_elim_left; intro ⟨hpa, hsa⟩
+  exact pure_sepConj_intro_left ⟨by omega, by omega⟩ Entails.rfl
 
 end BugInjection.Proofs.Computational.Tier1a.Bug03And31Accept

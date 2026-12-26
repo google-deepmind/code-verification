@@ -14,7 +14,7 @@ public import Computational.Proofs.Hndl.Pqxdh.SamplingBase
 public import Computational.Proofs.Hndl.Pqxdh.HybridsDefs
 public import Computational.Proofs.Hndl.Pqxdh.PrimSimBase
 import Computational.Proofs.GameHop.Rnd
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Hop 2: KEM IND-CCA2 + δ-Correctness Hybrid (`H_0` → `H_M`)
@@ -652,7 +652,7 @@ private abbrev CcaCtx.bStar {S : Setup} (c : CcaCtx S) : Fin S.N_spk_tot := (pai
 private abbrev CcaCtx.ssStar {S : Setup} (c : CcaCtx S) : Bytes := if c.bChal then c.ss0 else c.tbl.randSs c.k
 private abbrev CcaCtx.kTarget {S : Setup} (c : CcaCtx S) : ℕ := if c.bChal then c.k.val else c.k.val + 1
 private abbrev CcaCtx.decImpl {S : Setup} (c : CcaCtx S) : QueryImpl kemCcaSpec ProbComp :=
-  fun (.decaps ct) => if ct == c.ctStar || ct.length != kyberCtLen then pure none
+  QueryImpl.mk fun (.decaps ct) => if ct == c.ctStar || ct.length != kyberCtLen then pure none
     else pure (c.P.kemDecaps (c.tbl.kemKeys c.bStar).2 ct)
 private theorem CcaCtx.hNoCt {S : Setup} (c : CcaCtx S) : hasCtCollision c.P c.tbl = false :=
   ((badHndlTable_eq_false_iff c.P c.tbl).mp c.hNoBad).2.2
@@ -815,7 +815,7 @@ private theorem kemCcaAccept_ss_match {S : Setup} (c : CcaCtx S)
       | none =>
         simp only [hb, beq_self_eq_true, beq_false_of_ne hct, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
         rw [simulateQ_chalQ c.P c.decImpl (.decaps hdr.kemCt)]
-        simp [CcaCtx.decImpl, beq_false_of_ne hct, hCtLen, hBEntrySk, hb]
+        simp [beq_false_of_ne hct, hCtLen, hBEntrySk, hb]
   · have hSlotEq : findHonestCtSlotBelow S c.P c.tbl c.kTarget (spkFlatIdx S kB j) hdr.kemCt =
         findHonestCtSlotBelow S c.P c.tbl c.k.val (spkFlatIdx S kB j) hdr.kemCt := by
       dsimp only [CcaCtx.kTarget]; cases c.bChal
@@ -1105,7 +1105,7 @@ private theorem evalDistEq_hndlKemCcaRedBody_at_tbl {S : Setup} (P : Primitives)
     let kemEncs : PairVecFn S (Option (Bytes × Bytes)) := fun idx =>
       if idx == k then some (ssStar, ctStar)
       else let p := pairUnflat S idx; P.kemEncaps (kemKeys p.1).1 (kemCoinsBase idx)
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
     simulateQ (primBaseImpl P + decImpl)
       (if hasBadPrecompTable S kemKeys ekPks kemEncs then embedUnifTo ($ᵗ Bool)
@@ -1151,8 +1151,9 @@ private theorem evalDistEq_hndlKemCcaRedBody_at_tbl {S : Setup} (P : Primitives)
         bStar ctStar ssStar q st
     rw [hStepFun]
     have hDecEq : ctx.decImpl = decImpl := by
-      funext ⟨ct⟩
-      simp only [ctx, CcaCtx.decImpl, CcaCtx.bStar, decImpl, show (tbl.kemKeys (pairUnflat S k).1).2 = skStar from hSkTblStar]
+      apply QueryImpl.ext
+      rintro ⟨ct⟩
+      simp only [ctx, CcaCtx.bStar, decImpl, show (tbl.kemKeys (pairUnflat S k).1).2 = skStar from hSkTblStar]
     have hFuel := evalDistEq_simulateQ_runWithFuel_rel P decImpl (maskPqspkSk S bStar)
       (kemCcaStepPrim S b kemKeys tbl.ekSks ekPks kemEncs tbl.randSs k.val bStar ctStar ssStar)
       (hndlKemHybridImpl S P (if bChal then k.val else k.val + 1) tbl) (KemHybInv S tbl) b.q_total
@@ -1231,7 +1232,7 @@ theorem hop2_kemCca_bound (S : Setup) (P : Primitives) (δ : ℝ≥0∞)
   · rw [hM]; simp
   · have : NeZero (S.N_spk_tot * S.N_send_tot) := ⟨hM⟩
     let M := S.N_spk_tot * S.N_send_tot
-    let decOf (skStar ctStar : Bytes) : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decOf (skStar ctStar : Bytes) : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps skStar ct)
     let redAt (bChal : Bool) (k : Fin M) (seedStar rStar : Bytes) : ProbComp Bool :=
       let (pkStar, skStar) := P.kemKeyGen seedStar

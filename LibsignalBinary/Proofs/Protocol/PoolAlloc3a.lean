@@ -19,7 +19,7 @@ public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Protocol.SessionClone0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionClone1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc2 -- proof-setup: allow-public-import
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Amortized `Chain::clone` Costs & Unified Contract (`Protocol.PoolAlloc3a`)

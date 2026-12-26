@@ -13,8 +13,8 @@ public import Computational.Proofs.WordRAM.Compile.Codec  -- proof-setup: allow-
 public import Computational.Proofs.WordRAM.Compile.QueryG  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CodeSizeMacroWord  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.MacroExtDet
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Wrappers from `OpIface.SerI` / `MacroWord.Des` to `Codec.SerFOK` / `Codec.DesFOK` (`QueryCodec`) -/
 

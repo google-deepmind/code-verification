@@ -98,7 +98,7 @@ private theorem encBadMsg_inr_eq_fsEncBadMsg {SS RS AD Msg Ct : Type} (ok : Msg 
     (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂))))
     (impl : QueryImpl G₂ (StateT σ ProbComp)) :
     QueryImpl G₁ (StateT (σ × Bool) ProbComp) :=
-  fun q => StateT.mk fun ⟨s, b⟩ => do
+  QueryImpl.mk fun q => StateT.mk fun ⟨s, b⟩ => do
     let ⟨⟨r, b'⟩, s'⟩ ← (simulateQ (fwd impl) ((tr (.inr q)).run b)).run s
     return (r, (s', b'))
 
@@ -109,18 +109,61 @@ abbrev wrapPubImpl {SS RS AD Pub M C σ : Type}
   wrapTrImpl (CryptoGames.FSAEAD.pubRedImpl (SS := SS) (RS := RS) (AD := AD) (M := M) pubOf) impl
 
 @[expose] def sessTag {ι : Type} {spec : OracleSpec ι} (s : ℕ) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + multiSessSpec spec))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + multiSessSpec spec)) where
+  toFun
   | .inl n => query (spec := unifSpec + multiSessSpec spec) (.inl n)
   | .inr q => query (spec := unifSpec + multiSessSpec spec) (.inr ⟨s, q⟩)
 
 @[expose] def multiTrImpl {ι₁ ι₂ : Type} {G₁ : OracleSpec ι₁} {G₂ : OracleSpec ι₂}
     (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂)))) :
     QueryImpl (unifSpec + multiSessSpec G₁)
-      (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec G₂)))
+      (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec G₂))) where
+  toFun
   | .inl n => StateT.lift (query (spec := unifSpec + multiSessSpec G₂) (.inl n))
   | .inr ⟨s, q⟩ => StateT.mk fun st => do
       let r ← simulateQ (sessTag s) ((tr (.inr q)).run (st s))
       return (r.1, Function.update st s r.2)
+
+private theorem multiTrImpl_inl {ι₁ ι₂ : Type} {G₁ : OracleSpec ι₁} {G₂ : OracleSpec ι₂}
+    (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂)))) (n : ℕ) :
+    multiTrImpl tr (.inl n) = StateT.lift (query (spec := unifSpec + multiSessSpec G₂) (.inl n)) :=
+  rfl
+
+private theorem multiTrImpl_inr {ι₁ ι₂ : Type} {G₁ : OracleSpec ι₁} {G₂ : OracleSpec ι₂}
+    (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂))))
+    (s : ℕ) (q : ι₁) :
+    multiTrImpl tr (.inr ⟨s, q⟩) = StateT.mk fun st => do
+      let r ← simulateQ (sessTag s) ((tr (.inr q)).run (st s))
+      return (r.1, Function.update st s r.2) :=
+  rfl
+
+private theorem wrapTrImpl_apply {ι₁ ι₂ σ : Type} {G₁ : OracleSpec ι₁} {G₂ : OracleSpec ι₂}
+    (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂))))
+    (impl : QueryImpl G₂ (StateT σ ProbComp)) (q : ι₁) :
+    wrapTrImpl tr impl q = StateT.mk fun ⟨s, b⟩ => do
+      let ⟨⟨r, b'⟩, s'⟩ ← (simulateQ (fwd impl) ((tr (.inr q)).run b)).run s
+      return (r, (s', b')) :=
+  rfl
+
+private theorem sessRedImpl_inl {ι σL σR : Type} {spec : OracleSpec ι}
+    (implL : QueryImpl spec (StateT σL ProbComp))
+    (implR : QueryImpl spec (StateT σR ProbComp)) (k n : ℕ) :
+    sessRedImpl implL implR k (.inl n) =
+      StateT.lift (query (spec := unifSpec + spec) (.inl n)) :=
+  rfl
+
+private theorem sessRedImpl_inr {ι σL σR : Type} {spec : OracleSpec ι}
+    (implL : QueryImpl spec (StateT σL ProbComp))
+    (implR : QueryImpl spec (StateT σR ProbComp)) (k s : ℕ) (q : ι) :
+    sessRedImpl implL implR k (.inr ⟨s, q⟩) =
+      if s = k then StateT.lift (query (spec := unifSpec + spec) (.inr q))
+      else if s < k then
+        StateT.mk fun st =>
+          liftM ((fun r => (r.1, st.1, Function.update st.2 s r.2)) <$> (implR q).run (st.2 s))
+      else
+        StateT.mk fun st =>
+          liftM ((fun r => (r.1, Function.update st.1 s r.2, st.2)) <$> (implL q).run (st.1 s)) :=
+  rfl
 private theorem simulateQ_tr_liftM_run {ι₁ ι₂ α : Type} {G₁ : OracleSpec ι₁} {G₂ : OracleSpec ι₂}
     (tr : QueryImpl (unifSpec + G₁) (StateT Bool (OracleComp (unifSpec + G₂))))
     (htr_inl : ∀ n b, (tr (.inl n)).run b =
@@ -227,8 +270,7 @@ private theorem simulateQ_sessRedImpl_tag_lt {ι σL σR α : Type} {spec : Orac
     rcases t with n | q'
     · rw [sessRedImpl_sessTag_inl]
       simp only [bind_assoc, pure_bind, ih, fwd_inl,
-        QueryImpl.ofLift_eq_id', PFunctor.Handler.liftTarget_apply, PFunctor.selfMonomial_B,
-        QueryImpl.id'_apply, StateT.run_monadLift, monadLift_self, liftM_bind, liftM_map]
+        QueryImpl.ofLift_eq_id', liftM_bind, liftM_map]
       rfl
     · rw [sessRedImpl_sessTag_inr_lt implL implR hsk, liftM_map, bind_map_left]
       have hstep : ∀ r : spec.Range q' × σR,
@@ -261,8 +303,7 @@ private theorem simulateQ_sessRedImpl_tag_gt {ι σL σR α : Type} {spec : Orac
     rcases t with n | q'
     · rw [sessRedImpl_sessTag_inl]
       simp only [bind_assoc, pure_bind, ih, fwd_inl,
-        QueryImpl.ofLift_eq_id', PFunctor.Handler.liftTarget_apply, PFunctor.selfMonomial_B,
-        QueryImpl.id'_apply, StateT.run_monadLift, monadLift_self, liftM_bind, liftM_map]
+        QueryImpl.ofLift_eq_id', liftM_bind, liftM_map]
       rfl
     · rw [sessRedImpl_sessTag_inr_gt implL implR hks, liftM_map, bind_map_left]
       have hstep : ∀ r : spec.Range q' × σL,
@@ -349,29 +390,26 @@ private theorem tr_sessAdv_wrapTrImpl_run_eq {ι₁ ι₂ σL σR α : Type}
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases t with n | ⟨s, q⟩
-    · simp only [add_apply_inl, sessRedImpl, multiTrImpl, StateT.run_lift, bind_pure_comp,
-        simulateQ_map, StateT.run_map, bind_map_left, simulateQ_query, OracleQuery.input_query,
-        OracleQuery.cont_query, id_map, htr_inl]
+    · simp only [add_apply_inl, sessRedImpl_inl, multiTrImpl_inl, StateT.run_lift, bind_pure_comp,
+        simulateQ_map, StateT.run_map, bind_map_left, simulateQ_HasQuery_query, htr_inl]
       exact bind_congr fun u => ih u sL sR st
     · by_cases heq : s = k
       · subst heq
-        simp only [add_apply_inr, sigma_apply, sessRedImpl, multiTrImpl, ↓reduceIte,
+        simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, multiTrImpl_inr, ↓reduceIte,
           StateT.run_lift, StateT.run_mk, bind_pure_comp, simulateQ_map,
           StateT.run_map, bind_map_left]
         rw [simulateQ_sessRedImpl_tag_same]
-        simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-          bind_map_left]
+        simp only [simulateQ_HasQuery_query, bind_map_left]
         refine bind_congr fun ⟨u, b'⟩ => ?_
         have hst := ih u sL sR (Function.update st s b')
         simpa only [mkLSt_update_same, mkRSt_update_same, Function.update_self] using hst
       · by_cases hlt : s < k
-        · simp only [add_apply_inr, sigma_apply, sessRedImpl, multiTrImpl, heq, hlt, ↓reduceIte,
+        · simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, multiTrImpl_inr, heq, hlt, ↓reduceIte,
             StateT.run_mk, simulateQ_bind, StateT.run_bind, bind_assoc]
           rw [simulateQ_sessRedImpl_tag_lt implL implR hlt]
           have hmkR : (mkRSt k sR st) s = (sR s, st s) := by simp [mkRSt, hlt]
           rw [hmkR]
-          dsimp only [wrapTrImpl]
-          rw [StateT.run_mk, liftM_map, simulateQ_map, StateT.run_map,
+          rw [wrapTrImpl_apply, StateT.run_mk, liftM_map, simulateQ_map, StateT.run_map,
             simulateQ_tr_liftM_run tr htr_inl]
           simp only [bind_map_left, simulateQ_pure, StateT.run_pure, pure_bind,
             liftM_bind, bind_assoc, liftM_map, Functor.map_map]
@@ -381,13 +419,12 @@ private theorem tr_sessAdv_wrapTrImpl_run_eq {ι₁ ι₂ σL σR α : Type}
           rw [mkLSt_update_lt hlt, ← mkRSt_update_lt hlt, hbk] at hst
           exact hst
         · have hgt : k < s := by omega
-          simp only [add_apply_inr, sigma_apply, sessRedImpl, multiTrImpl, heq, hlt, ↓reduceIte,
+          simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, multiTrImpl_inr, heq, hlt, ↓reduceIte,
             StateT.run_mk, simulateQ_bind, StateT.run_bind, bind_assoc]
           rw [simulateQ_sessRedImpl_tag_gt implL implR hgt]
           have hmkL : (mkLSt k sL st) s = (sL s, st s) := by simp [mkLSt, hgt]
           rw [hmkL]
-          dsimp only [wrapTrImpl]
-          rw [StateT.run_mk, liftM_map, simulateQ_map, StateT.run_map,
+          rw [wrapTrImpl_apply, StateT.run_mk, liftM_map, simulateQ_map, StateT.run_map,
             simulateQ_tr_liftM_run tr htr_inl]
           simp only [bind_map_left, simulateQ_pure, StateT.run_pure, pure_bind,
             liftM_bind, bind_assoc, liftM_map, Functor.map_map]
@@ -430,13 +467,15 @@ private theorem multiSessPubToAD_eq_multiTrImpl {Pt : Type} (codec : SignalMessa
           (fun c : ℕ × LCt => lPubOf codec c.2))) AdvPub).run' (fun _ => false) := by
   dsimp only [multiSessPubToAD]
   congr 2
-  funext t
+  apply QueryImpl.ext
+  intro t
   rcases t with n | ⟨s, q⟩
   · rfl
-  · dsimp only [multiTrImpl]
+  · rw [multiTrImpl_inr]
     refine congrArg StateT.mk (funext fun st =>
       congrArg (· >>= _) (congrArg (simulateQ · _) ?_))
-    funext x
+    apply QueryImpl.ext
+    intro x
     cases x <;> rfl
 
 @[expose] def lPubSessAdv {Pt : Type} [DecidableEq Pt] {α : Type}

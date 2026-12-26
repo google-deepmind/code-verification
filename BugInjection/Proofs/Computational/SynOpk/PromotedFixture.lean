@@ -493,9 +493,7 @@ theorem stA1_promotedCloneShape :
   have hkyb := initiateState_kyber_some primX meA bundleB tInit xA gA hinit
   obtain ⟨ct, hct⟩ := hkyb
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · change (LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoSessionData.ofSession
-      (LibsignalBinary.Proofs.Cli.Spec.pqSessionOf xA gA)).localIdentityPublic ≠ []
-    dsimp only [LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoSessionData.ofSession,
+  · dsimp only [LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoSessionData.ofSession,
       LibsignalBinary.Proofs.Cli.Spec.pqSessionOf]
     rw [hsess]
     change idAKey.serialize ≠ []

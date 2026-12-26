@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.DefsLayout
@@ -27,6 +27,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c
+public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateTryDecryptErr1
@@ -106,10 +107,11 @@ open LibsignalBinary.Proofs.Cli.RatchetClone0 (ptsToU64_pair_eq pure_eq_emp)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (MdpArgs)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (HandshakeSmallPool)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid reaches_pers_extract
-  simdV10To15Eq_upd split_uninit
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
+  HandshakeSmallPool MdpArgsBlock
+)
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (
+  MdpFrontArgsValid reaches_pers_extract
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0 (
   SessionStructureArchiveBounded encodeSessionStructure
@@ -642,8 +644,10 @@ private theorem ws_stageb_err_and_prev_init_2cd4 {onExit : ProcessOutcome → Pr
   have hebuf_sp : ptsToUninit errBuf (48 * errCap) =
       (ptsToUninit errBuf 32 ∗ ptsToUninit (errBuf + 32#64) 16 ∗
        ptsToUninit (errBuf + 48#64) (48 * (errCap - 1))) := by
-    rw [split_uninit errBuf 48 (48 * (errCap - 1)) (48 * errCap) (by omega) (by omega),
-      split_uninit errBuf 32 16 48]
+    rw [show 48 * errCap = 48 + 48 * (errCap - 1) by omega,
+      ptsToUninit_split errBuf 48 (48 * (errCap - 1)) (by omega),
+      show (48 : Nat) = 32 + 16 from rfl,
+      ptsToUninit_split errBuf 32 16 (by decide)]
     simp only [sepConj_assoc]
   sep_rw [Entails.of_eq hebuf_sp]
   sym_steps; sym_bind_regs r1db0
@@ -698,7 +702,7 @@ private theorem ws_stageb_err_and_prev_init_2cd4 {onExit : ProcessOutcome → Pr
   have hx29_e6c : r1e6c.x29 = spF + 0xc80#64 := by
     have : r1e6c.x29 = rb0.sp - 0x60#64 := rfl
     rw [this]; dsimp only [spF]; bv_omega
-  rw [LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1.regs_eq_of_fields
+  rw [regs_eq_of_fields
     r1e6c { r1e6c with x29 := spF + 0xc80#64 } (h29 := hx29_e6c)]
   sym_regs
   sym_steps to 0x6c

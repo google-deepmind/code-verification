@@ -325,14 +325,20 @@ private theorem issue1275ScanStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (st : (Ty.prod (B (ℓ := ℓ) (Pt := Pt) 512) (Ty.opt .bool)).denote) :
     (issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = issue1275ScanStepFn st := by
-  have hOr (a b : Bool) : (if a = true then true else b) = (a || b) := by cases a <;> rfl
+  have hBoolOr {Γ' : List (Ty ASig)} (a b : Expr AOps Γ' .bool) (ρ' : Env Γ') :
+      (boolOrE a b).eval ρ' = (a.eval ρ' || b.eval ρ') := by
+    simp only [boolOrE, Expr.eval]; cases a.eval ρ' <;> rfl
   rcases st with ⟨rem, _ | b⟩
-  · by_cases hlen : 1 < rem.length <;>
-      simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, boolOrE, Expr.eval,
-        Expr.v0, Expr.v1, Env.get, SimFig8State.eval_eLet, SimFig8State.eval_sOpPure,
-        _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_true, decide_false,
-        Bool.false_eq_true, ↓reduceIte, hOr]
-    rfl
+  · by_cases hlen : 1 < rem.length
+    · simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, hBoolOr, Expr.eval,
+        Expr.v0, Expr.v1, Env.get, SimFig8State.eval_eLet, SimFig8State.eval_sOpPure]
+      dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+      simp only [hlen, decide_true, ↓reduceIte]
+      rfl
+    · simp only [issue1275ScanStepE, issue1275ScanStepFn, Expr.eval, Expr.v0, Env.get,
+        SimFig8State.eval_sOpPure]
+      dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+      simp only [hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
   · rfl
 
 private def swapPairsStepFn : Bytes × Bytes → Bytes × Bytes
@@ -347,10 +353,11 @@ private theorem swapPairsStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = swapPairsStepFn st := by
   rcases st with ⟨rem, acc⟩
-  by_cases hlen : 1 < rem.length <;>
+  by_cases hlen : 1 < rem.length <;> (
     simp only [swapPairsStepE, swapPairsStepFn, Expr.eval, Expr.v0, Env.get,
-      SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen,
-      decide_true, decide_false, Bool.false_eq_true, ↓reduceIte]
+      SimFig8State.eval_sOpPure]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+    simp only [hlen, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte])
   rfl
 
 private theorem swapPairsStepFn_iter (n : ℕ) :
@@ -388,7 +395,9 @@ theorem issue1275FixEsC_eval {Γ : List (Ty ASig)}
   have h512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have h2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   simp only [issue1275FixEsC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get, hes',
-    SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, h512, h2048, pure_bind]
+    SimFig8State.eval_sOpPure, pure_bind]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+  simp only [h512, h2048]
   have hIter1 :
       _root_.ReductionDsl.iterM (m := OracleComp unifSpec)
         (fun a => pure ((issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -421,8 +430,9 @@ theorem issue1275FixEsC_eval {Γ : List (Ty ASig)}
       exact SimFig8Crypto.iterM_pure_eq swapPairsStepFn 1024 _
     rw [hIter2, pure_bind]
     refine congrArg pure (Eq.trans (SimFig8State.eval_sOpPure _ _ _) ?_)
-    simp [_root_.ReductionDsl.AtomicPureOp.eval, SimFig8State.eval_sOpPure, Expr.eval, Expr.v2,
-      swapPairsStepFn_iter 1024 (esD.take 2048) [] (by simp [esD, hlen]) (by simp),
+    simp only [SimFig8State.eval_sOpPure, Expr.eval, Expr.v2, Env.get]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+    simp [swapPairsStepFn_iter 1024 (esD.take 2048) [] (by simp [esD, hlen]) (by simp),
       potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
       CryptoVerification.LibsignalSpqrV1.flipEndiannessOfEncapsulationStateBytes,
       show 2080 - 32 - 1536 = 512 by decide, show 2080 - 32 = 2048 by decide, ← hScan, esD, hlen,
@@ -438,7 +448,8 @@ theorem honestExchangeFailsAtomicC_eval {Γ : List (Ty ASig)}
   simp only [honestExchangeFailsAtomicC, Comp.eval, Expr.eval,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
     hs, hr, SimFig8State.eval_sOpSpqr, SimFig8State.eval_sOpPure,
-    _root_.ReductionDsl.AtomicSpqrKemOp.eval, _root_.ReductionDsl.AtomicPureOp.eval, pure_bind]
+    _root_.ReductionDsl.AtomicSpqrKemOp.eval, pure_bind]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   refine Eq.trans ?_ (honestExchangeFails_eval_core K seed rand
     (fun hdr ek dk x =>
       (issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -473,8 +484,8 @@ theorem isKeysUnsampledV1E_eval {Γ : List (Ty ASig)}
     (isKeysUnsampledV1E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) v1E).eval ρ =
       (match st with | .keysUnsampled _ => true | _ => false) := by
-  simp only [isKeysUnsampledV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure,
-    _root_.ReductionDsl.AtomicPureOp.eval]
+  simp only [isKeysUnsampledV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   cases st <;> solve_v1_tag
 
 omit [SampleableType Pt] in
@@ -484,8 +495,8 @@ theorem isHeaderReceivedV1E_eval {Γ : List (Ty ASig)}
     (isHeaderReceivedV1E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) v1E).eval ρ =
       (match st with | .headerReceived _ => true | _ => false) := by
-  simp only [isHeaderReceivedV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure,
-    _root_.ReductionDsl.AtomicPureOp.eval]
+  simp only [isHeaderReceivedV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   cases st <;> solve_v1_tag
 
 private theorem bytesToWordLE256_eq_bytesToKey32 (bs : Bytes) (h : bs.length = 32) :
@@ -506,7 +517,8 @@ private theorem encRandBvAtomicE_eval {Γ : List (Ty ASig)}
         (CryptoGames.Ratchet.LibsignalSim.simEncRandOf rq).toList := by
   have hlen : ((coinBytes rq).take 32).length = 32 := by simp [coinBytes_length]
   simp only [encRandBvAtomicE, hrq, SimFig8State.eval_sOpPure,
-    _root_.ReductionDsl.AtomicPureOp.eval, CryptoGames.Ratchet.LibsignalSim.simEncRandOf]
+    CryptoGames.Ratchet.LibsignalSim.simEncRandOf]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   exact (bytesToWordLE256_eq_bytesToKey32 ((coinBytes rq).take 32) hlen).symm
 
 private theorem keyToBytesVec32_simEncRandOf (rq : BitVec 512) :
@@ -630,9 +642,9 @@ private theorem nextKemCandAtomicC_eval {Γ : List (Ty ASig)}
         (.fst (.snd .v0))).eval (.cons p0 ρ) =
         (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A)) := by
       simp only [boolEqE, ekSideIsAE, trE_e, p0, kemTrackAtomicEnc, Expr.eval, Expr.v0, Env.get,
-        SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval,
-        CryptoGames.Ratchet.LibsignalSim.simEkSideIsA]
-      cases Q <;> cases decide (tr.e.toNat % 2 = 1) <;> rfl
+        SimFig8State.eval_sOpPure, CryptoGames.Ratchet.LibsignalSim.simEkSideIsA]
+      dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+      by_cases hmod : tr.e.toNat % 2 = 1 <;> cases Q <;> simp [hmod, partyToBool]
     simp only [hEkEq, isHeaderReceivedV1E_eval _ _ (tr.st Q) hv1Q]
     cases (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A))
     · simp
@@ -782,8 +794,8 @@ theorem stepKemFailSendAtomicC_eval_sim (q : ℕ) {Γ : List (Ty ASig)}
       nextKemCoinsAtomicE_eval _ _ _ ρS tr.c (tr.st Q) rq
         (by simp [trE_c, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]) hv1Q1
         (by simp [ρS, pPost, Expr.eval, Expr.v1])
-    simp only [trMk, pSet, Expr.eval, hC', hCtrQ, SimFig8State.eval_sOpPure,
-      _root_.ReductionDsl.AtomicPureOp.eval]
+    simp only [trMk, pSet, Expr.eval, hC', hCtrQ, SimFig8State.eval_sOpPure]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
     have hTake : (List.map (fun x => ((x.1.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix x.1), x.2))
         tr.sentB ++ [((out.msg.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix out.msg),
           BitVec.ofNat 32 (tr.sendCtr Q (out.msg.epoch.toNat - 1) + 1))]).take (q + 1) =

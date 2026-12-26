@@ -51,7 +51,8 @@ open ProofLib.Core.FastExec (ByteTag ByteTag8 ByteTree Cell DirtyMap FastFs Fast
   MemTagLayer MmapRegion Oct1 Page4096 PartialMemTags R32 RegTag ResolvedAddr VRegTag VmaLayer)
 open ProofLib.Arm64.FastExec (Arm64FastState Arm64PartialFastState DecCache fastFetchDecode
   fastRunChunkPartial fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartial
-  fastRunPowPartial fastRunPowPartialFrozen fastStep1Partial initElfPartialStateFromRegs)
+  fastRunPowPartial fastRunPowPartialFrozen fastStep1Partial initElfPartialStateFromRegs
+  tryForkCbzPartial)
 open ProofLib.Arm64.FastExec.Arm64PartialFastState (HookMemWrite HookRegWrite)
 open Symbolic.BugInjection.Disproofs.Impl.CkptMacro (encodeByteTree encodeDirtyCells
   encodeHexChunks encodePartialMemTags encodeR32Bv128 encodeR32Bv64 encodeR32RegTags
@@ -586,6 +587,16 @@ def countFastMemDirtyCells : FastMem → Nat
   | .init _ _ _ dirty => countDirtyMap dirty
   | .vmaOp prev _ dirty => countFastMemDirtyCells prev + countDirtyMap dirty
 
+/-- Count live dirty cells in the top `DirtyMap` of `FastMem` only (excluding historical warm
+copies retained inside inner `.vmaOp` layers by `FastMem.pushVmaOp`). -/
+def countFastMemTopDirtyCells : FastMem → Nat
+  | .init _ _ _ dirty => countDirtyMap dirty
+  | .vmaOp _ _ dirty => countDirtyMap dirty
+
+def fastMemVmaDepth : FastMem → Nat
+  | .init .. => 0
+  | .vmaOp prev _ _ => fastMemVmaDepth prev + 1
+
 def fmtPerm (p : Perm) : String :=
   s!"\{ r := {fmtBool p.r}, w := {fmtBool p.w}, x := {fmtBool p.x} }"
 
@@ -598,14 +609,22 @@ def fmtFdKind : FdKind → String
   | .localFile => ".localFile"
   | .localDir => ".localDir"
   | .stdio => ".stdio"
+  | .memfd => ".memfd"
+  | .oPath => ".oPath"
+  | .socket sock => s!"(.socket ({reprStr sock}))"
+  | .devUrandom => ".devUrandom"
   | .custom n => s!"(.custom {n})"
 
 def fmtOptFdEntry : Option FdEntry → String
   | none => "none"
   | some e =>
-    s!"some \{ path := {leanQuoteStr e.path}, accMode := {fmtAccMode e.accMode}, " ++
+    let snapStr := match e.dirSnapshot with
+      | none => "none"
+      | some d => s!"some ({reprStr d})"
+    s!"some \{ ino := {e.ino}, accMode := {fmtAccMode e.accMode}, " ++
       s!"append := {fmtBool e.append}, cloexec := {fmtBool e.cloexec}, " ++
-      s!"offset := {e.offset}, kind := {fmtFdKind e.kind} }"
+      s!"nonblock := {fmtBool e.nonblock}, offset := {e.offset}, " ++
+      s!"kind := {fmtFdKind e.kind}, dirSnapshot := {snapStr} }"
 
 def fmtBytesFastHex (elemIndent closeIndent : String) (bs : List (BitVec 8)) : String :=
   if bs.isEmpty then "[]"
@@ -613,12 +632,25 @@ def fmtBytesFastHex (elemIndent closeIndent : String) (bs : List (BitVec 8)) : S
     let chunks := encodeHexChunks bs 180
     s!"fast_hex_chunks {fmtLeanStrList elemIndent closeIndent chunks}"
 
+def fmtFsEntry : FsEntry → String
+  | .dir => ".dir"
+  | .file bs =>
+    if bs.isEmpty then "(.file [])"
+    else s!"(.file ({fmtBytesFastHex "              " "            " bs}))"
+  | .opaqueFile n => s!"(.opaqueFile {n})"
+  | .symlink bs =>
+    if bs.isEmpty then "(.symlink [])"
+    else s!"(.symlink ({fmtBytesFastHex "              " "            " bs}))"
+  | .opaqueSymlink n => s!"(.opaqueSymlink {n})"
+
 def fmtOptFsEntry : Option FsEntry → String
   | none => "none"
-  | some .dir => "some .dir"
-  | some (.file bs) =>
-    if bs.isEmpty then "some (.file [])"
-    else s!"some (.file ({fmtBytesFastHex "              " "            " bs}))"
+  | some e => s!"some {fmtFsEntry e}"
+
+def fmtOptFsInode : Option FsInode → String
+  | none => "none"
+  | some ino =>
+    s!"some \{ mode := {ino.mode.toNat}#16, content := {fmtFsEntry ino.content} }"
 
 def fmtFsPath (p : FsPath) : String :=
   "[" ++ String.intercalate ", " (p.map leanQuoteStr) ++ "]"
@@ -627,13 +659,25 @@ def fmtFastFsExpr (fs0 fs : FastFs) : String :=
   if fs == fs0 then
     "ps0.fs.fs"
   else
-    let entriesStr :=
-      if fs.entries == fs0.entries then "ps0.fs.fs.entries"
-      else if fs.entries.isEmpty then "[]"
+    let namesStr :=
+      if fs.names == fs0.names then "ps0.fs.fs.names"
+      else if fs.names.isEmpty then "[]"
       else
-        let rows := fs.entries.map fun (p, oe) =>
-          s!"          ({fmtFsPath p}, {fmtOptFsEntry oe})"
+        let rows := fs.names.map fun (p, ino) =>
+          s!"          ({fmtFsPath p}, {ino})"
         "[\n" ++ String.intercalate ",\n" rows ++ "\n        ]"
+    let inodesStr :=
+      if fs.inodes == fs0.inodes then "ps0.fs.fs.inodes"
+      else if fs.inodes.isEmpty then "[]"
+      else
+        let rows := fs.inodes.map fun (ino, oi) =>
+          s!"          ({ino}, {fmtOptFsInode oi})"
+        "[\n" ++ String.intercalate ",\n" rows ++ "\n        ]"
+    -- Always emit concrete `Nat` literals for `nextIno` and `stdinPos` (never `ps0.fs.fs.*`
+    -- projections): `FastFs.setFd` / `setStdinPos` leave `ff.nextIno` unforced, so comparing a
+    -- nested projection against `ps0.fs.fs.nextIno` triggers speculative `FastFs` `is_def_eq`
+    -- backtracking in the kernel (`> 3.2M` heartbeats in `N02/{Call0.C13,Call0.C16,Call1.C5,C8,C82}`).
+    let nextInoStr := toString fs.nextIno
     let stdinStr :=
       if fs.stdin == fs0.stdin then "ps0.fs.fs.stdin"
       else fmtBytesFastHex "          " "        " fs.stdin
@@ -644,12 +688,12 @@ def fmtFastFsExpr (fs0 fs : FastFs) : String :=
         let rows := fs.fds.map fun (fd, oe) =>
           s!"          ({fmtBv64Lit fd}, {fmtOptFdEntry oe})"
         "[\n" ++ String.intercalate ",\n" rows ++ "\n        ]"
-    let stdinPosStr :=
-      if fs.stdinPos == fs0.stdinPos then "ps0.fs.fs.stdinPos"
-      else toString fs.stdinPos
+    let stdinPosStr := toString fs.stdinPos
     String.intercalate "\n" [
       "{",
-      s!"        entries := {entriesStr}",
+      s!"        names := {namesStr}",
+      s!"        inodes := {inodesStr}",
+      s!"        nextIno := {nextInoStr}",
       s!"        stdin := {stdinStr}",
       s!"        fds := {fdsStr}",
       s!"        stdinPos := {stdinPosStr}",
@@ -792,6 +836,9 @@ def fmtFastStateRecord (fs0 fs : Arm64FastState) (chunkBytes : Nat := 180) :
   let fpsrLine :=
     if fs.fpsr == fs0.fpsr then "      fpsr := ps0.fs.fpsr"
     else s!"      fpsr := {fmtBv32Lit fs.fpsr}"
+  let fpcrLine :=
+    if fs.fpcr == fs0.fpcr then "      fpcr := ps0.fs.fpcr"
+    else s!"      fpcr := {fmtBv32Lit fs.fpcr}"
   let tpidrLine :=
     if fs.tpidrEl0 == fs0.tpidrEl0 then "      tpidrEl0 := ps0.fs.tpidrEl0"
     else s!"      tpidrEl0 := {fmtBv64Lit fs.tpidrEl0} -- layout-bypass: concrete-mutant-trace-checkpoint"
@@ -826,6 +873,7 @@ def fmtFastStateRecord (fs0 fs : Arm64FastState) (chunkBytes : Nat := 180) :
     pcLine,
     pstateLine,
     fpsrLine,
+    fpcrLine,
     tpidrLine,
     s!"      dit := {fmtBool fs.dit}",
     s!"      exclFails := {exclStr}",
@@ -872,6 +920,7 @@ def fmtMkPartialCkptBody (ps0 ps : Arm64PartialFastState) (chunkBytes : Nat := 1
     s!"    vregTags := {vregTagsExpr}",
     s!"    pstatePoison := {fmtBool ps.pstatePoison}",
     s!"    fpsrPoison := {fmtBool ps.fpsrPoison}",
+    s!"    fpcrPoison := {fmtBool ps.fpcrPoison}",
     s!"    ditPoison := {fmtBool ps.ditPoison}",
     s!"    memTags := {memTagsExpr}",
     s!"    mmaps := {fmtMmaps ps.mmaps}",
@@ -1108,6 +1157,7 @@ def clearUnknownTags (ps : Arm64PartialFastState) : Arm64PartialFastState :=
     vregTags := R32.ofFn fun i => clearUnknownVRegTag (ps.vregTags.get i)
     pstatePoison := false
     fpsrPoison := false
+    fpcrPoison := false
     ditPoison := false
     memTags := clearUnknownPartialMemTags ps.memTags
     guardedStatic := [] }
@@ -1173,7 +1223,7 @@ def applyLibsignalHookReturn (ps : Arm64PartialFastState) (stackNeed : Nat)
     (nextPc? : Option (BitVec 64) := none) : Arm64PartialFastState :=
   let nextPc := nextPc?.getD (ps.fs.readReg64 Reg.x30)
   let stackRange := (ps.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)
-  ps.applyHookReturn nextPc regWrites memWrites (stackRange :: extraPoisonRanges)
+  (ps.applyHookReturn nextPc regWrites memWrites (stackRange :: extraPoisonRanges)).setFpcr 0#32
 
 /-- Metadata recorded in a `"kind": "hook"` entry of `out-run.json`. -/
 inductive HookDumpData where
@@ -1319,6 +1369,8 @@ def execStage1Hook (ps : Arm64PartialFastState) (hook : ActiveHook) :
     throw s!"execStage1Hook: non-Running status {reprStr ps.fs.status}"
   if ps.fs.sp.toNat % 16 != 0 then
     throw s!"execStage1Hook: unaligned sp={fmtBv64Lit ps.fs.sp} at pc={fmtBv64Lit ps.fs.pc}"
+  if ps.fpcrPoison || ps.fs.fpcr != 0#32 then
+    throw s!"execStage1Hook: invalid FPCR state (fpcrPoison={ps.fpcrPoison}, fpcr={fmtBv32Lit ps.fs.fpcr}) at pc={fmtBv64Lit ps.fs.pc}"
   let psClean := ps.setDecCache DecCache.empty
   match hook with
   | .dh cfg =>
@@ -1606,10 +1658,12 @@ def execStage1Hook (ps : Arm64PartialFastState) (hook : ActiveHook) :
 
 /-- Bounds and cost budget for adaptive `2^exp`-step chunk sizing (`exp ∈ [minExp .. maxExp]`). -/
 structure ChunkCfg where
-  minExp    : Nat := 9
-  maxExp    : Nat := 12
-  budget    : Nat := 5000
-  maxChunks : Nat := 8192
+  minExp       : Nat := 9
+  maxExp       : Nat := 12
+  mmapSplitExp : Nat := 7
+  budget       : Nat := 5000
+  maxChunks    : Nat := 8192
+  maxForks     : Nat := 32
 
 def decCacheHitsPc (dc : DecCache) (va : BitVec 64) : Bool :=
   (dc.get? va).isSome
@@ -1636,20 +1690,46 @@ def scanDecCacheWeight (dc : DecCache) : Nat :=
   countOct1 (countOct1 fun bkt =>
     bkt.foldl (fun acc (_, inst) => acc + partialInstrKernelWeight inst) 0) dc
 
+def chunkMutatesVmaOrMmap (startPs ps : Arm64PartialFastState) : Bool :=
+  ps.mmaps != startPs.mmaps ||
+    (ps.fs.physMemAvail != startPs.fs.physMemAvail && ps.fs.brk == startPs.fs.brk) ||
+    fastMemVmaDepth ps.fs.mem != fastMemVmaDepth startPs.fs.mem
+
+def chunkTopDirtyDelta (startPs ps : Arm64PartialFastState) : Nat :=
+  countFastMemTopDirtyCells ps.fs.mem - countFastMemTopDirtyCells startPs.fs.mem
+
+def chunkMutatesFsIo (startPs ps : Arm64PartialFastState) : Bool :=
+  ps.fs.fs.fds != startPs.fs.fs.fds ||
+    ps.fs.fs.stdinPos != startPs.fs.fs.stdinPos ||
+    ps.fs.fs.names != startPs.fs.fs.names ||
+    ps.fs.fs.inodes != startPs.fs.fs.inodes ||
+    ps.fs.fs.nextIno != startPs.fs.fs.nextIno
+
+/-- Detects a chunk that combines a VMA/`mmap` mutation (fresh un-normalized `VmaLayer`) with
+file-descriptor I/O or a `≥ 1 KiB` live dirty-cell burst (the `SYS_mmap(16384)` + `SYS_read(4096)`
+heartbeat cliff seen in `N20/Call5/C6` and `N22/Call3/C6`). -/
+def chunkHasHeavyVmaIo (startPs ps : Arm64PartialFastState) : Bool :=
+  chunkMutatesVmaOrMmap startPs ps &&
+    (chunkTopDirtyDelta startPs ps ≥ 1024 || chunkMutatesFsIo startPs ps)
+
+def needsSubMinExpSplit (startPs ps : Arm64PartialFastState) : Bool :=
+  chunkHasHeavyVmaIo startPs ps || chunkTopDirtyDelta startPs ps ≥ 3072
+
 def partialChunkMemPenalty (chunkIdx : Nat) (startPs ps : Arm64PartialFastState) : Nat :=
-  if ps.mmaps != startPs.mmaps ||
-      (ps.fs.physMemAvail != startPs.fs.physMemAvail && ps.fs.brk == startPs.fs.brk) then
+  if chunkMutatesVmaOrMmap startPs ps || chunkTopDirtyDelta startPs ps ≥ 2048 then
     4500
   else if chunkIdx ≤ 1 || ps.fs.brk != startPs.fs.brk then
     3200
   else
     0
 
-/-- Result of single-step walking under `fastStep1Partial` looking for hook entry or halt. -/
+/-- Result of single-step walking under `fastStep1Partial` looking for hook entry, halt, or
+an explicit non-reconvergent `cbz`/`cbnz` branch fork. -/
 inductive PartialWalkResult where
   | hitHook (steps : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
   | halted  (steps : Nat) (psEnd : Arm64PartialFastState) (dc : DecCache)
   | ranFull (steps : Nat) (psEnd : Arm64PartialFastState) (dc : DecCache)
+  | forkAt  (stepsBefore : Nat) (forkPs b0 b1 : Arm64PartialFastState) (dc : DecCache)
 
 def stepToHookOrHaltPartial (hcfg : Stage1HookCfg) (startPs : Arm64PartialFastState)
     (maxSteps : Nat) : Except String PartialWalkResult := do
@@ -1664,8 +1744,18 @@ def stepToHookOrHaltPartial (hcfg : Stage1HookCfg) (startPs : Arm64PartialFastSt
       cur := nxt
       k := k + 1
     | none =>
-      let w := cur.fs.mem.read32 cur.fs.pc
-      throw s!"step_offset={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} x8={(cur.fs.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)} pstatePoison={cur.pstatePoison} fpsrPoison={cur.fpsrPoison} ditPoison={cur.ditPoison} mmaps={cur.mmaps.length} memTagsEmpty={cur.memTags.isEmpty}"
+      let curClean := cur.setDecCache DecCache.empty
+      match tryForkCbzPartial curClean with
+      | some (b0, b1) =>
+        return .forkAt k curClean b0 b1 cur.fs.decCache
+      | none =>
+        let w := cur.fs.mem.read32 cur.fs.pc
+        let nonConcGprs := (List.range 31).filterMap fun i =>
+          let r := Arm64.Reg.gpr (BitVec.ofNat 5 i)
+          let t := cur.getGprTag r
+          if t.isConc then none else some s!"x{i}={reprStr t}"
+        let p := cur.fs.pstate
+        throw s!"step_offset={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} x8={(cur.fs.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)} pstate=(N={p.n},Z={p.z},C={p.c},V={p.v}) fpcr={fmtBv32Lit cur.fs.fpcr} pstatePoison={cur.pstatePoison} fpsrPoison={cur.fpsrPoison} fpcrPoison={cur.fpcrPoison} ditPoison={cur.ditPoison} mmaps={cur.mmaps.length} memTagsEmpty={cur.memTags.isEmpty} nonConcGprs=[{String.intercalate ", " nonConcGprs}]"
   if cur.fs.status != .Running then
     return .halted k (cur.setDecCache DecCache.empty) cur.fs.decCache
   if k > 0 then
@@ -1680,6 +1770,8 @@ def countExactStepsPartial (startPs : Arm64PartialFastState) (maxSteps : Nat) :
   | .halted k _ _ => return k
   | .ranFull k _ _ => return k
   | .hitHook k _ _ _ => return k
+  | .forkAt k forkPs _ _ _ =>
+    throw s!"unexpected cbz fork at step_offset={k} pc={fmtBv64Lit forkPs.fs.pc} in linear chunk"
 
 /-- Result of adaptive partial chunk selection from `startPs`. Returned `Arm64PartialFastState`
 values ALWAYS have `decCache = DecCache.empty`; the populated `DecCache` of executed instructions is
@@ -1689,11 +1781,14 @@ inductive PartialChunkResult where
   | pow2ToHook  (exp : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
   | exactToHook (steps : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
   | haltedPow2  (exp : Nat) (psEnd : Arm64PartialFastState) (remSteps : Nat) (dc : DecCache)
+  | forkAt      (stepsBefore : Nat) (forkPs b0 b1 : Arm64PartialFastState) (dc : DecCache)
 
 /-- Adaptive binary-doubling chunk selector over `Arm64PartialFastState` (`fastRunPowPartial`),
 stopping cleanly at active Hoare-hook entry PCs (producing an exact `< 2^minExp` chunk or a `2^exp`
-chunk landing directly on hook entry) or program termination (including `SIGABRT` via native signal
-syscalls). -/
+chunk landing directly on hook entry), explicit non-reconvergent `cbz`/`cbnz` forks
+(`tryForkCbzPartial`), heavy `mmap`/VMA/bulk-read chunks (split below `minExp` to `mmapSplitExp`
+so fresh `VmaLayer`s are checkpointed before subsequent large reads), or program termination
+(including `SIGABRT` via native signal syscalls). -/
 partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx : Nat)
     (startPs : Arm64PartialFastState) : Except String PartialChunkResult := do
   let psInit := startPs.setDecCache DecCache.empty
@@ -1706,6 +1801,8 @@ partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx
       return .exactToHook k psAtHook hk dc
     | .halted rem psEnd dc =>
       return .haltedPow2 cfg.minExp psEnd rem dc
+    | .forkAt k forkPs b0 b1 dc =>
+      return .forkAt k forkPs b0 b1 dc
     | .ranFull _ _ _ =>
       throw s!"chooseChunkPartial: fastRunPowPartial=none at exp={cfg.minExp} but walk succeeded"
   | some ps0 =>
@@ -1716,6 +1813,8 @@ partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx
         return .exactToHook k psAtHook hk dc
       | .halted rem psEnd dc =>
         return .haltedPow2 cfg.minExp psEnd rem dc
+      | .forkAt k forkPs b0 b1 dc =>
+        return .forkAt k forkPs b0 b1 dc
       | .ranFull _ _ _ =>
         throw s!"chooseChunkPartial: dcHitsAnyHook=true at exp={cfg.minExp} but walk found no hook"
     if ps0.fs.status != .Running then
@@ -1724,8 +1823,57 @@ partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx
         return .exactToHook k psAtHook hk dc
       | .halted rem psEnd dc =>
         return .haltedPow2 cfg.minExp psEnd rem dc
+      | .forkAt k forkPs b0 b1 dc =>
+        return .forkAt k forkPs b0 b1 dc
       | .ranFull _ _ _ =>
         throw s!"chooseChunkPartial: halted at exp={cfg.minExp} but walk stayed Running"
+    -- Split heavy `mmap`/VMA+I/O or `≥ 3 KiB` bulk-read chunks below `minExp` via binary halving
+    -- so fresh un-normalized `VmaLayer`s are separated from subsequent large `SYS_read`/writes
+    -- at a clean checkpoint boundary without over-splitting healthy chunks.
+    if cfg.minExp < cfg.maxExp && cfg.minExp > cfg.mmapSplitExp &&
+        needsSubMinExpSplit psInit ps0 then
+      let trySplitAt := fun (subExp : Nat) =>
+        match fastRunPowPartial none subExp psInit with
+        | some psSub =>
+          if psSub.fs.status == .Running && !dcHitsAnyHook psSub.fs.decCache hcfg then
+            some psSub
+          else none
+        | none => none
+      let midExp := cfg.minExp - 1
+      let chosen? : Option (Nat × Arm64PartialFastState) :=
+        match (if midExp > cfg.mmapSplitExp then trySplitAt midExp else none) with
+        | some psMid =>
+          if !needsSubMinExpSplit psInit psMid then
+            some (midExp, psMid)
+          else
+            match trySplitAt cfg.mmapSplitExp with
+            | some psSub1 =>
+              let splitExp2 := if cfg.mmapSplitExp > 6 then cfg.mmapSplitExp - 1 else cfg.mmapSplitExp
+              if splitExp2 < cfg.mmapSplitExp && chunkHasHeavyVmaIo psInit psSub1 then
+                match trySplitAt splitExp2 with
+                | some psSub2 => some (splitExp2, psSub2)
+                | none => some (cfg.mmapSplitExp, psSub1)
+              else
+                some (cfg.mmapSplitExp, psSub1)
+            | none => none
+        | none =>
+          match trySplitAt cfg.mmapSplitExp with
+          | some psSub1 =>
+            let splitExp2 := if cfg.mmapSplitExp > 6 then cfg.mmapSplitExp - 1 else cfg.mmapSplitExp
+            if splitExp2 < cfg.mmapSplitExp && chunkHasHeavyVmaIo psInit psSub1 then
+              match trySplitAt splitExp2 with
+              | some psSub2 => some (splitExp2, psSub2)
+              | none => some (cfg.mmapSplitExp, psSub1)
+            else
+              some (cfg.mmapSplitExp, psSub1)
+          | none => none
+      match chosen? with
+      | some (chosenSubExp, psSub) =>
+        if let some hk := hcfg.matchPc psSub.fs.pc then
+          return .pow2ToHook chosenSubExp (psSub.setDecCache DecCache.empty) hk psSub.fs.decCache
+        else
+          return .pow2Cont chosenSubExp (psSub.setDecCache DecCache.empty) psSub.fs.decCache
+      | none => pure ()
     if let some hk := hcfg.matchPc ps0.fs.pc then
       return .pow2ToHook cfg.minExp (ps0.setDecCache DecCache.empty) hk dc0
     let mut e := cfg.minExp
@@ -1756,6 +1904,8 @@ partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx
               return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
             | .halted remTail psEnd _ =>
               return .haltedPow2 (e + 1) psEnd ((2 ^ e) + remTail) dcNext
+            | .forkAt _ _ _ _ _ =>
+              return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
             | .ranFull _ _ _ =>
               return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
           else

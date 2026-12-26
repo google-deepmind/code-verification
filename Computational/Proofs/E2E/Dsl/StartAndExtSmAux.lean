@@ -10,17 +10,13 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.M3Interfaces -- proof-setup: allow-public-import
+import Computational.Proofs.E2E.Dsl.ClampsLossless
+import Computational.Proofs.E2E.Dsl.DrSessionSimHooks
+import Computational.Proofs.E2E.Dsl.E2EStateRepr
+import Computational.Proofs.E2E.Dsl.M2Interfaces
 import Computational.Proofs.E2E.Dsl.PqxdhSimTypes
 import Computational.Proofs.E2E.Dsl.SmReachInv
-import Computational.Proofs.E2E.Dsl.ClampsLossless
-import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Proofs.ReductionDsl.Soundness
-import Mathlib.Data.List.Dedup
-import VCVio.EvalDist.EvalDistEq
-import VCVio.OracleComp.Constructions.SampleableType.Measure
-import VCVio.OracleComp.SimSemantics.StateT.StateProjection
-import VCVio.ProgramLogic.Unary.HoareTriple
+import Computational.Proofs.E2E.Dsl.TablesHonest
 
 /-!
 # Auxiliary pure expressions for session start and promoted routing
@@ -36,62 +32,84 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.E2E.Dsl.StartAndExtSmAux
 
-open ReductionDsl (Ty Ops Var Expr Env bits)
-open CryptoGames (Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.HMAC (keyToBytes32)
-open CryptoGames.HKDF (bytesToKey32)
-open CryptoGames.Ratchet (keyToBytesVec32)
-open CryptoGames.SM (Pos Record GameState initState)
-open CryptoGames.LibsignalSession (Crypto KeyPair PublicKey IdentityKey InitKeys Params
-  GhostState SessionState SenderChain ReceiverChain ChainKey MessageKeyGenerator
-  currentVersion versionByte initializeInitiatorSession initializeRecipientSession)
-open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1Init spqrV1SessionUniformCoins)
-open CryptoVerification.E2E (Bytes wirePrekey PreKeyMessageFields
-  SampledSessionKey initKeysOfSampled paramsIdsWithSpqr
-  sessionSchemeFixedSpk BHPrefixCtx BHE2ESmResp ModelDriverBase ModelDriverInstanceMeta
-  BHModelInst BHE2EDrvState bhIdKeyOf bhBytesWord bhKeySOf bhDrvSessionInitPrin? bhInitRegId
-  bhBaseOpkOk bhOpkAvailable bhE2EGuard bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr bhE2EFinishStartSpk
-  bhPackSmResp bhUnpackSmResp
-  bhReadProstVarint bhParseOptPreKeyId bhParseUint32Field bhParseDjbKeyField
-  bhParseInnerMsgFieldWithRest bhParseKyberCtField bhDecodePreKeyMsgERaw bhDecodePreKeyMsgE
-  bhHdrOfPreKeyMsg bhExpectedPreKeyMsg bhPartneredInnerBytes)
-open CryptoVerification.E2E.Costed (e2eSig B PB PU32 U8 U32 U64 BV256 BV512 FinT PK IdKey
-  PlainT BinStT GhostStT drKeyT drKeyV drKeyOfV bundleT bundleV bundleOfV hdrT hdrV hdrOfV
-  sidT sidV sidOfV keyIndQT keyIndQenc keyIndQdec keyIndRT keyIndRenc keyIndRdec prefixCtxT
-  ghostPartsT ghostJoinEval recvResultT recvResultEnc recvResultDec
-  partyToBool boolToParty smQT smQenc smRT smRdec
-  e2eReadProstVarint e2eParseOptPreKeyId e2eParseUint32Field e2eParseDjbKeyField
-  e2eParseInnerMsgField e2eParseKyberCtField e2eDecodePreKeyRaw e2eDecodePreKeyMsg
-  e2eHdrOfPreKeyMsg e2eExpectedPreKeyMsg e2ePartneredInnerBytes
-  E2EPureOp e2ePureOps E2ECryptoOp e2eCryptoOps e2eOps)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp eval_e2ePureOp cost_e2ePureOp
-  e2eCryptoOp eval_e2eCryptoOp cost_e2eCryptoOp
-  drKeyOfV_drKeyV bundleOfV_bundleV bundleV_bundleOfV hdrOfV_hdrV hdrV_hdrOfV
-  sidOfV_sidV sidV_sidOfV keyIndQdec_keyIndQenc keyIndRdec_keyIndRenc
-  recvResultDec_recvResultEnc recvResultEnc_recvResultDec)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (spqrV1InitOp_eval_lossless
-  e2ePartneredInnerBytes_lossless e2ePureOps_eval_parsePreKeyWire_lossless)
-open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (Ext v cost_v
-  eLet eCaseOpt eCaseSum eFind eAny
-  orE eval_orE isSomeE eval_isSomeE optMapE eval_optMapE
-  bndIkB bndSpkB bndOpkB bndPqB hdrIkA hdrEkA hdrSpkId hdrOpkId hdrPqId hdrKemCt
-  e2eKeyIndStateTy e2eKeyIndStateToVal e2eValToKeyIndState
-  e2eValToKeyIndState_toVal e2eKeyIndStateToVal_ofVal)
-open Computational.Proofs.E2E.Dsl.SmReachInv (GameReachInv SmReachBounded DrvSmReachInv
-  dedupComp gameReachInv_initState smReachBounded_initState drvSmReachInv_finishStartSpk)
-open Computational.Proofs.E2E.Dsl.M2Interfaces (smQdec smRenc smRdec_smRenc_id
-  smRenc_id_eq_bhPackSmResp e2eGsTy e2eGsEnc e2eGsDec)
-open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eMirrorPrinEntryTy e2eMirrorBundleEntryTy
-  e2eMirrorOpkEntryTy e2eMirrorSendEntryTy e2eMirrorSendEnc e2eMirrorSendDec
-  e2eMirrorBaseTy e2eMirrorBaseEnc e2eMirrorBaseDec
-  e2eInstMetaTy e2eInstMetaEnc e2eInstMetaDec
-  e2eModelInstTy e2eModelInstEnc e2eModelInstDec
-  e2eDrvStateTy e2eDrvStateEnc e2eDrvStateDec
-  drvStE drvBitE drvPausedE drvSetStE drvSetBitE
-  prefixCtxEnc prefixCtxDec packSmRespEnc unpackSmRespDec
-  e2eGameQT e2eGameRT mkTestSessionE mkRevealSpkSkE defaultPrefixCtxE
-  DrvMirrorBounded DrvQueryBounded DrvMetaAligned DrvSessionsBounded KeyIndReachBounded)
+open _root_.Computational.Proofs.E2E.Dsl.ClampsLossless
+  (e2ePartneredInnerBytes_lossless spqrV1InitOp_eval_lossless)
+open _root_.Computational.Proofs.E2E.Dsl.DrSessionSimHooks (keyVec_bytesToKey32_vec)
+open _root_.Computational.Proofs.E2E.Dsl.M2Interfaces (e2eGsDec e2eGsEnc e2eGsTy)
+open _root_.Computational.Proofs.E2E.Dsl.M3Interfaces
+  (DrvMirrorBounded e2eDrvStateEnc e2eDrvStateTy e2eInstMetaEnc e2eInstMetaTy e2eMirrorBaseEnc
+   e2eMirrorBaseTy e2eMirrorBundleEntryTy e2eMirrorOpkEntryTy e2eMirrorPrinEntryTy e2eMirrorSendEnc
+   e2eMirrorSendEntryTy e2eModelInstEnc e2eModelInstTy)
+open _root_.Computational.Proofs.E2E.Dsl.PqxdhSimTypes
+  (Ext bndIkB bndOpkB bndPqB bndSpkB cost_v e2eKeyIndStateTy eAny eCaseOpt eCaseSum eFind eLet
+   eval_optMapE hdrEkA hdrIkA hdrKemCt hdrOpkId hdrPqId hdrSpkId optMapE take_map_le v)
+open _root_.Computational.Proofs.E2E.Dsl.SmReachInv
+  (SmReachBounded dedupComp smReachBounded_initState)
+open _root_.Computational.Proofs.E2E.Dsl.TablesHonest
+  (bundleOfV_bundleV cost_e2eCryptoOp cost_e2ePureOp e2eCryptoOp e2ePureOp eval_e2eCryptoOp
+   eval_e2ePureOp hdrOfV_hdrV sidOfV_sidV sidV_sidOfV)
+open _root_.CryptoGames.CBC (Plain)
+open _root_.CryptoGames.HKDF (bytesToKey32)
+open _root_.CryptoGames.LibsignalSession
+  (Crypto GhostState KeyPair Params PrivateKey PublicKey SessionState currentVersion
+   initializeInitiatorSession initializeRecipientSession maxReceiverChains rootCreateChain)
+open _root_.CryptoGames.Ratchet (keyToBytesVec32)
+open _root_.CryptoGames.SM (GameState initState)
+open _root_.CryptoVerification.E2E
+  (BHE2EDrvState BHModelInst Bytes ModelDriverBase ModelDriverInstanceMeta PreKeyMessageFields
+   SampledSessionKey bhBaseOpkOk bhBytesWord bhDecodePreKeyMsgE bhDecodePreKeyMsgERaw
+   bhDrvSessionInitPrin? bhE2EFinishStartSpk bhE2EGuard bhExpectedPreKeyMsg bhHdrOfPreKeyMsg
+   bhIdKeyOf bhInitRegId bhKeySOf bhOpkAvailable bhParseDjbKeyField bhParseInnerMsgFieldWithRest
+   bhParseKyberCtField bhParseOptPreKeyId bhParseUint32Field bhPartneredInnerBytes
+   bhReadProstVarint initKeysOfSampled paramsIdsWithSpqr sessionSchemeFixedSpk)
+open _root_.CryptoVerification.E2E.Costed
+  (BV256 E2ECryptoOp E2EPureOp FinT GhostStT IdKey PU32 U32 boolToParty bundleOfV bundleT bundleV
+   drKeyOfV e2eDecodePreKeyMsg e2eDecodePreKeyRaw e2eExpectedPreKeyMsg e2eHdrOfPreKeyMsg e2eOps
+   e2eParseDjbKeyField e2eParseInnerMsgField e2eParseKyberCtField e2eParseOptPreKeyId
+   e2eParseUint32Field e2ePartneredInnerBytes e2eReadProstVarint e2eSig ghostJoinEval hdrOfV hdrT
+   hdrV keyIndRT keyIndRdec sidOfV sidT)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
+open _root_.ReductionDsl (Env Expr Ops Ty Var bits)
+
+/-! ## Per-constructor `E2EPureOp.eval` lemmas -/
+
+private theorem e2ePureOp_eval_finEq {ℓ n : ℕ} (p : Fin n × Fin n) :
+    E2EPureOp.eval ℓ (.finEq n) p = (p.1 == p.2) := rfl
+
+private theorem e2ePureOp_eval_finVal {ℓ n : ℕ} (k : Fin n) :
+    E2EPureOp.eval ℓ (.finVal n) k = k.val := rfl
+
+private theorem e2ePureOp_eval_pu32Eq {ℓ : ℕ} (p : UInt32 × UInt32) :
+    E2EPureOp.eval ℓ .pu32Eq p = (p.1 == p.2) := rfl
+
+private theorem e2ePureOp_eval_pu32OfNat {ℓ : ℕ} (n : ℕ) :
+    E2EPureOp.eval ℓ .pu32OfNat n = UInt32.ofNat n := rfl
+
+private theorem e2ePureOp_eval_pu32ToNat {ℓ : ℕ} (k : UInt32) :
+    E2EPureOp.eval ℓ .pu32ToNat k = k.toNat := rfl
+
+private theorem e2ePureOp_eval_pbytesEq {ℓ : ℕ} (w₁ w₂ : ℕ+)
+    (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ (.pbytesEq w₁ w₂) p = (p.1 == p.2) := rfl
+
+private theorem e2ePureOp_eval_pbytesLen {ℓ : ℕ} (w : ℕ+) (x : SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ (.pbytesLen w) x = x.length := rfl
+
+private theorem e2ePureOp_eval_pbytesToBv256 {ℓ : ℕ} (bs : SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ .pbytesToBv256 bs = bhBytesWord bs := rfl
+
+private theorem e2ePureOp_eval_u32Lit {ℓ : ℕ} (v : BitVec 32) (u : PUnit) :
+    E2EPureOp.eval ℓ (.u32Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u32OfNat {ℓ : ℕ} (n : ℕ) :
+    E2EPureOp.eval ℓ .u32OfNat n = BitVec.ofNat 32 n := rfl
+
+private theorem e2ePureOp_eval_idKeyOfPbytes {ℓ : ℕ} (bs : SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ .idKeyOfPbytes bs = bhIdKeyOf bs := rfl
+
+private theorem e2ePureOp_eval_ghostStateJoin {ℓ : ℕ}
+    (x : (E2EPureOp.dom ℓ .ghostStateJoin).denote) :
+    E2EPureOp.eval ℓ .ghostStateJoin x = ghostJoinEval (ℓ := ℓ) x := rfl
 
 /-! ## Tag-3 PreKey wire parser equivalences -/
 
@@ -278,18 +296,16 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
     (dE : Expr O Γ (e2eModelInstTy S ℓ)) (gsE : Expr O Γ (.opt (e2eGsTy ℓ))) (ρ : Env Γ)
     {d : BHModelInst S ℓ} {gs? : Option (GameState (GhostState Bytes) (Plain ℓ) Bytes)}
     (hd : dE.eval ρ = e2eModelInstEnc d) (hgs : gsE.eval ρ = gs?.map e2eGsEnc) :
-    (miSetGsE dE gsE).eval ρ = e2eModelInstEnc { d with gs := gs? } := by
-  simp only [miSetGsE, miSid, miHdr, miIdA, miIdB, miSpkCoins, eLet, v, Ext.wk,
-    Expr.eval, Env.get, hd, hgs, e2eModelInstEnc]
+    (miSetGsE dE gsE).eval ρ = e2eModelInstEnc { d with gs := gs? } :=
+  E2EStateRepr.eval_miSetGsE dE gsE ρ hd hgs
 
 @[simp] theorem eval_drvSetInstMetaE {O : Ops (e2eSig ℓ)} {Γ}
     (σE : Expr O Γ (e2eDrvStateTy S ℓ))
     (metaE : Expr O Γ (.list (e2eInstMetaTy S ℓ))) (ρ : Env Γ)
     {σ : BHE2EDrvState S ℓ} {ms : List (ModelDriverInstanceMeta S)}
     (hσ : σE.eval ρ = e2eDrvStateEnc σ) (hm : metaE.eval ρ = ms.map e2eInstMetaEnc) :
-    (drvSetInstMetaE σE metaE).eval ρ = e2eDrvStateEnc { σ with instMeta := ms } := by
-  simp only [drvSetInstMetaE, drvBase, drvCorrPrins, drvRevAndConsumed, drvInsts,
-    eLet, v, Ext.wk, Expr.eval, Env.get, hσ, hm, e2eDrvStateEnc]
+    (drvSetInstMetaE σE metaE).eval ρ = e2eDrvStateEnc { σ with instMeta := ms } :=
+  E2EStateRepr.eval_drvSetInstMetaE σE metaE ρ hσ hm
 
 @[simp] theorem eval_drvSetInstsAndPausedE {O : Ops (e2eSig ℓ)} {Γ}
     (σE : Expr O Γ (e2eDrvStateTy S ℓ))
@@ -309,33 +325,8 @@ def drvPaused {O : Ops (e2eSig ℓ)} {Γ} (σ : Expr O Γ (e2eDrvStateTy S ℓ))
 @[simp] theorem eval_listSnocE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (xs : Expr O Γ (.list τ)) (x : Expr O Γ τ) (ρ : Env Γ)
     (hlen : (xs.eval ρ).length ≤ K) :
-    (listSnocE K xs x).eval ρ = xs.eval ρ ++ [x.eval ρ] := by
-  have h1 : (xs.eval ρ ++ [x.eval ρ]).length ≤ K + 1 := by simp; omega
-  simp only [listSnocE, Expr.eval, List.take_of_length_le h1]
-
-private def foldGetStep {α : Type} (idx total : ℕ) (x : α) (acc : ℕ × Option α) : ℕ × Option α :=
-  (acc.1 + 1, if idx + (acc.1 + 1) = total then some x else acc.2)
-
-private theorem foldr_foldGetStep_fst {α : Type} (idx total : ℕ) :
-    ∀ (l : List α), (l.foldr (foldGetStep idx total) (0, none)).1 = l.length
-  | [] => rfl
-  | _ :: xs => by simp [List.foldr, foldGetStep, foldr_foldGetStep_fst idx total xs]
-
-private theorem foldr_foldGetStep_snd {α : Type} :
-    ∀ (l : List α) (idx off : ℕ),
-      (l.foldr (foldGetStep (idx + off) (l.length + off)) (0, none)).2 = l[idx]?
-  | [], _, _ => by simp
-  | x :: xs, 0, off => by
-    simp only [List.foldr, foldGetStep, foldr_foldGetStep_fst, List.length_cons, Nat.zero_add]
-    have heq : off + (xs.length + 1) = xs.length + 1 + off := by omega
-    simp [heq]
-  | _ :: xs, idx + 1, off => by
-    simp only [List.foldr, foldGetStep, foldr_foldGetStep_fst, List.length_cons]
-    have hne : idx + 1 + off + (xs.length + 1) ≠ xs.length + 1 + off := by omega
-    simp only [hne, ↓reduceIte]
-    rw [show idx + 1 + off = idx + (off + 1) by omega,
-        show xs.length + 1 + off = xs.length + (off + 1) by omega]
-    exact foldr_foldGetStep_snd xs idx (off + 1)
+    (listSnocE K xs x).eval ρ = xs.eval ρ ++ [x.eval ρ] :=
+  E2EStateRepr.eval_listSnocE K xs x ρ hlen
 
 @[expose] def listGetOptE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) : Expr O Γ (.opt τ) :=
@@ -348,72 +339,15 @@ private theorem foldr_foldGetStep_snd {α : Type} :
 @[simp] theorem eval_listGetOptE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) (ρ : Env Γ)
     (hlen : (l.eval ρ).length ≤ K) :
-    (listGetOptE K l idx).eval ρ = (l.eval ρ)[idx.eval ρ]? := by
-  simp only [listGetOptE, eLet, v, Ext.wk, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get, List.take_of_length_le hlen]
-  have hstep :
-      (List.foldr
-        (fun x acc =>
-          (acc.1 + 1,
-            if decide (idx.eval ρ + (acc.1 + 1) = (l.eval ρ).length) = true then some x
-            else acc.2))
-        (0, none) (l.eval ρ)) =
-      (l.eval ρ).foldr (foldGetStep (idx.eval ρ) (l.eval ρ).length) (0, none) := by
-    congr 1; funext x acc; simp [foldGetStep]
-  rw [hstep]
-  simpa using foldr_foldGetStep_snd (l.eval ρ) (idx.eval ρ) 0
+    (listGetOptE K l idx).eval ρ = (l.eval ρ)[idx.eval ρ]? :=
+  E2EStateRepr.eval_listGetOptE K l idx ρ hlen
 
 theorem cost_listGetOptE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) :
-    (listGetOptE K l idx).cost ≤ 2 * l.cost + idx.cost + 32 * K + 20 := by
-  simp only [listGetOptE, eLet, Expr.cost, cost_v, Expr.v0, Expr.v1, Expr.v2, bits,
-    show Nat.log 2 0 = 0 from rfl, show Nat.log 2 1 = 0 from rfl, Nat.reduceAdd,
-    show max 2 2 = 2 from rfl]
-  omega
+    (listGetOptE K l idx).cost ≤ 2 * l.cost + idx.cost + 32 * K + 20 :=
+  E2EStateRepr.cost_listGetOptE K l idx
 
 attribute [local irreducible] listGetOptE
-
-private def foldSetStep {α : Type} (idx total : ℕ) (val x : α) (acc : ℕ × List α) : ℕ × List α :=
-  (acc.1 + 1, (if idx + (acc.1 + 1) = total then val else x) :: acc.2)
-
-private theorem foldr_foldSetStep_fst {α : Type} (idx total : ℕ) (val : α) :
-    ∀ (l : List α), (l.foldr (foldSetStep idx total val) (0, [])).1 = l.length
-  | [] => rfl
-  | _ :: xs => by simp [List.foldr, foldSetStep, foldr_foldSetStep_fst idx total val xs]
-
-private theorem foldr_foldSetStep_id {α : Type} (val : α) :
-    ∀ (l : List α) (idx total : ℕ), l.length < total → total ≤ idx + total →
-      (∀ k < l.length, idx + (k + 1) ≠ total) →
-      (l.foldr (foldSetStep idx total val) (0, [])).2 = l
-  | [], _, _, _, _, _ => rfl
-  | x :: xs, idx, total, hlt, hge, hne => by
-    simp only [List.foldr, foldSetStep, foldr_foldSetStep_fst]
-    have h0 : idx + (xs.length + 1) ≠ total := hne xs.length (by simp)
-    simp only [h0, ↓reduceIte]
-    congr 1
-    exact foldr_foldSetStep_id val xs idx total
-      (by simp at hlt; omega) hge (fun k hk => hne k (by simp; omega))
-
-private theorem foldr_foldSetStep_snd {α : Type} (val : α) :
-    ∀ (l : List α) (idx off : ℕ),
-      (l.foldr (foldSetStep (idx + off) (l.length + off) val) (0, [])).2 = l.set idx val
-  | [], _, _ => rfl
-  | _ :: xs, 0, off => by
-    simp only [List.foldr, foldSetStep, foldr_foldSetStep_fst, List.length_cons, Nat.zero_add,
-      List.set_cons_zero]
-    have heq : off + (xs.length + 1) = xs.length + 1 + off := by omega
-    simp only [heq, ↓reduceIte]
-    congr 1
-    exact foldr_foldSetStep_id val xs off (xs.length + 1 + off)
-      (by omega) (by omega) (fun _ _ => by omega)
-  | x :: xs, idx + 1, off => by
-    simp only [List.foldr, foldSetStep, foldr_foldSetStep_fst, List.length_cons, List.set_cons_succ]
-    have hne : idx + 1 + off + (xs.length + 1) ≠ xs.length + 1 + off := by omega
-    simp only [hne, ↓reduceIte]
-    congr 1
-    rw [show idx + 1 + off = idx + (off + 1) by omega,
-        show xs.length + 1 + off = xs.length + (off + 1) by omega]
-    exact foldr_foldSetStep_snd val xs idx (off + 1)
 
 @[expose] def listSetE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) (val : Expr O Γ τ) : Expr O Γ (.list τ) :=
@@ -429,28 +363,13 @@ private theorem foldr_foldSetStep_snd {α : Type} (val : α) :
 @[simp] theorem eval_listSetE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) (val : Expr O Γ τ) (ρ : Env Γ)
     (hlen : (l.eval ρ).length ≤ K) :
-    (listSetE K l idx val).eval ρ = (l.eval ρ).set (idx.eval ρ) (val.eval ρ) := by
-  simp only [listSetE, eLet, v, Ext.wk, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-    Env.get, List.take_of_length_le hlen]
-  have hstep :
-      (List.foldr
-        (fun x acc =>
-          (acc.1 + 1,
-            (if decide (idx.eval ρ + (acc.1 + 1) = (l.eval ρ).length) = true then val.eval ρ
-             else x) :: acc.2))
-        (0, []) (l.eval ρ)) =
-      (l.eval ρ).foldr (foldSetStep (idx.eval ρ) (l.eval ρ).length (val.eval ρ)) (0, []) := by
-    congr 1; funext x acc; simp [foldSetStep]
-  rw [hstep]
-  simpa using foldr_foldSetStep_snd (val.eval ρ) (l.eval ρ) (idx.eval ρ) 0
+    (listSetE K l idx val).eval ρ = (l.eval ρ).set (idx.eval ρ) (val.eval ρ) :=
+  E2EStateRepr.eval_listSetE K l idx val ρ hlen
 
 theorem cost_listSetE (K : ℕ) {O : Ops (e2eSig ℓ)} {Γ} {τ : Ty (e2eSig ℓ)}
     (l : Expr O Γ (.list τ)) (idx : Expr O Γ .nat) (val : Expr O Γ τ) :
-    (listSetE K l idx val).cost ≤ 2 * l.cost + idx.cost + val.cost + 36 * K + 24 := by
-  simp only [listSetE, eLet, Expr.cost, cost_v, Expr.v0, Expr.v1, Expr.v2, bits,
-    show Nat.log 2 0 = 0 from rfl, show Nat.log 2 1 = 0 from rfl, Nat.reduceAdd,
-    show max 4 1 = 4 from rfl]
-  omega
+    (listSetE K l idx val).cost ≤ 2 * l.cost + idx.cost + val.cost + 36 * K + 24 :=
+  E2EStateRepr.cost_listSetE K l idx val
 
 attribute [local irreducible] listSetE
 
@@ -491,26 +410,13 @@ attribute [local irreducible] listSetE
 
 @[simp] theorem eval_e2eSidEqE {Γ} (a b : E2EExpr Γ (sidT S)) (ρ : Env Γ) :
     (e2eSidEqE a b).eval ρ = (sidOfV (a.eval ρ) == sidOfV (b.eval ρ)) := by
-  rcases ha : a.eval ρ with ⟨u1, i1⟩ | ⟨u1, i1⟩ | ⟨k1, j1, o1⟩ | ⟨k1, j1, l1⟩ <;>
-  rcases hb : b.eval ρ with ⟨u2, i2⟩ | ⟨u2, i2⟩ | ⟨k2, j2, o2⟩ | ⟨k2, j2, l2⟩ <;>
-  simp only [e2eSidEqE, sidOfV, eLet, eCaseSum, v, Ext.wk,
-    Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, ha, hb]
-  · rw [Bool.eq_iff_iff]; simp [beq_iff_eq]
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rw [Bool.eq_iff_iff]; simp [beq_iff_eq]
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rw [Bool.eq_iff_iff]; simp [beq_iff_eq]
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rw [Bool.eq_iff_iff]; simp [beq_iff_eq]
+  rcases ha : a.eval ρ with ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _, _⟩ | ⟨_, _, _⟩
+  all_goals rcases hb : b.eval ρ with ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _, _⟩ | ⟨_, _, _⟩
+  all_goals simp only [e2eSidEqE, sidOfV, eLet, eCaseSum, v, Ext.wk,
+    Expr.eval, eval_e2ePureOp, e2ePureOp_eval_finEq, Env.get, ha, hb]
+  all_goals try rfl
+  all_goals rw [Bool.eq_iff_iff]
+  all_goals simp [beq_iff_eq]
 
 theorem cost_e2eSidEqE {Γ} (a b : E2EExpr Γ (sidT S)) :
     (e2eSidEqE a b).cost ≤ a.cost + b.cost + 80 := by
@@ -528,13 +434,11 @@ attribute [local irreducible] e2eSidEqE
 
 @[simp] theorem eval_optPu32EqE {Γ} (a b : E2EExpr Γ (.opt PU32)) (ρ : Env Γ) :
     (optPu32EqE a b).eval ρ = (a.eval ρ == b.eval ρ) := by
-  rcases ha : a.eval ρ with _ | x <;> rcases hb : b.eval ρ with _ | y <;>
-    simp only [optPu32EqE, eLet, eCaseOpt, v, Ext.wk,
-      Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, ha, hb]
-  · rfl
-  · rfl
-  · rfl
-  · rw [Bool.eq_iff_iff]; simp [beq_iff_eq]
+  rcases ha : a.eval ρ with _ | x
+  all_goals rcases hb : b.eval ρ with _ | y
+  all_goals simp only [optPu32EqE, eLet, eCaseOpt, v, Ext.wk,
+    Expr.eval, eval_e2ePureOp, e2ePureOp_eval_pu32Eq, Env.get, ha, hb]
+  all_goals rfl
 
 @[expose] def hdrEqE {Γ} (a b : E2EExpr Γ hdrT) : E2EExpr Γ .bool :=
   eLet (.pair a b) fun p =>
@@ -556,7 +460,7 @@ attribute [local irreducible] e2eSidEqE
   rcases hb : b.eval ρ with ⟨ik2, ek2, s2, o2, p2, k2⟩
   simp only [hdrEqE, hdrOfV, hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId, hdrKemCt,
     eLet, v, Ext.wk, Expr.eval, eval_optPu32EqE,
-    eval_e2ePureOp, E2EPureOp.eval, Env.get, ha, hb]
+    eval_e2ePureOp, e2ePureOp_eval_pbytesEq, e2ePureOp_eval_pu32Eq, Env.get, ha, hb]
   rw [Bool.eq_iff_iff]
   simp [beq_iff_eq, SignalPqxdh.HandshakeHdr.mk.injEq, and_assoc]
 
@@ -587,8 +491,10 @@ attribute [local irreducible] hdrEqE
 @[simp] theorem eval_bhInitRegIdE {Γ} (sidE : E2EExpr Γ (sidT S)) (ρ : Env Γ) :
     (bhInitRegIdE sidE).eval ρ = bhInitRegId (sidOfV (sidE.eval ρ)) := by
   simp only [bhInitRegIdE, bhInitRegId, eCaseOpt, Expr.eval, eval_bhDrvSessionInitPrinE]
-  rcases bhDrvSessionInitPrin? (sidOfV (sidE.eval ρ)) with _ | u <;>
-    simp only [v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get]
+  rcases bhDrvSessionInitPrin? (sidOfV (sidE.eval ρ)) with _ | u
+  · simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lit]
+  · simp only [v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32OfNat,
+      e2ePureOp_eval_finVal, Env.get]
 
 end ListAndHdrHelpers
 
@@ -602,14 +508,11 @@ variable {ℓ : ℕ} {Pt : Type}
 
 local notation "E2EExpr" => Expr (e2eOps ℓ P C K decT encT)
 
-private theorem keyVec_roundtrip (vec : List.Vector (BitVec 8) 32) :
-    keyToBytesVec32 (bytesToKey32 vec.toList) = vec :=
-  Computational.Proofs.E2E.Dsl.DrSessionSimHooks.keyVec_bytesToKey32_vec vec
-
-private theorem spqrV1InitOp_eval_eq (isAlice : Bool) (pqrKey : BitVec 256) :
-    E2ECryptoOp.eval ℓ P C K .spqrV1InitOp (isAlice, pqrKey) =
-      spqrV1Init C.F K (if isAlice then .a2b else .b2a) pqrKey :=
-  spqrV1InitOp_eval_lossless ℓ P C K isAlice pqrKey
+private theorem privKey_roundtrip (sk : PrivateKey) :
+    PrivateKey.mk (keyToBytesVec32 (bytesToKey32 sk.bytes.toList)) = sk := by
+  cases sk with
+  | mk bs =>
+    simp [keyVec_bytesToKey32_vec]
 
 /-- Construct Bob's initial `GhostState Bytes` for `sessionSchemeFixedSpk` from
 `((idA, idB), (spkCoins, ((rk, ck), pqrKey)))`. -/
@@ -649,21 +552,18 @@ private theorem spqrV1InitOp_eval_eq (isAlice : Bool) (pqrKey : BitVec 256) :
   rcases hids : idsE.eval ρ with ⟨idA, idB⟩
   rcases hkeys : keysE.eval ρ with ⟨spkCoins, ⟨⟨rk, ck⟩, pqrKey⟩⟩
   simp only [initFixedSpkBobE, eLet, v, Ext.wk, Expr.eval, Env.get,
-    hids, hkeys, eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval]
-  rw [spqrV1InitOp_eval_eq]
+    hids, hkeys, eval_e2eCryptoOp, eval_e2ePureOp, e2ePureOp_eval_ghostStateJoin,
+    e2ePureOp_eval_u32Lit]
+  have hspqr : ∀ isAlice pqrKey,
+      E2ECryptoOp.eval ℓ P C K .spqrV1InitOp (isAlice, pqrKey) = _ :=
+    spqrV1InitOp_eval_lossless ℓ P C K
+  rw [hspqr]
   dsimp only [E2ECryptoOp.eval, ghostJoinEval, Option.map, List.take, List.map, boolToParty,
     sessionSchemeFixedSpk, paramsIdsWithSpqr, Params.initB, initKeysOfSampled,
     initializeRecipientSession, SessionState.setSenderChain, SessionState.new,
     spqrV1SessionUniformCoins]
-  have hkp : KeyPair.mk (KeyPair.generate C spkCoins).publicKey
-      ⟨keyToBytesVec32
-        (bytesToKey32 (KeyPair.generate C spkCoins).privateKey.bytes.toList)⟩ =
-      KeyPair.generate C spkCoins := by
-    cases hgen : KeyPair.generate C spkCoins with
-    | mk pub priv =>
-      cases priv with
-      | mk bs => simp [keyVec_roundtrip]
-  rw [hkp]
+  rw [privKey_roundtrip]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   rfl
 
 theorem cost_initFixedSpkBobE {Γ}
@@ -750,35 +650,33 @@ attribute [local irreducible] initFixedSpkBobE
   rcases hids : idsE.eval ρ with ⟨idA, idB⟩
   rcases hkeys : keysE.eval ρ with ⟨spkCoins, ⟨⟨rk, ck⟩, ⟨ac, pqrKey⟩⟩⟩
   simp only [initFixedSpkAliceE, eLet, eCaseOpt, v, Ext.wk,
-    Expr.eval, Env.get, hids, hkeys, eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval]
-  rw [spqrV1InitOp_eval_eq]
+    Expr.eval, Env.get, hids, hkeys, eval_e2eCryptoOp, eval_e2ePureOp,
+    e2ePureOp_eval_ghostStateJoin, e2ePureOp_eval_u32Lit]
+  have hspqr : ∀ isAlice pqrKey,
+      E2ECryptoOp.eval ℓ P C K .spqrV1InitOp (isAlice, pqrKey) = _ :=
+    spqrV1InitOp_eval_lossless ℓ P C K
+  rw [hspqr]
   dsimp only [E2ECryptoOp.eval, sessionSchemeFixedSpk, paramsIdsWithSpqr, Params.initA,
     initKeysOfSampled, initializeInitiatorSession, spqrV1SessionUniformCoins]
-  have hpriv : CryptoGames.LibsignalSession.PrivateKey.mk (keyToBytesVec32
-      (bytesToKey32 (KeyPair.generate C ac).privateKey.bytes.toList)) =
-      (KeyPair.generate C ac).privateKey := by
-    cases h : (KeyPair.generate C ac).privateKey with
-    | mk bs => simp [keyVec_roundtrip]
-  rw [hpriv]
-  have h5 : ¬ (CryptoGames.LibsignalSession.maxReceiverChains < 1) := by
+  rw [privKey_roundtrip]
+  have h5 : ¬ (maxReceiverChains < 1) := by
     decide
-  cases hrc : CryptoGames.LibsignalSession.rootCreateChain C rk
+  cases hrc : rootCreateChain C rk
       (KeyPair.generate C spkCoins).publicKey (KeyPair.generate C ac).privateKey with
   | error e =>
     dsimp only [Except.bind]
     simp [ghostJoinEval, boolToParty, SessionState.new, SessionState.addReceiverChain,
       SessionState.setUnacknowledgedPreKeyMessage, h5]
   | ok pair =>
-    rcases pair with ⟨rk', ckSend⟩
-    cases ckSend with
-    | mk ckSendKey ckSendIdx =>
-      have hidx : ckSendIdx = 0#32 := by
-        unfold CryptoGames.LibsignalSession.rootCreateChain at hrc
-        split at hrc <;> simp_all
-      subst hidx
-      dsimp only [Except.bind, Pure.pure, Except.pure]
-      simp [ghostJoinEval, boolToParty, SessionState.new, SessionState.addReceiverChain,
-        SessionState.setSenderChain, SessionState.setUnacknowledgedPreKeyMessage, h5]
+    rcases pair with ⟨rk', ⟨ckSendKey, ckSendIdx⟩⟩
+    have hidx : ckSendIdx = 0#32 := by
+      unfold rootCreateChain at hrc
+      split at hrc
+      all_goals simp_all
+    subst hidx
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    simp [ghostJoinEval, boolToParty, SessionState.new, SessionState.addReceiverChain,
+      SessionState.setSenderChain, SessionState.setUnacknowledgedPreKeyMessage, h5]
 
 theorem cost_initFixedSpkAliceE {Γ}
     (idsE : E2EExpr Γ (.prod IdKey IdKey))
@@ -833,19 +731,7 @@ attribute [local irreducible] initFixedSpkAliceE
   rcases hids : idsE.eval ρ with ⟨idA, idB⟩
   rcases harg : argE.eval ρ with ⟨spkCoins, ⟨⟨⟨rk, ck⟩, ⟨ac, pqrKey⟩⟩, b⟩⟩
   simp only [initFixedSpkGsE, eLet, v, Ext.wk, Expr.eval, Env.get, hids, harg]
-  have ha := eval_initFixedSpkAliceE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.var .zero)) (.pair (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero)))))
-    (.cons ((idA, idB), (spkCoins, (((rk, ck), (ac, pqrKey)), b))) ρ)
-  have hb := eval_initFixedSpkBobE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (.fst (.var .zero))
-    (.pair (.fst (.snd (.var .zero)))
-      (.pair (.fst (.fst (.snd (.snd (.var .zero)))))
-        (.snd (.snd (.fst (.snd (.snd (.var .zero))))))))
-    (.cons ((idA, idB), (spkCoins, (((rk, ck), (ac, pqrKey)), b))) ρ) ac
-  dsimp only [Expr.eval, Env.get] at ha hb
-  rw [ha, hb]
+  rw [eval_initFixedSpkAliceE, eval_initFixedSpkBobE (ac := ac)]
   rfl
 
 theorem cost_initFixedSpkGsE {Γ}
@@ -856,13 +742,11 @@ theorem cost_initFixedSpkGsE {Γ}
   let τ0 : Ty (e2eSig ℓ) :=
     .prod (.prod IdKey IdKey)
       (.prod BV256 (.prod (.prod (.prod BV256 BV256) (.prod BV256 BV256)) .bool))
-  have ha := cost_initFixedSpkAliceE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τ0 :: Γ)
-    (.fst (.var .zero))
+  have ha := cost_initFixedSpkAliceE
+    (.fst (.var .zero) : E2EExpr (τ0 :: Γ) _)
     (.pair (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero)))))
-  have hb := cost_initFixedSpkBobE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τ0 :: Γ)
-    (.fst (.var .zero))
+  have hb := cost_initFixedSpkBobE
+    (.fst (.var .zero) : E2EExpr (τ0 :: Γ) _)
     (.pair (.fst (.snd (.var .zero)))
       (.pair (.fst (.fst (.snd (.snd (.var .zero)))))
         (.snd (.snd (.fst (.snd (.snd (.var .zero))))))))
@@ -892,7 +776,10 @@ theorem smReachBounded_initFixedSpkGsE {Γ}
           (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins).sendPart
         kS b := by
     dsimp only [initState, e2eGsEnc, e2eGsDec, dedupComp, List.map]
-    congr 1 <;> first | rfl | (funext p; cases p <;> rfl)
+    congr 1
+    all_goals funext p
+    all_goals cases p
+    all_goals rfl
   rw [hdec]
   exact smReachBounded_initState C K idA idB ℓ spkCoins kS b
 
@@ -952,7 +839,9 @@ local notation "E2EExpr" => Expr (e2eOps ℓ P C K decT encT)
   | none => rfl
   | some pair =>
     rcases pair with ⟨opkId, opkPk⟩
-    simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, List.take_of_length_le hOpks]
+    simp only [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_finEq, e2ePureOp_eval_pu32Eq,
+      e2ePureOp_eval_pu32OfNat, e2ePureOp_eval_finVal, e2ePureOp_eval_pu32ToNat,
+      e2ePureOp_eval_pbytesEq, Env.get, List.take_of_length_le hOpks]
     apply List.any_congr rfl
     rintro ⟨⟨u', j', o'⟩, pk⟩
     rw [Bool.eq_iff_iff]
@@ -1026,9 +915,8 @@ theorem cost_guardCheckPrinOpkE (nPrins nOpks : ℕ) {Γ}
       baseE.cost + ujE.cost + bndE.cost + 84 * nPrins + 144 * nOpks + 60 := by
   let τp : Ty (e2eSig ℓ) :=
     .prod (e2eMirrorBaseTy S ℓ) (.prod (.prod (FinT S.N_id) (FinT S.N_recv)) bundleT)
-  have hopk := cost_bhBaseOpkOkE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nOpks (Γ := τp :: Γ)
-    (.fst (.var .zero)) (.fst (.fst (.snd (.var .zero))))
+  have hopk := cost_bhBaseOpkOkE nOpks
+    (.fst (.var .zero) : E2EExpr (τp :: Γ) _) (.fst (.fst (.snd (.var .zero))))
     (.snd (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))
   dsimp only [τp] at hopk
   unfold guardCheckPrinOpkE
@@ -1052,11 +940,8 @@ theorem eval_guardCorrOkE (nCorr : ℕ) {Γ}
     {corr : List (Fin S.N_id)} {u : Fin S.N_id} {bnd : SignalPqxdh.PreKeyBundleInput}
     (hc : corrE.eval ρ = corr) (hu : uE.eval ρ = u) (hbnd : bndE.eval ρ = bundleV bnd)
     (hlen : corr.length ≤ nCorr) :
-    (guardCorrOkE nCorr corrE uE bndE).eval ρ = (bnd.opkB?.isSome || !corr.contains u) := by
-  simp only [guardCorrOkE, eLet, eCaseOpt, eAny, bndOpkB, bundleV,
-    v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, hc, hu, hbnd]
-  rw [List.take_of_length_le hlen, List.contains_eq_any_beq]
-  rcases bnd.opkB? with _ | ⟨_, _⟩ <;> rfl
+    (guardCorrOkE nCorr corrE uE bndE).eval ρ = (bnd.opkB?.isSome || !corr.contains u) :=
+  E2EStateRepr.eval_guardCorrOkE nCorr corrE uE bndE ρ hc hu hbnd hlen
 
 theorem cost_guardCorrOkE (nCorr : ℕ) {Γ}
     (corrE : E2EExpr Γ (.list (FinT S.N_id))) (uE : E2EExpr Γ (FinT S.N_id))
@@ -1111,22 +996,9 @@ theorem eval_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
     (hbnd : bndE.eval ρ = bundleV bnd)
     (hMeta : instMeta.length ≤ qStart) (hCons : consumedOpks.length ≤ nCons) :
     (guardOpkAvailableE qStart nCons metaE consE ujE bndE).eval ρ =
-      bhOpkAvailable instMeta consumedOpks uj.1 uj.2 bnd := by
-  have hmap_len : (instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by
-    simpa [List.length_map] using hMeta
-  simp only [guardOpkAvailableE, bhOpkAvailable, eLet, eCaseOpt, eAny, bndOpkB, bundleV,
-    imRespPrin, imRespSpkIdx, imOpkId, v, Ext.wk,
-    Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, hm, hco, huj, hbnd]
-  rcases bnd.opkB? with _ | ⟨opkId, opkPk⟩
-  · rfl
-  · simp only [List.take_of_length_le hmap_len, List.take_of_length_le hCons, List.any_map]
-    refine congrArg₂ (· && ·) (congrArg (!·) ?_) (congrArg (!·) ?_)
-    · apply List.any_congr rfl
-      intro im
-      rcases im with ⟨_, _, _ | rp, _ | rs, _ | oid⟩ <;> rfl
-    · apply List.any_congr rfl
-      rintro ⟨u', j', o⟩
-      rfl
+      bhOpkAvailable instMeta consumedOpks uj.1 uj.2 bnd :=
+  E2EStateRepr.eval_guardOpkAvailableE qStart nCons metaE consE ujE bndE ρ hm hco huj hbnd
+    hMeta hCons
 
 theorem cost_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
     (metaE : E2EExpr Γ (.list (e2eInstMetaTy S ℓ)))
@@ -1138,17 +1010,9 @@ theorem cost_guardOpkAvailableE (qStart nCons : ℕ) {Γ}
   unfold guardOpkAvailableE
   dsimp only [v, Ext.wk]
   simp only [bndOpkB, imRespPrin, imRespSpkIdx, imOpkId, eLet, eCaseOpt, eAny,
-    Expr.cost, cost_e2ePureOp, E2EPureOp.cost,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
+    Expr.cost, cost_e2ePureOp, E2EPureOp.cost, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte,
+    Nat.reduceAdd]
   omega
-
-private theorem find_congr_all {α : Type} (l : List α) {p : α → Bool} (q : α → Bool)
-    (h : ∀ x, p x = q x) : l.find? p = l.find? q := by
-  congr 1; funext x; exact h x
-
-private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : α → Bool)
-    (h : ∀ x, p x = q x) : l.any p = l.any q := by
-  congr 1; funext x; exact h x
 
 /-- Promotion guard `bhE2EGuard` over `e2eDrvStateTy S ℓ`. -/
 @[expose] def bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
@@ -1192,106 +1056,73 @@ private theorem any_congr_all {α : Type} (l : List α) {p : α → Bool} (q : �
       (bhE2EGuard σ (sidOfV (sidE.eval ρ))).map
         (fun (hdr, bnd, uj) => (hdrV hdr, (bundleV bnd, uj))) := by
   set sid := sidOfV (sidE.eval ρ)
-  have hInsts' : (σ.insts.map (e2eModelInstEnc (ℓ := ℓ))).length ≤ qStart := by simp [hInsts]
-  have hSends' : (σ.sends.map (e2eMirrorSendEnc (ℓ := ℓ))).length ≤ nSends := by simp [hSends]
-  have hDrvInsts : (e2eDrvStateEnc σ).2.2.2.1 = σ.insts.map e2eModelInstEnc := rfl
-  have hDrvBase : (e2eDrvStateEnc σ).1 = e2eMirrorBaseEnc σ.toModelDriverBase := rfl
-  have hMbSends :
-      (e2eMirrorBaseEnc (ℓ := ℓ) σ.toModelDriverBase).2.2.2 =
-        σ.sends.map e2eMirrorSendEnc := rfl
+  set ρ0 : Env ((e2eDrvStateTy S ℓ).prod (sidT S) :: Γ) := .cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ
   simp only [bhE2EGuardE, bhE2EGuard, eLet, eCaseOpt, eAny, eFind, drvInsts, drvBase,
-    mbSends, mbBundles, v, Ext.wk, Expr.eval, Env.get, hσ, hDrvInsts, hDrvBase, hMbSends,
-    List.take_of_length_le hInsts', List.take_of_length_le hSends',
-    List.any_map, List.find?_map, Function.comp_def]
-  conv_lhs =>
-    rw [any_congr_all σ.insts (fun d => d.sid == sid) (fun d => by
-      simp only [eval_e2eSidEqE, miSid, e2eModelInstEnc, Expr.eval, Env.get, sidOfV_sidV, sid])]
-  cases hdup : σ.insts.any (fun d => d.sid == sid)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    conv_lhs =>
-      rw [find_congr_all σ.sends (fun x => x.1 == sid) (fun ⟨s, bnd, hdr⟩ => by
-        simp only [eval_e2eSidEqE, e2eMirrorSendEnc, Expr.eval, Env.get, sidOfV_sidV, sid])]
-    conv_rhs =>
-      rw [find_congr_all σ.sends (fun x => x.1 == sid) (fun ⟨_, _, _⟩ => rfl)]
-    rcases hs : σ.sends.find? (fun x => x.1 == sid) with _ | ⟨s0, bnd, hdr⟩
-    · rw [hs]; rfl
-    · rw [hs]; dsimp only [Option.map]
-      conv_lhs =>
-        rw [any_congr_all σ.insts (fun d => d.hdr.ekAPk == hdr.ekAPk) (fun d => by
-          simp only [miHdr, hdrEkA, hdrV, e2eModelInstEnc, e2eMirrorSendEnc,
-            eval_e2ePureOp, E2EPureOp.eval, Expr.eval, Env.get])]
-      cases hek : σ.insts.any (fun d => d.hdr.ekAPk == hdr.ekAPk)
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        have hTakeBnd : List.take nBundles (e2eDrvStateEnc σ).1.2.1 = σ.bundles := by
-          simp [e2eDrvStateEnc, e2eMirrorBaseEnc, List.take_of_length_le hBundles]
-        simp only [guardFindBundleE, eLet, eval_optMapE, eFind, bndSpkB, bndPqB,
-          hdrSpkId, hdrPqId, v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get,
-          hTakeBnd]
+    mbSends, mbBundles, e2eDrvStateEnc, e2eMirrorBaseEnc, v, Ext.wk, Expr.eval, Env.get, hσ,
+    take_map_le _ hInsts, take_map_le _ hSends, List.any_map, List.find?_map, Function.comp_def]
+  rw [show σ.insts.any _ = σ.insts.any (fun d => d.sid == sid) from
+      List.any_congr rfl fun d => by
+        simp only [eval_e2eSidEqE, miSid, e2eModelInstEnc, Expr.eval, Env.get, sidOfV_sidV, sid]]
+  cases σ.insts.any (fun d => d.sid == sid) with
+  | true => rfl
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [show σ.sends.find? _ = σ.sends.find? (fun x => x.1 == sid) from
+        List.find?_congr rfl fun ⟨_, _, _⟩ _ => by
+          simp only [eval_e2eSidEqE, e2eMirrorSendEnc, Expr.eval, Env.get, sidOfV_sidV, sid]]
+    cases σ.sends.find? (fun x => x.1 == sid) with
+    | none => rfl
+    | some sbh =>
+      rcases sbh with ⟨s0, bnd, hdr⟩
+      dsimp only [Option.map]
+      rw [show σ.insts.any _ = σ.insts.any (fun d => d.hdr.ekAPk == hdr.ekAPk) from
+          List.any_congr rfl fun d => by
+            simp only [miHdr, hdrEkA, hdrV, e2eModelInstEnc, e2eMirrorSendEnc,
+              eval_e2ePureOp, e2ePureOp_eval_pbytesEq, Expr.eval, Env.get]]
+      cases σ.insts.any (fun d => d.hdr.ekAPk == hdr.ekAPk) with
+      | true => rfl
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, guardFindBundleE, eLet, eval_optMapE, eFind,
+          bndSpkB, bndPqB, hdrSpkId, hdrPqId, v, Ext.wk, Expr.eval, eval_e2ePureOp,
+          e2ePureOp_eval_pbytesEq, e2ePureOp_eval_pu32Eq, e2ePureOp_eval_pu32OfNat,
+          e2ePureOp_eval_finVal, Env.get, List.take_of_length_le hBundles]
         let pBnd :
             ((Fin S.N_id × Fin S.N_recv) × (SignalPqxdh.Bytes × SignalPqxdh.Bytes)) → Bool :=
           fun x =>
             x.2.1 == bnd.spkB && x.2.2 == bnd.pqspkB &&
             hdr.spkId == UInt32.ofNat x.1.2.val &&
             hdr.pqspkId == UInt32.ofNat x.1.2.val
-        conv_lhs =>
-          rw [find_congr_all σ.bundles pBnd (fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ => by
-            simp only [pBnd, e2eMirrorSendEnc, bundleV, hdrV, Bool.and_assoc])]
-        conv_rhs =>
-          rw [find_congr_all σ.bundles pBnd (fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ => by
-            simp only [pBnd, Bool.and_assoc])]
-        rcases hb : σ.bundles.find? pBnd with _ | ⟨⟨u, j⟩, _⟩
-        · rfl
-        · dsimp only [Option.map]
+        rw [show σ.bundles.find? _ = σ.bundles.find? pBnd from
+            List.find?_congr rfl fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ _ => by
+              simp only [pBnd, e2eMirrorSendEnc, bundleV, hdrV, Bool.and_assoc]]
+        cases σ.bundles.find? pBnd with
+        | none => rfl
+        | some b =>
+          rcases b with ⟨⟨u, j⟩, _⟩
+          dsimp only [Option.map]
           have hChk :
               (guardCheckPrinOpkE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
                 nPrins nOpks
                 (Expr.var Var.zero.succ.succ).fst.fst (Expr.var Var.zero)
                 (Expr.var Var.zero.succ).snd.fst).eval
-                (Env.cons (u, j)
-                  (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
-                    (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ))) =
+                (.cons (u, j) (.cons (e2eMirrorSendEnc (s0, bnd, hdr)) ρ0)) =
               (σ.prins.any (fun x => x.1 == u && x.2 == bnd.ikB) &&
                 bhBaseOpkOk σ.toModelDriverBase u j bnd) := by
-            simp only [guardCheckPrinOpkE, eLet, eAny, mbPrins, bndIkB,
-              hDrvBase, e2eMirrorBaseEnc, e2eMirrorSendEnc,
-              v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get,
-              List.take_of_length_le hPrins]
-            conv_lhs =>
-              rw [any_congr_all σ.prins (fun x => x.1 == u && x.2 == bnd.ikB)
-                (fun ⟨_, _⟩ => by simp only [bundleV])]
-            rw [eval_bhBaseOpkOkE nOpks _ _ _ _ _
-              (by simp only [Expr.eval, Env.get, e2eMirrorBaseEnc]) hOpks]
+            simp only [guardCheckPrinOpkE, eLet, eAny, mbPrins, bndIkB, ρ0,
+              e2eDrvStateEnc, e2eMirrorBaseEnc, e2eMirrorSendEnc,
+              v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_finEq,
+              e2ePureOp_eval_pbytesEq, Env.get, List.take_of_length_le hPrins]
+            rw [eval_bhBaseOpkOkE nOpks _ _ _ _ _ rfl hOpks]
             simp only [Expr.eval, Env.get, bundleOfV_bundleV]
+            rfl
+          dsimp only [ρ0, e2eDrvStateEnc, e2eMirrorBaseEnc] at hChk
           rw [hChk,
             eval_guardOpkAvailableE (instMeta := σ.instMeta) (consumedOpks := σ.consumedOpks)
-              (uj := (u, j)) (bnd := bnd) qStart nPrins
-              (drvInstMeta (Expr.var Var.zero.succ.succ).fst)
-              (drvConsumedOpks (Expr.var Var.zero.succ.succ).fst)
-              (Expr.var Var.zero) (Expr.var Var.zero.succ).snd.fst
-              (Env.cons (u, j)
-                (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
-                  (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ)))
-              rfl rfl rfl rfl hMeta hCons,
-            eval_guardCorrOkE (corr := σ.corrPrins) (u := u) (bnd := bnd)
-              (Γ := (FinT S.N_id).prod (FinT S.N_recv) :: e2eMirrorSendEntryTy S ℓ ::
-                (e2eDrvStateTy S ℓ).prod (sidT S) :: Γ)
-              nPrins (drvCorrPrins (Expr.var Var.zero.succ.succ).fst) (Expr.var Var.zero).fst
-              (Expr.var Var.zero.succ).snd.fst
-              (Env.cons (u, j)
-                (Env.cons (e2eMirrorSendEnc (s0, bnd, hdr))
-                  (Env.cons (e2eDrvStateEnc σ, sidE.eval ρ) ρ)))
+              (uj := (u, j)) (bnd := bnd) qStart nPrins _ _ _ _ _ rfl rfl rfl rfl hMeta hCons,
+            eval_guardCorrOkE (corr := σ.corrPrins) (u := u) (bnd := bnd) nPrins _ _ _ _
               rfl rfl rfl hCorr]
-          conv_rhs =>
-            rw [any_congr_all σ.prins (fun x => x.1 == u && x.2 == bnd.ikB)
-              (fun ⟨_, _⟩ => rfl)]
-          cases (((σ.prins.any (fun x => x.1 == u && x.2 == bnd.ikB) &&
-            bhBaseOpkOk σ.toModelDriverBase u j bnd) &&
-            bhOpkAvailable σ.instMeta σ.consumedOpks u j bnd) &&
-            (bnd.opkB?.isSome || !σ.corrPrins.contains u))
-          · rfl
-          · simp only [↓reduceIte, e2eMirrorSendEnc]
-      · rfl
-  · rfl
+          split_ifs
+          all_goals simp only [e2eMirrorSendEnc]
 
 theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
@@ -1301,29 +1132,23 @@ theorem cost_bhE2EGuardE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
   let τps : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (sidT S)
   let τsbh : Ty (e2eSig ℓ) := e2eMirrorSendEntryTy S ℓ
   let τuj : Ty (e2eSig ℓ) := .prod (FinT S.N_id) (FinT S.N_recv)
-  have hs0 := cost_e2eSidEqE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := e2eModelInstTy S ℓ :: τps :: Γ)
-    (miSid (.var .zero)) (.snd (.var (.succ .zero)))
-  have hs1 := cost_e2eSidEqE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τsbh :: τps :: Γ)
-    (.fst (.var .zero)) (.snd (.var (.succ .zero)))
-  have hfb := cost_guardFindBundleE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nBundles (Γ := τsbh :: τps :: Γ)
-    (mbBundles (drvBase (.fst (.var (.succ .zero)))))
+  have hs0 := cost_e2eSidEqE
+    (miSid (.var .zero) : E2EExpr (e2eModelInstTy S ℓ :: τps :: Γ) _) (.snd (.var (.succ .zero)))
+  have hs1 := cost_e2eSidEqE
+    (.fst (.var .zero) : E2EExpr (τsbh :: τps :: Γ) _) (.snd (.var (.succ .zero)))
+  have hfb := cost_guardFindBundleE nBundles
+    (mbBundles (drvBase (.fst (.var (.succ .zero)))) : E2EExpr (τsbh :: τps :: Γ) _)
     (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))
-  have hcp := cost_guardCheckPrinOpkE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nPrins nOpks (Γ := τuj :: τsbh :: τps :: Γ)
-    (drvBase (.fst (.var (.succ (.succ .zero)))))
+  have hcp := cost_guardCheckPrinOpkE nPrins nOpks
+    (drvBase (.fst (.var (.succ (.succ .zero)))) : E2EExpr (τuj :: τsbh :: τps :: Γ) _)
     (.var .zero) (.fst (.snd (.var (.succ .zero))))
-  have hoa := cost_guardOpkAvailableE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nPrins (Γ := τuj :: τsbh :: τps :: Γ)
-    (drvInstMeta (.fst (.var (.succ (.succ .zero)))))
+  have hoa := cost_guardOpkAvailableE qStart nPrins
+    (drvInstMeta (.fst (.var (.succ (.succ .zero)))) : E2EExpr (τuj :: τsbh :: τps :: Γ) _)
     (drvConsumedOpks (.fst (.var (.succ (.succ .zero)))))
     (.var .zero) (.fst (.snd (.var (.succ .zero))))
-  have hcc := cost_guardCorrOkE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nPrins (Γ := τuj :: τsbh :: τps :: Γ)
-    (drvCorrPrins (.fst (.var (.succ (.succ .zero))))) (.fst (.var .zero))
-    (.fst (.snd (.var (.succ .zero))))
+  have hcc := cost_guardCorrOkE nPrins
+    (drvCorrPrins (.fst (.var (.succ (.succ .zero)))) : E2EExpr (τuj :: τsbh :: τps :: Γ) _)
+    (.fst (.var .zero)) (.fst (.snd (.var (.succ .zero))))
   unfold bhE2EGuardE
   dsimp only [v, Ext.wk, τps, τsbh, τuj, e2eMirrorSendEntryTy, e2eModelInstTy,
     e2eMirrorBaseTy, e2eDrvStateTy] at hs0 hs1 hfb hcp hoa hcc ⊢
@@ -1355,16 +1180,15 @@ attribute [local irreducible] bhE2EGuardE
   simp only [prepStartSpkE, eval_optMapE,
     eval_bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE ρ hσ
       hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
-  rcases bhE2EGuard σ (sidOfV (sidE.eval ρ)) with _ | ⟨_, _, uj⟩ <;>
-    simp only [Option.map, v, Ext.wk, Expr.eval, Env.get]
+  rcases bhE2EGuard σ (sidOfV (sidE.eval ρ)) with _ | ⟨_, _, _⟩
+  all_goals simp only [Option.map, v, Ext.wk, Expr.eval, Env.get]
 
 theorem cost_prepStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (sidE : E2EExpr Γ (sidT S)) :
     (prepStartSpkE qStart nPrins nBundles nOpks nSends σE sidE).cost ≤
       σE.cost + sidE.cost + 230 * qStart + 96 * nSends + 3300 * nBundles +
         165 * nPrins + 144 * nOpks + 288 := by
-  have hg := cost_bhE2EGuardE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends σE sidE
+  have hg := cost_bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE
   simp only [prepStartSpkE, optMapE, eCaseOpt, Expr.cost, cost_v]
   omega
 
@@ -1404,11 +1228,14 @@ attribute [local irreducible] prepStartSpkE
         else none
       | _ => none := by
   rcases h : krE.eval ρ with _ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | _ |
-      ⟨rk, ck, pqk⟩ | ⟨_, _, _, _⟩ | _ <;>
-    simp only [extractDrKey32E, keyIndRdec, drKeyOfV, bhBytesWord, eCaseSum,
-      v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, h]
-  by_cases h1 : rk.length = 32 <;> by_cases h2 : ck.length = 32 <;>
-    by_cases h3 : pqk.length = 32 <;> simp [BEq.beq, h1, h2, h3]
+      ⟨rk, ck, pqk⟩ | ⟨_, _, _, _⟩ | _
+  all_goals simp only [extractDrKey32E, keyIndRdec, drKeyOfV, bhBytesWord, eCaseSum,
+    v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_pbytesLen, e2ePureOp_eval_pbytesToBv256,
+    Env.get, h]
+  by_cases h1 : rk.length = 32
+  all_goals by_cases h2 : ck.length = 32
+  all_goals by_cases h3 : pqk.length = 32
+  all_goals simp [BEq.beq, h1, h2, h3]
 
 theorem cost_extractDrKey32E {Γ} (krE : E2EExpr Γ keyIndRT) :
     (extractDrKey32E krE).cost ≤ krE.cost + 180 := by
@@ -1439,10 +1266,12 @@ attribute [local irreducible] extractDrKey32E
       | .spkSkResp spkSk =>
         if spkSk.length == 32 then some (bhBytesWord spkSk) else none
       | _ => none := by
-  rcases h : krE.eval ρ with _ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _, _, _⟩ | sk <;>
-    simp only [extractSpkSk32E, keyIndRdec, bhBytesWord, eCaseSum,
-      v, Ext.wk, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Env.get, h]
-  by_cases hs : sk.length = 32 <;> simp [BEq.beq, hs]
+  rcases h : krE.eval ρ with _ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _, _, _⟩ | sk
+  all_goals simp only [extractSpkSk32E, keyIndRdec, bhBytesWord, eCaseSum,
+    v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_pbytesLen, e2ePureOp_eval_pbytesToBv256,
+    Env.get, h]
+  by_cases hs : sk.length = 32
+  all_goals simp [BEq.beq, hs]
 
 theorem cost_extractSpkSk32E {Γ} (krE : E2EExpr Γ keyIndRT) :
     (extractSpkSk32E krE).cost ≤ krE.cost + 80 := by
@@ -1519,59 +1348,39 @@ constructs `Option (e2eModelInstTy S ℓ × e2eInstMetaTy S ℓ)`. -/
   rcases hargs : argsE.eval ρ with ⟨kr1Val, ⟨kr2Val, ⟨ac, bMode?⟩⟩⟩
   simp only [finishStartSlotE, eLet, eCaseOpt, v, Ext.wk,
     Expr.eval, Env.get, hgh, hargs, eval_extractDrKey32E, eval_extractSpkSk32E]
-  rcases keyIndRdec kr1Val with _ | _ | _ | _ | _ | _ | _ | _ | dk | _ | _ <;>
-    try rfl
-  rcases keyIndRdec kr2Val with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | spkSk
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only; cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;> rfl
-  · dsimp only
-    cases (List.length dk.rootKey == 32) <;>
-      cases (List.length dk.chainKey == 32) <;>
-      cases (List.length dk.pqrKey == 32) <;>
-      cases (List.length spkSk == 32) <;> try rfl
-    simp only [Bool.true_and, ↓reduceIte]
-    rcases hdrVal with ⟨ikAPk, ekAPk, spkId, opkId?, pqspkId, kemCt⟩
-    rcases bndVal with ⟨ikB, bSpkId, spkB, spkSig, opkB?, bPqId, pqspkB, pqspkSig⟩
-    cases bMode? with
-    | none =>
-      simp only [Option.map, Expr.eval, Env.get, hdrIkA, bndIkB, hdrOpkId,
-        e2eModelInstEnc, e2eInstMetaEnc, hdrOfV, bundleOfV, hdrV, bhIdKeyOf,
-        eval_e2ePureOp, E2EPureOp.eval, sidV_sidOfV]
-    | some b =>
-      simp only [Option.map, Expr.eval, Env.get, hdrIkA, bndIkB, hdrOpkId,
-        e2eModelInstEnc, e2eInstMetaEnc,
-        hdrOfV, bundleOfV, hdrV, bhIdKeyOf, bhKeySOf,
-        eval_e2ePureOp, E2EPureOp.eval, sidV_sidOfV]
-      rw [eval_initFixedSpkGsE]
-      simp only [Expr.eval, Env.get]
+  generalize keyIndRdec kr1Val = r1
+  generalize keyIndRdec kr2Val = r2
+  cases r1 with
+  | drKeyResp dk =>
+    cases r2 with
+    | spkSkResp spkSk =>
+      cases hdk : (dk.rootKey.length == 32 && dk.chainKey.length == 32 && dk.pqrKey.length == 32) with
+      | false =>
+        simp only [hdk, Bool.false_eq_true, ↓reduceIte, Bool.false_and]
+      | true =>
+        simp only [hdk, ↓reduceIte, Bool.true_and]
+        cases hsk : (spkSk.length == 32) with
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+        | true =>
+          simp only [↓reduceIte]
+          rcases hdrVal with ⟨ikAPk, ekAPk, spkId, opkId?, pqspkId, kemCt⟩
+          rcases bndVal with ⟨ikB, bSpkId, spkB, spkSig, opkB?, bPqId, pqspkB, pqspkSig⟩
+          cases bMode? with
+          | none =>
+            simp only [Option.map, Expr.eval, Env.get, hdrIkA, bndIkB, hdrOpkId,
+              e2eModelInstEnc, e2eInstMetaEnc, hdrOfV, bundleOfV, hdrV, bhIdKeyOf,
+              eval_e2ePureOp, e2ePureOp_eval_idKeyOfPbytes, sidV_sidOfV]
+          | some b =>
+            simp only [Option.map, Expr.eval, Env.get, hdrIkA, bndIkB, hdrOpkId,
+              e2eModelInstEnc, e2eInstMetaEnc, hdrOfV, bundleOfV, hdrV, bhIdKeyOf, bhKeySOf,
+              eval_e2ePureOp, e2ePureOp_eval_idKeyOfPbytes, sidV_sidOfV]
+            rw [eval_initFixedSpkGsE]
+            simp only [Expr.eval, Env.get]
+    | _ =>
+      split
+      all_goals rfl
+  | _ => rfl
 
 theorem cost_finishStartSlotE {Γ}
     (guardHitE : E2EExpr Γ (.prod (sidT S)
@@ -1586,14 +1395,11 @@ theorem cost_finishStartSlotE {Γ}
   let τdk : Ty (e2eSig ℓ) := .prod (.prod BV256 BV256) BV256
   let τin : Ty (e2eSig ℓ) :=
     .prod (.prod IdKey IdKey) (.prod BV256 (.prod (.prod BV256 BV256) (.prod BV256 BV256)))
-  have hdr := cost_extractDrKey32E (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τp :: Γ) (.fst (.snd (.var .zero)))
-  have hsk := cost_extractSpkSk32E (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τdk :: τp :: Γ)
-    (.fst (.snd (.snd (.var (.succ .zero)))))
-  have hgs := cost_initFixedSpkGsE (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := .bool :: τin :: BV256 :: τdk :: τp :: Γ)
-    (.fst (.var (.succ .zero)))
+  have hdr := cost_extractDrKey32E (.fst (.snd (.var .zero)) : E2EExpr (τp :: Γ) _)
+  have hsk := cost_extractSpkSk32E
+    (.fst (.snd (.snd (.var (.succ .zero)))) : E2EExpr (τdk :: τp :: Γ) _)
+  have hgs := cost_initFixedSpkGsE
+    (.fst (.var (.succ .zero)) : E2EExpr (.bool :: τin :: BV256 :: τdk :: τp :: Γ) _)
     (.pair (.fst (.snd (.var (.succ .zero))))
       (.pair (.snd (.snd (.var (.succ .zero)))) (.var .zero)))
   unfold finishStartSlotE
@@ -1657,31 +1463,33 @@ attribute [local irreducible] finishStartSlotE
   simp only [finishStartSpkGenE, eLet, eCaseOpt, v, Ext.wk,
     Expr.eval, Env.get, hσ, hargs]
   rw [eval_bhE2EGuardE qStart nPrins nBundles nOpks nSends _ _ _
-    (by simp only [Expr.eval, Env.get]) hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
+    rfl hInsts hMeta hPrins hBundles hOpks hSends hCorr hCons]
   simp only [Expr.eval, Env.get, bhE2EFinishStartSpk]
   rcases hg : bhE2EGuard σ (sidOfV sidVal) with _ | ⟨hdr, bnd, ⟨u, j⟩⟩
   · rfl
   · dsimp only [Option.map]
     rw [eval_finishStartSlotE]
     simp only [Expr.eval, Env.get, hdrOfV_hdrV, bundleOfV_bundleV]
-    rcases keyIndRdec kr1Val with _ | _ | _ | _ | _ | _ | _ | _ | dk | _ | _ <;>
-      try rfl
-    rcases keyIndRdec kr2Val with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | spkSk <;>
-      try rfl
+    rcases keyIndRdec kr1Val with _ | _ | _ | _ | _ | _ | _ | _ | dk | _ | _
+    all_goals try rfl
+    rcases keyIndRdec kr2Val with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | spkSk
+    all_goals try rfl
     dsimp only
-    cases hlen : (List.length dk.rootKey == 32 && List.length dk.chainKey == 32 &&
-        List.length dk.pqrKey == 32 && List.length spkSk == 32)
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-    · simp only [↓reduceIte]
+    cases (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
+        dk.pqrKey.length == 32 && spkSk.length == 32) with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+    | true =>
+      simp only [↓reduceIte]
       dsimp only [Expr.eval, Env.get, drvInsts, drvInstMeta,
         drvSetInstsAndMetaE, drvBase, drvCorrPrins, drvRevAndConsumed, eLet, v, Ext.wk]
-      rw [eval_listSnocE qStart _ _ _
-            (by simp only [Expr.eval, Env.get, e2eDrvStateEnc, List.length_map]; exact hInsts),
-          eval_listSnocE qStart _ _ _
-            (by simp only [Expr.eval, Env.get, e2eDrvStateEnc, List.length_map]; exact hMeta)]
+      rw [eval_listSnocE qStart _ _ _ (by simpa [Expr.eval, Env.get, e2eDrvStateEnc] using hInsts),
+          eval_listSnocE qStart _ _ _ (by simpa [Expr.eval, Env.get, e2eDrvStateEnc] using hMeta)]
       simp only [Expr.eval, Env.get, e2eDrvStateEnc,
         List.length_map, List.map_append, List.map_cons, List.map_nil]
-      cases bModeE.eval ρ <;> rfl
+      cases bModeE.eval ρ with
+      | none => rfl
+      | some _ => rfl
 
 theorem cost_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
     (bModeE : E2EExpr Γ (.opt .bool))
@@ -1695,12 +1503,10 @@ theorem cost_finishStartSpkGenE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
           (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))
   let τg : Ty (e2eSig ℓ) :=
     .prod hdrT (.prod bundleT (.prod (FinT S.N_id) (FinT S.N_recv)))
-  have hg := cost_bhE2EGuardE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends (Γ := τp :: Γ)
-    (.snd (.fst (.var .zero))) (.fst (.snd (.var .zero)))
-  have hsl := cost_finishStartSlotE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := τg :: τp :: Γ)
-    (.pair (.fst (.snd (.var (.succ .zero)))) (.var .zero))
+  have hg := cost_bhE2EGuardE qStart nPrins nBundles nOpks nSends
+    (.snd (.fst (.var .zero)) : E2EExpr (τp :: Γ) _) (.fst (.snd (.var .zero)))
+  have hsl := cost_finishStartSlotE
+    (.pair (.fst (.snd (.var (.succ .zero)))) (.var .zero) : E2EExpr (τg :: τp :: Γ) _)
     (.pair (.fst (.snd (.snd (.var (.succ .zero)))))
       (.pair (.fst (.snd (.snd (.snd (.var (.succ .zero))))))
         (.pair (.snd (.snd (.snd (.snd (.var (.succ .zero))))))
@@ -1737,8 +1543,7 @@ def finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
       (res.1, e2eDrvStateEnc res.2) := by
   simp only [finishStartSpkE, eLet, Expr.eval, hσ]
   rw [eval_finishStartSpkGenE qStart nPrins nBundles nOpks nSends _ _ _ _
-    (by simp only [v, Ext.wk, Expr.eval, Env.get])
-    (Or.inr ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr, hCons⟩)]
+    rfl (Or.inr ⟨hInsts, hMeta, hPrins, hBundles, hOpks, hSends, hCorr, hCons⟩)]
   simp only [drvB, v, Ext.wk, Expr.eval, Env.get, e2eDrvStateEnc]
 
 theorem cost_finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
@@ -1749,10 +1554,9 @@ theorem cost_finishStartSpkE (qStart nPrins nBundles nOpks nSends : ℕ) {Γ}
         260 * qStart + 96 * nSends + 3300 * nBundles + 180 * nPrins + 144 * nOpks + 94960 := by
   let τp : Ty (e2eSig ℓ) :=
     .prod (e2eDrvStateTy S ℓ) (.prod (sidT S) (.prod keyIndRT (.prod keyIndRT BV256)))
-  have hg := cost_finishStartSpkGenE (ℓ := ℓ) (S := S) (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nPrins nBundles nOpks nSends
-    (Γ := τp :: Γ)
-    (.some (drvB (.fst (.var .zero)))) (.fst (.var .zero)) (.snd (.var .zero))
+  have hg := cost_finishStartSpkGenE qStart nPrins nBundles nOpks nSends
+    (.some (drvB (.fst (.var .zero))) : E2EExpr (τp :: Γ) _)
+    (.fst (.var .zero)) (.snd (.var .zero))
   dsimp only [τp] at hg
   unfold finishStartSpkE
   dsimp only [v, Ext.wk]

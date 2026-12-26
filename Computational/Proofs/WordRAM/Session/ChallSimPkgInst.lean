@@ -13,7 +13,7 @@ public import Computational.Proofs.WordRAM.Session.ChallSimAdapters  -- proof-se
 public import Computational.Proofs.WordRAM.Session.Fig8SimResidualInst  -- proof-setup: allow-public-import fig8CertAns and SessAdvUnliftSimHoles appear in exported results
 public import Computational.Proofs.WordRAM.Session.ChallSimQueryCerts  -- proof-setup: allow-public-import f8TightChalWeight appears in exported step bounds
 import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete `Fig8SimPkg` instantiations for `#40` (`challSim`) and `#41` (`privRedB i`) (`ChallSimPkgInst`)

@@ -37,7 +37,8 @@ end CryptoVerification.SignalSession
 namespace CryptoVerification.LibsignalCli
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open CryptoVerification.LibsignalCli.Readable (CliSecureRandomOracleHkdf CliSecureStandardModel)
+open CryptoVerification.LibsignalCli.Readable (CliSecurePostQuantumHndl CliSecureRandomOracleHkdf
+  CliSecureStandardModel)
 open CryptoVerification.LibsignalCli.Benchmark (CliBinaryBenchmarkClause1
   CliBinaryBenchmarkClause2)
 
@@ -47,6 +48,10 @@ theorem libsignal_cli_pq_secure_standard_model :
 
 theorem libsignal_cli_pq_secure_random_oracle_hkdf :
     CliSecureRandomOracleHkdf cliElfBytes :=
+  sorry
+
+theorem libsignal_cli_pq_secure_post_quantum_hndl :
+    CliSecurePostQuantumHndl cliElfBytes :=
   sorry
 
 theorem libsignal_cli_pq_benchmark_clause1 :

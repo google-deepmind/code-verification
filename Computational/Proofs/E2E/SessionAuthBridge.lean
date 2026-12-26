@@ -84,7 +84,8 @@ public-part FS-AEAD adversary. -/
       (unifSpec + fsSpec (BitVec 256) (BitVec 256)
         (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)
       (OracleComp (unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)))
+        (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32))) :=
+    QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256)
         (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)) (.inl n)
     | .inr q => query (spec := unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256)
@@ -93,7 +94,8 @@ public-part FS-AEAD adversary. -/
       (unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256) (Header Pt)
         (LibsignalMsgPublicPart × Plain ℓ) LibsignalCiphertextWithSalt32))
       (StateT (ℕ → Bool) (OracleComp (unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256)
-        (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32))))
+        (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)))) :=
+    QueryImpl.mk fun
     | .inl n => StateT.lift (query (spec := unifSpec + multiSessSpec (fsSpec (BitVec 256) (BitVec 256)
         (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)) (.inl n))
     | .inr ⟨s, q⟩ => StateT.mk fun st => do

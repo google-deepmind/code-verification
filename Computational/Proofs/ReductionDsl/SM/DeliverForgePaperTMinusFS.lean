@@ -287,13 +287,13 @@ variable [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabi
     (fs : FSAEADScheme K SS RS (Header T) M E) (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     DeliverForge.injectEB1 (hooksFSL cka prng fs L Δcka mo j) qep tStar cfg =
       DeliverForge.injectEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg := by
-  funext q; unfold DeliverForge.injectEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
+  apply QueryImpl.ext; intro q; unfold DeliverForge.injectEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
 
 @[simp] theorem deliverForgeEB1_hooksFSL_eq (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (L qep tStar : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     DeliverForge.deliverForgeEB1 (hooksFSL cka prng fs L Δcka mo j) qep tStar cfg =
       DeliverForge.deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep tStar cfg := by
-  funext q; unfold DeliverForge.deliverForgeEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
+  apply QueryImpl.ext; intro q; unfold DeliverForge.deliverForgeEB1; rw [vRecv_hooksFSL_eq, commitE_hooksFSL_eq]
 
 section GenFSHooksB1
 variable (b1 : Bool) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)

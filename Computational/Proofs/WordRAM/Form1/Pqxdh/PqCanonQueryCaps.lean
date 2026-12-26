@@ -418,7 +418,7 @@ theorem keyIndNativePrimAns_of_shortAnsAt (g : AuthPTag) (x : (pqAuthPrimIface.d
 
 abbrev liftStateless {ι ι' : Type} {S₁ : OracleSpec ι} {S₂ : OracleSpec ι'}
     (impl : QueryImpl S₁ (OracleComp S₂)) : QueryImpl S₁ (StateT Unit (OracleComp S₂)) :=
-  fun q => StateT.lift (impl q)
+  QueryImpl.mk fun q => StateT.lift (impl q)
 
 theorem simulateQ_run_liftStateless {ι ι' : Type} {S₁ : OracleSpec ι} {S₂ : OracleSpec ι'}
     (impl : QueryImpl S₁ (OracleComp S₂)) {α : Type} (oa : OracleComp S₁ α) :
@@ -428,7 +428,7 @@ theorem simulateQ_run_liftStateless {ι ι' : Type} {S₁ : OracleSpec ι} {S₂
   | query_bind q mx ih =>
     rw [run_simulateQ_stateT_query_bind]
     have hL : (liftStateless impl q).run () = (fun a => (a, ())) <$> impl q := by
-      simp [liftStateless, StateT.run_lift, map_eq_bind_pure_comp]
+      simp [StateT.run_lift, map_eq_bind_pure_comp]
     rw [hL, bind_map_left]
     simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, map_bind]
     exact bind_congr fun u => ih u
@@ -443,7 +443,7 @@ theorem liftStateless_comp {ι₁ ι₂ ι₃ : Type} {S₁ : OracleSpec ι₁}
     {S₂ : OracleSpec ι₂} {S₃ : OracleSpec ι₃}
     (f : QueryImpl S₂ (OracleComp S₃)) (g : QueryImpl S₁ (OracleComp S₂)) :
     liftStateless f ∘ₛ g = liftStateless (f ∘ₛ g) := by
-  funext q
+  apply QueryImpl.ext; intro q
   apply StateT.ext; intro u
   cases u
   show (simulateQ (liftStateless f) (g q)).run () =
@@ -456,7 +456,8 @@ theorem liftStateless_comp {ι₁ ι₂ ι₃ : Type} {S₁ : OracleSpec ι₁}
 @[expose] def restrictAssoc {ιX : Type} {X : OracleSpec ιX}
     [BitCodec X.Domain] [BitCodec (Σ q : X.Domain, X.Range q)] :
     QueryImpl (PrimBaseSpec + X)
-      (OracleComp (unifSpec + specAnsAt (primSpec + X) pqChalAnsBudget))
+      (OracleComp (unifSpec + specAnsAt (primSpec + X) pqChalAnsBudget)) where
+  toFun
   | .inl (.inl u) =>
       (query (spec := unifSpec + specAnsAt (primSpec + X) pqChalAnsBudget) (.inl u) :
         OracleComp (unifSpec + specAnsAt (primSpec + X) pqChalAnsBudget) (unifSpec.Range u))
@@ -484,7 +485,7 @@ theorem restrictAnsAt_eq_restrictAssoc_comp {ιX : Type} {X : OracleSpec ιX}
     [BitCodec X.Domain] [BitCodec (Σ q : X.Domain, X.Range q)] :
     restrictAnsAt (spec := primSpec + X) pqChalAnsBudget =
       restrictAssoc ∘ₛ (unifAssocBridge primSpec X).toQueryImpl := by
-  funext q
+  apply QueryImpl.ext; intro q
   rcases q with u | (pq | xq)
   · change _ = simulateQ restrictAssoc
       (liftM ((PrimBaseSpec + X).query (.inl (.inl u))) :

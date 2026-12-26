@@ -11,7 +11,15 @@ module
 
 public import LibsignalBinary.Proofs.Cli.LinkPanicHook1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
+import ProofLib.Arm64.V5.Arm64Bridge
+import ProofLib.Core.V5.MidProg.Tactics
+import GeneratedLean.VDec.CliV5RtPanicHandlerCl0Decomp
+import GeneratedLean.VDec.CliV5RtRustBeginUnwindDecomp
+import GeneratedLean.VDec.CliV5RtPanicFmtDecomp
+import GeneratedLean.VDec.CliV5RtPanicConstAddDecomp
+import GeneratedLean.VDec.CliV5RtPanicConstSubDecomp
+import GeneratedLean.VDec.CliV5RtExpectFailedDecomp
 
 /-!
 # Top-Level `std::panicking::panic_with_hook` & `SIGABRT` Contracts (`Cli.LinkPanicHook`)
@@ -47,6 +55,17 @@ open LibsignalBinary.Proofs.Cli.LinkPanicHookHook (payloadAsStrSpec payload_as_s
 open LibsignalBinary.Proofs.Cli.LinkPanicHookPayload (align8_add formatStringPayloadGetSpec formatStringPayloadGetSpec_frameX16 formatStringPayloadGetSpec_frameX30 format_string_payload_get_sym_ok reaches_pull_exists_raw reaches_pull_pure_after_regs rodata_slot_both staticStrPayloadGetSpec static_str_payload_get_atom_ok)
 open LibsignalBinary.Proofs.Cli.LinkPanicHookSync (isZeroSlowPathSpec is_zero_slow_path_sym_ok outlined59UnlockSpec outlined59UnlockSpec_frameX16 outlined59UnlockSpec_frameX30 outlined_59_rwlock_unlock_ok panicCountIncreaseSpec panicCountIncreaseSpec_frameX16 panicCountIncreaseSpec_frameX30 panic_count_increase_sym_ok trySetOutputCaptureZeroSpec trySetOutputCaptureZeroSpec_frameX16 trySetOutputCaptureZeroSpec_frameX30 try_set_output_capture_zero_sym_ok)
 open LibsignalBinary.Proofs.Cli.LinkPanicHook1 (UpperPreserved blr_regs_x01 bupd_of_l bupd_pair bv_add_add_c bv_add_sub_c defaultHookClosure0Spec defaultHookClosure0Spec_frameX16 defaultHookClosure0Spec_frameX30 default_hook_closure0_atom_ok hookLockGlobals ptsTo_uninit_len reaches_drop_3rd reaches_drop_4th reaches_drop_ctx_ro reaches_ent_sub reaches_with_pers reaches_with_ro_bytes reaches_with_ro_slot ro_bounds_from_ctx sp_sub_al8 sp_sub_al16 sp_sub_off_al8 sp_sub_off_bnd split_pair_u64)
+open ProofLib.V4 (AllocaId CallConvId CallConvTable LeakModel Op SymId V4Block V4CallSpec V4Fn Val)
+open ProofLib.Arm64.V4 (Arm64AtomHints Arm64EnvCtx Arm64Loc FrameChunksAbLayout aapcs64CallConv arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers arm64CallConvTableOf arm64V4Arch atomLiveVeneersLoaded_of_relocs checkArm64Atom checkAtomNoTpidr frameChunkAllocaOff frameChunkAllocaOffAux frameChunksAb isLiveAtomOffset)
+open ProofLib.Arm64.V4.Bridges (matchGprList mkV4GprSpec)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked aapcs64GprVals abiCallOk_of_wpProgCall_gpr arm64ExtSound_empty arm64ExtSound_withCallFam_abiCallOk_gpr arm64ExtSound_withCall_abiCallOk_gpr arm64ProgLinked_empty arm64WpProgOps_call_ext)
+open ProofLib.Core.V5 (MidProg midAllocaRes midAllocaResAux progArch wpProgCall_enter wpProgCall_enter_noAllocas)
+open GeneratedLean.VDec.CliV5RtPanicHandlerCl0Decomp (cliRtPanicHandlerCl0_cc cliRtPanicHandlerCl0_ccEntries cliRtPanicHandlerCl0_hints cliRtPanicHandlerCl0_l1)
+open GeneratedLean.VDec.CliV5RtRustBeginUnwindDecomp (cliRtRustBeginUnwind_cc cliRtRustBeginUnwind_ccTable cliRtRustBeginUnwind_hints cliRtRustBeginUnwind_l2 cliRtRustBeginUnwind_lowerSoundWith)
+open GeneratedLean.VDec.CliV5RtPanicFmtDecomp (cliRtPanicFmt_cc cliRtPanicFmt_ccTable cliRtPanicFmt_hints cliRtPanicFmt_l2 cliRtPanicFmt_lowerSoundWith)
+open GeneratedLean.VDec.CliV5RtPanicConstAddDecomp (cliRtPanicConstAdd_cc cliRtPanicConstAdd_ccTable cliRtPanicConstAdd_hints cliRtPanicConstAdd_l2 cliRtPanicConstAdd_lowerSoundWith)
+open GeneratedLean.VDec.CliV5RtPanicConstSubDecomp (cliRtPanicConstSub_cc cliRtPanicConstSub_ccTable cliRtPanicConstSub_hints cliRtPanicConstSub_l2 cliRtPanicConstSub_lowerSoundWith)
+open GeneratedLean.VDec.CliV5RtExpectFailedDecomp (cliRtExpectFailed_cc cliRtExpectFailed_ccTable cliRtExpectFailed_hints cliRtExpectFailed_l2 cliRtExpectFailed_lowerSoundWith)
 
 export LibsignalBinary.Proofs.Cli.LinkPanicHook1 (hookLockGlobals defaultHookClosure0Spec default_hook_closure0_atom_ok)
 
@@ -298,7 +317,7 @@ theorem panic_with_hook_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     ⌜(tp + 0x40#64).toNat % 8 = 0 ∧ (tp + 0x40#64).toNat + 24 ≤ 2 ^ 64 ∧ (acts LINUX_SIGABRT).handler = SIG_DFL ∧ (mask &&& SIGABRT_BIT) = 0#64 ∧
       (∀ errBytes fs, errBytes ∈ cliAbortStderrBanners → fs.entries = entries → onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs })⌝ ∗
     ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗
-    PanicHookWritableInit pl ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
+    PanicHookWritableInit pl ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ |==> fsEntries dqFs entries
 
 theorem firstPanic_init_ptsTo (pl : LinkPlacement) :
     RWDataAtomInit rNvNCNvNtCsiKaSbYLw9fL_3std9panicking12default_hook011FIRST_PANICAtom pl ⊢ ptsToU8 (pl.atomAddr rNvNCNvNtCsiKaSbYLw9fL_3std9panicking12default_hook011FIRST_PANICAtom.id) .full 1#8 := by
@@ -371,6 +390,38 @@ private #derive_abi_frames rbuSpec
 private def panicFmtArgsSpec (hs : Nat) (a0 a1 locPtr : BitVec 64) (P : SepProp) : AbiSpec := { stackNeed := 192 + hs, pre := fun rb => ⌜rb.x0 = a0 ∧ rb.x1 = a1 ∧ rb.x2 = locPtr⌝ ∗ P, post := fun _ _ => ⌜False⌝ }
 private #derive_abi_frames panicFmtArgsSpec
 
+private theorem ctx_no_veneers {ctx : SepProp} {pl : LinkPlacement}
+    (atom : AtomSep.ObjLink.CodeAtom) (hno : ∀ off, pl.veneerAt atom.id off = none) :
+    ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl :=
+  Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers hno)
+
+private theorem midAlloca_elim {F Q : SepProp} {ab : AllocaId → BitVec 64}
+    {frame sz : Nat} {chunks : List ProofLib.Arm64.V4.FrameChunk}
+    (hOff : ProofLib.V4.L1.intToBv64 ((frameChunkAllocaOffAux (-↑frame) 0 chunks).getD (-↑frame)) = -BitVec.ofNat 64 frame)
+    (hFrame8 : frame % 8 = 0)
+    (hAb : FrameChunksAbLayout frame chunks ab)
+    (hk : (ab 0).toNat % 8 = 0 → (ab 0).toNat + sz ≤ 2 ^ 64 → (F ∗ ptsToUninit (ab 0) sz) ⊢ Q) :
+    (F ∗ midAllocaRes arm64V4Arch.logic [{ size := sz, align := 16 }] ab) ⊢ Q := by
+  rcases hAb with ⟨entrySp, hsp16, hEq⟩
+  have hab0 : ab 0 = entrySp - BitVec.ofNat 64 frame := by
+    rw [hEq]; dsimp only [frameChunksAb, frameChunkAllocaOff]; rw [hOff, ← BitVec.sub_eq_add_neg]
+  have hal8 : (ab 0).toNat % 8 = 0 := by
+    rw [hab0, BitVec.toNat_sub]; have := entrySp.isLt; simp only [BitVec.toNat_ofNat]; omega
+  have hEqRes : midAllocaRes arm64V4Arch.logic [{ size := sz, align := 16 }] ab =
+      (⌜(ab 0).toNat + sz ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) sz) := by
+    simp [midAllocaRes, midAllocaResAux, AtomSep.sepConj_emp]
+  rw [hEqRes]
+  exact Entails.trans (Q := ⌜(ab 0).toNat + sz ≤ 2 ^ 64⌝ ∗ (F ∗ ptsToUninit (ab 0) sz))
+    (by sep_perm) (pure_sepConj_elim_left fun hbnd => hk hal8 hbnd)
+
+private def rbuSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr endShortBacktraceSym
+  | _ => pl.atomAddr rNvCs1njKG4L9aB3_7_rustc17rust_begin_unwindAtom.id
+
+private def pfmtSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr rustBeginUnwindSym
+  | _ => pl.atomAddr rNvNtCs2kXltWtc1W_4core9panicking9panic_fmtAtom.id
+
 private theorem panic_fmt_to_closure0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hs : Nat) (a0 a1 locPtr : BitVec 64) (P : SepProp) (hplRt : RuntimePlacement pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl)
     (hcl0 : ∀ cp ap ip, AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx (panicHandlerClosure0Spec hs cp ap ip a0 a1 locPtr P)) :
@@ -383,28 +434,201 @@ private theorem panic_fmt_to_closure0 {onExit : ProcessOutcome → Prop} {pl : L
     rintro ⟨_, _, _, _, _, _, _⟩; sym_stack_alloc 16; sym_steps; sym_call hc; apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
   have hrbu : ∀ ap ip, AbiCallOk onExit (pl.symAddr rustBeginUnwindSym) ctx (rbuSpec hs ap ip a0 a1 locPtr P) := by
     intro ap ip; rw [hplRt.sym_rust_begin_unwind]
-    have hcode : ctx ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc17rust_begin_unwindAtom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-    have hven := hplRt.ven_rust_begin_unwind; apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rbuSpec]
-    apply Reaches.assert_pure (φ := rb.x0 = ip ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64) (by sep_frame)
-    rintro ⟨rfl, ha_al, ha_bnd, hi_al, hi_bnd⟩; sym_stack_alloc 48
-    have hs8_al := sp_sub_off_al8 48 8 hsp hsp_bound rfl rfl (by decide); have hs8_bnd := sp_sub_off_bnd 48 8 24 hsp_bound (by decide)
-    have hs24_al := sp_sub_off_al8 48 24 hsp hsp_bound rfl rfl (by decide); have hs32_al := sp_sub_off_al8 48 32 hsp hsp_bound rfl rfl (by decide)
-    sym_steps; refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (reorg_2_1_to_1_2 ((rb.sp - 48#64) + 8#64) ap locPtr rb.x0) ?_
-    rw [bv_add_add_c (rb.sp - 48#64) 8#64 8#64 16#64]; have he := hesb ((rb.sp - 48#64) + 8#64) ap rb.x0
-    dsimp only [esbSpec, panicHandlerClosure0Spec, ptsToU64] at he; rw [bv_add_add_c (rb.sp - 48#64) 8#64 8#64 16#64] at he
-    sym_call he; apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+    have hcode : ctx ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc17rust_begin_unwindAtom pl :=
+      Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+    let esbStack := 16 + (64 + hs)
+    let stackOf : SymId → Nat := fun s => if s == 1 then 48 + esbStack else esbStack
+    let ext0 := Arm64EnvCtx.empty (rbuSymAddr pl) cliRtRustBeginUnwind_ccTable
+    have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv :=
+      arm64ExtSound_empty (rbuSymAddr pl) cliRtRustBeginUnwind_ccTable stackOf
+    have hCc0 : cliRtRustBeginUnwind_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+    have hCc1 : cliRtRustBeginUnwind_ccTable.lookup 1 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+    let esbPre : BitVec 64 → List (BitVec 64) → SepProp := fun cp xs =>
+      ⌜xs = [cp] ∧ cp.toNat % 8 = 0 ∧ cp.toNat + 24 ≤ 2 ^ 64 ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64⌝ ∗
+      ptsToU64 cp .full ap ∗ ptsTo (cp + 8#64) .full (leBytes64 locPtr ++ leBytes64 ip) ∗ ptsTo ap .full (leBytes64 a0 ++ leBytes64 a1) ∗ ptsTo (ip + 16#64) .full [1#8, 0#8] ∗ P
+    let esbPost : BitVec 64 → List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ _ => ⌜False⌝
+    have hExt := arm64ExtSound_withCallFam_abiCallOk_gpr (α := BitVec 64)
+      (sym := 0) (ccId := 1) (nArgs := 1) (nRets := 1)
+      (abiSpec := fun cp => esbSpec hs cp ap ip a0 a1 locPtr P)
+      (preFn := esbPre) (postFn := esbPost)
+      hExt0 hCc1 (fun _ => Nat.le_refl _)
+      (fun cp rb => by
+        dsimp only [esbPre, esbSpec, panicHandlerClosure0Spec, aapcs64GprVals]
+        exact pure_sepConj_elim_left fun ⟨hxs, hrest⟩ => by
+          simp only [List.cons.injEq, and_true] at hxs
+          exact pure_sepConj_intro_left ⟨hxs, hrest⟩ Entails.rfl)
+      (fun _ _ _ => Entails.rfl) (fun cp => hesb cp ap ip)
+    let ext := ext0.withCallFam 0 1 (fun cp => mkV4GprSpec 1 1 1 (esbPre cp) (esbPost cp))
+    let Prg := MidProg.add MidProg.empty 1
+      { fn := cliRtRustBeginUnwind_l2, cc := 0,
+        abPred := FrameChunksAbLayout cliRtRustBeginUnwind_hints.frameSize cliRtRustBeginUnwind_hints.chunks }
+    have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+      refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+      intro envCtx hSym hInd hCc hCalls
+      have hLow := cliRtRustBeginUnwind_lowerSoundWith onExit pl ctx envCtx esbStack
+        (fun _ => esbStack) hcode
+        (Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
+          have hall : ∀ r ∈ rNvCs1njKG4L9aB3_7_rustc17rust_begin_unwindAtom.relocs,
+              (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x1c := by decide
+          rw [hall r hr hk]; exact hplRt.ven_rust_begin_unwind))
+        (fun _ _ => Nat.le_refl _)
+        (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+          simp only [cliRtRustBeginUnwind_hints, List.mem_singleton] at hmem; subst hmem
+          refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, rbuSymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 0 1 calleeCc sig spec hlu hsig hcall)
+      have hccEq : cliRtRustBeginUnwind_cc = aapcs64CallConv 1 1 0 0 false := by decide +kernel
+      have hsnEq : cliRtRustBeginUnwind_hints.frameSize + esbStack = 48 + esbStack := rfl
+      rw [hccEq, hsnEq] at hLow
+      simpa [stackOf, ext0, Arm64EnvCtx.empty, rbuSymAddr] using hLow
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 1) (ccId := 0) (nArgs := 1) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [ip] ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64⌝ ∗
+        ptsTo ip .full (leBytes64 ap ++ leBytes64 locPtr) ∗ ptsTo (ip + 16#64) .full [1#8, 0#8] ∗ ptsTo ap .full (leBytes64 a0 ++ leBytes64 a1) ∗ P)
+      (fun _ _ => ⌜False⌝)
+      (fun rb => by
+        dsimp only [rbuSpec, aapcs64GprVals]
+        exact pure_sepConj_elim_left fun ⟨hx0, hrest⟩ => pure_sepConj_intro_left ⟨by simp [hx0], hrest⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    refine Entails.trans (Q := ⌜xs = [ip] ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64⌝ ∗
+        (ptsTo ip .full (leBytes64 ap ++ leBytes64 locPtr) ∗ ptsTo (ip + 16#64) .full [1#8, 0#8] ∗ ptsTo ap .full (leBytes64 a0 ++ leBytes64 a1) ∗ P))
+      (by sep_cancel) (pure_sepConj_elim_left fun ⟨hxs, ha_al, ha_bnd, hi_al, hi_bnd⟩ => ?_)
+    subst hxs
+    rw [split_pair_u64 ip ap locPtr]
+    refine wpProgCall_enter (A := arm64V4Arch) (P := Prg) (hLookup := rfl) (hCc := rfl) fun ab hAb => ?_
+    refine midAlloca_elim (frame := 48) (sz := 32) (by decide +kernel) (by decide) hAb fun habAl habBnd => ?_
+    have hsplit32 : ptsToUninit (ab 0) 32 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗ ptsToUninit (ab 0 + 24#64) 8) := by
+      rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := ab 0 + 8#64) (m := 8) (n := 16) (by decide), bv_add_add_c (ab 0) 8#64 8#64 16#64,
+        ptsToUninit_add (addr := ab 0 + 16#64) (m := 8) (n := 8) (by decide), bv_add_add_c (ab 0) 16#64 8#64 24#64]
+    rw [hsplit32]
+    prog_enter
+    prog_steps_block
+    have hEnc64 : ∀ v : BitVec 64, Val.encodeLE .w64 (.int .w64 v) = leBytes64 v := fun _ => rfl
+    simp only [hEnc64]
+    have hcpAl : (ab 0 + 8#64).toNat % 8 = 0 := align8_add (ab 0) 8 habAl rfl (by omega)
+    have hcpBnd : (ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : (ab 0).toNat + 8 < 2 ^ 64)]; omega
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl)
+      (hExt := ext0.withCallFam_self 0 1 (fun cp => mkV4GprSpec 1 1 1 (esbPre cp) (esbPost cp)) (ab 0 + 8#64))
+      (F := ptsToUninit (ab 0) 8 ∗ ptsToU64 ip .full ap ∗ ptsToU64 (ip + 8#64) .full locPtr) ?_ ?_
+    · change _ ⊢ (esbPre (ab 0 + 8#64) [ab 0 + 8#64] ∗ _)
+      dsimp only [esbPre]
+      rw [bv_add_add_c (ab 0) 8#64 8#64 16#64, split_pair_u64 (ab 0 + 16#64) locPtr ip, bv_add_add_c (ab 0) 16#64 8#64 24#64]
+      dsimp only [ptsToU64]
+      have hpr : [ab 0 + 8#64] = [ab 0 + 8#64] ∧ (ab 0 + 8#64).toNat % 8 = 0 ∧ (ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 ∧
+          ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64 :=
+        ⟨rfl, hcpAl, hcpBnd, ha_al, ha_bnd, hi_al, hi_bnd⟩
+      exact Entails.trans (pure_sepConj_intro_left hpr Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (esbPost (ab 0 + 8#64) [ab 0 + 8#64]) ∗ _) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
   rw [hplRt.sym_panic_fmt]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core9panicking9panic_fmtAtom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hven := hplRt.ven_panic_fmt; apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [panicFmtArgsSpec]
-  apply Reaches.assert_pure (φ := rb.x0 = a0 ∧ rb.x1 = a1 ∧ rb.x2 = locPtr) (by sep_frame); rintro ⟨rfl, rfl, rfl⟩; sym_stack_alloc 64
-  have hs8_al := sp_sub_off_al8 64 8 hsp hsp_bound rfl rfl (by decide); have hs8_bnd := sp_sub_off_bnd 64 8 16 hsp_bound (by decide)
-  have hs24_al := sp_sub_off_al8 64 24 hsp hsp_bound rfl rfl (by decide); have hs24_bnd := sp_sub_off_bnd 64 24 18 hsp_bound (by decide)
-  have hs40_al : ((rb.sp - 64#64) + 40#64).toNat % 2 = 0 := by have := sp_sub_off_al8 64 40 hsp hsp_bound rfl rfl (by decide); omega
-  have hs48_al := sp_sub_off_al8 64 48 hsp hsp_bound rfl rfl (by decide)
-  sym_steps; have hu := hrbu ((rb.sp - 64#64) + 8#64) ((rb.sp - 64#64) + 24#64)
-  dsimp only [rbuSpec] at hu; rw [bv_add_add_c (rb.sp - 64#64) 24#64 16#64 40#64] at hu
-  (conv => arg 3; rw [bv_add_add_c (rb.sp - 64#64) 24#64 16#64 40#64, show leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64))) = [1#8, 0#8] from rfl])
-  sym_call hu; apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core9panicking9panic_fmtAtom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+  let rbuStack := 48 + (16 + (64 + hs))
+  let stackOf : SymId → Nat := fun s => if s == 1 then 192 + hs else rbuStack
+  let ext0 := Arm64EnvCtx.empty (pfmtSymAddr pl) cliRtPanicFmt_ccTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv :=
+    arm64ExtSound_empty (pfmtSymAddr pl) cliRtPanicFmt_ccTable stackOf
+  have hCc0 : cliRtPanicFmt_ccTable.lookup 0 = some (aapcs64CallConv 3 1 0 0 false) := by decide +kernel
+  have hCc1 : cliRtPanicFmt_ccTable.lookup 1 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+  let rbuPre : (BitVec 64 × BitVec 64) → List (BitVec 64) → SepProp := fun ⟨ap, ip⟩ xs =>
+    ⌜xs = [ip] ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64⌝ ∗
+    ptsTo ip .full (leBytes64 ap ++ leBytes64 locPtr) ∗ ptsTo (ip + 16#64) .full [1#8, 0#8] ∗ ptsTo ap .full (leBytes64 a0 ++ leBytes64 a1) ∗ P
+  let rbuPost : (BitVec 64 × BitVec 64) → List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCallFam_abiCallOk_gpr (α := BitVec 64 × BitVec 64)
+    (sym := 0) (ccId := 1) (nArgs := 1) (nRets := 1)
+    (abiSpec := fun ⟨ap, ip⟩ => rbuSpec hs ap ip a0 a1 locPtr P)
+    (preFn := rbuPre) (postFn := rbuPost)
+    hExt0 hCc1 (fun _ => Nat.le_refl _)
+    (fun ⟨ap, ip⟩ rb => by
+      dsimp only [rbuPre, rbuSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun ⟨hxs, hrest⟩ => by
+        simp only [List.cons.injEq, and_true] at hxs
+        exact pure_sepConj_intro_left ⟨hxs, hrest⟩ Entails.rfl)
+    (fun _ _ _ => Entails.rfl) (fun ⟨ap, ip⟩ => hrbu ap ip)
+  let ext := ext0.withCallFam 0 1 (fun p => mkV4GprSpec 1 1 1 (rbuPre p) (rbuPost p))
+  let Prg := MidProg.add MidProg.empty 1
+    { fn := cliRtPanicFmt_l2, cc := 0,
+      abPred := FrameChunksAbLayout cliRtPanicFmt_hints.frameSize cliRtPanicFmt_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cliRtPanicFmt_lowerSoundWith onExit pl ctx envCtx rbuStack
+      (fun _ => rbuStack) hcode
+      (Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
+        have hall : ∀ r ∈ rNvNtCs2kXltWtc1W_4core9panicking9panic_fmtAtom.relocs,
+            (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x24 := by decide
+        rw [hall r hr hk]; exact hplRt.ven_panic_fmt))
+      (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cliRtPanicFmt_hints, List.mem_singleton] at hmem; subst hmem
+        refine ⟨rfl, ?_⟩
+        simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, pfmtSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+          hCalls 0 1 calleeCc sig spec hlu hsig hcall)
+    have hccEq : cliRtPanicFmt_cc = aapcs64CallConv 3 1 0 0 false := by decide +kernel
+    have hsnEq : cliRtPanicFmt_hints.frameSize + rbuStack = 192 + hs := by
+      dsimp only [cliRtPanicFmt_hints, rbuStack]; omega
+    rw [hccEq, hsnEq] at hLow
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, pfmtSymAddr] using hLow
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 1) (ccId := 0) (nArgs := 3) (nRets := 1)
+    hLinked hCc0 (Nat.le_refl _)
+    (fun xs => ⌜xs = [a0, a1, locPtr]⌝ ∗ P)
+    (fun _ _ => ⌜False⌝)
+    (fun rb => by
+      dsimp only [panicFmtArgsSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun ⟨h0, h1, h2⟩ => pure_sepConj_intro_left (by simp [h0, h1, h2]) Entails.rfl)
+    (fun _ _ => Entails.rfl) ?_
+  intro xs _
+  refine Entails.trans (Q := ⌜xs = [a0, a1, locPtr]⌝ ∗ P) (by sep_cancel) (pure_sepConj_elim_left fun hxs => ?_)
+  subst hxs
+  refine wpProgCall_enter (A := arm64V4Arch) (P := Prg) (hLookup := rfl) (hCc := rfl) fun ab hAb => ?_
+  refine midAlloca_elim (frame := 64) (sz := 48) (by decide +kernel) (by decide) hAb fun habAl habBnd => ?_
+  have hsplit48 : ptsToUninit (ab 0) 48 =
+      (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
+        ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 32#64) 8 ∗ ptsToUninit (ab 0 + 40#64) 2 ∗ ptsToUninit (ab 0 + 42#64) 6) := by
+    rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 40) (by decide),
+      ptsToUninit_add (addr := ab 0 + 8#64) (m := 8) (n := 32) (by decide), bv_add_add_c (ab 0) 8#64 8#64 16#64,
+      ptsToUninit_add (addr := ab 0 + 16#64) (m := 8) (n := 24) (by decide), bv_add_add_c (ab 0) 16#64 8#64 24#64,
+      ptsToUninit_add (addr := ab 0 + 24#64) (m := 8) (n := 16) (by decide), bv_add_add_c (ab 0) 24#64 8#64 32#64,
+      ptsToUninit_add (addr := ab 0 + 32#64) (m := 8) (n := 8) (by decide), bv_add_add_c (ab 0) 32#64 8#64 40#64,
+      ptsToUninit_add (addr := ab 0 + 40#64) (m := 2) (n := 6) (by decide), bv_add_add_c (ab 0) 40#64 2#64 42#64]
+  rw [hsplit48]
+  prog_enter
+  prog_steps_block
+  have hEnc64 : ∀ v : BitVec 64, Val.encodeLE .w64 (.int .w64 v) = leBytes64 v := fun _ => rfl
+  simp only [hEnc64]
+  have hapAl : (ab 0 + 8#64).toNat % 8 = 0 := align8_add (ab 0) 8 habAl rfl (by omega)
+  have hapBnd : (ab 0 + 8#64).toNat + 16 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : (ab 0).toNat + 8 < 2 ^ 64)]; omega
+  have hipAl : (ab 0 + 24#64).toNat % 8 = 0 := align8_add (ab 0) 24 habAl rfl (by omega)
+  have hipBnd : (ab 0 + 24#64).toNat + 18 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 24 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : (ab 0).toNat + 24 < 2 ^ 64)]; omega
+  refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl)
+    (hExt := ext0.withCallFam_self 0 1 (fun p => mkV4GprSpec 1 1 1 (rbuPre p) (rbuPost p)) (ab 0 + 8#64, ab 0 + 24#64))
+    (F := ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 42#64) 6) ?_ ?_
+  · change _ ⊢ (rbuPre (ab 0 + 8#64, ab 0 + 24#64) [ab 0 + 24#64] ∗ _)
+    dsimp only [rbuPre]
+    rw [bv_add_add_c (ab 0) 24#64 16#64 40#64,
+      split_pair_u64 (ab 0 + 8#64) a0 a1, bv_add_add_c (ab 0) 8#64 8#64 16#64,
+      split_pair_u64 (ab 0 + 24#64) (ab 0 + 8#64) locPtr, bv_add_add_c (ab 0) 24#64 8#64 32#64]
+    dsimp only [ptsToU64]
+    have hpr : [ab 0 + 24#64] = [ab 0 + 24#64] ∧ (ab 0 + 8#64).toNat % 8 = 0 ∧ (ab 0 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧
+        (ab 0 + 24#64).toNat % 8 = 0 ∧ (ab 0 + 24#64).toNat + 18 ≤ 2 ^ 64 :=
+      ⟨rfl, hapAl, hapBnd, hipAl, hipBnd⟩
+    exact Entails.trans (pure_sepConj_intro_left hpr Entails.rfl) (by sep_perm)
+  · intro rets
+    change (matchGprList 1 rets (rbuPost (ab 0 + 8#64, ab 0 + 24#64) [ab 0 + 24#64]) ∗ _) ⊢ _
+    exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+      pure_sepConj_elim_left False.elim)
 
 private theorem lsr1_inline_tag {n : Nat} (hn : n < 2 ^ 63) : BitVec.ofNat 64 (2 * n + 1) >>> 1 = BitVec.ofNat 64 n := by
   apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64), Nat.shiftRight_eq_div_pow, show 2 ^ 1 = 2 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]; omega
@@ -502,7 +726,109 @@ private theorem fmt_pay_get_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     refine Entails.trans ?_ (sepExists_intro _ ptrVal)
     refine Entails.trans ?_ (sepExists_intro _ (ptsToU64 payPtr .full capVal ∗ m.Heap pa' sa' ∗ extra ∗ Keep)); exact pure_sepConj_intro_left hpv_bnd (by sep_perm)
 
-set_option maxRecDepth 6000 in
+private theorem val_decodeLE_w64_take8 (v : BitVec 64) :
+    ProofLib.V4.Val.decodeLE ProofLib.V4.MemW.w64 (List.take 8 (List.drop 0 (leBytes64 v))) = Val.int ProofLib.V4.W.w64 v := by
+  rw [List.drop_zero, List.take_of_length_le (by simp)]
+  exact ProofLib.Core.V5.val_decodeLE_leBytes64 v
+
+private theorem val_decodeLE_w8_take1 (b : BitVec 8) :
+    ProofLib.V4.Val.decodeLE ProofLib.V4.MemW.w8 (List.take 1 (List.drop 0 [b])) = Val.int ProofLib.V4.W.w8 b := rfl
+
+private def killBlocksHints (h : Arm64AtomHints) (deadIds : List Nat) : Arm64AtomHints :=
+  { h with blocks := h.blocks.mapIdx fun i b =>
+      if i ∈ deadIds then { b with insnsLen := 0, dead := true } else b }
+
+private def killBlocksFn (fn : V4Fn) (deadIds : List Nat) : V4Fn :=
+  { fn with blocks := fn.blocks.mapIdx fun i b =>
+      if i ∈ deadIds then { b with ops := [], term := .unreachable } else b }
+
+private def cl0CcTable : CallConvTable Arm64Loc :=
+  arm64CallConvTableOf (cliRtPanicHandlerCl0_ccEntries ++ [(2, aapcs64CallConv 5 1 0 0 false)])
+
+private def cl0HintsRaw : Arm64AtomHints :=
+  { cliRtPanicHandlerCl0_hints with
+    callees := cliRtPanicHandlerCl0_hints.callees.map fun d =>
+      if d.sym == 1 then { d with ccId := 2 } else d }
+
+private def cl0PatchOp1 : Op → Op
+  | .call 1 1 [0, 1] => .call 1 2 [0, 1, 16, 6, 2]
+  | op => op
+
+private def cl0PatchOp2 : Op → Op
+  | .call 1 1 [11, 12] => .call 1 2 [11, 12, 19, 7, 3]
+  | op => op
+
+private def cl0L1Raw : V4Fn :=
+  { cliRtPanicHandlerCl0_l1 with
+    blocks := cliRtPanicHandlerCl0_l1.blocks.zipIdx.map fun (b, i) =>
+      if i == 1 then { b with ops := b.ops.map cl0PatchOp1 }
+      else if i == 2 then { b with ops := b.ops.map cl0PatchOp2 }
+      else b }
+
+private def cl0Hints : Arm64AtomHints :=
+  killBlocksHints cl0HintsRaw [3, 4, 5]
+
+private def cl0L1 : V4Fn :=
+  killBlocksFn cl0L1Raw [3, 4, 5]
+
+private theorem cl0Patched_atom_ok :
+    checkArm64Atom rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom
+      cl0CcTable cl0Hints cl0L1 = true := by
+  decide +kernel
+
+private theorem cl0Patched_no_tls : ProofLib.Arm64.V4.fnUsesTlsBase cl0L1 = false := by
+  decide +kernel
+
+private def cl0SymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_125Atom.id
+  | 1 => pl.symAddr panicWithHookSym
+  | 2 => pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_124Atom.id
+  | 3 => pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc"
+  | 4 => pl.symAddr "_Unwind_Resume"
+  | _ => pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id
+
+private theorem cl0_lowerSoundWith {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (envCtx : Arm64EnvCtx) (hookStack : Nat)
+    (hcode : ctx ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl)
+    (hplRt : RuntimePlacement pl)
+    (hCalls : ∀ (desc : ProofLib.Arm64.V4.Arm64AtomCalleeDesc) (calleeCc : ProofLib.V4.CallConv Arm64Loc)
+        (sig : AtomSep.ABI.V2.CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ cl0Hints.callees → cl0CcTable.lookup desc.ccId = some calleeCc →
+      ProofLib.Arm64.V4.callConvToCallSig? calleeCc hookStack desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+        (ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.resolveTarget desc.target desc.addend) (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig spec)))
+    (hSyms : ∀ desc ∈ cl0Hints.syms, envCtx.symAddr desc.sym = pl.resolveTarget desc.target desc.addend) :
+    ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidrWith onExit
+      (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx envCtx
+      (aapcs64CallConv 1 1 0 0 false) (64 + hookStack) .sysv
+      (FrameChunksAbLayout cl0Hints.frameSize cl0Hints.chunks) cl0L1 := by
+  have hVenLive : ctx ⊢ ProofLib.Arm64.V4.AtomLiveVeneersLoaded
+      rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom cl0Hints pl := by
+    refine Entails.trans (AtomSep.affine_elim _) (atomLiveVeneersLoaded_of_relocs fun r hr hk hLive => ?_)
+    have hall : ∀ r ∈ rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.relocs,
+        (r.kind = .call26 ∨ r.kind = .jump26) →
+        r.offset = 0x40 ∨ r.offset = 0x6c ∨ r.offset ∈ ([140, 148] : List Nat) := by decide
+    rcases hall r hr hk with h40 | h6c | hCold
+    · rw [h40]; exact hplRt.ven_panic_handler_hook1
+    · rw [h6c]; exact hplRt.ven_panic_handler_hook2
+    · exfalso
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hCold
+      rcases hCold with h | h <;> rw [h] at hLive <;>
+        simp [isLiveAtomOffset, cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at hLive
+  have hLow := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit
+    rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl ctx cl0CcTable
+    (aapcs64CallConv 1 1 0 0 false) cl0Hints cl0L1 envCtx hookStack (fun _ => hookStack)
+    (by decide +kernel) (fun _ h => h) cl0Patched_no_tls hcode hVenLive cl0Patched_atom_ok
+    (fun _ _ => Nat.le_refl _) hCalls
+    (hDataRefs := fun _ h => by simp [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at h)
+    (hIndStackLe := fun _ h => by simp [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at h)
+    (hCallsInd := fun _ _ _ _ _ h => by simp [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at h)
+    (hGotPairs := fun _ h => by simp [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at h)
+    (hTlsDescRefs := fun _ h => by simp [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] at h)
+    (hSyms := hSyms)
+  simpa [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints] using hLow
+
 private theorem panic_const_closure0_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (msgAtom : ObjDataAtom) (tp envpPtr locPtr : BitVec 64) (lseFlag : BitVec 8)
     (fileBytes : List (BitVec 8)) (line col : BitVec 32)
@@ -517,46 +843,196 @@ private theorem panic_const_closure0_ok {onExit : ProcessOutcome → Prop} {pl :
     ∀ closurePtr argsPtr infoPtr, AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx
       (panicHandlerClosure0Spec 1680 closurePtr argsPtr infoPtr (pl.atomAddr msgAtom.id) (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1)) locPtr (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)) := by
   intro closurePtr argsPtr infoPtr
-  have hcode : ctx ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hven2 := hplRt.ven_panic_handler_hook2
+  have hcode : ctx ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
   have hvt40 := Entails.trans (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
     (rodata_slot_both (atom := lanon_1699e6c0cf99637dfdb5a66151c647f0_124Atom) (pl := pl) (off := 40) (tgt := .atom rNvXs1_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3getAtom.id 0))
   simp only [LinkPlacement.targetBase, ptsToU64, BitVec.add_zero] at hvt40
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [panicHandlerClosure0Spec, PanicHookAbortPre, locHold]
+  intro rb cap hsp hcap
   refine ro_bounds_from_ctx msgAtom pl hro_msg fun _ hmsg_b48 => ?_
   have hmsg_bnd : (pl.atomAddr msgAtom.id).toNat + msgAtom.bytes.length ≤ 2 ^ 64 := Nat.le_trans (hmsg_sz ▸ hmsg_b48) (by decide)
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr ∧ closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 24 ≤ 2 ^ 64 ∧ argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 16 ≤ 2 ^ 64 ∧ infoPtr.toNat % 8 = 0 ∧ infoPtr.toNat + 18 ≤ 2 ^ 64) (by sep_frame)
-  rintro ⟨rfl, hcl_al, hcl_bnd, ha_al, ha_bnd, hi_al, hi_bnd⟩
-  have hcl8_al := align8_add rb.x0 8 hcl_al rfl (by omega); have ha8_al := align8_add argsPtr 8 ha_al rfl (by omega)
+  have hmsg_pts : ctx ⊢ ptsTo (pl.atomAddr msgAtom.id) .discarded msgAtom.bytes :=
+    Entails.trans hro_msg (AtomSep.roDataAtomLoaded_noRelocs hmsg_rel hmsg_sz)
+  dsimp only [panicHandlerClosure0Spec, PanicHookAbortPre, locHold]
+  refine Reaches.mono_pre (P' := ⌜rb.x0 = closurePtr ∧ closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 24 ≤ 2 ^ 64 ∧
+      argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 16 ≤ 2 ^ 64 ∧ infoPtr.toNat % 8 = 0 ∧ infoPtr.toNat + 18 ≤ 2 ^ 64⌝ ∗ _)
+    (by sep_perm) (Reaches.pure_left fun ⟨hx0, hcl_al, hcl_bnd, ha_al, ha_bnd, hi_al, hi_bnd⟩ => ?_)
   refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (panicLocationAt_unpack locPtr fileBytes line col) ?_
   refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun filePtr => ?_
-  refine reaches_pull_pure_after_regs fun ⟨_, hloc_al, hloc_bnd, _, hfile_bnd, _⟩ => ?_; refine reaches_pull_exists_raw Dfrac (by sep_cancel; exact Entails.rfl) fun dqFs => ?_
-  refine reaches_pull_exists_raw (BitVec 32 → SigAction) (by sep_cancel; exact Entails.rfl) fun acts => ?_; refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun mask => ?_
-  refine reaches_pull_exists_raw (List (BitVec 8)) (by sep_cancel; exact Entails.rfl) fun outBytes => ?_; refine reaches_pull_exists_raw (FsPath → Option FsEntry) (by sep_cancel; exact Entails.rfl) fun entries => ?_
+  refine reaches_pull_pure_after_regs fun ⟨_, hloc_al, hloc_bnd, _, hfile_bnd, _⟩ => ?_
+  refine reaches_pull_exists_raw Dfrac (by sep_cancel; exact Entails.rfl) fun dqFs => ?_
+  refine reaches_pull_exists_raw (BitVec 32 → SigAction) (by sep_cancel; exact Entails.rfl) fun acts => ?_
+  refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun mask => ?_
+  refine reaches_pull_exists_raw (List (BitVec 8)) (by sep_cancel; exact Entails.rfl) fun outBytes => ?_
+  refine reaches_pull_exists_raw (FsPath → Option FsEntry) (by sep_cancel; exact Entails.rfl) fun entries => ?_
   refine reaches_pull_pure_after_regs fun ⟨htp40_al, htp40_bnd24, hact, hmask, hexit⟩ => ?_
+  refine Reaches.bupd_in_pre (A := |==> fsEntries dqFs entries) (B := fsEntries dqFs entries) (by sep_cancel; exact Entails.rfl) Entails.rfl ?_
   have htp50_al : (tp + 0x50#64).toNat % 8 = 0 := by rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64]; exact align8_add (tp + 0x40#64) 16 htp40_al rfl (by omega)
-  have htp50_bnd : (tp + 0x50#64).toNat + 8 ≤ 2 ^ 64 := by rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : (tp + 0x40#64).toNat + 16 < 2 ^ 64)]; omega
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (unpack_abort_globals pl tp hplPh) ?_; refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (split_pair_u64 argsPtr (pl.atomAddr msgAtom.id) _) ?_
-  refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (ptsTo_append (addr := infoPtr + 16#64) (dq := .full) (bs1 := [1#8]) (bs2 := [0#8]) (by simp)) ?_
-  (conv => arg 3; rw [show BitVec.ofNat 64 [1#8].length = 1#64 from rfl, bv_add_add_c infoPtr 16#64 1#64 17#64])
-  sym_stack_alloc 64; have hs_al8 := sp_sub_al8 64 hsp hsp_bound rfl
-  have hs_bnd16 : (rb.sp - 64#64).toNat + 16 ≤ 2 ^ 64 := by simpa [BitVec.add_zero] using sp_sub_off_bnd 64 0 16 hsp_bound (by decide)
-  have hs32_al := sp_sub_off_al8 64 32 hsp hsp_bound rfl rfl (by decide); have hs48_al := sp_sub_off_al8 64 48 hsp hsp_bound rfl rfl (by decide)
-  dsimp only [ptsToU64]; sym_steps 6; sym_branch htbnz
-  · sym_steps 9; rw [lsr1_inline_tag hmsg_lt]; refine reaches_with_ro_bytes hro_msg (hrel := hmsg_rel) (hlen := hmsg_sz) ?_
-    refine reaches_ent_sub (A := ptsTo (rb.sp - 64#64) .full (leBytes64 (pl.atomAddr msgAtom.id) ++ leBytes64 (BitVec.ofNat 64 msgAtom.bytes.length)) ∗ ptsTo (pl.atomAddr msgAtom.id) .discarded msgAtom.bytes)
-      (B := staticPayPre (rb.sp - 64#64) (pl.atomAddr msgAtom.id) msgAtom.bytes) (by sep_cancel; exact Entails.rfl) Entails.rfl ?_
-    refine reaches_with_pers hlse ?_; refine reaches_with_pers henv ?_; refine reaches_with_pers htid ?_
-    have hhook := panic_with_hook_sym_ok 0 tp (rb.sp - 64#64) (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_124Atom.id)
+  have htp50_bnd : (tp + 0x50#64).toNat + 8 ≤ 2 ^ 64 := by
+    rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64, BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : (tp + 0x40#64).toNat + 16 < 2 ^ 64)]; omega
+  let stackOf : SymId → Nat := fun s => if s == 5 then 64 + 1680 else 1680
+  let vtable124 := pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_124Atom.id
+  let ext0 := Arm64EnvCtx.empty (cl0SymAddr pl) cl0CcTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv := arm64ExtSound_empty (cl0SymAddr pl) cl0CcTable stackOf
+  have hCc0 : cl0CcTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+  have hCc2 : cl0CcTable.lookup 2 = some (aapcs64CallConv 5 1 0 0 false) := by decide +kernel
+  let Idx := { p : BitVec 64 // p.toNat % 8 = 0 ∧ p.toNat + 16 ≤ 2 ^ 64 }
+  let hkSpec : Idx → AbiSpec := fun p =>
+    panicWithHookSpec onExit pl 0 tp p.1 vtable124 locPtr filePtr envpPtr 0 .discarded .discarded .discarded .discarded dqFs
+      lseFlag 0#8 fileBytes outBytes line col acts mask entries (staticPayPre p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes)
+  let hkPre : Idx → List (BitVec 64) → SepProp := fun p xs =>
+    ⌜xs = [p.1, vtable124, locPtr, 1#64, 0#64]⌝ ∗
+    staticPayPre p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes ∗ locDataRes locPtr filePtr fileBytes line col ∗
+    ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗
+    ptsToU64 (pl.symAddr "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT") .full 0#64 ∗
+    ptsToU64 (tp + 0x40#64) .full 0#64 ∗ ptsToU8 (tp + 0x48#64) .full 0#8 ∗ ptsToU64 (tp + 0x50#64) .full 0#64 ∗
+    ptsToU32 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id) .full 0#32 ∗ ptsToU64 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id + 8#64) .full 0#64 ∗
+    ptsToU8 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std5panic14SHOULD_CAPTUREAtom.id) .full 0#8 ∗ ptsToU8 (pl.atomAddr rNvNtNtCsiKaSbYLw9fL_3std2io5stdio19OUTPUT_CAPTURE_USED_0Atom.id) .full 0#8 ∗
+    ptsToU32 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id) .full 0#32 ∗ ptsToU8 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id + 4#64) .full 0#8 ∗
+    ptsToU8 (pl.atomAddr rNvNCNvNtCsiKaSbYLw9fL_3std9panicking12default_hook011FIRST_PANICAtom.id) .full 1#8 ∗
+    ptsToU64 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 16#64) .full 0#64 ∗
+    ptsToU32 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 112#64) .full 0#32 ∗
+    ptsToU8 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 120#64) .full 0#8 ∗
+    EmptyEnviron pl .discarded .discarded envpPtr ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗
+    stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
+  let hkPost : Idx → List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCallFam_abiCallOk_gpr (α := Idx)
+    (sym := 1) (ccId := 2) (nArgs := 5) (nRets := 1) (abiSpec := hkSpec) (preFn := hkPre) (postFn := hkPost)
+    hExt0 hCc2 (fun _ => by dsimp only [hkSpec, panicWithHookSpec, stackOf]; decide)
+    (fun p rb1 => by
+      dsimp only [hkPre, hkSpec, panicWithHookSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun h => by
+        simp only [List.cons.injEq, and_true] at h
+        rcases h with ⟨h0, h1, h2, h3, h4⟩
+        exact pure_sepConj_intro_left ⟨h0, h1, h2, by rw [h3]; decide, by rw [h4]; decide,
+          p.2.1, p.2.2, htp40_al, by omega, htp50_al, htp50_bnd, hloc_al, hloc_bnd, hfile_bnd, hact, hmask, hexit⟩ Entails.rfl)
+    (fun _ _ _ => Entails.rfl)
+    (fun p => panic_with_hook_sym_ok 0 tp p.1 vtable124
       (pl.atomAddr rNvXs1_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB5_16StaticStrPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3getAtom.id)
       (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_567Atom.id) locPtr filePtr envpPtr 0 .discarded .discarded .discarded .discarded dqFs .discarded lseFlag 0#8
-      fileBytes msgAtom.bytes outBytes line col acts mask entries (staticPayPre (rb.sp - 64#64) (pl.atomAddr msgAtom.id) msgAtom.bytes) hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
-      (static_pay_get_ok (rb.sp - 64#64) (pl.atomAddr msgAtom.id) msgAtom.bytes hmsg_bnd hctxEx) (fun mp => payload_as_str_static_sym_ok (rb.sp - 64#64) mp _ .full hplPh hctxPh hctxEx)
-    let ctx_hk := ctx ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗ ptsTo (pl.atomAddr msgAtom.id) .discarded msgAtom.bytes ∗ PanicLocationAt locPtr fileBytes line col
-    have hcode_hk : ctx_hk ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl := Entails.trans (sepConj_elim_left ctx _) hcode
-    dsimp only [panicWithHookSpec, ptsToU64] at hhook; sym_call (AbiCallOk.mono_ctx (ctx' := ctx_hk) (sepConj_elim_left ctx _) hhook)
-    apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
-  · rw [inline_tag_bit0 hmsg_lt] at htbnz; simp at htbnz
+      fileBytes msgAtom.bytes outBytes line col acts mask entries (staticPayPre p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes) hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
+      (static_pay_get_ok p.1 (pl.atomAddr msgAtom.id) msgAtom.bytes hmsg_bnd hctxEx) (fun mp => payload_as_str_static_sym_ok p.1 mp _ .full hplPh hctxPh hctxEx))
+  let ext := ext0.withCallFam 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p))
+  let Prg := MidProg.add MidProg.empty 5
+    { fn := cl0L1, cc := 0, abPred := FrameChunksAbLayout cl0Hints.frameSize cl0Hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cl0_lowerSoundWith (onExit := onExit) envCtx 1680 hcode hplRt
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints, List.map, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 1 2 calleeCc sig spec hlu hsig hcall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 3 1 calleeCc sig spec hlu hsig hcall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 4 1 calleeCc sig spec hlu hsig hcall)
+      (fun desc hmem => by
+        simp only [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl <;>
+          (simp [hSym, ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; rfl))
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, cl0SymAddr] using hLow
+  have hok : AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx
+      { stackNeed := 64 + 1680
+        pre := fun rb1 => ⌜rb1.x0 = closurePtr⌝ ∗
+          ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+          ptsTo argsPtr .full (leBytes64 (pl.atomAddr msgAtom.id) ++ leBytes64 (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1))) ∗
+          ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗ locDataRes locPtr filePtr fileBytes line col ∗
+          ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+          sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
+        post := fun _ _ => ⌜False⌝ } := by
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 5) (ccId := 0) (nArgs := 1) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [closurePtr]⌝ ∗
+        ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+        ptsTo argsPtr .full (leBytes64 (pl.atomAddr msgAtom.id) ++ leBytes64 (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1))) ∗
+        ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗ locDataRes locPtr filePtr fileBytes line col ∗
+        ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+        sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries)
+      (fun _ _ => ⌜False⌝)
+      (fun rb1 => by
+        dsimp only [aapcs64GprVals]
+        exact pure_sepConj_elim_left fun h0 => pure_sepConj_intro_left (by simp [h0]) Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    have hpers : ctx ⊢ (ptsTo (pl.atomAddr msgAtom.id) .discarded msgAtom.bytes ∗
+        ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗
+        EmptyEnviron pl .discarded .discarded envpPtr ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32) := by
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hmsg_pts ?_)
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hlse ?_)
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono henv htid)
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hpers) ?_
+    refine Entails.trans (Q := ⌜xs = [closurePtr]⌝ ∗ _) (by sep_perm) (pure_sepConj_elim_left fun hxs => ?_)
+    subst hxs
+    refine Entails.trans (Q := (ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗
+        BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl) ∗ _)
+      (by sep_perm) (Entails.trans (AtomSep.sepConj_mono_left _ (unpack_abort_globals pl tp hplPh)) ?_)
+    have h16 : ptsTo (infoPtr + 16#64) .full [1#8, 0#8] =
+        (ptsTo (infoPtr + 16#64) .full [1#8] ∗ ptsTo (infoPtr + 17#64) .full [0#8]) := by
+      simpa [bv_add_add_c infoPtr 16#64 1#64 17#64] using
+        ptsTo_append (addr := infoPtr + 16#64) (dq := .full) (bs1 := [1#8]) (bs2 := [0#8]) (by simp)
+    rw [split_pair_u64 (closurePtr + 8#64) locPtr infoPtr, bv_add_add_c closurePtr 8#64 8#64 16#64,
+      split_pair_u64 argsPtr (pl.atomAddr msgAtom.id) (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1)), h16]
+    refine wpProgCall_enter (A := arm64V4Arch) (P := Prg) (hLookup := rfl) (hCc := rfl) fun ab hAb => ?_
+    refine midAlloca_elim (frame := 64) (sz := 32) (by decide +kernel) (by decide) hAb fun habAl habBnd => ?_
+    have hsplit32 : ptsToUninit (ab 0) 32 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 16) := by
+      rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := ab 0 + 8#64) (m := 8) (n := 16) (by decide), bv_add_add_c (ab 0) 8#64 8#64 16#64]
+    rw [hsplit32]
+    dsimp only [ptsToU64]
+    prog_enter
+    prog_steps
+    have hbit : (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1) &&& 1#64) = 1#64 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : 2 * msgAtom.bytes.length + 1 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.and_one_is_mod]; omega
+    simp only [hbit, bne_iff_ne, ne_eq,
+      show (1#64 : BitVec 64) ≠ 0#64 by decide, not_false_eq_true, ↓reduceIte]
+    prog_enter
+    dsimp only [cl0PatchOp2, List.map]
+    prog_steps
+    have hEnc64 : ∀ v : BitVec 64, Val.encodeLE .w64 (.int .w64 v) = leBytes64 v := fun _ => rfl
+    have hSym2 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 2 = vtable124 := rfl
+    simp only [hEnc64, hSym2, lsr1_inline_tag hmsg_lt]
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl)
+      (hExt := ext0.withCallFam_self 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p)) ⟨ab 0, habAl, by omega⟩)
+      (F := ptsToU64 closurePtr .full argsPtr ∗ ptsToU64 (closurePtr + 8#64) .full locPtr ∗ ptsToU64 (closurePtr + 16#64) .full infoPtr ∗
+        ptsToU64 argsPtr .full (pl.atomAddr msgAtom.id) ∗ ptsToU64 (argsPtr + 8#64) .full (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1)) ∗
+        ptsTo (infoPtr + 16#64) .full [1#8] ∗ ptsTo (infoPtr + 17#64) .full [0#8] ∗ ptsToUninit (ab 0 + 16#64) 16) ?_ ?_
+    · change _ ⊢ (hkPre ⟨ab 0, habAl, by omega⟩ [ab 0, vtable124, locPtr, 1#64, 0#64] ∗ _)
+      dsimp only [hkPre, staticPayPre]
+      rw [split_pair_u64 (ab 0) (pl.atomAddr msgAtom.id) (BitVec.ofNat 64 msgAtom.bytes.length)]
+      dsimp only [ptsToU64]
+      exact Entails.trans (pure_sepConj_intro_left (rfl : [ab 0, vtable124, locPtr, 1#64, 0#64] = _) Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (hkPost ⟨ab 0, habAl, by omega⟩ [ab 0, vtable124, locPtr, 1#64, 0#64]) ∗ _) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hsp hcap)
+  refine Entails.trans (Q := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+      (ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+        ptsTo argsPtr .full (leBytes64 (pl.atomAddr msgAtom.id) ++ leBytes64 (BitVec.ofNat 64 (2 * msgAtom.bytes.length + 1))) ∗
+        ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗ locDataRes locPtr filePtr fileBytes line col ∗
+        ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+        sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries))
+    (by sep_cancel) ?_
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+  exact pure_sepConj_intro_left hx0 Entails.rfl
+
+private def panicConstSymAddr (pl : LinkPlacement) (msgAtom : ObjDataAtom) (fnAtom : AtomSep.ObjLink.CodeAtom) : SymId → BitVec 64
+  | 0 => pl.atomAddr msgAtom.id
+  | 1 => pl.symAddr panicFmtSym
+  | _ => pl.atomAddr fnAtom.id
 
 theorem panic_const_add_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (locPtr : BitVec 64) (abortPre : SepProp)
@@ -567,19 +1043,97 @@ theorem panic_const_add_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr panicConstAddSym) ctx (panicConstLocSpec (bytesOfString "attempt to add with overflow") stackNeed locPtr abortPre) := by
   rw [hplRt.sym_panic_const_add]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hro : ctx ⊢ RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom pl := Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
-  have hven := hplRt.ven_panic_const_add
+  have hcode : ctx ⊢ CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+  have hro : ctx ⊢ RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom pl :=
+    Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
   have hmsg221 : lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.bytes = bytesOfString "attempt to add with overflow" := by decide
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [panicConstLocSpec]
-  apply Reaches.assert_pure (φ := rb.x0 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed) (by sep_frame); rintro ⟨hx0, hst⟩
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to add with overflow") locPtr ∗ StackBelow rb.sp stackNeed ∗ abortPre)) (by sep_cancel) ?_
+  intro rb cap hsp hcap
+  dsimp only [panicConstLocSpec] at hcap ⊢
+  refine Reaches.mono_pre (P' := ⌜rb.x0 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed⌝ ∗ _) (by sep_perm)
+    (Reaches.pure_left fun ⟨hx0, hst⟩ => ?_)
+  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to add with overflow") locPtr ∗ StackBelow rb.sp cap ∗ abortPre)) (by sep_cancel) ?_
   refine reaches_unpack_const_loc fun fileBytes line col hban => ?_
   have hpfmt := panic_fmt_to_closure0 1680 (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id) 57#64 locPtr _ hplRt hctxRt
     (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg221 ▸ hban) hro rfl (by change 28 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv his_zero)
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (stackBelow_shrink (need := 16 + (192 + 1680)) (by unfold PANIC_HOOK_STACK at hst; omega)) ?_; refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) habort ?_
-  sym_stack_alloc 16; sym_steps; rw [hx0]; sym_call hpfmt
-  apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+  let pfmtStack := 192 + 1680
+  let stackOf : SymId → Nat := fun s => if s == 2 then 16 + pfmtStack else pfmtStack
+  let symFn := panicConstSymAddr pl lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom
+  let ext0 := Arm64EnvCtx.empty symFn cliRtPanicConstAdd_ccTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv := arm64ExtSound_empty symFn cliRtPanicConstAdd_ccTable stackOf
+  have hCc0 : cliRtPanicConstAdd_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+  have hCc1 : cliRtPanicConstAdd_ccTable.lookup 1 = some (aapcs64CallConv 3 1 0 0 false) := by decide +kernel
+  let pfPre : List (BitVec 64) → SepProp := fun xs =>
+    ⌜xs = [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id, 57#64, locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)
+  let pfPost : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCall_abiCallOk_gpr (sym := 1) (ccId := 1) (nArgs := 3) (nRets := 1)
+    (preFn := pfPre) (postFn := pfPost) hExt0 hCc1 (Nat.le_refl _)
+    (fun rb1 => by
+      dsimp only [pfPre, panicFmtArgsSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun h => by
+        simp only [List.cons.injEq, and_true] at h; exact pure_sepConj_intro_left h Entails.rfl)
+    (fun _ _ => Entails.rfl) hpfmt
+  let ext := ext0.withCall 1 1 (mkV4GprSpec 1 3 1 pfPre pfPost)
+  let Prg := MidProg.add MidProg.empty 2
+    { fn := cliRtPanicConstAdd_l2, cc := 0,
+      abPred := FrameChunksAbLayout cliRtPanicConstAdd_hints.frameSize cliRtPanicConstAdd_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cliRtPanicConstAdd_lowerSoundWith onExit pl ctx envCtx pfmtStack (fun _ => pfmtStack) hcode
+      (Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
+        have hall : ∀ r ∈ rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom.relocs,
+            (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x18 := by decide
+        rw [hall r hr hk]; exact hplRt.ven_panic_const_add))
+      (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cliRtPanicConstAdd_hints, List.mem_singleton] at hmem; subst hmem
+        refine ⟨rfl, ?_⟩
+        simpa [ext0, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty, symFn, panicConstSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+          hCalls 1 1 calleeCc sig spec hlu hsig hcall)
+      (fun desc hmem => by
+        simp only [cliRtPanicConstAdd_hints, List.mem_singleton] at hmem; subst hmem
+        simp [hSym, ext0, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty, symFn, panicConstSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; rfl)
+    have hccEq : cliRtPanicConstAdd_cc = aapcs64CallConv 1 1 0 0 false := by decide +kernel
+    have hsnEq : cliRtPanicConstAdd_hints.frameSize + pfmtStack = 16 + pfmtStack := rfl
+    rw [hccEq, hsnEq] at hLow
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, symFn, panicConstSymAddr] using hLow
+  have hok : AbiCallOk onExit (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_add_overflowAtom.id) ctx
+      { stackNeed := 16 + pfmtStack
+        pre := fun rb1 => ⌜rb1.x0 = locPtr⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)
+        post := fun _ _ => ⌜False⌝ } := by
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 2) (ccId := 0) (nArgs := 1) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+      (fun _ _ => ⌜False⌝)
+      (fun rb1 => by dsimp only [aapcs64GprVals]; exact pure_sepConj_elim_left fun h0 => pure_sepConj_intro_left (by simp [h0]) Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    refine Entails.trans (Q := ⌜xs = [locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+      (by sep_cancel) (pure_sepConj_elim_left fun hxs => ?_)
+    subst hxs
+    refine wpProgCall_enter_noAllocas (A := arm64V4Arch) (P := Prg) rfl rfl rfl fun ab _ => ?_
+    prog_enter
+    prog_steps_block
+    have hSym0 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 0 =
+        pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id := rfl
+    rw [hSym0]
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl) (hExt := Or.inl ⟨rfl, rfl, rfl⟩)
+      (F := emp) ?_ ?_
+    · change _ ⊢ (pfPre [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id, 57#64, locPtr] ∗ emp)
+      dsimp only [pfPre]
+      exact Entails.trans (pure_sepConj_intro_left (rfl : [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id, 57#64, locPtr] = _) Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (pfPost [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_221Atom.id, 57#64, locPtr]) ∗ emp) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hsp (by unfold PANIC_HOOK_STACK at hst; dsimp only [pfmtStack]; omega))
+  refine Entails.trans (Q := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (locHold locPtr fileBytes line col ∗ abortPre))
+    (by sep_perm) ?_
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+  exact pure_sepConj_intro_left hx0 (AtomSep.sepConj_mono_right _ habort)
 
 theorem panic_const_sub_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (locPtr : BitVec 64) (abortPre : SepProp)
@@ -590,24 +1144,98 @@ theorem panic_const_sub_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr panicConstSubSym) ctx (panicConstLocSpec (bytesOfString "attempt to subtract with overflow") stackNeed locPtr abortPre) := by
   rw [hplRt.sym_panic_const_sub]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hro : ctx ⊢ RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom pl := Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
-  have hven := hplRt.ven_panic_const_sub
+  have hcode : ctx ⊢ CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+  have hro : ctx ⊢ RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom pl :=
+    Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
   have hmsg228 : lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.bytes = bytesOfString "attempt to subtract with overflow" := by decide
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [panicConstLocSpec]
-  apply Reaches.assert_pure (φ := rb.x0 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed) (by sep_frame); rintro ⟨hx0, hst⟩
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to subtract with overflow") locPtr ∗ StackBelow rb.sp stackNeed ∗ abortPre)) (by sep_cancel) ?_
+  intro rb cap hsp hcap
+  dsimp only [panicConstLocSpec] at hcap ⊢
+  refine Reaches.mono_pre (P' := ⌜rb.x0 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed⌝ ∗ _) (by sep_perm)
+    (Reaches.pure_left fun ⟨hx0, hst⟩ => ?_)
+  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (PanicConstLocationCtx (bytesOfString "attempt to subtract with overflow") locPtr ∗ StackBelow rb.sp cap ∗ abortPre)) (by sep_cancel) ?_
   refine reaches_unpack_const_loc fun fileBytes line col hban => ?_
   have hpfmt := panic_fmt_to_closure0 1680 (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id) 67#64 locPtr _ hplRt hctxRt
     (panic_const_closure0_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom tp envpPtr locPtr lseFlag fileBytes line col (hmsg228 ▸ hban) hro rfl (by change 33 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp htid hlse henv his_zero)
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (stackBelow_shrink (need := 16 + (192 + 1680)) (by unfold PANIC_HOOK_STACK at hst; omega)) ?_; refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) habort ?_
-  sym_stack_alloc 16; sym_steps; rw [hx0]; sym_call hpfmt
-  apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+  let pfmtStack := 192 + 1680
+  let stackOf : SymId → Nat := fun s => if s == 2 then 16 + pfmtStack else pfmtStack
+  let symFn := panicConstSymAddr pl lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom
+  let ext0 := Arm64EnvCtx.empty symFn cliRtPanicConstSub_ccTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv := arm64ExtSound_empty symFn cliRtPanicConstSub_ccTable stackOf
+  have hCc0 : cliRtPanicConstSub_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+  have hCc1 : cliRtPanicConstSub_ccTable.lookup 1 = some (aapcs64CallConv 3 1 0 0 false) := by decide +kernel
+  let pfPre : List (BitVec 64) → SepProp := fun xs =>
+    ⌜xs = [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id, 67#64, locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)
+  let pfPost : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCall_abiCallOk_gpr (sym := 1) (ccId := 1) (nArgs := 3) (nRets := 1)
+    (preFn := pfPre) (postFn := pfPost) hExt0 hCc1 (Nat.le_refl _)
+    (fun rb1 => by
+      dsimp only [pfPre, panicFmtArgsSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun h => by
+        simp only [List.cons.injEq, and_true] at h; exact pure_sepConj_intro_left h Entails.rfl)
+    (fun _ _ => Entails.rfl) hpfmt
+  let ext := ext0.withCall 1 1 (mkV4GprSpec 1 3 1 pfPre pfPost)
+  let Prg := MidProg.add MidProg.empty 2
+    { fn := cliRtPanicConstSub_l2, cc := 0,
+      abPred := FrameChunksAbLayout cliRtPanicConstSub_hints.frameSize cliRtPanicConstSub_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cliRtPanicConstSub_lowerSoundWith onExit pl ctx envCtx pfmtStack (fun _ => pfmtStack) hcode
+      (Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
+        have hall : ∀ r ∈ rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom.relocs,
+            (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x18 := by decide
+        rw [hall r hr hk]; exact hplRt.ven_panic_const_sub))
+      (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cliRtPanicConstSub_hints, List.mem_singleton] at hmem; subst hmem
+        refine ⟨rfl, ?_⟩
+        simpa [ext0, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty, symFn, panicConstSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+          hCalls 1 1 calleeCc sig spec hlu hsig hcall)
+      (fun desc hmem => by
+        simp only [cliRtPanicConstSub_hints, List.mem_singleton] at hmem; subst hmem
+        simp [hSym, ext0, Arm64EnvCtx.withCall_symAddr, Arm64EnvCtx.empty, symFn, panicConstSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; rfl)
+    have hccEq : cliRtPanicConstSub_cc = aapcs64CallConv 1 1 0 0 false := by decide +kernel
+    have hsnEq : cliRtPanicConstSub_hints.frameSize + pfmtStack = 16 + pfmtStack := rfl
+    rw [hccEq, hsnEq] at hLow
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, symFn, panicConstSymAddr] using hLow
+  have hok : AbiCallOk onExit (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core9panicking11panic_const24panic_const_sub_overflowAtom.id) ctx
+      { stackNeed := 16 + pfmtStack
+        pre := fun rb1 => ⌜rb1.x0 = locPtr⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)
+        post := fun _ _ => ⌜False⌝ } := by
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 2) (ccId := 0) (nArgs := 1) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+      (fun _ _ => ⌜False⌝)
+      (fun rb1 => by dsimp only [aapcs64GprVals]; exact pure_sepConj_elim_left fun h0 => pure_sepConj_intro_left (by simp [h0]) Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    refine Entails.trans (Q := ⌜xs = [locPtr]⌝ ∗ (locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+      (by sep_cancel) (pure_sepConj_elim_left fun hxs => ?_)
+    subst hxs
+    refine wpProgCall_enter_noAllocas (A := arm64V4Arch) (P := Prg) rfl rfl rfl fun ab _ => ?_
+    prog_enter
+    prog_steps_block
+    have hSym0 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 0 =
+        pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id := rfl
+    rw [hSym0]
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl) (hExt := Or.inl ⟨rfl, rfl, rfl⟩)
+      (F := emp) ?_ ?_
+    · change _ ⊢ (pfPre [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id, 67#64, locPtr] ∗ emp)
+      dsimp only [pfPre]
+      exact Entails.trans (pure_sepConj_intro_left (rfl : [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id, 67#64, locPtr] = _) Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (pfPost [pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id, 67#64, locPtr]) ∗ emp) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hsp (by unfold PANIC_HOOK_STACK at hst; dsimp only [pfmtStack]; omega))
+  refine Entails.trans (Q := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (locHold locPtr fileBytes line col ∗ abortPre))
+    (by sep_perm) ?_
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+  exact pure_sepConj_intro_left hx0 (AtomSep.sepConj_mono_right _ habort)
 
-private theorem split_cl0_fmt64 (s : BitVec 64) : ptsToUninit s 64 = (ptsToUninit s 8 ∗ ptsToUninit (s + 8#64) 16 ∗ ptsToUninit (s + 24#64) 8 ∗ ptsToUninit (s + 32#64) 16 ∗ ptsToUninit (s + 48#64) 8 ∗ ptsToUninit (s + 56#64) 8) := by
-  rw [ptsToUninit_add (addr := s) (m := 8) (n := 56) (by omega), ptsToUninit_add (addr := s + 8#64) (m := 16) (n := 40) (by omega), bv_add_add_c s 8#64 16#64 24#64, ptsToUninit_add (addr := s + 24#64) (m := 8) (n := 32) (by omega), bv_add_add_c s 24#64 8#64 32#64, ptsToUninit_add (addr := s + 32#64) (m := 16) (n := 16) (by omega), bv_add_add_c s 32#64 16#64 48#64, ptsToUninit_add (addr := s + 48#64) (m := 8) (n := 8) (by omega), bv_add_add_c s 48#64 8#64 56#64]
-
-set_option maxRecDepth 6000 in
 private theorem expect_closure0_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (tp envpPtr faPtr refPtr msgPtr locPtr : BitVec 64) (lseFlag : BitVec 8)
     (msgBytes fileBytes : List (BitVec 8)) (line col : BitVec 32) (pa sa : Nat)
@@ -624,53 +1252,210 @@ private theorem expect_closure0_ok {onExit : ProcessOutcome → Prop} {pl : Link
         (ptsTo faPtr .full (leBytes64 refPtr ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
           ptsTo refPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗ roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)) := by
   intro closurePtr argsPtr infoPtr
-  have hcode : ctx ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hven1 := hplRt.ven_panic_handler_hook1; have hro_271 : ctx ⊢ RODataAtomLoaded str1_1_off271Atom pl := Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+  have hro_271 : ctx ⊢ RODataAtomLoaded str1_1_off271Atom pl :=
+    Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
   have hvt40 := Entails.trans (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
     (rodata_slot_both (atom := lanon_1699e6c0cf99637dfdb5a66151c647f0_125Atom) (pl := pl) (off := 40) (tgt := .sym "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3get" false))
   simp only [LinkPlacement.targetBase, ptsToU64] at hvt40
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [panicHandlerClosure0Spec, PanicHookAbortPre, locHold]
+  intro rb cap hsp hcap
   refine ro_bounds_from_ctx str1_1_off271Atom pl hro_271 fun _ h271_b48 => ?_
-  have h271_bnd : (pl.atomAddr str1_1_off271Atom.id).toNat + 2 ≤ 2 ^ 64 := by change (pl.atomAddr str1_1_off271Atom.id).toNat + 2 ≤ 2 ^ 48 at h271_b48; omega
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr ∧ closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 24 ≤ 2 ^ 64 ∧ argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 16 ≤ 2 ^ 64 ∧ infoPtr.toNat % 8 = 0 ∧ infoPtr.toNat + 18 ≤ 2 ^ 64) (by sep_frame)
-  rintro ⟨rfl, hcl_al, hcl_bnd, ha_al, ha_bnd, hi_al, hi_bnd⟩
-  have hcl8_al := align8_add rb.x0 8 hcl_al rfl (by omega); have ha8_al := align8_add argsPtr 8 ha_al rfl (by omega)
+  have h271_bnd : (pl.atomAddr str1_1_off271Atom.id).toNat + 2 ≤ 2 ^ 64 := by
+    change (pl.atomAddr str1_1_off271Atom.id).toNat + 2 ≤ 2 ^ 48 at h271_b48; omega
+  have h271_pts : ctx ⊢ ptsTo (pl.atomAddr str1_1_off271Atom.id) .discarded [0xc0#8, 0x00#8] :=
+    Entails.trans hro_271 (AtomSep.roDataAtomLoaded_noRelocs rfl rfl)
+  dsimp only [panicHandlerClosure0Spec, PanicHookAbortPre, locHold]
+  refine Reaches.mono_pre (P' := ⌜rb.x0 = closurePtr ∧ closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 24 ≤ 2 ^ 64 ∧
+      argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 16 ≤ 2 ^ 64 ∧ infoPtr.toNat % 8 = 0 ∧ infoPtr.toNat + 18 ≤ 2 ^ 64⌝ ∗ _)
+    (by sep_perm) (Reaches.pure_left fun ⟨hx0, hcl_al, hcl_bnd, ha_al, ha_bnd, hi_al, hi_bnd⟩ => ?_)
   refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (panicLocationAt_unpack locPtr fileBytes line col) ?_
   refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun filePtr => ?_
-  refine reaches_pull_pure_after_regs fun ⟨_, hloc_al, hloc_bnd, _, hfile_bnd, _⟩ => ?_; refine reaches_pull_exists_raw Dfrac (by sep_cancel; exact Entails.rfl) fun dqFs => ?_
-  refine reaches_pull_exists_raw (BitVec 32 → SigAction) (by sep_cancel; exact Entails.rfl) fun acts => ?_; refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun mask => ?_
-  refine reaches_pull_exists_raw (List (BitVec 8)) (by sep_cancel; exact Entails.rfl) fun outBytes => ?_; refine reaches_pull_exists_raw (FsPath → Option FsEntry) (by sep_cancel; exact Entails.rfl) fun entries => ?_
+  refine reaches_pull_pure_after_regs fun ⟨_, hloc_al, hloc_bnd, _, hfile_bnd, _⟩ => ?_
+  refine reaches_pull_exists_raw Dfrac (by sep_cancel; exact Entails.rfl) fun dqFs => ?_
+  refine reaches_pull_exists_raw (BitVec 32 → SigAction) (by sep_cancel; exact Entails.rfl) fun acts => ?_
+  refine reaches_pull_exists_raw (BitVec 64) (by sep_cancel; exact Entails.rfl) fun mask => ?_
+  refine reaches_pull_exists_raw (List (BitVec 8)) (by sep_cancel; exact Entails.rfl) fun outBytes => ?_
+  refine reaches_pull_exists_raw (FsPath → Option FsEntry) (by sep_cancel; exact Entails.rfl) fun entries => ?_
   refine reaches_pull_pure_after_regs fun ⟨htp40_al, htp40_bnd24, hact, hmask, hexit⟩ => ?_
+  refine Reaches.bupd_in_pre (A := |==> fsEntries dqFs entries) (B := fsEntries dqFs entries) (by sep_cancel; exact Entails.rfl) Entails.rfl ?_
   have htp50_al : (tp + 0x50#64).toNat % 8 = 0 := by rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64]; exact align8_add (tp + 0x40#64) 16 htp40_al rfl (by omega)
-  have htp50_bnd : (tp + 0x50#64).toNat + 8 ≤ 2 ^ 64 := by rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : (tp + 0x40#64).toNat + 16 < 2 ^ 64)]; omega
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (unpack_abort_globals pl tp hplPh) ?_; refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (split_pair_u64 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr) ?_
-  refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (ptsTo_append (addr := infoPtr + 16#64) (dq := .full) (bs1 := [1#8]) (bs2 := [0#8]) (by simp)) ?_
-  (conv => arg 3; rw [show BitVec.ofNat 64 [1#8].length = 1#64 from rfl, bv_add_add_c infoPtr 16#64 1#64 17#64])
-  sym_stack_alloc 64; have hs_al8 := sp_sub_al8 64 hsp hsp_bound rfl
-  have hs_bnd32 : (rb.sp - 64#64).toNat + 32 ≤ 2 ^ 64 := by simpa [BitVec.add_zero] using sp_sub_off_bnd 64 0 32 hsp_bound (by decide)
-  have hs24_al := sp_sub_off_al8 64 24 hsp hsp_bound rfl rfl (by decide); have hs32_al := sp_sub_off_al8 64 32 hsp hsp_bound rfl rfl (by decide); have hs48_al := sp_sub_off_al8 64 48 hsp hsp_bound rfl rfl (by decide)
-  (conv => arg 3; rw [split_cl0_fmt64 (rb.sp - 64#64)]); dsimp only [ptsToU64]; sym_steps 6; sym_branch htbnz
-  · rw [aligned8_bit0_false hfa_al] at htbnz; simp at htbnz
-  · sym_steps 9; refine reaches_eq_sub (by sep_cancel; exact Entails.rfl) (split_pair_u64 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr).symm ?_; refine reaches_with_ro_bytes hro_271 ?_
-    refine reaches_ent_sub
-      (A := ptsTo (rb.sp - 64#64) .full (leBytes64 0xffffffffffffffff#64) ∗ ptsToUninit ((rb.sp - 64#64) + 8#64) 16 ∗ ptsTo ((rb.sp - 64#64) + 24#64) .full (leBytes64 rb.x0) ∗ ptsTo rb.x0 .full (leBytes64 argsPtr) ∗
-        ptsTo argsPtr .full (leBytes64 (pl.atomAddr str1_1_off271Atom.id) ++ leBytes64 faPtr) ∗ ptsTo (pl.atomAddr str1_1_off271Atom.id) .discarded str1_1_off271Atom.bytes ∗
-        ptsTo faPtr .full (leBytes64 refPtr ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
-        ptsTo refPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗ roBytesHold msgPtr msgBytes ∗ m.Heap pa sa)
-      (B := fmtPayPre m (rb.sp - 64#64) rb.x0 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa)
-      (by sep_cancel; exact Entails.rfl) (by dsimp only [fmtPayPre, roBytesHold, ptsToU64, str1_1_off271Atom]; exact Entails.rfl) ?_
-    refine reaches_with_pers hlse ?_; refine reaches_with_pers henv ?_; refine reaches_with_pers htid ?_
-    have hhook := panic_with_hook_sym_ok (352 + m.mallocStackNeed) tp (rb.sp - 64#64) (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_125Atom.id)
+  have htp50_bnd : (tp + 0x50#64).toNat + 8 ≤ 2 ^ 64 := by
+    rw [← bv_add_add_c tp 0x40#64 16#64 0x50#64, BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : (tp + 0x40#64).toNat + 16 < 2 ^ 64)]; omega
+  let hookStack := 144 + Nat.max (352 + m.mallocStackNeed) 1536
+  let stackOf : SymId → Nat := fun s => if s == 5 then 64 + hookStack else hookStack
+  let vtable125 := pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_125Atom.id
+  let ext0 := Arm64EnvCtx.empty (cl0SymAddr pl) cl0CcTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv := arm64ExtSound_empty (cl0SymAddr pl) cl0CcTable stackOf
+  have hCc0 : cl0CcTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide +kernel
+  have hCc2 : cl0CcTable.lookup 2 = some (aapcs64CallConv 5 1 0 0 false) := by decide +kernel
+  let Idx := { p : BitVec 64 // p.toNat % 8 = 0 ∧ p.toNat + 32 ≤ 2 ^ 64 }
+  let hkSpec : Idx → AbiSpec := fun p =>
+    panicWithHookSpec onExit pl (352 + m.mallocStackNeed) tp p.1 vtable125 locPtr filePtr envpPtr 8 .discarded .discarded .discarded .discarded dqFs
+      lseFlag 0#8 fileBytes outBytes line col acts mask entries
+      (fmtPayPre m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa)
+  let hkPre : Idx → List (BitVec 64) → SepProp := fun p xs =>
+    ⌜xs = [p.1, vtable125, locPtr, 1#64, 0#64]⌝ ∗
+    fmtPayPre m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa ∗
+    locDataRes locPtr filePtr fileBytes line col ∗
+    ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗
+    ptsToU64 (pl.symAddr "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT") .full 0#64 ∗
+    ptsToU64 (tp + 0x40#64) .full 0#64 ∗ ptsToU8 (tp + 0x48#64) .full 0#8 ∗ ptsToU64 (tp + 0x50#64) .full 0#64 ∗
+    ptsToU32 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id) .full 0#32 ∗ ptsToU64 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id + 8#64) .full 0#64 ∗
+    ptsToU8 (pl.atomAddr rNvNtCsiKaSbYLw9fL_3std5panic14SHOULD_CAPTUREAtom.id) .full 0#8 ∗ ptsToU8 (pl.atomAddr rNvNtNtCsiKaSbYLw9fL_3std2io5stdio19OUTPUT_CAPTURE_USED_0Atom.id) .full 0#8 ∗
+    ptsToU32 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id) .full 0#32 ∗ ptsToU8 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id + 4#64) .full 0#8 ∗
+    ptsToU8 (pl.atomAddr rNvNCNvNtCsiKaSbYLw9fL_3std9panicking12default_hook011FIRST_PANICAtom.id) .full 1#8 ∗
+    ptsToU64 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 16#64) .full 0#64 ∗
+    ptsToU32 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 112#64) .full 0#32 ∗
+    ptsToU8 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 120#64) .full 0#8 ∗
+    EmptyEnviron pl .discarded .discarded envpPtr ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗
+    stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
+  let hkPost : Idx → List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCallFam_abiCallOk_gpr (α := Idx)
+    (sym := 1) (ccId := 2) (nArgs := 5) (nRets := 1) (abiSpec := hkSpec) (preFn := hkPre) (postFn := hkPost)
+    hExt0 hCc2 (fun _ => Nat.le_refl _)
+    (fun p rb1 => by
+      dsimp only [hkPre, hkSpec, panicWithHookSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun h => by
+        simp only [List.cons.injEq, and_true] at h
+        rcases h with ⟨h0, h1, h2, h3, h4⟩
+        exact pure_sepConj_intro_left ⟨h0, h1, h2, by rw [h3]; decide, by rw [h4]; decide,
+          p.2.1, by omega, htp40_al, by omega, htp50_al, htp50_bnd, hloc_al, hloc_bnd, hfile_bnd, hact, hmask, hexit⟩ Entails.rfl)
+    (fun _ _ _ => Entails.rfl)
+    (fun p => panic_with_hook_sym_ok (352 + m.mallocStackNeed) tp p.1 vtable125
       (pl.symAddr "_RNvXs_NvNtCsiKaSbYLw9fL_3std9panicking13panic_handlerNtB4_19FormatStringPayloadNtNtCs2kXltWtc1W_4core5panic12PanicPayload3get")
       (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_767Atom.id) locPtr filePtr envpPtr 8 .discarded .discarded .discarded .discarded dqFs .full lseFlag 0#8
-      fileBytes msgBytes outBytes line col acts mask entries (fmtPayPre m (rb.sp - 64#64) rb.x0 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa)
+      fileBytes msgBytes outBytes line col acts mask entries
+      (fmtPayPre m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa)
       hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
-      (fmt_pay_get_ok m (rb.sp - 64#64) rb.x0 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa hs_al8 hs_bnd32 hcl_al (by omega) ha_al ha_bnd h271_bnd hfa_al hfa_bnd href_al href_bnd hmsg_bnd hlen hpa hsa hplRt hplPh hplEx hctxRt hctxPh hctxEx hm)
-      (fun mp => payload_as_str_string_sym_ok (rb.sp - 64#64) mp _ .full hplPh hctxPh)
-    let ctx_hk := ctx ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗ ptsTo (pl.atomAddr str1_1_off271Atom.id) .discarded str1_1_off271Atom.bytes ∗ PanicLocationAt locPtr fileBytes line col
-    have hcode_hk : ctx_hk ⊢ CodeAtomLoaded rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom pl := Entails.trans (sepConj_elim_left ctx _) hcode
-    dsimp only [panicWithHookSpec, ptsToU64] at hhook; sym_call (AbiCallOk.mono_ctx (ctx' := ctx_hk) (sepConj_elim_left ctx _) hhook)
-    apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+      (fmt_pay_get_ok m p.1 closurePtr argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr refPtr msgPtr msgBytes pa sa p.2.1 p.2.2 hcl_al (by omega) ha_al ha_bnd h271_bnd hfa_al hfa_bnd href_al href_bnd hmsg_bnd hlen hpa hsa hplRt hplPh hplEx hctxRt hctxPh hctxEx hm)
+      (fun mp => payload_as_str_string_sym_ok p.1 mp _ .full hplPh hctxPh))
+  let ext := ext0.withCallFam 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p))
+  let Prg := MidProg.add MidProg.empty 5
+    { fn := cl0L1, cc := 0, abPred := FrameChunksAbLayout cl0Hints.frameSize cl0Hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cl0_lowerSoundWith (onExit := onExit) envCtx hookStack hcode hplRt
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints, List.map, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl | rfl
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 1 2 calleeCc sig spec hlu hsig hcall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 3 1 calleeCc sig spec hlu hsig hcall
+        · refine ⟨rfl, ?_⟩
+          simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 4 1 calleeCc sig spec hlu hsig hcall)
+      (fun desc hmem => by
+        simp only [cl0Hints, cl0HintsRaw, killBlocksHints, cliRtPanicHandlerCl0_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl <;>
+          (simp [hSym, ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, cl0SymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; rfl))
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, cl0SymAddr] using hLow
+  have hok : AbiCallOk onExit (pl.atomAddr rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom.id) ctx
+      { stackNeed := 64 + hookStack
+        pre := fun rb1 => ⌜rb1.x0 = closurePtr⌝ ∗
+          ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+          ptsTo argsPtr .full (leBytes64 (pl.atomAddr str1_1_off271Atom.id) ++ leBytes64 faPtr) ∗
+          ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗
+          ptsTo faPtr .full (leBytes64 refPtr ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
+          ptsTo refPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗
+          roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locDataRes locPtr filePtr fileBytes line col ∗
+          ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+          sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
+        post := fun _ _ => ⌜False⌝ } := by
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 5) (ccId := 0) (nArgs := 1) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [closurePtr]⌝ ∗
+        ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+        ptsTo argsPtr .full (leBytes64 (pl.atomAddr str1_1_off271Atom.id) ++ leBytes64 faPtr) ∗
+        ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗
+        ptsTo faPtr .full (leBytes64 refPtr ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
+        ptsTo refPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗
+        roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locDataRes locPtr filePtr fileBytes line col ∗
+        ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+        sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries)
+      (fun _ _ => ⌜False⌝)
+      (fun rb1 => by dsimp only [aapcs64GprVals]; exact pure_sepConj_elim_left fun h0 => pure_sepConj_intro_left (by simp [h0]) Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    have hpers : ctx ⊢ (ptsTo (pl.atomAddr str1_1_off271Atom.id) .discarded [0xc0#8, 0x00#8] ∗
+        ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag ∗
+        EmptyEnviron pl .discarded .discarded envpPtr ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32) := by
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono h271_pts ?_)
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hlse ?_)
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono henv htid)
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hpers) ?_
+    refine Entails.trans (Q := ⌜xs = [closurePtr]⌝ ∗ _) (by sep_perm) (pure_sepConj_elim_left fun hxs => ?_)
+    subst hxs
+    refine Entails.trans (Q := (ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗
+        BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl) ∗ _)
+      (by sep_perm) (Entails.trans (AtomSep.sepConj_mono_left _ (unpack_abort_globals pl tp hplPh)) ?_)
+    have h16 : ptsTo (infoPtr + 16#64) .full [1#8, 0#8] =
+        (ptsTo (infoPtr + 16#64) .full [1#8] ∗ ptsTo (infoPtr + 17#64) .full [0#8]) := by
+      simpa [bv_add_add_c infoPtr 16#64 1#64 17#64] using
+        ptsTo_append (addr := infoPtr + 16#64) (dq := .full) (bs1 := [1#8]) (bs2 := [0#8]) (by simp)
+    rw [split_pair_u64 (closurePtr + 8#64) locPtr infoPtr, bv_add_add_c closurePtr 8#64 8#64 16#64,
+      split_pair_u64 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr, h16]
+    refine wpProgCall_enter (A := arm64V4Arch) (P := Prg) (hLookup := rfl) (hCc := rfl) fun ab hAb => ?_
+    refine midAlloca_elim (frame := 64) (sz := 32) (by decide +kernel) (by decide) hAb fun habAl habBnd => ?_
+    have hsplit32 : ptsToUninit (ab 0) 32 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 16 ∗ ptsToUninit (ab 0 + 24#64) 8) := by
+      rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := ab 0 + 8#64) (m := 16) (n := 8) (by decide), bv_add_add_c (ab 0) 8#64 16#64 24#64]
+    rw [hsplit32]
+    dsimp only [ptsToU64]
+    prog_enter
+    prog_steps
+    have hbit : (faPtr &&& 1#64) = 0#64 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.and_one_is_mod]
+      simp only [BitVec.toNat_ofNat]; omega
+    simp only [hbit, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    prog_enter
+    dsimp only [cl0PatchOp1, List.map]
+    prog_steps
+    have hEnc64 : ∀ v : BitVec 64, Val.encodeLE .w64 (.int .w64 v) = leBytes64 v := fun _ => rfl
+    have hSym0 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 0 = vtable125 := rfl
+    simp only [hEnc64, hSym0]
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl)
+      (hExt := ext0.withCallFam_self 1 2 (fun p => mkV4GprSpec 2 5 1 (hkPre p) (hkPost p)) ⟨ab 0, habAl, habBnd⟩)
+      (F := ptsToU64 (closurePtr + 8#64) .full locPtr ∗ ptsToU64 (closurePtr + 16#64) .full infoPtr ∗
+        ptsTo (infoPtr + 16#64) .full [1#8] ∗ ptsTo (infoPtr + 17#64) .full [0#8]) ?_ ?_
+    · change _ ⊢ (hkPre ⟨ab 0, habAl, habBnd⟩ [ab 0, vtable125, locPtr, 1#64, 0#64] ∗ _)
+      dsimp only [hkPre, fmtPayPre, roBytesHold]
+      rw [split_pair_u64 argsPtr (pl.atomAddr str1_1_off271Atom.id) faPtr]
+      dsimp only [ptsToU64]
+      exact Entails.trans (pure_sepConj_intro_left (rfl : [ab 0, vtable125, locPtr, 1#64, 0#64] = _) Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (hkPost ⟨ab 0, habAl, habBnd⟩ [ab 0, vtable125, locPtr, 1#64, 0#64]) ∗ _) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hsp hcap)
+  refine Entails.trans (Q := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+      (ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗
+        ptsTo argsPtr .full (leBytes64 (pl.atomAddr str1_1_off271Atom.id) ++ leBytes64 faPtr) ∗
+        ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗
+        ptsTo faPtr .full (leBytes64 refPtr ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
+        ptsTo refPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗
+        roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locDataRes locPtr filePtr fileBytes line col ∗
+        ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗ BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗ PanicHookWritableInit pl ∗
+        sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗ stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries))
+    (by sep_cancel) ?_
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+  exact pure_sepConj_intro_left hx0 Entails.rfl
+
+private def expectFailedSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr { unit := "core_cli", idx := 40 }
+  | 1 => pl.atomAddr { unit := "core_cli", idx := 104 }
+  | 2 => pl.symAddr panicFmtSym
+  | _ => pl.atomAddr rNvNtCs2kXltWtc1W_4core6option13expect_failedAtom.id
 
 theorem option_expect_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (stackNeed : Nat) (msgPtr : BitVec 64) (msgLen : Nat) (locPtr : BitVec 64) (pa sa : Nat) (abortPre : SepProp)
@@ -681,28 +1466,129 @@ theorem option_expect_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (habort : abortPre ⊢ PanicHookAbortPre onExit pl tp) (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64)) :
     AbiCallOk onExit (pl.symAddr optionExpectFailedSym) ctx (optionExpectLocSpec m.Heap stackNeed msgPtr msgLen locPtr pa sa abortPre) := by
   rw [hplRt.sym_option_expect_failed]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core6option13expect_failedAtom pl := Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-  have hven := hplRt.ven_option_expect_failed; let hs := 144 + Nat.max (352 + m.mallocStackNeed) 1536
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [optionExpectLocSpec]
-  apply Reaches.assert_pure (φ := rb.x0 = msgPtr ∧ rb.x1 = BitVec.ofNat 64 msgLen ∧ rb.x2 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed ∧ PANIC_HOOK_HEAP_PHYS ≤ pa ∧ PANIC_HOOK_HEAP_SLOTS ≤ sa) (by sep_frame)
-  rintro ⟨hx0, hx1, hx2, hst, hpa, hsa⟩
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (OptionExpectCtx msgPtr msgLen locPtr ∗ StackBelow rb.sp stackNeed ∗ m.Heap pa sa ∗ abortPre)) (by sep_cancel) ?_
+  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core6option13expect_failedAtom pl :=
+    Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
+  let hs := 144 + Nat.max (352 + m.mallocStackNeed) 1536
+  intro rb cap hsp hcap
+  dsimp only [optionExpectLocSpec] at hcap ⊢
+  refine Reaches.mono_pre (P' := ⌜rb.x0 = msgPtr ∧ rb.x1 = BitVec.ofNat 64 msgLen ∧ rb.x2 = locPtr ∧ PANIC_HOOK_STACK ≤ stackNeed ∧ PANIC_HOOK_HEAP_PHYS ≤ pa ∧ PANIC_HOOK_HEAP_SLOTS ≤ sa⌝ ∗ _)
+    (by sep_perm) (Reaches.pure_left fun ⟨hx0, hx1, hx2, hst, hpa, hsa⟩ => ?_)
+  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ (OptionExpectCtx msgPtr msgLen locPtr ∗ StackBelow rb.sp cap ∗ m.Heap pa sa ∗ abortPre)) (by sep_cancel) ?_
   refine reaches_unpack_option_expect fun msgBytes fileBytes line col hmb_len hban _ hmb_bnd hlen => ?_
   subst hmb_len
   have hmax : Nat.max (352 + m.mallocStackNeed) 1536 ≤ 8544 := Nat.max_le.mpr ⟨by have := m.mallocStackNeed_le; omega, by decide⟩
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) habort ?_
-  refine reaches_ent_sub (by sep_cancel; exact Entails.rfl) (stackBelow_shrink (need := 48 + (192 + hs)) (by unfold PANIC_HOOK_STACK at hst; dsimp only [hs]; omega)) ?_
-  sym_stack_alloc 48; have hs_al8 := sp_sub_al8 48 hsp hsp_bound rfl
-  have hs_bnd16 : (rb.sp - 48#64).toNat + 16 ≤ 2 ^ 64 := by simpa [BitVec.add_zero] using sp_sub_off_bnd 48 0 16 hsp_bound (by decide)
-  have hs16_al := sp_sub_off_al8 48 16 hsp hsp_bound rfl rfl (by decide); have hs16_bnd := sp_sub_off_bnd 48 16 16 hsp_bound (by decide)
-  have hs32_al := sp_sub_off_al8 48 32 hsp hsp_bound rfl rfl (by decide)
-  have hsp48 : ptsToUninit (rb.sp - 48#64) 48 = (ptsToUninit (rb.sp - 48#64) 16 ∗ ptsToUninit ((rb.sp - 48#64) + 16#64) 16 ∗ ptsToUninit ((rb.sp - 48#64) + 32#64) 16) := by
-    rw [ptsToUninit_add (addr := rb.sp - 48#64) (m := 16) (n := 32) (by omega), ptsToUninit_add (addr := (rb.sp - 48#64) + 16#64) (m := 16) (n := 16) (by omega), bv_add_add_c (rb.sp - 48#64) 16#64 16#64 32#64]
-  (conv => arg 3; rw [hsp48]); sym_steps; rw [hx0, hx1, hx2]
-  have hpfmt := panic_fmt_to_closure0 hs (pl.atomAddr str1_1_off271Atom.id) ((rb.sp - 48#64) + 16#64) locPtr _ hplRt hctxRt
-    (expect_closure0_ok m tp envpPtr ((rb.sp - 48#64) + 16#64) (rb.sp - 48#64) msgPtr locPtr lseFlag msgBytes fileBytes line col pa sa hban hs16_al hs16_bnd hs_al8 hs_bnd16 hmb_bnd hlen hpa hsa h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hlse henv his_zero)
-  sym_call hpfmt
-  apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
+  let pfmtStack := 192 + hs
+  let stackOf : SymId → Nat := fun s => if s == 3 then 48 + pfmtStack else pfmtStack
+  let ext0 := Arm64EnvCtx.empty (expectFailedSymAddr pl) cliRtExpectFailed_ccTable
+  have hExt0 : Arm64ExtSound onExit ctx ext0 stackOf .sysv := arm64ExtSound_empty (expectFailedSymAddr pl) cliRtExpectFailed_ccTable stackOf
+  have hCc0 : cliRtExpectFailed_ccTable.lookup 0 = some (aapcs64CallConv 3 1 0 0 false) := by decide +kernel
+  have hCc1 : cliRtExpectFailed_ccTable.lookup 1 = some (aapcs64CallConv 3 1 0 0 false) := by decide +kernel
+  let Idx := { p : BitVec 64 // p.toNat % 8 = 0 ∧ p.toNat + 32 ≤ 2 ^ 64 }
+  let pfPre : Idx → List (BitVec 64) → SepProp := fun p xs =>
+    ⌜xs = [pl.atomAddr str1_1_off271Atom.id, p.1 + 16#64, locPtr]⌝ ∗
+    ptsTo (p.1 + 16#64) .full (leBytes64 p.1 ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
+    ptsTo p.1 .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗
+    roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp
+  let pfPost : Idx → List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ _ => ⌜False⌝
+  have hExt := arm64ExtSound_withCallFam_abiCallOk_gpr (α := Idx)
+    (sym := 2) (ccId := 1) (nArgs := 3) (nRets := 1)
+    (abiSpec := fun p => panicFmtArgsSpec hs (pl.atomAddr str1_1_off271Atom.id) (p.1 + 16#64) locPtr
+      (ptsTo (p.1 + 16#64) .full (leBytes64 p.1 ++ leBytes64 (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id)) ∗
+        ptsTo p.1 .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗
+        roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+    (preFn := pfPre) (postFn := pfPost) hExt0 hCc1 (fun _ => Nat.le_refl _)
+    (fun p rb1 => by
+      dsimp only [pfPre, panicFmtArgsSpec, aapcs64GprVals]
+      exact pure_sepConj_elim_left fun h => by
+        simp only [List.cons.injEq, and_true] at h; exact pure_sepConj_intro_left h Entails.rfl)
+    (fun _ _ _ => Entails.rfl)
+    (fun p => panic_fmt_to_closure0 hs (pl.atomAddr str1_1_off271Atom.id) (p.1 + 16#64) locPtr _ hplRt hctxRt
+      (expect_closure0_ok m tp envpPtr (p.1 + 16#64) p.1 msgPtr locPtr lseFlag msgBytes fileBytes line col pa sa hban
+        (align8_add p.1 16 p.2.1 rfl (by omega))
+        (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 16 < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : p.1.toNat + 16 < 2 ^ 64)]; omega)
+        p.2.1 (by omega) hmb_bnd hlen hpa hsa h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx hm htp htid hlse henv his_zero))
+  let ext := ext0.withCallFam 2 1 (fun p => mkV4GprSpec 1 3 1 (pfPre p) (pfPost p))
+  let Prg := MidProg.add MidProg.empty 3
+    { fn := cliRtExpectFailed_l2, cc := 0,
+      abPred := FrameChunksAbLayout cliRtExpectFailed_hints.frameSize cliRtExpectFailed_hints.chunks }
+  have hLinked : Arm64ProgLinked onExit ctx Prg ext stackOf .sysv := by
+    refine (arm64ProgLinked_empty hExt).add hCc0 ?_
+    intro envCtx hSym hInd hCc hCalls
+    have hLow := cliRtExpectFailed_lowerSoundWith onExit pl ctx envCtx pfmtStack (fun _ => pfmtStack) hcode
+      (Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
+        have hall : ∀ r ∈ rNvNtCs2kXltWtc1W_4core6option13expect_failedAtom.relocs,
+            (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x2c := by decide
+        rw [hall r hr hk]; exact hplRt.ven_option_expect_failed))
+      (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hmem hlu hsig hcall => by
+        simp only [cliRtExpectFailed_hints, List.mem_singleton] at hmem; subst hmem
+        refine ⟨rfl, ?_⟩
+        simpa [ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, expectFailedSymAddr,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using
+          hCalls 2 1 calleeCc sig spec hlu hsig hcall)
+      (fun desc hmem => by
+        simp only [cliRtExpectFailed_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+        rcases hmem with rfl | rfl <;>
+          (simp [hSym, ext0, Arm64EnvCtx.withCallFam_symAddr, Arm64EnvCtx.empty, expectFailedSymAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; rfl))
+    have hccEq : cliRtExpectFailed_cc = aapcs64CallConv 3 1 0 0 false := by decide +kernel
+    have hsnEq : cliRtExpectFailed_hints.frameSize + pfmtStack = 48 + pfmtStack := rfl
+    rw [hccEq, hsnEq] at hLow
+    simpa [stackOf, ext0, Arm64EnvCtx.empty, expectFailedSymAddr] using hLow
+  have hok : AbiCallOk onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core6option13expect_failedAtom.id) ctx
+      { stackNeed := 48 + pfmtStack
+        pre := fun rb1 => ⌜rb1.x0 = msgPtr ∧ rb1.x1 = BitVec.ofNat 64 msgBytes.length ∧ rb1.x2 = locPtr⌝ ∗
+          roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp
+        post := fun _ _ => ⌜False⌝ } := by
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 3) (ccId := 0) (nArgs := 3) (nRets := 1)
+      hLinked hCc0 (Nat.le_refl _)
+      (fun xs => ⌜xs = [msgPtr, BitVec.ofNat 64 msgBytes.length, locPtr]⌝ ∗
+        roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp)
+      (fun _ _ => ⌜False⌝)
+      (fun rb1 => by
+        dsimp only [aapcs64GprVals]
+        exact pure_sepConj_elim_left fun ⟨h0, h1, h2⟩ => pure_sepConj_intro_left (by simp [h0, h1, h2]) Entails.rfl)
+      (fun _ _ => Entails.rfl) ?_
+    intro xs _
+    refine Entails.trans (Q := ⌜xs = [msgPtr, BitVec.ofNat 64 msgBytes.length, locPtr]⌝ ∗
+        (roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ PanicHookAbortPre onExit pl tp))
+      (by sep_cancel) (pure_sepConj_elim_left fun hxs => ?_)
+    subst hxs
+    refine wpProgCall_enter (A := arm64V4Arch) (P := Prg) (hLookup := rfl) (hCc := rfl) fun ab hAb => ?_
+    refine midAlloca_elim (frame := 48) (sz := 32) (by decide +kernel) (by decide) hAb fun habAl habBnd => ?_
+    have hsplit32 : ptsToUninit (ab 0) 32 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗ ptsToUninit (ab 0 + 24#64) 8) := by
+      rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := ab 0 + 8#64) (m := 8) (n := 16) (by decide), bv_add_add_c (ab 0) 8#64 8#64 16#64,
+        ptsToUninit_add (addr := ab 0 + 16#64) (m := 8) (n := 8) (by decide), bv_add_add_c (ab 0) 16#64 8#64 24#64]
+    rw [hsplit32]
+    prog_enter
+    prog_steps_block
+    have hEnc64 : ∀ v : BitVec 64, Val.encodeLE .w64 (.int .w64 v) = leBytes64 v := fun _ => rfl
+    have hSym0 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 0 =
+        pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id := rfl
+    have hSym1 : (progArch arm64V4Arch LeakModel.erased Prg ext {} (fun o _ => onExit o)).symAddr ext 1 =
+        pl.atomAddr str1_1_off271Atom.id := rfl
+    simp only [hEnc64, hSym0, hSym1]
+    refine arm64WpProgOps_call_ext (P := Prg) (ext := ext) (hNone := rfl)
+      (hExt := ext0.withCallFam_self 2 1 (fun p => mkV4GprSpec 1 3 1 (pfPre p) (pfPost p)) ⟨ab 0, habAl, habBnd⟩)
+      (F := emp) ?_ ?_
+    · change _ ⊢ (pfPre ⟨ab 0, habAl, habBnd⟩ [pl.atomAddr str1_1_off271Atom.id, ab 0 + 16#64, locPtr] ∗ emp)
+      dsimp only [pfPre]
+      rw [split_pair_u64 (ab 0) msgPtr (BitVec.ofNat 64 msgBytes.length),
+        split_pair_u64 (ab 0 + 16#64) (ab 0) (pl.atomAddr rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtB8Atom.id),
+        bv_add_add_c (ab 0) 16#64 8#64 24#64]
+      dsimp only [ptsToU64]
+      exact Entails.trans (pure_sepConj_intro_left (rfl : [pl.atomAddr str1_1_off271Atom.id, ab 0 + 16#64, locPtr] = _) Entails.rfl) (by sep_perm)
+    · intro rets
+      change (matchGprList 1 rets (pfPost ⟨ab 0, habAl, habBnd⟩ [pl.atomAddr str1_1_off271Atom.id, ab 0 + 16#64, locPtr]) ∗ emp) ⊢ _
+      exact ProofLib.Arm64.V4.Bridges.matchGprList_sep_elim1 (Q := fun _ => _) (fun _ =>
+        pure_sepConj_elim_left False.elim)
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hsp (by unfold PANIC_HOOK_STACK at hst; dsimp only [pfmtStack, hs]; omega))
+  refine Entails.trans (Q := ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (roBytesHold msgPtr msgBytes ∗ m.Heap pa sa ∗ locHold locPtr fileBytes line col ∗ abortPre))
+    (by sep_perm) ?_
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+  exact pure_sepConj_intro_left ⟨hx0, hx1, hx2⟩ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ habort)))
 
 theorem cliPanicLocContracts_of_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (tp envpPtr : BitVec 64) (lseFlag : BitVec 8) (abortPre : SepProp)

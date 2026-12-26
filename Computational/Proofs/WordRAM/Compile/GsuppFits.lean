@@ -11,8 +11,8 @@ module
 
 public import Computational.Proofs.WordRAM.Compile.Interface  -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Size  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Size bounds on the guarded wire support (`GsuppFits`, untrusted). -/
 

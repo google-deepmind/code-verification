@@ -139,9 +139,7 @@ theorem isQueryBoundP_isRight_of_matches_inr {ι α : Type} {G : OracleSpec ι}
     {oa : OracleComp (unifSpec + G) α} {k : ℕ}
     (h : oa.IsQueryBoundP (· matches Sum.inr _) k) :
     oa.IsQueryBoundP (fun q => q.isRight = true) k := by
-  refine (isQueryBound_congr (fun t _ => ?_) (fun t b => ?_)).mp h
-  · cases t <;> simp
-  · cases t <;> simp
+  exact (OracleComp.isQueryBoundP_congr_pred (fun t => by cases t <;> simp)).mp h
 
 /-- Point-width-polymorphic `CodecCode` handling all `adm` deserializable types via
 `sLayPtPhaseDesCode` and all `tyFlat` serializable types via `nwSerCode (flatSer ...)`. -/
@@ -821,7 +819,7 @@ private theorem spkLeakRedU_natHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inha
           subst hbs; subst hv
           refine ⟨rfl, by rw [List.length_nil]; exact Nat.two_pow_pos w, ?_⟩
           dsimp [ndesTD, sLayPt, layK]; omega)
-        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (by omega)
         (blockAt_initN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
       ⟨rfl, rfl⟩, ?_⟩
     have hpk := packBits_length_le hw0 (BitCodec.encode ())
@@ -836,7 +834,7 @@ private theorem spkLeakRedU_natHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inha
           subst hbs; have hvLen : (BitCodec.encode v).length ≤ 512 := (hPtEq v).le.trans hPtLe
           have hLayK : layK (sLayPt ℓ Pt (PtT (ℓ := ℓ) (Pt := Pt)) trivial) = 147 := rfl
           refine ⟨rfl, by unfold Fits; omega, ?_⟩; dsimp only [ndesTD]; rw [hLayK]; omega)
-        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (by omega)
         (blockAt_stepN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
       fun p _ => ⟨rfl, ?_⟩⟩
     have hpLen : (BitCodec.encode p).length ≤ 512 := (hPtEq p).le.trans hPtLe
@@ -851,7 +849,7 @@ private theorem spkLeakRedU_natHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inha
           subst hbs
           refine ⟨rfl, by unfold Fits; rw [encode_bool_length]; omega, ?_⟩
           rw [encode_bool_length]; dsimp [ndesTD, sLayPt, layK]; omega)
-        (by change 3 ≤ 2 ^ 26 + sl; omega)
+        (by omega)
         (blockAt_finN_des w E EC_asm R_rs cc 512 2048 2 (2 ^ 32 + sl) (2 ^ 34 + sl) (2 ^ 32 + sl)),
       fun b => ⟨rfl, ?_⟩⟩
     have hpk := packBits_length_le hw0 (BitCodec.encode b)
@@ -949,7 +947,7 @@ theorem spkLeakRedUAtomic_simHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabi
     ?_
   dsimp only [A]
   intro g'
-  rcases g' with ((_ | _ | u0) | _) <;> intro x' hQ u _ <;> try cases hQ
+  rcases g' with ((_ | _ | u0) | _) <;> intro x' hQ u _ <;> cases hQ
   cases u0
   let y' : BitVec 256 := J.dec (.inl (.inr (.inr ()))) x' u
   have h1 : layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (BV256 (ℓ := ℓ) (Pt := Pt)) trivial) y' =

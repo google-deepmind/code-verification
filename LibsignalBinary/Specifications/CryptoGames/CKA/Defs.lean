@@ -154,7 +154,7 @@ adversary call `send-P` instead of `chall-P` in epoch `t*` (it then gets no chal
 `send-P` is refused in epoch `t*`, so that the DDH reduction can embed its challenge there.
 Effect: w.l.o.g., proved: `CKA.advantagePaper_eq` (`Computational/Tests/Deviations/PaperFaithfulSendProof.lean`) shows that
 every adversary of the paper's game has the same advantage as a converted adversary here. -/
-def sendImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := fun P => do
+def sendImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := QueryImpl.mk fun P => do
   let s ← get
   if !(s.canSend P) || s.epoch P + 1 == tStar then return none
   let r ← ($ᵗ Coins : ProbComp Coins)
@@ -163,7 +163,7 @@ def sendImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := fun P => d
   return some out.2
 
 /-- ACD19 Fig. 3 `send-P'(r)`: run `CKA-S` with adversarial coins `r` while `t_P + 1 ≤ t* − 2`. -/
-def sendWithAdversaryCoinsImpl : QueryImpl ((Party × Coins) →ₒ Option (Msg × CKey)) GameM := fun ⟨P, r⟩ => do
+def sendWithAdversaryCoinsImpl : QueryImpl ((Party × Coins) →ₒ Option (Msg × CKey)) GameM := QueryImpl.mk fun ⟨P, r⟩ => do
   let s ← get
   if !(s.canSend P) || !decide (s.epoch P + 1 + 2 ≤ tStar) then return none
   let out := cka.send (s.st P) r
@@ -172,7 +172,7 @@ def sendWithAdversaryCoinsImpl : QueryImpl ((Party × Coins) →ₒ Option (Msg 
 
 /-- ACD19 Fig. 3 `chall-P`: in epoch `t*`, run `CKA-S` with fresh coins and return `(T, I)` if
 `b = false` or `(T, I')` for uniform `I'` if `b = true`. -/
-def challImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := fun P => do
+def challImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := QueryImpl.mk fun P => do
   let s ← get
   if !(s.canSend P) || s.epoch P + 1 != tStar then return none
   let r ← ($ᵗ Coins : ProbComp Coins)
@@ -190,7 +190,7 @@ def challImpl : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := fun P => 
 ACD19 Fig. 3, the receiver's key is not given to the adversary. ACD19 §4.1.1 ends the game once
 both states are revealed after the challenge phase ("not made explicit"); here it continues, which
 cannot help the adversary. Effect: none. -/
-def receiveImpl : QueryImpl (Party →ₒ Option Unit) GameM := fun P => do
+def receiveImpl : QueryImpl (Party →ₒ Option Unit) GameM := QueryImpl.mk fun P => do
   let s ← get
   if !(s.canReceive P) then return none
   match s.lastMsg with
@@ -200,7 +200,7 @@ def receiveImpl : QueryImpl (Party →ₒ Option Unit) GameM := fun P => do
     return some ()
 
 /-- ACD19 Fig. 3 `corr-P`: reveal `γ_P` if `allowCorr` or `finished` holds. -/
-def corrImpl : QueryImpl (Party →ₒ Option State) GameM := fun P => do
+def corrImpl : QueryImpl (Party →ₒ Option State) GameM := QueryImpl.mk fun P => do
   let s ← get
   if s.allowCorr tStar || s.finished Δ tStar P then return some (s.st P) else return none
 

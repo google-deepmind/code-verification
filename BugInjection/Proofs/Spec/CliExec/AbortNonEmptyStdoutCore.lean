@@ -27,11 +27,11 @@ public section
 
 set_option autoImplicit false
 
-open Arm64 (State)
+open Arm64 (Program State)
 open ProofLib.Arm64.FastExec (
-  Arm64PartialFastState PartialReachableSafe checkPartialAbortedNonEmptyStdout
-  fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartialAvoidPcs
-  fastRunExactPartialGuarded
+  Arm64PartialFastState PartialReachableSafe StepReachesSafe checkPartialAbortedNonEmptyStdout
+  fastFetchDecode fastFetchDecode_sound fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded
+  fastRunExactPartialAvoidPcs fastRunExactPartialGuarded forkCbzPartial forkCbzPartial_sound
 )
 
 /-! ## 1. `SampleNTT` Entry-Point Addresses & Guard Predicate -/
@@ -190,6 +190,83 @@ theorem partialReachableSafe_of_guardExact {s : SampleNttAddrs} {allowedSeed : L
     PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 ps1 :=
   PartialReachableSafe.of_fastRunExactPartialGuarded
     (fun _ _ _ hag hrun hchk => guardMlkemSeed_sound hag hrun hchk) h
+
+/-- Explicit `cbz`/`cbnz` branch fork verifying that `ps.fs.pc` is not any of the 5 `SampleNTT`
+entry points (without mutating `decCache`). -/
+@[expose] def runPartialForkAvoidSampleNtt (s : SampleNttAddrs) (ps : Arm64PartialFastState) :
+    Option (Arm64PartialFastState × Arm64PartialFastState) :=
+  if s.allPcs.contains ps.fs.pc then none
+  else
+    match ps.fs.status with
+    | .Running =>
+      match fastFetchDecode ps with
+      | some (inst, _) => forkCbzPartial inst ps
+      | none => none
+    | _ => none
+
+theorem stepReachesSafe_of_forkAvoidSampleNtt
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {ρ : Nat → BitVec 64} {ps b0 b1 : Arm64PartialFastState} {u : State}
+    {Q : State → Prop}
+    (hag : ps.Agrees ρ u)
+    (hfork : runPartialForkAvoidSampleNtt s ps = some (b0, b1))
+    (h0 : ∀ u', b0.Agrees ρ u' → StepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q u')
+    (h1 : ∀ u', b1.Agrees ρ u' → StepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q u') :
+    StepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) Q u := by
+  unfold runPartialForkAvoidSampleNtt at hfork
+  cases hcont : s.allPcs.contains ps.fs.pc with
+  | true => rw [hcont] at hfork; cases hfork
+  | false =>
+    rw [hcont] at hfork
+    simp only [Bool.false_eq_true, ↓reduceIte] at hfork
+    cases hst : ps.fs.status with
+    | Running =>
+      rw [hst] at hfork
+      dsimp only at hfork
+      cases hfd : fastFetchDecode ps with
+      | none => rw [hfd] at hfork; cases hfork
+      | some pair =>
+        rcases pair with ⟨inst, ps1⟩
+        rw [hfd] at hfork
+        dsimp only at hfork
+        obtain ⟨hfetchMem, _⟩ := fastFetchDecode_sound hag hfd
+        have hfetch : Program.pureMem.fetchState u = some inst :=
+          (hag.fetchState_eq_fetchMem Program.pureMem).trans hfetchMem
+        obtain ⟨_, _, _, _, _, _, hor⟩ := forkCbzPartial_sound hag hfork
+        have hne : inst ≠ .system false 0#16 := by
+          unfold forkCbzPartial at hfork
+          cases inst with
+          | cbz _ _ _ _ => intro h; cases h
+          | _ => cases hfork
+        have hrun : u.status = .Running := hag.status.trans hst
+        have hsafe : SampleNttSafe s allowedSeed u := by
+          apply sampleNttSafe_of_avoidAllPcs
+          intro va hva heq
+          have hmem : ps.fs.pc ∈ s.allPcs := by rwa [← hag.pc, heq]
+          have htrue : s.allPcs.contains ps.fs.pc = true := List.contains_iff_mem.mpr hmem
+          rw [hcont] at htrue
+          cases htrue
+        refine .step hrun hsafe ⟨Arm64.execInstPure inst u, Arm64.Step.exec hrun hfetch hne⟩
+          fun u' hu' => ?_
+        have hu'_eq : u' = Arm64.execInstPure inst u := by
+          cases hu' with
+          | exec _ hfetch' _ =>
+            rw [hfetch] at hfetch'
+            injection hfetch' with hi
+            subst hi
+            rfl
+          | exec_svc _ hfetch' _ =>
+            rw [hfetch] at hfetch'
+            injection hfetch' with hi
+            exact absurd hi hne
+          | halt_unmapped _ hfetch' =>
+            rw [hfetch] at hfetch'
+            cases hfetch'
+        rw [hu'_eq]
+        rcases hor with hag0 | hag1
+        · exact h0 _ hag0
+        · exact h1 _ hag1
+    | _ => rw [hst] at hfork; cases hfork
 
 end
 

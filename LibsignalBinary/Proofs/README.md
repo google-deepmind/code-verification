@@ -10,20 +10,18 @@ Untrusted ARM64 machine-code and pure mathematical proofs for `libsignal` v0.105
 
 ## Out-of-Source VDec Pipeline
 
-1. [`Build/decompile.toml`](Build/decompile.toml) lists the compiled functions lifted via `arm64-decompile` (154 active `[[fn]]` entries).
-2. `lakefile.lean` (`ensureDecompiles`) runs `arm64-decompile --config LibsignalBinary/Proofs/Build/decompile.toml` to generate `.GeneratedLean/GeneratedLean/VDec/*Decomp.lean` out of source and exposes them under `lean_lib GeneratedLean` (zero committed generated files).
-3. **Encapsulation invariant:** Every proof module begins with `module` and imports `GeneratedLean.VDec.*` via private `import` only (never `public import GeneratedLean.VDec.*`, never `import all`, never file-wide `@[expose]`). Theorem-exporting modules likewise keep `ProofLib.VDec.*` private; exported `AbiCallOk` signatures match hand-written separation-logic proofs.
+1. [`Build/decompile.toml`](Build/decompile.toml) and per-subsystem companion configs (`Build/decompile_{mlkem,crypto,protocol,spqr,cli}.toml`) list compiled functions lifted via `arm64-decompile`.
+2. `lakefile.lean` (`ensureDecompiles`) runs `arm64-decompile` on each existing config containing `[[fn]]` entries to generate `.GeneratedLean/GeneratedLean/VDec/*Decomp.lean` out of source under `lean_lib GeneratedLean` (zero committed generated files). Each companion worktree appends new V5 `[[fn]]` targets exclusively to its own `Build/decompile_<slice>.toml` for zero merge conflicts.
+3. **Encapsulation invariant:** Every proof module begins with `module` and imports `GeneratedLean.VDec.*` and `ProofLib.Arm64.V5` via private `import` only (never `public import GeneratedLean.VDec.*`, never `import all`, never file-wide `@[expose]`). Exported `public theorem` / `public def` signatures stay verbatim so downstream proofs and contracts remain stable.
+
+## ProofLib V5 (`v0.92.0`) Rewrite Conventions
+
+- **Lifting config (`v4_atom_bridge = true`):** Use `v4_atom_bridge = true`, `v4_no_tpidr = true`, `v4_emit_with = true`, `v4_l2 = true` (plus `v4_dead_offsets = [...]` for cold panic blocks; `v0.92.0` auto-emits `*_lowerSoundWith_liveVeneers` when dead offsets are present, supports `.adrGotPage` via `gotPairs`, `Op.callInd` with `x8` `sret`, and Tier-1 `FuncM.isaRaw`).
+- **Tier selection:** Use Tier-1 `BufReaches` (`bufWitness_intro` with explicit `(hLe := ProofLib.Core.V5.instBufRawLeEmpty _)` or `arm64BufRawSem` / `(raw := ProofLib.Core.V5.BufRawSem.empty)`) for pure/no-call or `FuncM.isaRaw` SIMD leaves (`Crypto/MlKem`, `Crypto/Curve25519`, varint loops). Use Tier-0 `wpBlockTerm` (`prog_enter`, `prog_steps_block`, `prog_ext_call!`, `prog_ind_call!`, `abiCallOk_of_midFn_ext`) for call-heavy / allocator / Rust enum functions.
+- **v0.92.0 stepping notes:** `prog_steps_block` stops at `Term.br`/`Term.condBr` block boundaries when started inside non-empty `wpOps` (add `prog_enter; prog_steps_block` to cross trampolines); void `prog_ext_call! => _` auto-reduces `[] ++ env`; `wpOp .load` is wrapped in `uninitBupd` (use `ProofLib.V4.uninitBupd_intro` / mixed-uninit automation for Rust enum padding copies).
+- **Memory & speed hygiene (`<= 16 GiB` RSS):** Keep any custom `*L2*` definitions as `private def` (never `abbrev`); always use `decide +kernel` (never bare `decide`, never `native_decide`/`bv_decide`); avoid bare `simp` over large `*HintsTail` or raw `Prog` lists; keep new leaf files concise (`~600` LOC soft guideline) and verify `python3 scripts/check_proof_setup.py --paths <file>` + `lean-ide axioms`.
 
 ## Proof Patterns
-
-### VDec `LowIR` / `MProg` / `StateRW` Proofs
-
-- **Entry bridge:** Use `liftFnAtom_abi_sound_withMaxCalleeStack` with `irFnOk_abi{1..5}` (or `IRFnOkAlloca` for stack-alloca callees, or `VDec.Extract.Bridge` / `StateBridge` for pure/read-write leaves) to discharge `AbiCallOk` from the lifted IR (`<fn>IR`).
-- **Uninitialized stack padding in Rust enums:** When a lifted enum copies padding bytes from stack allocas (`ptsToUninit` reads), use `liftFnAtom_abi_sret_sound_alloca1_mat160` (`Spqr/StatesIntoPbBranchHelpers.lean`) to materialize padding.
-- **Long straight-line `StateRW` `do`-blocks** (e.g. `Crypto/Curve25519/ScalarRecode.lean`): Define `bind_some` / `headD_singleton` via `:= Eq.symm (Eq.symm rfl)` rather than `:= rfl` so Lean's kernel avoids unfolding deeply nested `Option.bind` reductions during definitional equality checks.
-- **Arithmetic-heavy straight-line blocks** (e.g. `Crypto/Curve25519/Scalar52Mont.lean`): Bind pure arithmetic intermediates opaquely (`wpOps_pure_bind64`) to keep goal terms small within default `maxHeartbeats`.
-- **Repeated uniform blocks** (e.g. `Crypto/MlKem/ConstantTimeSelect.lean`): Match the lifted IR block array against a parameterized template by `decide`, then close iterations by `Nat` induction.
-- **Large multi-phase functions:** Split into `IRReachesExit` phase lemmas with explicit `sep_perm` framing (`ir_enter`, `ir_steps`, `ir_call`, `ir_open_inv`, `ir_sep_rw`) and keep each leaf file concise so elaboration stays within memory limits. Avoid `beq_iff_eq.mp` on `BitVec 64` (prefer `LawfulBEq.eq_of_beq` or `bv_omega`).
 
 ### Cross-Crate Clone Transfer (`LinkPlacement` Rebinding)
 

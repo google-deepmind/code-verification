@@ -500,7 +500,7 @@ theorem leakKind_next_cases {m : Move} (tr : ExecTrace) (hk : LeakKind m) :
         · exact hnoop (by unfold Move.vis; exact List.nil_append _) (by
             rw [hstep]; unfold TripleRatchet.exposeKey
             rw [TR.run_bind_snd, hget, TR.getLocalState_snd]
-            simp [hf]; (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl))
+            simp [hf]; simp -failIfUnchanged only [DY.Traceful.run_eq_1]; rfl)
         · exact Or.inr (Or.inl ⟨.ExposedCKr (st.sessionInfo p) c.chainKey c.index c.rIdx, c.chainKey,
             trivial, by
               rw [hstep]; unfold TripleRatchet.exposeKey
@@ -594,7 +594,7 @@ private theorem bobDoneBaseKeys_append_nonBobDone {E : Type} [ExecTraceTypes.Has
   have hcongr : List.filterMap (fun i => match (tr.append e).getEventAt PQXDHEvent i with
       | some (.BobDone _ _ _ _ _ _ _ ek _ _) => some ek | _ => none) (List.range tr.length) =
       bobDoneBaseKeys tr :=
-    List.filterMap_congr fun i hi => by
+    List.filterMap_congr rfl fun i hi => by
       rw [XplSteps.xgetEventAt_le_eq (Trace.append_le tr e) (List.mem_range.1 hi)]; rfl
   unfold bobDoneBaseKeys
   rw [show (tr.append e).length = tr.length + 1 by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2],

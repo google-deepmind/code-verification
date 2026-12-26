@@ -65,7 +65,7 @@ the FS-AEAD game with AD `AD × Pub` and messages `M` using `pubOf` on ciphertex
 whether `corruptReceiver` has ended the game. -/
 def pubRedImpl {SS RS AD Pub M C : Type} (pubOf : C → Option Pub) :
     QueryImpl (unifSpec + spec SS RS AD (Pub × M) C)
-      (StateT Bool (OracleComp (unifSpec + spec SS RS (AD × Pub) M C))) := fun q => match q with
+      (StateT Bool (OracleComp (unifSpec + spec SS RS (AD × Pub) M C))) := QueryImpl.mk fun q => match q with
   | .inl n => StateT.lift (query (spec := unifSpec + spec SS RS (AD × Pub) M C) (.inl n))
   | .inr (.inl (.inl (.inl (.inl (.inl ⟨a, pm⟩))))) => StateT.lift
     (transmitQuery (SenderState := SS) (ReceiverState := RS) (a, pm.1) pm.2)

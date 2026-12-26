@@ -14,7 +14,7 @@ public import Computational.Proofs.WordRAM.Compile.Touched.ExprComp  -- proof-se
 public import Computational.Proofs.WordRAM.Compile.Touched.Samplers  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonHeadline  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonKeyIndExec  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PhaseQueriesLe
 
 /-!

@@ -39,7 +39,7 @@ variable {Key AD M C : Type}
 ACD19 Def. 2 with `ideal a` (independent of `m`) for wire formats carrying public headers; when
 `ideal = fun _ => $ᵗ C`, `otccaAdvantageWith_uniform` recovers `otccaAdvantage` by `rfl`. -/
 def otccaEncryptAdIdeal (ae : AEADScheme Key AD M C) (ideal : AD → ProbComp C) :
-    QueryImpl ((AD × M) →ₒ Option C) (StateT (OTCCAState Key AD C) ProbComp) := fun ⟨a, m⟩ => do
+    QueryImpl ((AD × M) →ₒ Option C) (StateT (OTCCAState Key AD C) ProbComp) := QueryImpl.mk fun ⟨a, m⟩ => do
   let st ← get
   if st.chal.isSome then return none
   let e ← if st.b then liftM (ideal a) else pure (ae.enc st.key a m)

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Cli.HandshakeBase
 public import LibsignalBinary.Proofs.Cli.ExtDepsPlacement
 public import BugInjection.Proofs.Computational.Tier1a.SubAtomTransfer

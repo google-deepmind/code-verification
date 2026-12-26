@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
@@ -29,9 +29,15 @@ public import LibsignalBinary.Proofs.Cli.MainRunDefs
 public import LibsignalBinary.Proofs.Cli.MainExecDefs
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.ExtDepsTypes
+import LibsignalBinary.Proofs.Cli.ParseFmt1
+import LibsignalBinary.Proofs.Cli.ParseFmt2
 import LibsignalBinary.Proofs.Cli.ParseFmt
-import LibsignalBinary.Proofs.Cli.Parse
+import LibsignalBinary.Proofs.Cli.ParseFmtPath
+import LibsignalBinary.Proofs.Cli.ParseFmtAddrText
+import LibsignalBinary.Proofs.Cli.ParseProstDecode
 import LibsignalBinary.Proofs.Cli.StoresDir
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5StoresDrop11Decomp
 
 /-!
 # `libsignal_cli::stores` Placement, Budgets, & Leaf Contracts (`Cli.Stores1`)
@@ -50,8 +56,17 @@ namespace LibsignalBinary.Proofs.Cli.Stores1
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches CodeAtomLoaded
-  sepConj_mono_right)
+  emp sepConj_mono_right)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_noRelocs)
 open AtomSep.ObjLink (LinkPlacement)
+open ProofLib.V4 (SymId)
+open ProofLib.Core.V5 (MidProg)
+open ProofLib.Arm64.V4 (Arm64EnvCtx)
+open ProofLib.Arm64.V4.Bridges (matchGprList)
+open ProofLib.Arm64.V5 (Arm64ProgLinked abiCallOk_of_wpProgCall_gpr arm64ExtSound_empty
+  arm64ProgLinked_single)
+open GeneratedLean.VDec.CliV5StoresDrop11Decomp (cliStoresDrop11_ccTable cliStoresDrop11_l2
+  cliStoresDrop11_lowerSound)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD mallocPhysCost mallocSlotsCost reallocPhysCost)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -128,14 +143,27 @@ theorem fut_drop_noop_of_stores_ctx (hctx : ctx ⊢ CliStoresLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr cliDropGlueGetIdentityClosureAtom.id) ctx noopRetSpec := by
   have hcode : ctx ⊢ CodeAtomLoaded cliDropGlueGetIdentityClosureAtom pl :=
     Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [noopRetSpec]; sym_ret
+  have hven : ctx ⊢ AtomVeneersLoaded cliDropGlueGetIdentityClosureAtom pl :=
+    Entails.trans (by sep_cancel : ctx ⊢ emp) (atomVeneersLoaded_of_noRelocs rfl)
+  let symAddr : SymId → BitVec 64 := fun _ => pl.atomAddr cliDropGlueGetIdentityClosureAtom.id
+  let ext := Arm64EnvCtx.empty symAddr cliStoresDrop11_ccTable
+  let P := MidProg.add MidProg.empty 0 { fn := cliStoresDrop11_l2, cc := 0 }
+  have hLinked : Arm64ProgLinked onExit ctx P ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single (arm64ExtSound_empty symAddr _ _) rfl fun envCtx _ _ _ _ =>
+      cliStoresDrop11_lowerSound onExit pl ctx envCtx hcode hven
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 0) (ccId := 0) (nArgs := 0) (nRets := 0)
+    hLinked rfl (Nat.le_refl _) (fun _ => emp) (fun _ _ => emp)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hlen; rcases List.eq_nil_of_length_eq_zero hlen with rfl
+  prog_inline; intro ab _; dsimp only [List.map]; prog_enter; prog_steps
+  dsimp only [matchGprList]; sep_cancel
 
 theorem decimal_stores_ok (m : MallocngIface onExit pl) (hpl : CliStoresPlacement pl)
     (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     ∀ sretPtr id pa sa,
       AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores7decimalAtom.id) ctx
         (decimalSpec m sretPtr id pa sa) :=
-  fun sretPtr id pa sa => Parse.decimal_stores_ok m sretPtr id pa sa hpl hctx hrt hm
+  fun sretPtr id pa sa => ParseFmt2.stores_decimal_stores_atom_ok m sretPtr id pa sa hpl hctx hrt hm
 
 theorem address_text_stores_ok (m : MallocngIface onExit pl) (hpl : CliStoresPlacement pl)
     (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
@@ -144,7 +172,7 @@ theorem address_text_stores_ok (m : MallocngIface onExit pl) (hpl : CliStoresPla
         (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores12address_textAtom.id) ctx
         (addressTextSpec m sretPtr addrPtr dq nm dev pa sa) :=
   fun sretPtr addrPtr dq nm dev pa sa =>
-    Parse.address_text_stores_ok m sretPtr addrPtr dq nm dev pa sa hpl hctx hrt hm
+    ParseFmtAddrText.stores_address_text_stores_atom_ok m sretPtr addrPtr dq nm dev pa sa hpl hctx hrt hm
 
 theorem decode_kyber_pre_key_ok (m : MallocngIface onExit pl) (hpl : CliParsePlacement pl)
     (hctx : ctx ⊢ CliParseLoadedCtx pl) (hext : CliParseExtDeps onExit pl ctx m) :
@@ -153,7 +181,7 @@ theorem decode_kyber_pre_key_ok (m : MallocngIface onExit pl) (hpl : CliParsePla
         (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom.id) ctx
         (decodeKyberPreKeySpec m sretPtr slicePtr dqSlice bs pa sa) :=
   fun sretPtr slicePtr dqSlice bs pa sa hne =>
-    Parse.decode_kyber_pre_key_ok m sretPtr slicePtr dqSlice bs pa sa hne hpl hctx hext
+    ParseProstDecode.decode_kyber_pre_key_nonempty_atom_ok m sretPtr slicePtr dqSlice bs pa sa hne hpl hctx hext
 
 private theorem ext_parseDecimalU8Digits_eq (acc : Nat) (bs : List (BitVec 8)) :
     ParseDefs.parseDecimalU8Digits acc bs = ExtDepsTypes.parseDecimalU8Digits acc bs := by
@@ -221,7 +249,7 @@ theorem cli_address_ok (m : MallocngIface onExit pl) (hpl : CliParsePlacement pl
       AbiCallOk onExit (pl.atomAddr rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom.id) ctx
         (cliAddressSpec m sretPtr strPtr dqStr bs pa sa) := fun sretPtr strPtr dqStr bs pa sa => by
   rw [← ext_cliAddressSpec_eq]
-  exact Parse.cli_address_ok m sretPtr strPtr dqStr bs pa sa hpl hctx hext
+  exact ParseFmt.cli_address_atom_ok m sretPtr strPtr dqStr bs pa sa hpl hctx hext
 
 section WithStoresExt
 
@@ -255,12 +283,12 @@ theorem cliMainRunLeafDeps_mk (hplP : CliParsePlacement pl) (hctxP : ctx ⊢ Cli
     CliMainRunLeafDeps onExit pl ctx m where
   dir_get_ok := StoresDir.dir_get_ok hplS hctxS hextS hpath
   path_ok := fun sr dp np dqD dqN db nb pa sa =>
-    Parse.path_ok m sr dp np dqD dqN db nb pa sa hplP hctxP hextP.runtimeCtx hextP.mallocCtx
+    ParseFmtPath.stores_path_atom_ok m sr dp np dqD dqN db nb pa sa hplP hctxP hextP.runtimeCtx hextP.mallocCtx
   cli_address_ok := fun sr sp dq bs pa sa => by
     rw [← ext_cliAddressSpec_eq]
-    exact Parse.cli_address_ok m sr sp dq bs pa sa hplP hctxP hextP
+    exact ParseFmt.cli_address_atom_ok m sr sp dq bs pa sa hplP hctxP hextP
   kem_pub_deserialize_ok := fun sr sp dq bs pa sa =>
-    Parse.kem_public_key_deserialize_ok m sr sp dq bs pa sa hplP hctxP hextP
+    ParseFmt1.kem_public_key_deserialize_atom_ok m sr sp dq bs pa sa hplP hctxP hextP
 
 theorem cliStoresIntraDeps_mk (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hdirPut : ctx ⊢ CliStoresDirPutCtx pl)

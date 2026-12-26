@@ -128,8 +128,8 @@ private theorem injectRM_smSchemeTrackState_eq {Key St Msg Coins RCoins C τ : T
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (MainHaltedPrefixCore.smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr
   rw [liftStateT_run_state]
   unfold injectRM injectR MainHaltedPrefixCore.smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -150,7 +150,7 @@ private theorem transmitRSessionTracked_coupling_eq_prefixCore
     MainHaltedCoupling.transmitRSessionTracked (toCouplingTracker T) sm Δ qep cfg =
       MainHaltedPrefixCore.transmitRSessionTracked T sm Δ qep cfg := by
   rcases T with ⟨init, onSend, onDeliver⟩
-  funext ⟨P, m, r⟩; funext s tr
+  apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s tr
   unfold MainHaltedCoupling.transmitRSessionTracked MainHaltedPrefixCore.transmitRSessionTracked
     toCouplingTracker
   dsimp only
@@ -177,7 +177,7 @@ private theorem challRSessionTracked_coupling_eq_prefixCore
     MainHaltedCoupling.challRSessionTracked (toCouplingTracker T) sm Δ qep cfg =
       MainHaltedPrefixCore.challRSessionTracked T sm Δ qep cfg := by
   rcases T with ⟨init, onSend, onDeliver⟩
-  funext ⟨P, m₀, m₁, r⟩; funext s tr
+  apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s tr
   unfold MainHaltedCoupling.challRSessionTracked MainHaltedPrefixCore.challRSessionTracked
     toCouplingTracker
   dsimp only
@@ -205,7 +205,7 @@ private theorem deliverRSessionTracked_coupling_eq_prefixCore
     (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) :
     MainHaltedCoupling.deliverRSessionTracked (toCouplingTracker T) sm cfg =
       MainHaltedPrefixCore.deliverRSessionTracked T sm cfg := by
-  funext ⟨P, c⟩
+  apply QueryImpl.ext; rintro ⟨P, c⟩
   unfold MainHaltedCoupling.deliverRSessionTracked MainHaltedPrefixCore.deliverRSessionTracked
   simp only [deliverRM_smSchemeTrackState_eq]
   ext s tr
@@ -266,17 +266,17 @@ private theorem bhE2EStepLocalSmSessionTracked_coupling_eq_prefixCore
               · cases im.bobAccepted
                 · cases bhDecodePreKeyMsgE c with
                   | none => rfl
-                  | some _ => dsimp only; first | rfl | (split_ifs <;> rfl)
+                  | some _ => dsimp only; split_ifs <;> rfl
                 · cases bhDecodePreKeyMsgE c with
                   | none => rfl
-                  | some _ => dsimp only; first | rfl | (split_ifs <;> rfl)
+                  | some _ => dsimp only; split_ifs <;> rfl
             · cases P <;> dsimp only [MainHaltedCoupling.bhDecodeSmWireQuery]
               · cases (bhDecodePreKeyMsgE c).isSome <;> rfl
               · cases im.bobAccepted
                 · rfl
                 · cases bhDecodePreKeyMsgE c with
                   | none => rfl
-                  | some _ => dsimp only; first | rfl | (split_ifs <;> rfl)
+                  | some _ => dsimp only; split_ifs <;> rfl
             · rfl
 
 private theorem bhE2EDrvImplWithSessionTracked_coupling_eq_prefixCore
@@ -289,7 +289,7 @@ private theorem bhE2EDrvImplWithSessionTracked_coupling_eq_prefixCore
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     MainHaltedCoupling.bhE2EDrvImplWithSessionTracked (toCouplingTracker T) P ki C K qep decT encT =
       MainHaltedPrefixCore.bhE2EDrvImplWithSessionTracked T P ki C K qep decT encT := by
-  funext q
+  apply QueryImpl.ext; intro q
   rcases q with _ | ((_ | _) | ⟨_, _⟩)
   · rfl
   · rfl

@@ -16,7 +16,7 @@ public import Computational.Proofs.E2E.Dsl.SpqrSim -- proof-setup: allow-public-
 import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tracker-Halted `spkLeakRed` Combinators and Cost/Size Bounds

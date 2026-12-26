@@ -6,7 +6,7 @@ and tools. You never need to read a proof. This document defines the three tiers
 computing base (TCB), explains how to reproduce the closure and axiom audits, and lists every human
 review obligation. Start with [`README.md`](README.md) if you have not read it.
 
-All **nine computational theorems** in `Computational/Theorems/` are proved unconditionally
+All **ten computational theorems** in `Computational/Theorems/` are proved unconditionally
 (`0 sorry`, standard Lean 4 kernel axioms `std3` = `propext`, `Classical.choice`, `Quot.sound`
 only) in reduction-free Word-RAM form:
 
@@ -35,6 +35,12 @@ only) in reduction-free Word-RAM form:
     end-to-end `keygen`-backed ELF security under shared lazy RO HKDF ([DEV-CLI16](DEVIATIONS.md#dev-cli16))
     plus `CliProcessWellBehaved`
     ([`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean)).
+  - `MainHndl` (`CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl`):
+    end-to-end `keygen`-backed ELF post-quantum HNDL security (`-D KEM`, standard model, zero ROM,
+    zero X25519/XEdDSA/CKA hardness assumptions, `.revealDhSecrets` enabled; **Forward Secrecy
+    only** — `cliDrvSMKeygenHndlM` refuses non-`corr` SM queries once `gs.tL.isSome`, so no PCS or
+    post-compromise continuation, unlike Theorems 2a–2b) plus `CliProcessWellBehaved`
+    ([`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean)).
   - `BenchmarkC1` (`libsignal_cli_pq_benchmark_clause1`) and `BenchmarkC2`
     (`libsignal_cli_pq_benchmark_clause2`): concrete `T_A = 2^64` `Assumptions → ConcreteCliGuarantee`
     benchmark corollaries
@@ -52,8 +58,8 @@ Each theorem file states propositions defined under `Computational/Specification
 - [`scripts/TrustedClosure.lean`](../../scripts/TrustedClosure.lean) (via
   [`scripts/trusted-closure.sh`](../../scripts/trusted-closure.sh)) checks that no headline's
   transitive definition closure unfolds any constant from `Proofs/`, reports exact kernel axioms,
-  and computes per-module trust banners across the **12 banner headlines** in
-  [`scripts/trust_banner_headlines.txt`](../../scripts/trust_banner_headlines.txt) (the 9
+  and computes per-module trust banners across the **13 banner headlines** in
+  [`scripts/trust_banner_headlines.txt`](../../scripts/trust_banner_headlines.txt) (the 10
   computational theorems above plus the 3 `CliElfLib` symbolic headlines `real_prims_admissible`,
   `comp_refines_cli`, and `signal_session_secure`).
 - [`comparator/run.sh`](../../comparator/run.sh) independently replays every headline in a fresh
@@ -76,9 +82,9 @@ The trusted base divides into three tiers:
 
 | Tier | What it covers | Do you read it? |
 |---|---|---|
-| **Tier 1 (`T` + theorem files)** | The 34 statement files (`defaultStatementFiles` in [`scripts/TrustedClosure.lean`](../../scripts/TrustedClosure.lean)) plus `Lemmas.lean` and `Main.lean` | Yes, in full |
+| **Tier 1 (`T` + theorem files)** | The 35 statement files (`defaultStatementFiles` in [`scripts/TrustedClosure.lean`](../../scripts/TrustedClosure.lean)) plus `Lemmas.lean` and `Main.lean` | Yes, in full |
 | **Tier 2 (`repo`)** | Definitions from this repository outside `T` that `T` unfolds (`0` files from `Proofs/`, `0` from `ReductionDsl/`) | Yes, the unfolded definitions |
-| **Tier 3a (`arm64-semantics`)** | AArch64 ISA semantics, ELF process loader, and syscall models under `Arm64/Trusted/` (`0` files for `Lemmas.lean`; ELF theorems only) | No (shared verification engine) |
+| **Tier 3a (`asm-verify`)** | AArch64 ISA semantics, ELF process loader, and syscall models under `Arm64/Trusted/` (`0` files for `Lemmas.lean`; ELF theorems only) | No (shared verification engine) |
 | **Tier 3b (`generated`)** | Generated `GeneratedLean.*` code | **Empty (`0` files, `0` constants, `0` lines)** |
 | **Tier 3c (`foundations`)** | Lean 4 core, Mathlib, VCVio, and `std3` axioms (`propext`, `Classical.choice`, `Quot.sound`) | No (shared libraries & kernel) |
 | **Untrusted (`Proofs/`, `Tests/`)** | All proofs, intermediate DSL/RAM specs, and non-unfolded declarations (`> 1.4M` lines) | No (checked by Lean) |
@@ -98,17 +104,18 @@ files).
 The table below shows representative closure sizes measured from compiled `.olean` artifacts on
 the core model and binary theorems (`0` `Proofs/` and `0` `ReductionDsl/`):
 
-| Scope | Constants reached | Tier 1 (`T`) | Tier 2 (`repo`) | Tier 3a (`arm64-semantics`) | Tier 3b (`generated`) | Axioms |
+| Scope | Constants reached | Tier 1 (`T`) | Tier 2 (`repo`) | Tier 3a (`asm-verify`) | Tier 3b (`generated`) | Axioms |
 |---|---:|---:|---:|---:|---:|---|
 | `L1` (`headlineδ`) | 4,060 | 2,858 lines | 1,289 lines | 0 | 0 | `std3` |
 | `L2` (`session_secure`) | 6,163 | 913 lines | 7,320 lines | 0 | 0 | `std3` |
 | `L3` (`model_secure_abstract`) | 7,230 | 3,075 lines | 8,383 lines | 0 | 0 | `std3` |
 | `KyberDelta` | 3,294 | 395 code lines | 967 code lines | 0 | 0 | `std3` |
 | `L4` (`libsignal_cli_pq_binary_correct`) | 5,565 | 1,042 code lines | 5,344 code lines | 6,726 code lines | 0 | `std3` |
-| `Main` (binary security) | 9,189 | 4,432 lines | 9,651 lines | 9,028 lines | 0 | `std3` |
-| **9-theorem baseline union** | — | 5,416 code / 8,862 total (`25` files) | 11,892 code / 14,793 total (`110` files) | 6,726 code / 9,010 total (`39` files) | 0 | `std3` |
+| `Main` (binary security, standard model) | 10,749 | 1,534 lines | 11,254 lines | 16,603 lines | 0 | `std3` |
+| `MainHndl` (binary PQ-HNDL security) | 10,796 | 1,632 lines | 11,350 lines | 16,603 lines | 0 | `std3` |
+| **13-headline banner union** | 16,062 | 4,744 code / 8,437 total (`35` files) | 15,851 code / 20,031 total (`156` files) | 13,590 code / 16,603 total (`75` files) | 0 | `std3` |
 
-Exact counts for the current 34-file `T` and 12-headline banner set are regenerated directly from
+Exact counts for the current 35-file `T` and 13-headline banner set are regenerated directly from
 compiled `.olean`s by `scripts/trusted-closure.sh` (commands below). Note that `TrustedClosure`
 unfolds `Decidable` instance bodies in Tier 2; those never require auditing because a `Decidable p`
 value is correct by its type.
@@ -136,7 +143,7 @@ lake build CliElfLib
 # 2. Default computational headlines (`L1`, `L2`, `L3`, `KyberDelta` in `Lemmas.lean`):
 ./scripts/trusted-closure.sh --out-dir /tmp/closure-default
 
-# 3. All 12 banner theorems (9 computational + 3 symbolic ELF headlines):
+# 3. All 13 banner theorems (10 computational + 3 symbolic ELF headlines):
 ./scripts/trusted-closure.sh --headlines-file scripts/trust_banner_headlines.txt --out-dir /tmp/closure-banners
 
 # 4. All 15 symbolic headlines (`Symbolic/Theorems/` and `Symbolic/Tests/ExternWitness.lean`):
@@ -158,7 +165,7 @@ headline from scratch in a fresh Lean kernel against `comparator/`.
 ## 2. Tier 1: The Statement Files (`T`)
 
 `defaultStatementFiles` in [`scripts/TrustedClosure.lean`](../../scripts/TrustedClosure.lean)
-lists the 34 Tier-1 statement files. Read them in this order:
+lists the 35 Tier-1 statement files. Read them in this order:
 
 ### PQXDH and Lemma 1 (`7` files)
 
@@ -166,7 +173,7 @@ lists the 34 Tier-1 statement files. Read them in this order:
 |---|---|
 | `LibsignalBinary/Specifications/SignalPqxdh/Model.lean` | Pure PQXDH handshake and 5-step first-message key schedule (`Primitives`, `WellFormedPrimitivesδ`, `initiate`, `accept`, `PqxdhCorrect`), unclamped prime-order-`ℓ` DDH predicate `isValidDhTripleRef`, and first-message MAC input ([DEV-PQ31](DEVIATIONS.md#dev-pq31)) |
 | `Computational/Specifications/Assumptions/Assumptions.lean` | Lemma 1's three cryptographic assumptions: `GapDhWithSign` ([DEV-PQ17](DEVIATIONS.md#dev-pq17)), `KemShCr`, and `GapSigEufCma`, plus primitive/DDH query budgets |
-| `Computational/Specifications/Pqxdh/Game.lean` | Multi-user `KeyInd` oracle game, `Setup`, `QueryBudget`, and classical freshness predicates (note standalone Lemma 1 uses `resolveSigPk` [DEV-PQ33](DEVIATIONS.md#dev-pq33), while Lemma 3 and Theorems 2a–2b reject `pow8`-twins [DEV-C15](DEVIATIONS.md#dev-c15)) |
+| `Computational/Specifications/Pqxdh/Game.lean` | Multi-user `KeyInd` oracle game, `Setup`, `QueryBudget`, and classical freshness predicates (note standalone Lemma 1 uses `resolveSigPk` [DEV-PQ33](DEVIATIONS.md#dev-pq33), while Lemma 3 and Theorems 2a–2c reject `pow8`-twins [DEV-C15](DEVIATIONS.md#dev-c15)) |
 | `Computational/Specifications/Pqxdh/Bound.lean` | Closed-form bounds `pqxdhKeyIndBound`, active-count `pqxdhKeyIndBoundActive`, and KEM decapsulation-failure terms (`kemDecapsFailureTerm`, `kemDecapsFailureTermActive`) |
 | `Computational/Specifications/Pqxdh/Security/Auth/Game.lean` | One-key first-message `Auth` game (`Auth1KeyAdvantage`), key-schedule/AEAD assumptions (`AeadIndCpa`, `PrfHmac`, `PrfChainKey`, `PrfMsgKeys`), epoch-1 `RootKdfRO`, and `pqxdhAuthBound` ([DEV-C5](DEVIATIONS.md#dev-c5)) |
 | `Computational/Specifications/Pqxdh/Security/HeadlineClean.lean` | Internal Word-RAM Lemma 1 statement (`PqxdhCorrectAndSecure`, `PqxdhScenario`) |
@@ -195,10 +202,11 @@ lists the 34 Tier-1 statement files. Read them in this order:
 |---|---|
 | `Computational/Specifications/LibsignalCli/Kyber1024Delta.lean` | `Kyber1024KemDeltaCorrect`: Round-3 Kyber-1024 `(1568B, 3168B)` key validity and `δ_kem = ε + 2^-112` under `KyberNoiseGap ε` ([DEV-PQ21](DEVIATIONS.md#dev-pq21)) |
 
-### Compiled `libsignal-cli` ELF Binary, Lemma 4, Theorems 2a–2b, and Benchmarks (`19` files)
+### Compiled `libsignal-cli` ELF Binary, Lemma 4, Theorems 2a–2c, and Benchmarks (`20` files)
 
 The `keygen`-backed security statements (`ReadableCommon.lean`, `ReadableHeadlines.lean`,
-`ConcreteBenchmark.lean`, `HeadlineKeygenClean.lean`, `ConcreteProfiles.lean`, `StatementPqKeygen.lean`)
+`ConcreteBenchmark.lean`, `HeadlineKeygenClean.lean`, `ConcreteProfiles.lean`, `StatementPqKeygen.lean`,
+`StatementPqKeygenHndl.lean`)
 do **not** import Lemma 4's directory/protobuf refinement files (`CliBinaryPq.lean`, `PqDir.lean`,
 `PqDirNoMatch.lean`, `RecordCodecs/Proto.lean`).
 
@@ -207,9 +215,9 @@ do **not** import Lemma 4's directory/protobuf refinement files (`CliBinaryPq.le
 | `LibsignalBinary/Specifications/LibsignalE2E/{State,PqxdhInputs,PqxdhModelLink,PqxdhCorrectModel}.lean` | Binary session state (`binStateOf`, `shortCiphertext`), 4-field `PqxdhPrims` and `PEParams`, primitive bridge `modelPrims`, and PQXDH + SPQR V1 handshake models (`initiateState`, `recvPrekeyState`) |
 | `LibsignalBinary/Specifications/SignalSession/{Run,PqDir,PqDirNoMatch}.lean` | Abstract `CliRun` interface, command-line/directory layout, `CliSpecPqxdh` (`init`/`send`/`recv` against the SPQR V1 session model, plus Clause 6 `PksmRejectedAt` deterministic rejection of malformed/untyped tag-3 pre-key messages), and `CliSpecPqxdhNoMatch` ([DEV-CLI3](DEVIATIONS.md#dev-cli3), [DEV-CLI11](DEVIATIONS.md#dev-cli11)) |
 | `LibsignalBinary/Specifications/SignalSession/{CliBinaryPq,CliElf}.lean` | SHA-256-pinned ELF bytes `cliElfBytes` (`CliElf.lean`), hook-free `Program.pureMem` runner `CliRunsTo` / `cliRun`, closed primitives `realPEParams`, 5-target `SampleNTT` divergence predicate `CliReachesSampleNttStuck` ([DEV-CLI22](DEVIATIONS.md#dev-cli22)), and Lemma 4's `CliPqxdhBinaryCorrect` |
-| `Computational/Specifications/Game/{StatementPq,StatementPqOomFlag,StatementPqOomGame,StatementPqKeygen}.lean` | Monadic SM scheme `SMSchemeRM`, input-logged CLI game and `CliPqxdhFlagProb`, pre-`keygen` CLI game `cliPqExp`, and directory-opaque `keygen`-backed CLI game `cliPqxdhExpFlaggedWithKeygen` / `SetupMatchesKeygen` ([DEV-CLI13](DEVIATIONS.md#dev-cli13), [DEV-CLI14](DEVIATIONS.md#dev-cli14), [DEV-CLI18](DEVIATIONS.md#dev-cli18)) |
+| `Computational/Specifications/Game/{StatementPq,StatementPqOomFlag,StatementPqOomGame,StatementPqKeygen,StatementPqKeygenHndl}.lean` | Monadic SM scheme `SMSchemeRM`, input-logged CLI game and `CliPqxdhFlagProb`, pre-`keygen` CLI game `cliPqExp`, directory-opaque `keygen`-backed classical CLI game `cliPqxdhExpFlaggedWithKeygen` / `SetupMatchesKeygen`, and post-quantum HNDL CLI game `cliPqxdhHndlExpFlaggedWithKeygen` / `allTestedSessionsFreshHndl` ([DEV-CLI13](DEVIATIONS.md#dev-cli13), [DEV-CLI14](DEVIATIONS.md#dev-cli14), [DEV-CLI18](DEVIATIONS.md#dev-cli18)) |
 | `Computational/Specifications/LibsignalCli/{HeadlineClean,HeadlineKeygenClean,ConcreteProfiles}.lean` | Internal `keygen` and pre-`keygen` Word-RAM CLI wrappers (`CliBinaryKeygenSecure`, `CliBinaryCorrectAndSecureAnyKem`) and parametric `(t, ε) → (t', ε')` / contrapositive refutation constructors |
-| `Computational/Specifications/LibsignalCli/{ReadableCommon,ReadableHeadlines,ConcreteBenchmark}.lean` | Theorems 2a–2b (`CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, `CliProcessWellBehaved`, `KeygenDeployment`) and the concrete `T_A = 2^64` benchmark corollaries (`CliBinaryBenchmarkClause1`, `CliBinaryBenchmarkClause2`, `ConcreteCliGuarantee`) |
+| `Computational/Specifications/LibsignalCli/{ReadableCommon,ReadableHeadlines,ConcreteBenchmark}.lean` | Theorems 2a–2c (`CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, `CliSecurePostQuantumHndl`, `CliProcessWellBehaved`, `KeygenDeployment`) and the concrete `T_A = 2^64` benchmark corollaries (`CliBinaryBenchmarkClause1`, `CliBinaryBenchmarkClause2`, `ConcreteCliGuarantee`) |
 
 ---
 
@@ -226,9 +234,9 @@ theorem in `Computational/Theorems/`.
 |---|---|---|
 | **Word-RAM machine** | `MainSecurity/{OracleWordRAM,BitCodec,RAMCore,RAMAdversaryNative,SessionCodecs}.lean` | Unit-cost Word-RAM semantics (`evalOracleRAM`, `RAMMacros.none`), self-delimiting bit codecs, `RAMWordWindow`/`RAMWidthOK`/`ramWireMax`, native adversary classes, and session codecs |
 | **Complexity classes** | `Complexity/{Machine,AdversaryClass,InSec,TwoClause,ConcreteSecurity,HeadlineConcrete}.lean` | `AddressBankCap`, `AdmissibleBudget`, parametric `inSec`, `HardnessClaim`, and `MPrim` claim constructors |
-| **Assumptions** | `Assumptions/{KemCorrect,KeyInd1KeyReal,KeyInd1KeyRo,Kyber1024Correct}.lean` | `KemDeltaCorrect`, `CryptoWellFormedPrimitivesδ`, real-HKDF and RO-HKDF one-key handshake games (`pqxdhKeyIndImpl1KeyReal`, `pqxdhKeyIndImpl1KeyRo`), and `KyberNoiseGap` |
-| **PQXDH, Session, and Composition** | `Pqxdh/Security/{AbstractInSec,BoundsNative,NativeCodecs}.lean`, `Session/{AbstractInSec,ComposedNative,MultiWireDefs,SpkHop2Red,SpkModelNative,StatementIdsModel}.lean`, `Session/ACD19/{Ratchet/LibsignalBoundNative,Ratchet/LibsignalSim,SM/Theorem8And12Statements}.lean`, `Composition/{AbstractInSec,ModelBoundsNative}.lean`, `Game/BinaryHarnessNative.lean` (`WireRouting`, `Driver`, `Budgets`) | Primitive `InSec*` definitions, split-aware step/answer budgets, hoisted multi-slot wire OT-CCA (`InSecMultiWireOtcca`), leaked-SPK configuration `configRefuseEarlyBobCorr`, domain-separated shared lazy RO (`mprimKeyIndSharedImpl`, `KeyIndRoSoundMPrimAt`), and composed driver / wire routing (`bhMalformedPreKeyForBob`, `bhInjOK`) |
-| **CLI codecs, oracles, and budgets** | `LibsignalCli/{CliBudgetsCommon,KeygenBudgets,RealUnreachedPrims}.lean` | Concrete `X25519Pt` CLI codecs, `realMathOracles` (`pow8`, unclamped `isValidDhTriple`), and split-aware `keygen` CLI step/advice budgets |
+| **Assumptions** | `Assumptions/{KemCorrect,KeyInd1KeyReal,KeyInd1KeyRo,Kyber1024Correct,HndlAssumptions}.lean` | `KemDeltaCorrect`, `CryptoWellFormedPrimitivesδ`, real-HKDF and RO-HKDF one-key handshake games (`pqxdhKeyIndImpl1KeyReal`, `pqxdhKeyIndImpl1KeyRo`), `KyberNoiseGap`, and standard-model HNDL games `KemIndCca` / `HkdfPrf` |
+| **PQXDH, Session, and Composition** | `Pqxdh/Security/{AbstractInSec,HndlInSec,BoundsNative,NativeCodecs}.lean`, `Session/{AbstractInSec,ComposedNative,MultiWireDefs,SpkHop2Red,SpkModelNative,StatementIdsModel}.lean`, `Session/ACD19/{Ratchet/LibsignalBoundNative,Ratchet/LibsignalSim,SM/Theorem8And12Statements}.lean`, `Composition/{AbstractInSec,HndlAbstractInSec,ModelBoundsNative}.lean`, `Game/BinaryHarnessNative.lean` (`WireRouting`, `Driver`, `Budgets`) | Primitive `InSec*` definitions (including HNDL `InSecKemIndCcaMPrim`, `InSecHkdfPrfMPrim`, `pqxdhHndlKeyIndAdvantageBoundActiveδ`, and zero-DDH `sessionHndlScalarBoundMW`), split-aware step/answer budgets, hoisted multi-slot wire OT-CCA (`InSecMultiWireOtcca`), leaked-SPK configuration `configRefuseEarlyBobCorr`, domain-separated shared lazy RO (`mprimKeyIndSharedImpl`, `KeyIndRoSoundMPrimAt`), and composed driver / wire routing (`bhMalformedPreKeyForBob`, `bhInjOK`) |
+| **CLI codecs, oracles, and budgets** | `LibsignalCli/{CliBudgetsCommon,KeygenBudgets,HndlKeygenBudgets,RealUnreachedPrims}.lean` | Concrete `X25519Pt` CLI codecs, `realMathOracles` (`pow8`, unclamped `isValidDhTriple`), and split-aware `keygen` CLI step/advice/wire budgets (classical and HNDL) |
 
 ### Double Ratchet, Cryptographic Primitives, SPQR V1, and Process Models (`LibsignalBinary/Specifications/`)
 
@@ -240,7 +248,7 @@ Many of these definitions are shared with the symbolic proof (`LibsignalBinary/R
 | **Session & ratchet models** | `CryptoGames/Ratchet/{LibsignalSession,LibsignalSessionSM,LibsignalSMInstance,RootKdfDefs,ChainDefs,CreateChainDefs,WireRatchetDefs}.lean` | Lean model of `libsignal`'s Double Ratchet, on-curve injection filter (`configR1OnCurve`), 32-byte effective-salt PRF, and `macForgeryProb` |
 | **CKA, FS-AEAD, and wire AEAD** | `CryptoGames/CKA/{Defs,LibsignalCKA,DDHDefs}.lean`, `CryptoGames/FSAEAD/{Defs,Construction,Hybrid,HybridWith,Security}.lean`, `CryptoGames/AEAD/{WireAeadDefs,HMACDefs,HKDFDefs,CBCDefs,CBCDecDefs,EtMDefs,LibsignalAead}.lean`, `HkdfSalt.lean` | ACD19 CKA, corrected Fig. 6 FS-AEAD state types, wire OT-CCA game, and AES-256-CBC + HMAC-SHA256/8 over abstract primitives |
 | **Concrete standard primitives** | `CryptoGames/AEAD/Aes256.lean`, `Hash/{Sha512,Keccak}.lean`, `DH/{X25519,X25519Group}.lean`, `KEM/{MlKem,Kyber1024KeyGen}.lean`, `Curve25519.lean` | FIPS 197 AES-256, FIPS 180-4 SHA-512, FIPS 202 Keccak/SHA-3/SHAKE, RFC 7748 X25519 and prime-order x-only subgroup `X25519Pt`, Round-3 Kyber-1024, FIPS 203 ML-KEM-768 + `SampleNTT` termination predicates, and Curve25519/Ed25519 arithmetic (`EdPoint`) |
-| **Wire codecs & SPQR V1** | `LibsignalSignalMessage.lean`, `LibsignalTripleRatchet.lean`, `LibsignalTripleRatchetRepr.lean`, `LibsignalAesCbc.lean`, `LibsignalE2E/{SchemeModel,StateXModel,PqxdhSessionModel}.lean`, `LibsignalSpqrV1/*`, `RecordCodecs/Proto.lean`, `SignalSession/PksmParse.lean` | `SignalMessage` wire format and `protoSignalCodec`, `PreKeySignalMessage::try_from` total parse spec (`pksmParse`, `pkToE?`), `SpqrModel` interface, `uuidTryParse`, `spqr` 1.6.0 model and `MlKem.CorrectWith`, `ReachablePqxdhSession`, and protobuf record encoders (note `RecordCodecs/Proto.lean` is unfolded by `L4`, not by Theorems 2a–2b) |
+| **Wire codecs & SPQR V1** | `LibsignalSignalMessage.lean`, `LibsignalTripleRatchet.lean`, `LibsignalTripleRatchetRepr.lean`, `LibsignalAesCbc.lean`, `LibsignalE2E/{SchemeModel,StateXModel,PqxdhSessionModel}.lean`, `LibsignalSpqrV1/*`, `RecordCodecs/Proto.lean`, `SignalSession/PksmParse.lean` | `SignalMessage` wire format and `protoSignalCodec`, `PreKeySignalMessage::try_from` total parse spec (`pksmParse`, `pkToE?`), `SpqrModel` interface, `uuidTryParse`, `spqr` 1.6.0 model and `MlKem.CorrectWith`, `ReachablePqxdhSession`, and protobuf record encoders (note `RecordCodecs/Proto.lean` is unfolded by `L4`, not by Theorems 2a–2c) |
 | **CLI process model (`CliElfLib` only)** | `SignalSession/{Process,CliProcess,CliRun,SmDir}.lean` | Process inputs (`8 MiB` stack, `AT_SECURE = 0`, `AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`), `OutcomeMatchesProcess` (`stderr = []` on normal exit; `stdout = []` and `stderr ∈ cliAbortStderrBanners` on `SIGABRT`), `CliHooks` (symbolic ELF headlines), and `partyAddress` / `textBytes` |
 
 Modules holding legacy hook definitions (`HooksCommon.lean`, `HooksMallocng.lean`,
@@ -249,7 +257,7 @@ Modules holding legacy hook definitions (`HooksCommon.lean`, `HooksMallocng.lean
 
 ### Trust Banners in Lean Files
 
-Every Lean file on the import path of the 12 banner theorems in
+Every Lean file on the import path of the 13 banner theorems in
 [`scripts/trust_banner_headlines.txt`](../../scripts/trust_banner_headlines.txt) (outside proof
 trees and non-theorem `Symbolic/` specs) begins its module docstring with one of four banners
 checked against `trusted_banners.csv` by `scripts/check_docs.py`:
@@ -271,6 +279,7 @@ here (`trusted_banners.csv` records the complete machine-generated list for ever
 | `LibsignalBinary/Specifications/CryptoGames/AEAD/WireAeadDefs.lean` | `WireAEAD`, `WireAdversary`, `WireCodec`, `WireState`, `idealEnc`, `libsignalReceiveWire`, `libsignalWireAead`, `wireDecrypt`, `wireEncode`, `wireEncrypt`, `wireOtccaAdvantage`, `wireOtccaGame`, `wireSpec` (13 of 14; `toWireEnc` excluded) |
 | `LibsignalBinary/Specifications/CryptoGames/Ratchet/LibsignalSMInstance.lean` | `LibsignalCiphertextWithSalt32`, `LibsignalMsgPublicPart`, `Salt32`, `X25519RealizesDh`, `configR1OnCurve`, `dummyKey`, `lChainPRG`, `lSaltPRF32`, `lWire`, `macForgeryProb`, `ratchetKeyAdmissible`, `vec32` (12 of 33) |
 | `Computational/Specifications/MainSecurity/OracleWordRAM.lean` | `Fits`, `RAMBinOp`, `RAMBinOp.eval`, `RAMCond`, `RAMInstr`, `RAMProgram`, `natFieldBits`, `ramInstrBits`, `ramProgramBits`, `RAMData`, `RAMData.{set, zero}`, `wordsFor`, `packBitsAux`, `packBits`, `wordBits`, `unpackWords`, `writeWords`, `RAMCfg`, `RAMStep`, `RAMMacros`, `RAMMacros.none`, `ramLiftCoins`, `ramStep`, `ramInstrPreCost`, `ramStepWithin`, `ramRunWithin`, `RAMSnapshot`, `RAMSnapshot.empty`, `ramLoad`, `ramRunPhase`, `evalOracleRAM`, `evalRAMPhase` (33 of 75; legacy transducer definitions excluded) |
+| `Computational/Specifications/Assumptions/HndlAssumptions.lean` | `HkdfPrf`, `HkdfPrfAdv`, `HkdfPrfAdv.Bounded`, `HkdfPrfQuery`, `HkdfPrfQuery.buildIkm`, `KemCcaQuery`, `KemIndCca`, `KemIndCcaAdv`, `KemIndCcaAdv.Bounded`, `hkdfPrfAnsBudget`, `hkdfPrfExp`, `hkdfPrfSpec`, `hndlHkdfPrfQueryBudget`, `hndlKemDecQueryBudget`, `instBitCodecHkdfPrfQuery`, `instBitCodecHkdfPrfSigma`, `instBitCodecKemCcaQuery`, `instBitCodecKemCcaSigma`, `instDecidableEqHkdfPrfQuery`, `kemCcaAnsBudget`, `kemCcaSpec`, `kemIndCcaExp` (22 of 39; standalone `RootKdfPrf*` and `KeyInd1KeyHndl*` definitions excluded) |
 
 ---
 
@@ -285,7 +294,10 @@ Because Lean verifies every proof *against* the specifications, human review che
    derived reduction budgets `(T_i, D_i, Q_i)` yield non-vacuous margins in the regimes of interest.
 2. **Game fidelity and threat-model scope** ([`DEVIATIONS.md`](DEVIATIONS.md)): that the PQXDH,
    Double Ratchet + SPQR V1, and `keygen`-backed CLI games reflect the intended threat model —
-   notably classical-only (`-D DH`) scope ([DEV-PQ19](DEVIATIONS.md#dev-pq19)), honest uniform SPQR
+   notably classical-only (`-D DH`) scope for Lemmas 1–3 and Theorems 2a–2b alongside
+   standard-model post-quantum HNDL (`-D KEM`, `.revealDhSecrets` enabled, **Forward Secrecy only**:
+   `cliDrvSMKeygenHndlM` refuses non-`corr` SM queries once `gs.tL.isSome` with no PCS /
+   post-compromise continuation) in Theorem 2c ([DEV-PQ19](DEVIATIONS.md#dev-pq19)), honest uniform SPQR
    send coins ([DEV-KFF1](DEVIATIONS.md#dev-kff1)), early-epoch corruption restrictions
    ([DEV-LS4](DEVIATIONS.md#dev-ls4), [DEV-LS33](DEVIATIONS.md#dev-ls33), [DEV-LS34](DEVIATIONS.md#dev-ls34)),
    partnered pre-key session scope ([DEV-C11](DEVIATIONS.md#dev-c11), [DEV-C5](DEVIATIONS.md#dev-c5)),
@@ -322,7 +334,7 @@ Because Lean verifies every proof *against* the specifications, human review che
   [`comparator/run.sh`](../../comparator/run.sh) and reported by `scripts/trusted-closure.sh`.
 - **Mathlib and VCVio:** Pinned in [`lake-manifest.json`](../../lake-manifest.json). VCVio provides
   the oracle probability monad, `boolBias`, and `PRGScheme`.
-- **`arm64-semantics`:** Git submodule (`v0.78.0`, `7f094ceac896`) providing the AArch64 ISA
+- **`asm-verify`:** Git submodule (`v0.96.3` / `7c0b519cc0a5`) providing the AArch64 ISA
   semantics, ELF process loader, and syscall models under `Arm64/Trusted/` (differentially tested
   against Unicorn/QEMU, Sail Armv9.4-A, and LLVM; free of soundness escapes). Every engine
   definition reached by any headline lives under `Arm64/Trusted/`; `Curve25519.lean` lives directly
@@ -342,7 +354,7 @@ Because Lean verifies every proof *against* the specifications, human review che
     [DEV-CLI10](DEVIATIONS.md#dev-cli10)).
   - **Only `.symtab` trust point:** `Arm64.Obj.lookupUnique` resolves the `libcrux_ml_kem`
     `SampleNTT` entry points by name from `elf.symbols` solely to state the non-termination excuse
-    (6 targets including `kyber1024KeyGenSym` in Theorems 2a–2b; 5 targets in Lemma 4;
+    (6 targets including `kyber1024KeyGenSym` in Theorems 2a–2c; 5 targets in Lemma 4;
     [DEV-CLI22](DEVIATIONS.md#dev-cli22)).
 - **Off-TCB build provenance and link checks:** Neither `rust-obj2lean` nor placement witnesses are
   in any headline's TCB. Independently, `./scripts/cli-elf-stock --stdbin --build` builds
@@ -372,8 +384,8 @@ Key premises of the computational headlines:
   `SampleNTT` divergence rarity on the LHS of the benchmarks ([DEV-CLI22](DEVIATIONS.md#dev-cli22)).
   The concrete Curve25519 subgroup laws (`X25519Pt`, `x25519Delta = 2^-250`), AES-256 round-trip,
   ML-KEM-768 `encaps1` totality, and all non-`kemKeyGen` fields of `CryptoWellFormedPrimitivesδ` are
-  discharged unconditionally in Theorems 2a–2b and the benchmarks.
-- **Unconditional `.OutOfMemory` freedom:** Neither Lemma 4 nor Theorems 2a–2b carries an
+  discharged unconditionally in Theorems 2a–2c and the benchmarks.
+- **Unconditional `.OutOfMemory` freedom:** Neither Lemma 4 nor Theorems 2a–2c carries an
   `.OutOfMemory` premise or excuse on the modelled 1 GiB machine ([DEV-CLI15](DEVIATIONS.md#dev-cli15)).
 
 Machine-checked non-vacuity and satisfiability witnesses live in
@@ -387,7 +399,7 @@ Machine-checked non-vacuity and satisfiability witnesses live in
 
 ## 7. Complete Headline Inventory and Checked Companions
 
-### The 9 Computational Headlines (`Computational/Theorems/`)
+### The 10 Computational Headlines (`Computational/Theorems/`)
 
 | Label | Theorem | File | Statement | Axioms |
 |---|---|---|---|---|
@@ -398,11 +410,12 @@ Machine-checked non-vacuity and satisfiability witnesses live in
 | `L4` | `CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct` | [`Main.lean`](../Theorems/Main.lean) | `CliPqxdhBinaryCorrect cliElfBytes` | `std3` |
 | `Main` | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_standard_model` | [`Main.lean`](../Theorems/Main.lean) | `CliSecureStandardModel cliElfBytes` | `std3` |
 | `MainRO` | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_random_oracle_hkdf` | [`Main.lean`](../Theorems/Main.lean) | `CliSecureRandomOracleHkdf cliElfBytes` | `std3` |
+| `MainHndl` | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl` | [`Main.lean`](../Theorems/Main.lean) | `CliSecurePostQuantumHndl cliElfBytes` | `std3` |
 | `BenchmarkC1` | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause1` | [`Main.lean`](../Theorems/Main.lean) | `CliBinaryBenchmarkClause1 cliElfBytes` | `std3` |
 | `BenchmarkC2` | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2` | [`Main.lean`](../Theorems/Main.lean) | `CliBinaryBenchmarkClause2 cliElfBytes` | `std3` |
 
-All nine theorems are checked by `comparator/computational.json`. Together with the three
-`CliElfLib` symbolic headlines below, they form the 12 banner headlines in
+All ten theorems are checked by `comparator/computational.json`. Together with the three
+`CliElfLib` symbolic headlines below, they form the 13 banner headlines in
 [`scripts/trust_banner_headlines.txt`](../../scripts/trust_banner_headlines.txt).
 
 ### Symbolic Headlines (`./scripts/trusted-closure.sh --symbolic`)
@@ -420,8 +433,10 @@ All nine theorems are checked by `comparator/computational.json`. Together with 
 ### Checked Non-Headline Theorems (Outside the Headline TCB)
 
 Lean checks these theorems under `std3`, but no headline depends on them:
-- **Post-quantum HNDL proofs (`Computational/Proofs/Hndl/`, `ElfHeadlinePq.lean`):** standard-model
-  post-quantum HNDL (`-D KEM`, zero ROM, `.revealDhSecrets` enabled) at model and binary levels.
+- **Standalone post-quantum HNDL & hybrid model proofs (`Computational/Proofs/Hndl/`):** model-level
+  PQXDH HNDL (`PqxdhHndlKeyIndSecure`), hybrid `min` (`PqxdhHybridKeyIndSecure`), and pre-`keygen`
+  binary HNDL (`EndToEndHeadline.lean`); the `keygen`-backed binary HNDL theorem is promoted as
+  Theorem 2c (`MainHndl`) in `Computational/Theorems/Main.lean`.
 - **Standalone ACD19 and session-model theorems (`Computational/Proofs/CryptoGames/`):** ACD19
   Thms 1, 5, 6, 8, 12, DH CKA correctness, and the SPQR-off session corollary
   `libsignal_session_sm_r1_proto`.

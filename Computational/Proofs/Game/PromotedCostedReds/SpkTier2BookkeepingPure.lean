@@ -480,7 +480,7 @@ theorem inTransit_eq {ℓ : ℕ} (hℓ : ℓ < 10 ^ 6)
       congr 1; by_cases heq : r.ct = c
       · subst heq; simp [hck]
       · simp [heq, show spkWireKeyVal ℓ r.ct ≠ some k from fun hk => heq (spkWireKeyVal_injective hℓ hk hck)]
-    dsimp only; rw [List.find?_congr hpred, ← List.head?_filter, hrel.h_head Q k]; unfold bucketIds
+    dsimp only; rw [List.find?_congr rfl hpred, ← List.head?_filter, hrel.h_head Q k]; unfold bucketIds
     cases hfilt : gs.trans.filter (fun r =>
         (r.pos.sender == Q) && decide (spkWireKeyVal ℓ r.ct = some k)) with
     | nil => simp [headOf, hrel.h_node0]

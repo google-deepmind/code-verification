@@ -672,8 +672,8 @@ theorem simulateQ_implExtSessionTracked_bhLiftP_run {τ Pt α : Type} {ℓ : ℕ
     dsimp only [OracleSpec.query_def, liftM, monadLift] at hq ⊢
     change ((((simulateQ (implExtSessionTracked T C spqr qep decT encT idA idB s) (bhFwdU (G :=
       CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) n)).run gs_ext).run tr_ext) >>=
-      fun p => ((simulateQ (implExtSessionTracked T C spqr qep decT encT idA idB s) (simulateQ (bhFwdU (G :=
-        CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)) (k p.1.1))).run p.1.2).run p.2) = _
+      fun p => ((simulateQ (implExtSessionTracked T C spqr qep decT encT idA idB s) (simulateQ (QueryImpl.mk (bhFwdU (G :=
+        CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes))) (k p.1.1))).run p.1.2).run p.2) = _
     dsimp only [bhFwdU]
     rw [hq]
     simp only [bind_assoc, pure_bind]

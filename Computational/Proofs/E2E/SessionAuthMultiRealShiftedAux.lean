@@ -159,6 +159,7 @@ private theorem dir2SessZeroL_init (lam : I) (ht2 : 2 ≤ t)
     MonadAttach.mem_support_bind] at hx
   rcases hx with ⟨⟨kr, s1⟩, ⟨_, _, hs1⟩, ⟨kc, s2⟩, ⟨_, _, hs2⟩,
     ⟨⟨σ, k, sid⟩, s3⟩, hroot, ⟨idx?, s4⟩, hreg, hpure⟩
+  simp only [support_pure, Set.mem_singleton_iff] at hs1 hs2
   injection hs1 with _ hs1; injection hs2 with _ hs2; subst hs1 hs2
   simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hpure
   injection hpure with hvAB hh; injection hvAB with hvAB; injection hvAB with hvA hvB
@@ -421,9 +422,11 @@ private theorem stepLDFShiftedDir2Paper_preserves_sessZeroL {qep : ℕ}
                   exact Option.some.inj (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj hc0).2).2).2.symm
                 · simp only [Function.update_of_ne hep0, hh3_cache, hc_r] at hc0
                   exact hZ.cache_zero ep Tc0 σc0 kc0 idx0 hc0
-          · rw [hst1] at hsend; simp only [hst1, hsend, pure_bind] at hstart
+          · rw [hst1] at hsend
+            simp only [hst1, hsend, Bool.false_eq_true, ↓reduceIte, pure_bind] at hstart
             cases hvs : (esL.g.st P).vS <;>
-              (simp only [hvs] at hstart; rcases hstart with ⟨rfl, rfl⟩
+              (simp only [hvs, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff,
+                 Prod.mk.injEq] at hstart; rcases hstart with ⟨rfl, rfl⟩
                simp only [StateT.run_pure, StateT.run_bind, StateT.run_modify, pure_bind,
                  simulateQ_pure, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
                exact dir2SessZeroL_record hZ hst1 P _ _ _ rfl
@@ -994,7 +997,7 @@ private theorem stepM_dir2_off1 (x : (SMSpecDF Γ T RSt SS RS M CCoins E).Domain
     · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
       convert vRecv_forged_dir2_off1 cka prng fs la (⟨true, some (l - 1), t⟩ : Mode).cfg
         P c (fun t' => qep + 1 < t') es hZ
-      all_goals (split <;> simp_all; split_ifs <;> rfl)
+      split <;> simp_all; split_ifs <;> rfl
   · change Off1 _ ((corrEShiftedPaper l _ _ P).run es)
     unfold corrEShiftedPaper; simp only [StateT.run_bind, StateT.run_get, pure_bind]
     by_cases hguard : (es.abort || es.g.win || !(es.g.corrAllowedPaper P)) = true
@@ -1031,7 +1034,7 @@ private theorem stepM_dir2_off1 (x : (SMSpecDF Γ T RSt SS RS M CCoins E).Domain
         · simp only [hchk, Bool.false_eq_true, ↓reduceIte]
           convert vRecv_forged_dir2_off1 cka prng fs la (⟨true, some (l - 1), t⟩ : Mode).cfg P c'
             (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true) es hZ
-          all_goals (split <;> simp_all; split_ifs <;> rfl)
+          split <;> simp_all; split_ifs <;> rfl
 
 end Dir2StepHelpers
 

@@ -276,8 +276,8 @@ theorem kemTrackDeliverAtomicE_eval_sim (L : ℕ) {Γ : List (Ty ASig)}
                 simp [Message.deserialize,
                   CryptoVerification.LibsignalSpqrV1.MessageType.tryFromU8, bind, Except.bind]
               rw [hdes0] at hdes; cases hdes; exact hm_eq rfl
-      simp only [SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval,
-        Expr.eval, hmSuf2]
+      simp only [SimFig8State.eval_sOpPure, Expr.eval, hmSuf2]
+      dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
       simp only [Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get, ρ2, ρ1, ρ0,
         kemTrackAtomicEnc, hNoneIff]
       by_cases hm_eq : m = { epoch := tr.e + 1#64, payload := .none }

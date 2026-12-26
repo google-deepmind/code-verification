@@ -997,7 +997,8 @@ private theorem epMgmt_fields {St' : Type} (st s₁ : GameState St' Msg C) (Δ q
 
 @[expose] def clearCompImpl {κ : Type} {G : OracleSpec κ} {ι : Type} {T : OracleSpec ι}
     (so : QueryImpl (unifSpec + G) (StateT (Thm1.Mirror Msg C) (OracleComp T))) :
-    QueryImpl (unifSpec + G) (StateT (Thm1.Mirror Msg C) (OracleComp T))
+    QueryImpl (unifSpec + G) (StateT (Thm1.Mirror Msg C) (OracleComp T)) where
+  toFun
   | .inl n => so (.inl n)
   | .inr t => StateT.mk fun s => Prod.map id mirrorClearComp <$> (so (.inr t)).run s
 
@@ -1041,7 +1042,10 @@ theorem simChall_clearComp_gen {ι : Type} {G : OracleSpec ι} (Δ qep : ℕ)
     · simp [hsc, StateT.run_pure, Prod.map]
     · simp only [hsc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
       refine bind_congr fun res => ?_
-      rcases res with _ | c <;> (simp [StateT.run_pure, StateT.run_set, Prod.map]; try rfl)
+      rcases res with _ | c
+      · simp [StateT.run_pure, Prod.map]
+      · simp [StateT.run_set, Prod.map]
+        rfl
 
 theorem simDeliver_clearComp_gen [DecidableEq C] {ι : Type} {G : OracleSpec ι} (P : Party) (c : C)
     (qC : OracleComp G (Option (RecvResult Msg))) (st : Mir) :
@@ -1323,7 +1327,9 @@ private theorem simHandleC_step_clearComp [DecidableEq C] (K Δ qep m : ℕ) (re
   set st := mirrorDec v; have hv : v = mirrorEnc st := (mirrorEnc_mirrorDec v).symm
   have hTrans : st.trans.length ≤ K := Nat.le_trans (Nat.le_add_right _ _) hInv.1
   have hChall : st.chall.length ≤ K := Nat.le_trans (Nat.le_add_right _ _) hInv.2
-  rw [hv, clearCompImpl, StateT.run_mk, ← hClear t st]
+  rw [hv]
+  simp only [clearCompImpl, QueryImpl.mk_apply, StateT.run_mk]
+  rw [← hClear t st]
   rcases t with ((((⟨P, msg, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
   · rw [handlerImpl_simHandleC_tr K Δ qep realEpoch st P msg r, hTrSo]
     refine ⟨by rw [Functor.map_map]; congr 1; funext ⟨a, s⟩; simp [Prod.map], fun x hx => ?_⟩

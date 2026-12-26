@@ -82,7 +82,7 @@ def bhE2EDrvImplWith {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -115,7 +115,7 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
 /-- Lift a `StateT D M` query implementation to `StateT D (StateT K M)` via lens `get` / `set`. -/
 def flattenImpl {ι : Type} {spec : OracleSpec ι} {M : Type → Type} [Monad M] {D K : Type}
     (get : D → K) (set : D → K → D) (impl : QueryImpl spec (StateT D M)) :
-    QueryImpl spec (StateT D (StateT K M)) := fun q =>
+    QueryImpl spec (StateT D (StateT K M)) := QueryImpl.mk fun q =>
   StateT.mk fun d => StateT.mk fun k =>
     (fun p => (p, get p.2)) <$> (impl q).run (set d k)
 
@@ -123,7 +123,7 @@ def flattenImpl {ι : Type} {spec : OracleSpec ι} {M : Type → Type} [Monad M]
 `unifSpec + bhTargetGameSpec S ℓ (BitVec 512)`. -/
 def modelReassoc :
     QueryImpl (composedSpec S ℓ (GhostState Bytes))
-      (OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))) := fun q =>
+      (OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))) := QueryImpl.mk fun q =>
   match q with
   | .inl (.inl (.inl n)) =>
     query (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (.inl n)

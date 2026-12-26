@@ -123,7 +123,7 @@ import Computational.Proofs.WordRAM.RamLib.Spec
 import Computational.Proofs.WordRAM.Session.AutoSessBankedCore
 import Computational.Proofs.WordRAM.Session.LiftCompileJ
 import Computational.Proofs.WordRAM.Session.WireTransport
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Compiled HNDL Prefix-Finish 2-Stage Transducer (`HndlPrefixDslCompile`)

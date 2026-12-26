@@ -86,11 +86,13 @@ open Native.SessQuerySer (ckaChalSer ckaChalSer_bits_inr
   encode_boolToParty fig8SmChalSer fig8SmChalSer_bits_inr fig8SmDFChalSer fig8SmDFChalSer_bits_inr
   fsaeadHeaderChalSer fsaeadHeaderChalSer_bits_inr lawful_wireBij_domCodec length_lt_layEncList
   prngChalSer prngChalSer_bits_inr regQ_ge13)
-open Fig8ChallCodecs (clampCr clampCrRaw clampNat
-  clampNat_eq_self codeQueryNPost crPostExpr fig8CapNat fig8Cod_adm_ne_cr fig8CrRawStT fig8CrRawT
-  fig8CrRawT_adm fig8DFCod_adm_ne_cr layEnc_clampNat_length_le natLeavesLt_clampNat ofCrRaw
-  ofCrRawSt sLayPtDesCodeCap sLayPtDesCodeCap_length sLayPtDesLenCap toCrRaw toCrRawSt
-  valFitsW_clampNat)
+open Fig8ChallCodecs (clampCr clampCrRaw clampCr_eq_self clampNat
+  clampNat_eq_self codeQueryNPost crPostExpr crPostExpr_exprExtra crPost_eval_of_len
+  crPost_fitsW_of_len fig8CapNat fig8Cod_adm_ne_cr fig8CrRawT fig8CrRawT_adm
+  fig8DFCod_adm_ne_cr fig8SmAns_layEnc_ne_cr fig8SmDFAns_layEnc_ne_cr fig8St_layEnc_toCrRaw
+  fsHdrAns_layEnc natLeavesLt_clampNat natLeavesLt_ofCrRaw ofCrRaw_vR_gt_tcur
+  sLayPtDesCodeCap sLayPtDesCodeCap_length sLayPtDesLenCap toCrRaw toCrRaw_clampCr_length_le
+  valFitsW_clampNat valFitsW_ofCrRaw)
 open Fig8Compile (cka_primAdd_domain prng_primAdd_domain
   reSampEC sessBaseIface sessBaseWireBij sessReSampFn sessReSampWireBij)
 open Fig8ExtCode (ckaG_sigma_split fig8DFG_sigma_split
@@ -114,421 +116,6 @@ open SessionTouchedSlices34Clamp (
 /-! ## §2a. Slice `s3` (`Fig8`) & §3a Slice `s4` (`OuterDF`) Closed `*_opCap` `ExtOKCHaltOn` -/
 
 section Fig8AndOuterDFQueryCodes
-
-private theorem hlpub_layEnc_local {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (p : (Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt))).denote) :
-    layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.prod lpubT PlainT) (adm_noTbl (.prod lpubT PlainT) rfl)) p =
-      BitCodec.encode (lpubOfV p.1, p.2) := by
-  rcases p with ⟨pv, m⟩
-  rw [sLay, layEnc_prod, sLay_lpub_layEnc _ pv, sLay_layEnc PlainT _ m]; rfl
-
-private theorem fsHdrAns_layEnc_s3 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [SampleableType Pt]
-    (g₀ : FSAEADTag) (x : ((fsaeadHeaderIface ℓ Pt).dom g₀).denote)
-    (y : ((fsaeadHeaderIface ℓ Pt).cod g₀).denote) :
-    primAddAnsBits (ℓ := ℓ) (Pt := Pt) (W := FsG Pt ℓ) (.inr (fsHdrToQ ℓ Pt g₀ x))
-        (fsHdrAnsFwd ℓ Pt g₀ x y) =
-      layEnc (aEnc ℓ Pt)
-        (sLay ℓ Pt ((fsaeadHeaderIface ℓ Pt).cod g₀) (adm_noTbl _ (fsaeadHeaderCod_adm g₀))) y := by
-  cases g₀ with
-  | tr | ch =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := lctT) _ lctOfV
-        (sLay_lct_layEnc _) y).symm
-  | cs =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fsSendStT) _ fsSendStOfV
-        (sLay_fsSendSt_layEnc _) y).symm
-  | cr =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .prod fsSendStT fsRecvStT)
-        (adm_noTbl (.prod fsSendStT fsRecvStT) rfl)
-        (fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs))
-        (fun ⟨ss, rs⟩ => by
-          rw [sLay, layEnc_prod, sLay_fsSendSt_layEnc _ ss, sLay_fsRecvSt_layEnc _ rs]; rfl) y).symm
-  | dl | ij =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fsRrT (.prod lpubT PlainT)) _
-        (fsRrDec (msgT := .prod lpubT PlainT) fun p => (lpubOfV p.1, p.2))
-        (sLay_fsRr_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT) _
-          (fun p => (lpubOfV p.1, p.2)) hlpub_layEnc_local) y).symm
-
-private theorem fig8SmAns_layEnc_ne_cr_s3 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [SampleableType Pt] (g₀ : SMTag) (hne : g₀ ≠ .cr)
-    (x : ((fig8SmIface ℓ Pt).dom g₀).denote) (y : ((fig8SmIface ℓ Pt).cod g₀).denote) :
-    primAddAnsBits (ℓ := ℓ) (Pt := Pt) (W := Fig8G Pt ℓ)
-        (.inr (fig8ToQ ℓ Pt g₀ x)) (Fig8WireBij.fig8AnsFwd ℓ Pt g₀ x y) =
-      layEnc (aEnc ℓ Pt)
-        (sLay ℓ Pt ((fig8SmIface ℓ Pt).cod g₀) (adm_noTbl _ (fig8Cod_adm_ne_cr g₀ hne))) y := by
-  cases g₀ with
-  | tr | ch =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fig8CtT) _ fig8CtOfV
-        (sLay_fig8Ct_layEnc _) y).symm
-  | dl | ij =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := smRrT (.prod lpubT PlainT)) _
-        (smRrDec (msgT := .prod lpubT PlainT) fun p => (lpubOfV p.1, p.2))
-        (sLay_smRr_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT) _
-          (fun p => (lpubOfV p.1, p.2)) hlpub_layEnc_local) y).symm
-  | cr => exact absurd rfl hne
-
-private theorem fig8SmDFAns_layEnc_ne_cr_s4 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [SampleableType Pt] (g₀ : SMTagDF) (hne : g₀ ≠ .cr)
-    (x : ((fig8SmIfaceDF ℓ Pt).dom g₀).denote) (y : ((fig8SmIfaceDF ℓ Pt).cod g₀).denote) :
-    primAddAnsBits (ℓ := ℓ) (Pt := Pt) (W := Fig8DFG Pt ℓ)
-        (.inr (fig8DFToQ ℓ Pt g₀ x)) (fig8DFAnsFwd ℓ Pt g₀ x y) =
-      layEnc (aEnc ℓ Pt)
-        (sLay ℓ Pt ((fig8SmIfaceDF ℓ Pt).cod g₀) (adm_noTbl _ (fig8DFCod_adm_ne_cr g₀ hne))) y := by
-  cases g₀ with
-  | tr | ch =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fig8CtT) _ fig8CtOfV
-        (sLay_fig8Ct_layEnc _) y).symm
-  | dl | ij | df =>
-      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := smRrT (.prod lpubT PlainT)) _
-        (smRrDec (msgT := .prod lpubT PlainT) fun p => (lpubOfV p.1, p.2))
-        (sLay_smRr_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT) _
-          (fun p => (lpubOfV p.1, p.2)) hlpub_layEnc_local) y).symm
-  | cr => exact absurd rfl hne
-
-/-! ### `cr` raw-state clamp & post-expression lemmas -/
-
-private theorem foldrX_zero {α β : Type} (f : α → β → β) :
-    ∀ (xs : List α) (z : β), foldrX f (fun _ _ => 0) xs z = 0
-  | [], _ => rfl
-  | _ :: xs, z => by simp [foldrX, foldrX_zero f xs z]
-
-private theorem sLay_list_map_layEnc {ℓ : ℕ} {Pt α : Type} [BitCodec Pt] [BitCodec α]
-    {msgT : Ty (atomicSig ℓ Pt)} (hm : msgT.NoTbl) (f : msgT.denote → α)
-    (hf : ∀ m, layEnc (aEnc ℓ Pt) (sLay ℓ Pt msgT hm) m = BitCodec.encode (f m)) :
-    ∀ xs : List msgT.denote,
-      layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.list msgT) hm) xs = BitCodec.encode (xs.map f)
-  | [] => by simp only [sLay, layEnc, layEncList, List.map]; rfl
-  | x :: xs => by
-      have ih := sLay_list_map_layEnc hm f hf xs
-      simp only [sLay, layEnc] at ih
-      simp only [sLay, layEnc, layEncList, List.map, hf x, ih]; rfl
-
-private theorem layEnc_sLay_fig8CrRaw_some {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (v : (fig8CrRawStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    layEnc (aEnc ℓ Pt) (sLay ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm)) (some v) =
-      true :: (layEnc (aEnc ℓ Pt) (sLay ℓ Pt .bool trivial) v.1 ++
-        (layEnc (aEnc ℓ Pt) (sLay ℓ Pt BV256 trivial) v.2.1 ++
-          (layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.opt fsSendStT) (adm_noTbl _ rfl)) v.2.2.1 ++
-            (layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.list (.opt fsRecvStT)) (adm_noTbl _ rfl)) v.2.2.2.1 ++
-              (layEnc (aEnc ℓ Pt) (sLay ℓ Pt ckaStT (adm_noTbl _ rfl)) v.2.2.2.2.1 ++
-                (layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.opt PtT) (adm_noTbl _ rfl)) v.2.2.2.2.2.1 ++
-                  layEnc (aEnc ℓ Pt) (sLay ℓ Pt .nat trivial) v.2.2.2.2.2.2)))))) := by
-  have hS : ∀ {t : Ty (atomicSig ℓ Pt)} (h : (Ty.opt t).NoTbl) (x : t.denote),
-      layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.opt t) h) (some x) =
-        true :: layEnc (aEnc ℓ Pt) (sLay ℓ Pt t (show t.NoTbl from h)) x :=
-    fun _ _ => by simp [sLay, layEnc]
-  have hP : ∀ {t u : Ty (atomicSig ℓ Pt)} (h : (Ty.prod t u).NoTbl) (x : (Ty.prod t u).denote),
-      layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.prod t u) h) x =
-        layEnc (aEnc ℓ Pt) (sLay ℓ Pt t (show t.NoTbl from h.1)) x.1 ++
-          layEnc (aEnc ℓ Pt) (sLay ℓ Pt u (show u.NoTbl from h.2)) x.2 :=
-    fun _ _ => by simp [sLay, layEnc]
-  rw [hS, hP, hP, hP, hP, hP, hP]
-
-private theorem layEnc_sLayPt_fig8CrRaw_some {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (v : (fig8CrRawStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm)) (some v) =
-      true :: (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt .bool trivial) v.1 ++
-        (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt BV256 trivial) v.2.1 ++
-          (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (.opt fsSendStT) (adm_noTbl _ rfl)) v.2.2.1 ++
-            (layEncList (aEnc ℓ Pt) (sLayPt ℓ Pt (.opt fsRecvStT)
-                (adm_noTbl _ fig8CrRawT_adm).2.2.2.1) v.2.2.2.1 ++
-              (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt ckaStT (adm_noTbl _ rfl)) v.2.2.2.2.1 ++
-                (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (.opt PtT) (adm_noTbl _ rfl)) v.2.2.2.2.2.1 ++
-                  layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt .nat trivial) v.2.2.2.2.2.2)))))) := by
-  have hS : ∀ {t : Ty (atomicSig ℓ Pt)} (h : (Ty.opt t).NoTbl) (x : t.denote),
-      layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (.opt t) h) (some x) =
-        true :: layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt t (show t.NoTbl from h)) x :=
-    fun _ _ => by simp [sLayPt, layEnc]
-  have hP : ∀ {t u : Ty (atomicSig ℓ Pt)} (h : (Ty.prod t u).NoTbl) (x : (Ty.prod t u).denote),
-      layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (.prod t u) h) x =
-        layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt t (show t.NoTbl from h.1)) x.1 ++
-          layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt u (show u.NoTbl from h.2)) x.2 :=
-    fun _ _ => by simp [sLayPt, layEnc]
-  have hL : ∀ {t : Ty (atomicSig ℓ Pt)} (h : (Ty.list t).NoTbl) (xs : List t.denote),
-      layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (.list t) h) xs =
-        layEncList (aEnc ℓ Pt) (sLayPt ℓ Pt t (show t.NoTbl from h)) xs :=
-    fun _ _ => by simp [sLayPt, layEnc]
-  rw [hS, hP, hP, hP, hP, hP, hP, hL]
-
-private theorem fig8St_layEnc_toCrRaw {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote) :
-    BitCodec.encode (a.map fig8StOfV) =
-      layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm)) (toCrRaw a) := by
-  rw [sLayPt_layEnc_eq_sLay]
-  cases a with
-  | none =>
-      have hN : ∀ {t : Ty (atomicSig ℓ Pt)} (h : (Ty.opt t).NoTbl),
-          layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.opt t) h) none = [false] := fun _ => by simp [sLay, layEnc]
-      have hnone : toCrRaw (ℓ := ℓ) (Pt := Pt) none = none := rfl
-      rw [hnone, hN]; rfl
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrTbl, γv, cur?, tc⟩
-      have hvs := sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fsSendStT)
-        (adm_noTbl fsSendStT rfl) fsSendStOfV (sLay_fsSendSt_layEnc _) vs?
-      have hvr := sLay_list_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .opt fsRecvStT)
-        (adm_noTbl (.opt fsRecvStT) rfl) (Option.map fsRecvStOfV)
-        (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fsRecvStT)
-          (adm_noTbl fsRecvStT rfl) fsRecvStOfV (sLay_fsRecvSt_layEnc _))
-        ((List.range (tc + 1)).map vrTbl)
-      rw [List.map_map] at hvr
-      have hcka := sLay_ckaSt_layEnc (ℓ := ℓ) (Pt := Pt) (adm_noTbl ckaStT rfl) γv
-      have hcur := sLay_layEnc (ℓ := ℓ) (Pt := Pt) (.opt PtT) (adm_noTbl (.opt PtT) rfl) cur?
-      have hrawEq : toCrRaw (some (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc))))))) =
-          some (p, (rk, (vs?, ((List.range (tc + 1)).map vrTbl, (γv, (cur?, tc)))))) := rfl
-      rw [hrawEq, layEnc_sLay_fig8CrRaw_some (Pt := Pt)]
-      have hp : layEnc (aEnc ℓ Pt) (sLay ℓ Pt .bool trivial) p = BitCodec.encode p := by
-        simp [sLay, layEnc]; rfl
-      have hrk : layEnc (aEnc ℓ Pt) (sLay ℓ Pt BV256 trivial) rk = BitCodec.encode rk := by
-        simp [sLay, layEnc]; rfl
-      have htc : layEnc (aEnc ℓ Pt) (sLay ℓ Pt .nat trivial) tc = BitCodec.encode tc := by
-        simp [sLay, layEnc]
-      dsimp only; rw [hp, hrk, hvs, hvr, hcka, hcur, htc]
-      change true :: (BitCodec.encode (_root_.ReductionDsl.boolToParty p) ++ (BitCodec.encode rk ++
-        (BitCodec.encode (vs?.map fsSendStOfV) ++
-          (BitCodec.encode (List.map (Option.map fsRecvStOfV ∘ vrTbl) (List.range (tc + 1))) ++
-            (BitCodec.encode (ckaStOfV γv) ++ (BitCodec.encode cur? ++ BitCodec.encode tc)))))) = _
-      rw [encode_boolToParty]
-
-private theorem layEncList_take_le {S : Sig} (enc : (b : S.Base) → S.den b → List Bool)
-    {t : Ty S} (L : Lay t) :
-    ∀ (xs : List t.denote) (n : ℕ),
-      (layEncList enc L (xs.take n)).length ≤ (layEncList enc L xs).length
-  | [], _ | _ :: _, 0 => by simp [layEncList]
-  | _ :: xs, n + 1 => by
-      have ih := layEncList_take_le enc L xs n
-      simp only [List.take_succ_cons, layEncList, List.length_cons, List.length_append]; omega
-
-private theorem range_map_getD_self {α : Type} (xs : List (Option α)) :
-    (List.range xs.length).map (fun k => xs.getD k none) = xs :=
-  List.ext_getElem (by simp) fun i _ h2 => by
-    simp only [List.getElem_map, List.getElem_range, List.getD, List.getElem?_eq_getElem h2,
-      Option.getD_some]
-
-private theorem getD_mem_or_none {α : Type} :
-    ∀ (xs : List (Option α)) (k : ℕ), xs.getD k none = none ∨ xs.getD k none ∈ xs
-  | [], _ => Or.inl rfl
-  | _ :: _, 0 => Or.inr (List.Mem.head _)
-  | _ :: xs, k + 1 => (getD_mem_or_none xs k).imp id (List.Mem.tail _)
-
-private theorem toCrRaw_clampCr_length_le {ℓ capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote) :
-    (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-      (toCrRaw (clampCr capNat a))).length ≤
-    (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-      (toCrRaw a)).length := by
-  refine le_trans (b := (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-    (clampCrRaw capNat a)).length) ?_
-    (layEnc_clampNat_length_le (capNat := capNat) fig8CrRawT (adm_noTbl _ fig8CrRawT_adm)
-      (toCrRaw a))
-  cases a with
-  | none => exact le_rfl
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrTbl, γv, cur?, tc⟩
-      let hntRaw := adm_noTbl (fig8CrRawT (ℓ := ℓ) (Pt := Pt)) fig8CrRawT_adm
-      let hntRecv : (Ty.opt (fsRecvStT (ℓ := ℓ) (Pt := Pt))).NoTbl := hntRaw.2.2.2.1
-      let vrList' := ((List.range (tc + 1)).map vrTbl).map (clampNat capNat (.opt fsRecvStT) hntRecv)
-      let tc' := min tc capNat
-      have hmap : (List.range (tc' + 1)).map (fun k => (vrList'.take (tc' + 1)).getD k none) =
-          vrList'.take (tc' + 1) := by
-        have h0 := range_map_getD_self (vrList'.take (tc' + 1))
-        rwa [show (vrList'.take (tc' + 1)).length = tc' + 1 by simp [vrList', tc']] at h0
-      have hLHS : toCrRaw (clampCr capNat (some (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc)))))))) =
-          some (p, (rk, (clampNat capNat (.opt fsSendStT) hntRaw.2.2.1 vs?,
-            (vrList'.take (tc' + 1), (clampNat capNat ckaStT hntRaw.2.2.2.2.1 γv,
-              (clampNat capNat (.opt PtT) hntRaw.2.2.2.2.2.1 cur?, tc')))))) := by
-        change some (p, (rk, (_, ((List.range (tc' + 1)).map
-          (fun k => (vrList'.take (tc' + 1)).getD k none), _)))) = _
-        rw [hmap]; rfl
-      have hRHS : clampCrRaw capNat (some (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc))))))) =
-          some (p, (rk, (clampNat capNat (.opt fsSendStT) hntRaw.2.2.1 vs?,
-            (vrList', (clampNat capNat ckaStT hntRaw.2.2.2.2.1 γv,
-              (clampNat capNat (.opt PtT) hntRaw.2.2.2.2.2.1 cur?, tc')))))) := rfl
-      have htake := layEncList_take_le (aEnc ℓ Pt) (sLayPt ℓ Pt (.opt fsRecvStT) hntRecv)
-        vrList' (tc' + 1)
-      rw [hLHS, hRHS, layEnc_sLayPt_fig8CrRaw_some (Pt := Pt), layEnc_sLayPt_fig8CrRaw_some (Pt := Pt)]
-      simp only [List.length_cons, List.length_append]; omega
-
-private theorem clampCr_eq_self {ℓ capNat : ℕ} {Pt : Type}
-    (a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote)
-    (hnl : NatLeavesLt (capNat + 1) (.opt fig8StT) a)
-    (hcr : ∀ yps, a.map fig8StOfV = some yps → ∀ k > yps.tcur, yps.vR k = none) :
-    clampCr capNat a = a := by
-  have hnlRaw : NatLeavesLt (capNat + 1) fig8CrRawT (toCrRaw a) := by
-    cases a with
-    | none => exact trivial
-    | some v =>
-        rcases v with ⟨p, rk, vs?, vrTbl, γv, cur?, tc⟩
-        obtain ⟨hp, hrk, hvs, hvr, hγ, hcur, htc⟩ := hnl
-        exact ⟨hp, hrk, hvs, fun y hy => by
-          obtain ⟨k, _, rfl⟩ := List.mem_map.1 hy; exact hvr k, hγ, hcur, htc⟩
-  unfold clampCr clampCrRaw
-  rw [clampNat_eq_self fig8CrRawT (adm_noTbl _ fig8CrRawT_adm) (toCrRaw a) hnlRaw]
-  cases a with
-  | none => dsimp only [Option.map, toCrRaw, fig8CrRawT, sLay, layEnc]; rfl
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrTbl, γv, cur?, tc⟩
-      have hcr' := hcr _ rfl
-      dsimp only [toCrRaw, ofCrRaw, toCrRawSt, ofCrRawSt, Option.map]
-      congr 1; congr 1; congr 1; congr 1; congr 1; funext k
-      rw [List.take_of_length_le (by simp)]
-      by_cases hk : k < tc + 1
-      · have hlen : k < ((List.range (tc + 1)).map vrTbl).length := by simp [hk]
-        simp only [List.getD, List.getElem?_eq_getElem hlen, Option.getD_some,
-          List.getElem_map, List.getElem_range]
-      · have hge : ((List.range (tc + 1)).map vrTbl).length ≤ k := by simp; omega
-        simp only [List.getD, List.getElem?_eq_none hge, Option.getD_none]
-        have hnone : (vrTbl k).map fsRecvStOfV = none := hcr' k (show k > tc by omega)
-        cases hvk : vrTbl k with | none => rfl | some _ => rw [hvk] at hnone; cases hnone
-
-private theorem valFitsW_ofCrRaw {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    {r : (fig8CrRawT (ℓ := ℓ) (Pt := Pt)).denote}
-    (hr : ValFitsW w (aEnc ℓ Pt) fig8CrRawT r) :
-    ValFitsW w (aEnc ℓ Pt) (.opt fig8StT) (ofCrRaw r) := by
-  cases r with
-  | none => exact trivial
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrList, γv, cur?, tc⟩
-      obtain ⟨hp, hrk, hvs, ⟨_, hvr⟩, hγ, hcur, htc⟩ := hr
-      refine ⟨hp, hrk, hvs, fun k _ => ?_, hγ, hcur, htc⟩
-      rcases getD_mem_or_none (vrList.take (tc + 1)) k with h0 | hm
-      · change ValFitsW w (aEnc ℓ Pt) (.opt fsRecvStT) ((vrList.take (tc + 1)).getD k none)
-        rw [h0]; exact trivial
-      · exact hvr _ (List.mem_of_mem_take hm)
-
-private theorem natLeavesLt_ofCrRaw {ℓ B : ℕ} {Pt : Type}
-    {r : (fig8CrRawT (ℓ := ℓ) (Pt := Pt)).denote}
-    (hr : NatLeavesLt B fig8CrRawT r) :
-    NatLeavesLt B (.opt fig8StT) (ofCrRaw r) := by
-  cases r with
-  | none => exact trivial
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrList, γv, cur?, tc⟩
-      obtain ⟨hp, hrk, hvs, hvr, hγ, hcur, htc⟩ := hr
-      refine ⟨hp, hrk, hvs, fun k => ?_, hγ, hcur, htc⟩
-      rcases getD_mem_or_none (vrList.take (tc + 1)) k with h0 | hm
-      · change NatLeavesLt B (.opt fsRecvStT) ((vrList.take (tc + 1)).getD k none)
-        rw [h0]; exact trivial
-      · exact hvr _ (List.mem_of_mem_take hm)
-
-private theorem ofCrRaw_vR_gt_tcur {ℓ : ℕ} {Pt : Type}
-    (r : (fig8CrRawT (ℓ := ℓ) (Pt := Pt)).denote)
-    (yps : _) (hy : (ofCrRaw r).map fig8StOfV = some yps) :
-    ∀ k > yps.tcur, yps.vR k = none := by
-  cases r with
-  | none => cases hy
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrList, γv, cur?, tc⟩
-      cases hy; intro k hk
-      change k > tc at hk
-      have hge : (vrList.take (tc + 1)).length ≤ k := le_trans (List.length_take_le _ _) (by omega)
-      change (((vrList.take (tc + 1)).getD k none).map fsRecvStOfV) = none
-      simp only [List.getD, List.getElem?_eq_none hge, Option.getD_none, Option.map]
-
-private theorem foldr_step_tbl {α : Type} :
-    ∀ (xs : List (Option α)) (m : ℕ), xs.length ≤ m →
-      xs.foldr (fun x (acc : ℕ × (ℕ → Option α)) =>
-          (acc.1 - 1, fun j => if j = acc.1 - 1 then x else acc.2 j)) (m, fun _ => none) =
-      (m - xs.length,
-       fun j => if m - xs.length ≤ j ∧ j < m then xs.getD (j - (m - xs.length)) none else none)
-  | [], m, _ => Prod.ext (by simp) (funext fun j => by
-      dsimp only [List.foldr, List.length_nil]; split <;> first | omega | rfl)
-  | x :: xs, m, hle => by
-      simp only [List.length_cons] at hle
-      have ih := foldr_step_tbl xs m (by omega)
-      simp only [List.foldr_cons, ih, List.length_cons]
-      refine Prod.ext (by omega) (funext fun j => ?_)
-      dsimp only
-      split
-      · split
-        · rw [show j - (m - (xs.length + 1)) = 0 by omega]; rfl
-        · omega
-      · split
-        · split
-          · rw [show j - (m - (xs.length + 1)) = (j - (m - xs.length)) + 1 by omega]; rfl
-          · omega
-        · split <;> first | omega | rfl
-
-private theorem crRaw_tc_and_len_le_cap {ℓ cap capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    {a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote}
-    (hlen : (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-      (toCrRaw a)).length ≤ cap) :
-    (match clampCrRaw capNat a with
-      | none => True
-      | some (_, (_, (_, (vrList', (_, (_, tc')))))) =>
-          (vrList'.take (tc' + 1)).length ≤ cap ∧ tc' + 1 ≤ cap) := by
-  cases a with
-  | none => exact trivial
-  | some v =>
-      rcases v with ⟨p, rk, vs?, vrTbl, γv, cur?, tc⟩
-      let hntRecv : (Ty.opt (fsRecvStT (ℓ := ℓ) (Pt := Pt))).NoTbl :=
-        (adm_noTbl (fig8CrRawT (ℓ := ℓ) (Pt := Pt)) fig8CrRawT_adm).2.2.2.1
-      have hgt := length_lt_layEncList (enc := aEnc ℓ Pt)
-        (sLayPt ℓ Pt (.opt fsRecvStT) hntRecv) ((List.range (tc + 1)).map vrTbl)
-      simp only [List.length_map, List.length_range] at hgt
-      have hrawEq : toCrRaw (some (p, (rk, (vs?, (vrTbl, (γv, (cur?, tc))))))) =
-          some (p, (rk, (vs?, ((List.range (tc + 1)).map vrTbl, (γv, (cur?, tc)))))) := rfl
-      rw [hrawEq, layEnc_sLayPt_fig8CrRaw_some (Pt := Pt)] at hlen
-      dsimp only at hlen; simp only [List.length_cons, List.length_append] at hlen
-      have htcLe : min (tc : ℕ) capNat + 1 ≤ cap :=
-        le_trans (Nat.add_le_add_right (Nat.min_le_left _ _) 1) (by dsimp only [Ty.denote] at *; omega)
-      exact ⟨le_trans (List.length_take_le _ _) htcLe, htcLe⟩
-
-private theorem crPost_fitsW_of_len {ℓ w cap capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw0 : 0 < w) (hcap : Fits w cap)
-    {a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote}
-    (hlen : (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-      (toCrRaw a)).length ≤ cap) :
-    exprFitsW w (aEnc ℓ Pt) (crPostExpr cap) (.cons (clampCrRaw capNat a) .nil) := by
-  have hbnd := crRaw_tc_and_len_le_cap (capNat := capNat) hlen
-  have h1 : Fits w 1 := by
-    unfold Fits; have : 2 ^ 1 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw0; omega
-  cases hraw : clampCrRaw capNat a with
-  | none => exact ⟨trivial, trivial⟩
-  | some s =>
-      rcases s with ⟨p, rk, vs?, vrList, γv, cur?, tc⟩
-      rw [hraw] at hbnd
-      exact ⟨trivial, trivial, trivial, trivial,
-        ⟨⟨⟨trivial, h1, Compile.Phase.fits_mono hbnd.2 hcap⟩, trivial⟩,
-          hcap, trivial, ⟨trivial, trivial⟩,
-          fun _ _ _ => ⟨⟨trivial, h1⟩, trivial, ⟨trivial, h1⟩, trivial⟩⟩,
-        trivial, trivial, trivial⟩
-
-private theorem crPost_eval_of_len {ℓ cap capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    {a : (Ty.opt (fig8StT (ℓ := ℓ) (Pt := Pt))).denote}
-    (hlen : (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt fig8CrRawT (adm_noTbl _ fig8CrRawT_adm))
-      (toCrRaw a)).length ≤ cap) :
-    (crPostExpr cap).eval (.cons (clampCrRaw capNat a) .nil) = clampCr capNat a := by
-  have hbnd := crRaw_tc_and_len_le_cap (capNat := capNat) hlen
-  cases hraw : clampCrRaw capNat a with
-  | none => exact congrArg ofCrRaw hraw |>.symm
-  | some s =>
-      rcases s with ⟨p, rk, vs?, vrList, γv, cur?, tc⟩
-      rw [hraw] at hbnd
-      let L := vrList.take (tc + 1)
-      have hf := congrArg Prod.snd (foldr_step_tbl L L.length le_rfl)
-      simp only [Nat.sub_self, Nat.zero_le, true_and, Nat.sub_zero] at hf
-      have hf' : (L.foldr (fun x (acc : ℕ × (ℕ → Option _)) =>
-          (acc.1 - 1, fun j => if j = acc.1 - 1 then x else acc.2 j)) (L.length, fun _ => none)).2 =
-          fun k => L.getD k none := by
-        rw [hf]; funext k
-        by_cases hk : k < L.length
-        · simp only [hk, ↓reduceIte]
-        · simp only [hk, ↓reduceIte, List.getD, List.getElem?_eq_none (by omega : L.length ≤ k),
-            Option.getD_none]
-      have heval : (crPostExpr cap).eval (.cons (some (p, (rk, (vs?, (vrList, (γv, (cur?, tc))))))) .nil) =
-          some (p, (rk, (vs?, (((L.take cap).foldr (fun x (acc : ℕ × (ℕ → Option _)) =>
-            (acc.1 - 1, fun j => if j = acc.1 - 1 then x else acc.2 j)) (L.length, fun _ => none)).2,
-            (γv, (cur?, tc)))))) := rfl
-      unfold clampCr; rw [hraw, heval, List.take_of_length_le hbnd.1, hf']; rfl
-
-/-! ### Shared `QueryCodeOKOnHT` & `ExtOKCHaltOn` for `cka`, `prng`, `fs`, `f8`, `df` -/
-
-private theorem crPost_extra_zero {ℓ cap : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (v : (fig8CrRawT (ℓ := ℓ) (Pt := Pt)).denote) :
-    exprExtra (loopBase (emptyOps (atomicSig ℓ Pt)))
-      (crPostExpr (ℓ := ℓ) (Pt := Pt) cap) (.cons v .nil) = 0 := by
-  cases v with
-  | none => dsimp only [Option.map, toCrRaw, fig8CrRawT, sLay, layEnc]; rfl
-  | some s => simp [crPostExpr, exprExtra, Expr.eval, Option.elim, foldrX_zero]
 
 section SharedRegimeBinders
 
@@ -749,7 +336,7 @@ private theorem f8ChalQC35_opCap_primOKCHT {capNat B : ℕ} [Inhabited Pt]
   · subst hcr
     exact crTag_primOKCHT (fig8SmWireBij ℓ Pt) hw0 (hcapTag .cr) hcapNat hL fig8G_sigma_split hPt
       M P .cr id id (fun _ => rfl) (fun _ => rfl) (crPostExpr (capTag .cr))
-      crPost_extra_zero (fun _ h => crPost_fitsW_of_len hw0 (hcapTag .cr) h)
+      (crPostExpr_exprExtra _) (fun _ h => crPost_fitsW_of_len hw0 (hcapTag .cr) h)
       (fun _ h => crPost_eval_of_len h) (fun _ _ => Iff.rfl) (hPAchal .cr)
       (fig8SmChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] .cr)
       (fig8SmChalSer_t w regQ_ge13 [true] .cr)
@@ -765,7 +352,7 @@ private theorem f8ChalQC35_opCap_primOKCHT {capNat B : ℕ} [Inhabited Pt]
         (fig8SmChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g)
         (fig8SmChalSer_t w regQ_ge13 [true] g)
         (fig8SmChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g)
-        (fig8SmAns_layEnc_ne_cr_s3 g hg)
+        (fig8SmAns_layEnc_ne_cr g hg)
     cases g₀ with
     | cr => exact absurd rfl hcr
     | tr | ch | dl | ij =>
@@ -799,7 +386,7 @@ private theorem dfChalQC35_opCap_primOKCHT {capNat B : ℕ} [Inhabited Pt]
   · subst hcr
     exact crTag_primOKCHT (fig8SmDFWireBij ℓ Pt) hw0 (hcapTag .cr) hcapNat hL fig8DFG_sigma_split
       hPt M P .cr id id (fun _ => rfl) (fun _ => rfl) (crPostExpr (capTag .cr))
-      crPost_extra_zero (fun _ h => crPost_fitsW_of_len hw0 (hcapTag .cr) h)
+      (crPostExpr_exprExtra _) (fun _ h => crPost_fitsW_of_len hw0 (hcapTag .cr) h)
       (fun _ h => crPost_eval_of_len h) (fun _ _ => Iff.rfl) (hPAchal .cr)
       (fig8SmDFChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] .cr)
       (fig8SmDFChalSer_t w regQ_ge13 [true] .cr)
@@ -816,7 +403,7 @@ private theorem dfChalQC35_opCap_primOKCHT {capNat B : ℕ} [Inhabited Pt]
         (fig8SmDFChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g)
         (fig8SmDFChalSer_t w regQ_ge13 [true] g)
         (fig8SmDFChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g)
-        (fig8SmDFAns_layEnc_ne_cr_s4 g hg)
+        (fig8SmDFAns_layEnc_ne_cr g hg)
     cases g₀ with
     | cr => exact absurd rfl hcr
     | tr | ch | dl | ij | df =>
@@ -919,7 +506,7 @@ theorem fsSessExtCodeC_extOKCHaltOn_closed {capNat : ℕ} {capOp : SessOp → �
     M (.inr (.inr g₀)) P (fsaeadHeaderCod_adm g₀) (fun _ _ => Iff.rfl) (hPAchal g₀)
     (fsaeadHeaderChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀)
     (fsaeadHeaderChalSer_t w regQ_ge13 [true] g₀)
-    (fsaeadHeaderChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀) (fsHdrAns_layEnc_s3 g₀))
+    (fsaeadHeaderChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀) (fsHdrAns_layEnc g₀))
     (fun _ => Nat.le_add_left _ _)
 
 /-- **Closed `ExtOKCHaltOn` (`B = 35`) for `f8SessQueryCode_opCap` (`s3`).** -/

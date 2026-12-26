@@ -142,7 +142,7 @@ private theorem CoinOnly.liftP {S : Sig} {κ : Type} {G : OracleSpec.{0, 0} κ}
     CoinOnly (I.liftP p) := by
   induction p using OracleComp.inductionOn with
   | pure a => simp only [Iface.liftP, simulateQ_pure]; exact .ret a
-  | query_bind n _ ih => rw [Iface.liftP, simulateQ_bind, simulateQ_query, hFwd]; exact .coin n _ ih
+  | query_bind n _ ih => rw [Iface.liftP, simulateQ_bind, simulateQ_query, QueryImpl.mk_apply, hFwd]; exact .coin n _ ih
 
 private theorem CoinOnly.iterM {κ : Type} {G : OracleSpec.{0, 0} κ} {α : Type}
     (f : α → OracleComp (unifSpec + G) α) (hf : ∀ a, CoinOnly (f a)) :
@@ -189,7 +189,7 @@ private theorem CoinOnly.isQueryBoundP {κ : Type} {G : OracleSpec.{0, 0} κ} {�
     (hp : ∀ n, ¬ p (.inl n)) (k : ℕ) :
     oa.IsQueryBoundP p k := by
   induction hoa with
-  | ret _ => trivial
+  | ret _ => exact isQueryBoundP_pure _ _ _
   | coin n _ _ ih =>
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl (hp n), fun u => by simp only [hp n, ↓reduceIte]; exact ih u⟩
@@ -228,8 +228,11 @@ private theorem dummyRed_eval_coinOnly {S : Sig} {O : Ops S} {κ₁ κ₂ : Type
       intro st
       cases q with
       | inl n =>
-        simp only [R₀, simulateQ_bind, simulateQ_query, CostedReduction.impl,
-          ReductionDsl.handlerImpl, StateT.run_bind, hFwd]
+        rw [simulateQ_bind, simulateQ_query]
+        simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map, StateT.run_bind]
+        change CoinOnly ((StateT.lift (I.fwdU n)).run st >>= fun p => (simulateQ R₀.impl (k p.1)).run p.2)
+        rw [hFwd, stateT_run_lift, bind_assoc]
+        simp only [pure_bind]
         exact .coin n _ fun u => ih u st
       | inr t =>
         simp only [R₀, simulateQ_bind, simulateQ_query, CostedReduction.impl,
@@ -615,11 +618,12 @@ private def fsRetDecOf : (q : (FsSpecS).Domain) →
 private def qImplRouterImpl {rStTy : Ty SigA}
     (qImpl : (g : FSHdrTag) → Comp OpsF IfaceF [.prod .nat ((IfaceF).dom (toFsTag g)), rStTy]
       (.prod ((IfaceF).cod (toFsTag g)) rStTy)) :
-    QueryImpl (unifSpec + multiSessSpec FsSpecS) (StateT rStTy.denote (OracleComp (unifSpec + FsSpecS)))
-  | .inl n => StateT.lift ((IfaceF).fwdU n)
-  | .inr ⟨sIdx, q⟩ => StateT.mk fun r =>
-      Prod.map (fsRetDecOf ℓ Pt q) id <$>
-        (qImpl (fsTagOf ℓ Pt q)).eval (.cons (sIdx, fsPayOf ℓ Pt q) (.cons r .nil))
+    QueryImpl (unifSpec + multiSessSpec FsSpecS) (StateT rStTy.denote (OracleComp (unifSpec + FsSpecS))) where
+  toFun
+    | .inl n => StateT.lift ((IfaceF).fwdU n)
+    | .inr ⟨sIdx, q⟩ => StateT.mk fun r =>
+        Prod.map (fsRetDecOf ℓ Pt q) id <$>
+          (qImpl (fsTagOf ℓ Pt q)).eval (.cons (sIdx, fsPayOf ℓ Pt q) (.cons r .nil))
 
 private theorem simulateQ_qImplRouterImpl_liftP (qep qR B0 : ℕ) {rStTy : Ty SigA}
     (qImpl : (g : FSHdrTag) → Comp OpsF IfaceF [.prod .nat ((IfaceF).dom (toFsTag g)), rStTy]
@@ -1144,8 +1148,8 @@ private theorem slotOtccaImpl_enc_wireCtShort (nf : Bool) (qSim : ℕ)
     intro _ hw; simp [liftFsExpr, compilePureExpr, Expr.eval] at hw
   · simp only [pure_bind] at hres
     obtain ⟨_, _, hres⟩ := (mem_support_bind_iff _ _ _).mp hres
-    simp only [liftFsExpr, compilePureExpr, Expr.eval] at hres
-    subst hres; intro w hw
+    obtain rfl := ((mem_support_pure_iff _ _).mp hres).symm
+    intro w hw
     dsimp only [Expr.eval, liftFsExpr, compilePureExpr] at hw
     injection hw with hw'; subst hw'
     refine Eq.mp (congrArg (WireCtShort ℓ Pt) (liftFsExpr_eval _ _).symm) ?_
@@ -1176,12 +1180,12 @@ private theorem realEncIdx_wireCtShort (mSlot : ℕ) {Γ : List (Ty FsSigH)}
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.encIdxBody, prgZeroMacroBundle,
     compilePureComp, liftFsCoinComp, Comp.eval] at hct
   split_ifs at hct
-  · try rw [pure_bind] at hct
+  · rw [pure_bind] at hct
     exact liftFsCoinComp_sampleIdeal_wireCtShort ℓ Pt C Dh encPt encT lam _ _ hct
-  · try rw [pure_bind] at hct
+  · rw [pure_bind] at hct
     exact liftFsCoinComp_sampleIdeal_wireCtShort ℓ Pt C Dh encPt encT lam _ _ hct
   · split at hct
-    · try rw [pure_bind] at hct
+    · rw [pure_bind] at hct
       exact liftFsCoinComp_sampleIdeal_wireCtShort ℓ Pt C Dh encPt encT lam _ _ hct
     · obtain rfl := ((mem_support_pure_iff _ _).mp hct).symm
       refine Eq.mp (congrArg (WireCtShort ℓ Pt) (liftFsExpr_eval _ _).symm) ?_

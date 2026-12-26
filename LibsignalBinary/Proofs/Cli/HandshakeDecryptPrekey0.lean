@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -252,11 +252,12 @@ on `Ok` and `none` on `Err`. -/
 @[expose] def handshakeDecPrekeyDom
     (F : ShaCompress) (K : MlKem)
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (entries : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
+    (tree : FsTree) (pm : PreKeySignalMessage)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
     (tape : List (BitVec 8)) : Prop :=
+  let entries := tree.entries
   rName.length ≤ 8180 ∧
   lName.length ≤ 8180 ∧
   (serviceIdParse uuidTryParse rName).isSome = true ∧
@@ -270,21 +271,21 @@ on `Ok` and `none` on `Err`. -/
   pm.message.ciphertext.length ≤ pm.serialized.length + 4096 ∧
   (∀ kp, pm.kyberPayload = some kp →
     kp.ciphertext.length < 2 ^ 58 ∧ kp.ciphertext.length ≤ MAX_MALLOC_REQ) ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
-  DirValidRead entries [] chIdOwn idKeyPairFileBytes ∧
-  DirValidRead entries [] chIdOwn regIdFileBytes ∧
-  DirValidRead entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree [] chIdOwn idKeyPairFileBytes ∧
+  DirValidRead tree [] chIdOwn regIdFileBytes ∧
+  DirValidRead tree signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
   SpkFileBounded entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
   (∀ opkId, pm.preKeyId = some opkId →
-    DirValidRead entries oneTimePreKeysDirBytes chOpk (decimalBytes opkId.toNat)) ∧
+    DirValidRead tree oneTimePreKeysDirBytes chOpk (decimalBytes opkId.toNat)) ∧
   (∀ kp, pm.kyberPayload = some kp →
     let fn := decimalBytes kp.preKeyId.toNat
-    DirValidRead entries oneTimeKyberDirBytes chKpkOt fn ∧
+    DirValidRead tree oneTimeKyberDirBytes chKpkOt fn ∧
     SpkFileBounded entries oneTimeKyberDirBytes chKpkOt fn ∧
-    DirValidRead entries lastResortKyberDirBytes chKpkLr fn ∧
+    DirValidRead tree lastResortKyberDirBytes chKpkLr fn ∧
     SpkFileBounded entries lastResortKyberDirBytes chKpkLr fn ∧
-    DirValidRead entries lastResortKyberDirBytes chKpkLr (fn ++ baseKeysSuffixBytes)) ∧
+    DirValidRead tree lastResortKyberDirBytes chKpkLr (fn ++ baseKeysSuffixBytes)) ∧
   chIdPeers.length ≤ 64 ∧
   chKpkOt.length ≤ 64 ∧
   chKpkLr.length ≤ 64 ∧

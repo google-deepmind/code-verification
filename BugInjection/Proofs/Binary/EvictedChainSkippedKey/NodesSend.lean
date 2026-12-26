@@ -46,6 +46,8 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsReal
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.NfeParse (ev)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunParse
   (trace0_eq_cliTrace trace0_getElem?_eq_ev)
+open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
+  (KeygenCompatLegacy)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
   (not_nextEventCollidesKeygen_send_of_legacy)
 
@@ -98,8 +100,11 @@ theorem not_nextEventCollidesKeygen_send_evicted {Rel : Inputs → Option Outcom
     simp only [sendCallIndices, List.mem_cons, List.not_mem_nil, or_false] at hk
     omega
   obtain ⟨⟨peer, hcmdKg, hcmd0⟩, hin_eq, hlen32, hlen64⟩ := evKg_send_facts hk
+  have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+    Eq.mp (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hrawA.symm) hrawB.symm)
+      ev_keygenCompat
   refine not_nextEventCollidesKeygen_send_of_legacy hc hreal
-    (hrawA ▸ hrawB ▸ ev_keygenCompat) (ev_events_compat_take (k := k) (by omega))
+    hcompat (ev_events_compat_take (k := k) (by omega))
     hcmdKg hlen32 hlen64 hexp ?_
   intro interp' r0 S g0 ss0 vis0 hpin _ hex0 hsig
   exact not_memoCollisionOn_send_evicted_real r0 S g0 ss0 vis0

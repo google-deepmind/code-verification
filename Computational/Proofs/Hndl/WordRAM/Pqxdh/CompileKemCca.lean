@@ -380,7 +380,7 @@ theorem kemCcaAdvOf_eq_dslKemCcaAdv (S : Setup) (P : Primitives) (b : QueryBudge
     have hHonIn : KemCcaInHonest (kp.1, ctStar, ssStar) := ⟨hPkLen, hEncLen.2, hSsLen⟩
     have hInIO : ((hndlKemCcaWire (keyIndGame S)).cIn.encode (kp.1, ctStar, ssStar)).length ≤ nIO :=
       (kemCcaIn_honest_len_le hPkLen hEncLen.2 hSsLen).trans (hnMin.trans hn)
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps kp.2 ct)
     have hHonImpl : ∀ q a, a ∈ support ((primImpl P + decImpl) q) →
         KemCcaAnsHonest q a ∧ ShortAnsAt (primSpec + kemCcaSpec)

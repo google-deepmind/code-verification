@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Per-Tag `LenGuard` Native Query Compiler (`PqQuerySerG`, L5)

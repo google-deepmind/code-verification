@@ -15,7 +15,7 @@ public import Computational.Proofs.WordRAM.Form1.HeadlineSmallObligations  -- pr
 public import Computational.Proofs.WordRAM.Compile.PqMFTable  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqMFSampR  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Form1.PqTagCapNumeric
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tight Description-Size Dischargers & AST Stat Counters for PQXDH (`Desc`)

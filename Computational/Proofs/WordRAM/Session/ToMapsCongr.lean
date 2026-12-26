@@ -71,7 +71,8 @@ variable {ιG ιW : Type} {G : OracleSpec ιG} {W_chal : OracleSpec ιW} {aOut :
 
 private def s1LoopImpl {σ : Type}
     (impl : QueryImpl (unifSpec + W_chal) (StateT σ ProbComp)) :
-    QueryImpl (unifSpec + G) (StateT (S1State aOut r σ) ProbComp)
+    QueryImpl (unifSpec + G) (StateT (S1State aOut r σ) ProbComp) where
+  toFun
   | .inl u => fun
       | .halted b snap s => (fun v => (v, .halted b snap s)) <$> ($[0..u] : ProbComp (Fin (u + 1)))
       | .live fuel snap s =>
@@ -226,7 +227,8 @@ variable [∀ t, Inhabited (G.Range t)] (qFuel₂ : Nat)
 
 private def s2LoopImpl {σ : Type}
     (impl : QueryImpl (unifSpec + W_chal) (StateT σ ProbComp)) :
-    QueryImpl (unifSpec + G) (StateT (S2State Out R.r σ) ProbComp)
+    QueryImpl (unifSpec + G) (StateT (S2State Out R.r σ) ProbComp) where
+  toFun
   | .inl u => fun
       | .halted out s => (fun v => (v, .halted out s)) <$> ($[0..u] : ProbComp (Fin (u + 1)))
       | .stage1 fuel snap s =>

@@ -690,7 +690,7 @@ theorem simRecvStops_eq_of_not_recvPanicsW (P : Params PQ PQC) (ℓ : ℕ)
     (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ) (k : Option ℕ) :
     QueryImpl (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
       (StateT (JointC PQ Pt ℓ × (Party → BitVec 256)) ProbComp) :=
-  fun q => StateT.mk fun ⟨x, ec⟩ => stepSimCEager P ℓ Dh encPt encT decT idOf lam qep k q x ec
+  QueryImpl.mk fun q => StateT.mk fun ⟨x, ec⟩ => stepSimCEager P ℓ Dh encPt encT decT idOf lam qep k q x ec
 
 /-- Runs adversary computation `oa` against the eager-coin C-side oracles. -/
 @[expose] def runSimCEager {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)

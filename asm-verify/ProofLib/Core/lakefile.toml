@@ -1,0 +1,407 @@
+# Lake package for the ISA-agnostic shared proof foundation (`ProofLib/Core/`).
+# Depends ONLY on `asm-core` (`AsmCore/`) and vendored `Iris` — zero ISA-specific dependencies.
+# Module paths are resolved from the repository root (`srcDir = "../.."`).
+name = "prooflib-core"
+version = "0.1.0"
+srcDir = "../.."
+packagesDir = "../../.lake/packages"
+defaultTargets = ["Iris", "ProofLibSolversCore", "ProofLibBVCore", "ProofLibCore"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+weak.linter.unreachableTactic = false
+weak.linter.unnecessarySeqFocus = false
+
+[[require]]
+name = "asm-core"
+path = "../../AsmCore"
+
+[[lean_lib]]
+name = "Iris"
+srcDir = "../third_party/iris-lean-077ececc"
+roots = ["Iris"]
+globs = [
+  "Iris.Std.RocqPorting",
+  "Iris.Std.StepIndex.Registry",
+  "Iris.Std.StepIndex.Elab",
+  "Iris.Std.StepIndex",
+  "Iris.Init",
+  "Iris.Algebra.Porting",
+  "Iris.BI.LocalBI",
+  "Iris.Std.BigOp",
+  "Iris.Std.Classes",
+  "Iris.Std.DelabRule",
+  "Iris.Std.Equivalence",
+  "Iris.Std.FromMathlib",
+  "Iris.Std.Nat",
+  "Iris.Std.Option",
+  "Iris.Std.TC",
+  "Iris.Algebra.StepIndex",
+  "Iris.BI.Notation",
+  "Iris.Std.List",
+  "Iris.Std.Notation",
+  "Iris.Algebra.OFE",
+  "Iris.Algebra.StepIndexTrivial",
+  "Iris.BI.BIBase",
+  "Iris.Std.Infinite",
+  "Iris.Std.Telescopes",
+  "Iris.Algebra.Enriched",
+  "Iris.Algebra.StepIndexFinite",
+  "Iris.Std.GenSets",
+  "Iris.Std.Positives",
+  "Iris.Algebra.COFESolver",
+  "Iris.Algebra.Chain",
+  "Iris.Algebra.Monoid",
+  "Iris.BI.BI",
+  "Iris.Std.CoPset",
+  "Iris.Std.GenMultiSets",
+  "Iris.Std.PartialMap",
+  "Iris.Algebra.CMRA",
+  "Iris.BI.Classes",
+  "Iris.BI.WeakestPre",
+  "Iris.Algebra.BigOp",
+  "Iris.Algebra.Excl",
+  "Iris.Algebra.IsOp",
+  "Iris.Algebra.LocalUpdates",
+  "Iris.Algebra.UPred",
+  "Iris.Algebra.Updates",
+  "Iris.BI.Extensions",
+  "Iris.Algebra.Agree",
+  "Iris.Algebra.CMRABigOp",
+  "Iris.Algebra.Csum",
+  "Iris.Algebra.Frac",
+  "Iris.Algebra.Functions",
+  "Iris.Algebra.GenMap",
+  "Iris.Algebra.LeibnizMultiSet",
+  "Iris.Algebra.LeibnizSet",
+  "Iris.Algebra.Mra",
+  "Iris.Algebra.Numbers",
+  "Iris.BI.DerivedLaws",
+  "Iris.Algebra.DFrac",
+  "Iris.Algebra.IProp",
+  "Iris.Algebra.UFrac",
+  "Iris.BI.BigOp.BigOp",
+  "Iris.BI.Instances",
+  "Iris.BI.SIProp",
+  "Iris.Algebra.Lib.DFracAgree",
+  "Iris.Algebra.View",
+  "Iris.BI.DerivedLawsLater",
+  "Iris.Algebra.Auth",
+  "Iris.Algebra.Lib.SetBij",
+  "Iris.Algebra.Lib.TimeReceipts",
+  "Iris.BI.BigOp.BigAndList",
+  "Iris.BI.BigOp.BigAndMap",
+  "Iris.BI.BigOp.BigOrList",
+  "Iris.BI.BigOp.BigSepList",
+  "Iris.BI.Sbi",
+  "Iris.BI.Telescopes",
+  "Iris.Algebra",
+  "Iris.Algebra.Lib.ExclAuth",
+  "Iris.Algebra.Lib.FracAuth",
+  "Iris.Algebra.Lib.MonoNat",
+  "Iris.Algebra.Lib.MonoZ",
+  "Iris.Algebra.Lib.UFracAuth",
+  "Iris.BI.BigOp.BigSepSet",
+  "Iris.BI.InternalEq",
+  "Iris.BI.BigOp.BigSepMap",
+  "Iris.BI.BigOp.BigSepMSet",
+  "Iris.BI.BigOp.BigSepMap2",
+  "Iris.BI.BigOp",
+  "Iris.BI.Plainly",
+  "Iris.BI.Cmra",
+  "Iris.BI.Updates",
+  "Iris.BI.LaterCredits",
+  "Iris.BI",
+  "Iris.Instances.UPred.Instance",
+  "Iris",
+  "Iris.+",
+]
+libName = "prooflib_x2dcore_Iris"
+precompileModules = true
+leanOptions = { autoImplicit = true, relaxedAutoImplicit = true }
+
+
+[[lean_lib]]
+name = "ProofLibSolversCore"
+roots = ["ProofLib.Core.Solvers.Core"]
+globs = [
+  "ProofLib.Core.Pure.Align",
+  "ProofLib.Core.Pure.Ascii",
+  "ProofLib.Core.Pure.BitOps.Arith",
+  "ProofLib.Core.Pure.BitOps.Mask",
+  "ProofLib.Core.Pure.BitOps.Rotate",
+  "ProofLib.Core.Pure.Bytes",
+  "ProofLib.Core.Pure.Limbs.Word",
+  "ProofLib.Core.Pure.BitOps.Endian",
+  "ProofLib.Core.Pure.SimdLanes.Core",
+  "ProofLib.Core.Pure.Slice",
+  "ProofLib.Core.Pure.Limbs.MultiLimb",
+  "ProofLib.Core.Solvers.CondNormLemmas",
+  "ProofLib.Core.Solvers.ListSumLemmas",
+  "ProofLib.Core.Solvers.NatAlgebraLemmas",
+  "ProofLib.Core.Solvers.BoundSolveLemmas",
+  "ProofLib.Core.Pure.BitOps",
+  "ProofLib.Core.Pure.SimdLanes.Ops",
+  "ProofLib.Core.Pure.Protobuf.Varint",
+  "ProofLib.Core.Solvers.ListSliceLemmas",
+  "ProofLib.Core.Pure.Limbs",
+  "ProofLib.Core.Solvers.CondNorm",
+  "ProofLib.Core.Solvers.NatAlgebra",
+  "ProofLib.Core.Pure.SimdLanes.Arith",
+  "ProofLib.Core.Pure.SimdLanes.Permute",
+  "ProofLib.Core.Pure.Protobuf.Fields",
+  "ProofLib.Core.Solvers.ListSlice",
+  "ProofLib.Core.Solvers.ListSum",
+  "ProofLib.Core.Solvers.BoundSolve",
+  "ProofLib.Core.Solvers.NatMaxLe",
+  "ProofLib.Core.Pure.SimdLanes",
+  "ProofLib.Core.Pure.Protobuf",
+  "ProofLib.Core.Pure",
+  "ProofLib.Core.Solvers.Core",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_Solvers_Core"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibBVCore"
+roots = ["ProofLib.Core.BV.Core"]
+globs = [
+  "ProofLib.Core.BV.Addr",
+  "ProofLib.Core.BV.AC",
+  "ProofLib.Core.BV.BitOpsEval",
+  "ProofLib.Core.BV.FlagsCore",
+  "ProofLib.Core.BV.KernelSat",
+  "ProofLib.Core.BV.SmtOracle",
+  "ProofLib.Core.BV.LimbCert",
+  "ProofLib.Core.BV.Norm",
+  "ProofLib.Core.BV.Bitfield",
+  "ProofLib.Core.BV.BitExt",
+  "ProofLib.Core.BV.CertCheck",
+  "ProofLib.Core.BV.BitSliceCert",
+  "ProofLib.Core.BV.BvSmtLemmas",
+  "ProofLib.Core.BV.BvSmtEncode",
+  "ProofLib.Core.BV.BvSmtLeaves",
+  "ProofLib.Core.BV.BvSmt",
+  "ProofLib.Core.BV.LimbSmt",
+  "ProofLib.Core.BV.SliceSmt",
+  "ProofLib.Core.BV.Solve",
+  "ProofLib.Core.BV.Core",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_BV_Core"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibCore"
+roots = ["ProofLib.Core.Pkg"]
+globs = [
+  "ProofLib.Core.ABI.StructPack",
+  "ProofLib.Core.ABI.V2.Generic",
+  "ProofLib.Core.Dfrac",
+  "ProofLib.Core.SyscallDefsCore",
+  "ProofLib.Core.SyscallFsDefsCore",
+  "ProofLib.Core.Fulminate.IR",
+  "ProofLib.Core.Meta.Compat",
+  "ProofLib.Core.Object.TypesCore",
+  "ProofLib.Core.Process.FastElfCore",
+  "ProofLib.Core.VDec.High.Control",
+  "ProofLib.Core.VDec.High.FuseCore",
+  "ProofLib.Core.VDec.IR.BV",
+  "ProofLib.Core.VDec.IR.SimdPure",
+  "ProofLib.Core.IPM.Core",
+  "ProofLib.Core.Sep.Tree",
+  "ProofLib.Core.VDec.IR.World",
+  "ProofLib.Core.WorldBase",
+  "ProofLib.Core.LinuxWorld",
+  "ProofLib.Core.VaSlotsCore",
+  "ProofLib.Core.SyscallArch",
+  "ProofLib.Core.LinuxMemHelpers",
+  "ProofLib.Core.ModelBasicSyscallsCore",
+  "ProofLib.Core.ModelSignalSyscallsCore",
+  "ProofLib.Core.ModelSyscallsPpollCore",
+  "ProofLib.Core.ModelOracleSyscallsCore",
+  "ProofLib.Core.ModelFileSyscallsCore",
+  "ProofLib.Core.ModelInteractiveSyscallsCore",
+  "ProofLib.Core.ModelReadvCore",
+  "ProofLib.Core.ModelVmSyscallsCore",
+  "ProofLib.Core.ModelVmProtectCore",
+  "ProofLib.Core.ModelVmRemapCore",
+  "ProofLib.Core.ModelVmMadviseCore",
+  "ProofLib.Core.Logic.SyscallsCore",
+  "ProofLib.Core.Fulminate.Pure",
+  "ProofLib.Core.Object.ElfSliceCore",
+  "ProofLib.Core.Object.StaticTypesCore",
+  "ProofLib.Core.Process.ElfInitCore",
+  "ProofLib.Core.VDec.High.LoopCtx",
+  "ProofLib.Core.VDec.High.NormCore",
+  "ProofLib.Core.VDec.IR.Syntax",
+  "ProofLib.Core.IPM.Memory",
+  "ProofLib.Core.Sep.SpatialPlanner",
+  "ProofLib.Core.Fulminate.Sep",
+  "ProofLib.Core.VDec.Extract.Pure",
+  "ProofLib.Core.VDec.IR.WPGeneric",
+  "ProofLib.Core.Sep.TacticsCore",
+  "ProofLib.Core.Fulminate.Contract",
+  "ProofLib.Core.VDec.Extract.State",
+  "ProofLib.Core.VDec.Extract.SoundW",
+  "ProofLib.Core.VDec.V2.WPGeneric",
+  "ProofLib.Core.IPM.Engine",
+  "ProofLib.Core.Fulminate",
+  "ProofLib.Core.VDec.Extract.Monadic",
+  "ProofLib.Core.VDec.Extract.StateSoundW",
+  "ProofLib.Core.ABI.V2.CAbiArch",
+  "ProofLib.Core.VDec.V2.SoundGeneric",
+  "ProofLib.Core.IPM.CoreOps",
+  "ProofLib.Core.VDec.Extract.MonadicSoundW",
+  "ProofLib.Core.VDec.High.LensCore",
+  "ProofLib.Core.IPM.Dsl",
+  "ProofLib.Core.VDec.Extract.MProgTheoryCore",
+  "ProofLib.Core.VDec.Extract.MonadicRefinesCore",
+  "ProofLib.Core.VDec.Transfer.ImperativeCore",
+  "ProofLib.Core.IPM.CorePkg",
+  "ProofLib.Core.Specs.AllocatorCore",
+  "ProofLib.Core.VDec.Transfer.CallLoopCore",
+  "ProofLib.Core.VDec.Transfer.MemIntrinsicsCore",
+  "ProofLib.Core.VDec.Transfer.SimCore",
+  "ProofLib.Core.VDec.V2.TacticsGeneric",
+  "ProofLib.Core.VDec.Transfer.AutoEquivCore",
+  "ProofLib.Core.VDec.Transfer.FunctionalizeCore",
+  "ProofLib.Core.VDec.Transfer.CrossOptCore",
+  "ProofLib.Core.GroundDefs",
+  "ProofLib.Core.MachineSemanticsCore",
+  "ProofLib.Core.WorldCore",
+  "ProofLib.Core.Effects.TheoryCore",
+  "ProofLib.Core.Object.FastString",
+  "ProofLib.Core.Object.ReifyAtom",
+  "ProofLib.Core.SymExec.FnRegistryCore",
+  "ProofLib.Core.TrustedClosure",
+  "ProofLib.Core.Logic.SepPropCore",
+  "ProofLib.Core.Logic.WorldCore",
+  "ProofLib.Core.Sep.FocusCore",
+  "ProofLib.Core.Sep.ArrayCore",
+  "ProofLib.Core.Sep.StackFrameCore",
+  "ProofLib.Core.Object.RelocCore",
+  "ProofLib.Core.Object.ElfSliceRelocCore",
+  "ProofLib.Core.Object.PlacementTransportCore",
+  "ProofLib.Core.Process.FastElfRelocCore",
+  "ProofLib.Core.Process.FastPlacementCore",
+  "ProofLib.Core.ABI.RodataRelocCore",
+  "ProofLib.Core.Process.ElfInitWorldCore",
+  "ProofLib.Core.Process.StaticCarveCore",
+  "ProofLib.Core.GroundBridgeCore",
+  "ProofLib.Core.GenericModelCore",
+  "ProofLib.Core.ModelCore",
+  "ProofLib.Core.ModelEffectsCore",
+  "ProofLib.Core.ModelReactiveServer",
+  "ProofLib.Core.ModelReactiveServerEff",
+  "ProofLib.Core.ObjUnitCore",
+  "ProofLib.Core.ABI.V2.FnSpecAtCore",
+  "ProofLib.Core.ABI.RustReprCore",
+  "ProofLib.Core.Codec.ProstCore",
+  "ProofLib.Core.Effects.HoareCore",
+  "ProofLib.Core.Effects.ProcessCore",
+  "ProofLib.Core.Effects.ABICore",
+  "ProofLib.Core.Effects.TacticsCore",
+  "ProofLib.Core.SymExec.InvFrameCore",
+  "ProofLib.Core.Logic.CoreGeneric",
+  "ProofLib.Core.Logic.GenericCore",
+  "ProofLib.Core.Logic.HoareCore",
+  "ProofLib.Core.Sep.MemBridgeCore",
+  "ProofLib.Core.IPM.WorldBridgeCore",
+  "ProofLib.Core.Pkg",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_Pkg"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibCoreV4"
+roots = ["ProofLib.Core.V4"]
+globs = [
+  "ProofLib.Core.V4.Core.IR",
+  "ProofLib.Core.V4.Core.Eval",
+  "ProofLib.Core.V4.Core.WF",
+  "ProofLib.Core.V4.Core.CallConv",
+  "ProofLib.Core.V4.WP.Refinement",
+  "ProofLib.Core.V4.WP.Algebra",
+  "ProofLib.Core.V4.Traits.Arch",
+  "ProofLib.Core.V4.Shallow.Origins",
+  "ProofLib.Core.V4.Shallow.CallSite",
+  "ProofLib.Core.V4.Shallow.ShallowState",
+  "ProofLib.Core.V4.Shallow.FlatFallback",
+  "ProofLib.Core.V4.Shallow.CtCallSite",
+  "ProofLib.Core.V4.Shallow.AllocModel",
+  "ProofLib.Core.V4.Shallow.OriginsBudget",
+  "ProofLib.Core.V4.Tactics.StateSimp",
+  "ProofLib.Core.V4.Tactics.Frame",
+  "ProofLib.Core.V4.Tactics.Call",
+  "ProofLib.Core.V4.Tactics.Ct",
+  "ProofLib.Core.V4.Tactics.Alloca",
+  "ProofLib.Core.V4.Tactics.ErasedStep",
+  "ProofLib.Core.V4.Tactics.Budget",
+  "ProofLib.Core.V4.Tactics.CfgCases",
+  "ProofLib.Core.V4.Tactics",
+  "ProofLib.Core.V4.L1.Machine",
+  "ProofLib.Core.V4.L1.StateRel",
+  "ProofLib.Core.V4.L1.Prologue",
+  "ProofLib.Core.V4.L1.IslandCheck",
+  "ProofLib.Core.V4.L1.Sim",
+  "ProofLib.Core.V4.L1.Cert1",
+  "ProofLib.Core.V4.L2.Base",
+  "ProofLib.Core.V4.L2.ExplodedFlags",
+  "ProofLib.Core.V4.L2.PartialReg",
+  "ProofLib.Core.V4.L2.Algebraic",
+  "ProofLib.Core.V4.L2.Rodata",
+  "ProofLib.Core.V4.L2.StoreCoalesce",
+  "ProofLib.Core.V4.L2.DCE",
+  "ProofLib.Core.V4.L2.Raise",
+  "ProofLib.Core.V4.L2",
+  "ProofLib.Core.V4",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_V4"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibCoreV5"
+roots = ["ProofLib.Core.V5"]
+globs = [
+  "ProofLib.Core.V5.CorePureEval",
+  "ProofLib.Core.V5.Helpers",
+  "ProofLib.Core.V5.MidProg.Semantics",
+  "ProofLib.Core.V5.MidProg.Rules",
+  "ProofLib.Core.V5.MidProg.Tactics",
+  "ProofLib.Core.V5.MidProg.TracedRules",
+  "ProofLib.Core.V5.SymGrind",
+  "ProofLib.Core.V5.MidProg.IpmBridge",
+  "ProofLib.Core.V5.Tier1.FuncBuf",
+  "ProofLib.Core.V5.Tier1.Mem2RegAllocas",
+  "ProofLib.Core.V5.Tier1.Mem2Reg",
+  "ProofLib.Core.V5.Tier1.Tactics",
+  "ProofLib.Core.V5.CfgCases",
+  "ProofLib.Core.V5.MidProg.VCGen",
+  "ProofLib.Core.V5.Tier1.VCGen",
+  "ProofLib.Core.V5.VCGen",
+  "ProofLib.Core.V5",
+]
+libName = "prooflib_x2dcore_ProofLib_Core_V5"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibFastExecCore"
+roots = ["ProofLib.Core.FastExec"]
+globs = [
+  "ProofLib.Core.FastExec.Data",
+  "ProofLib.Core.FastExec.FastMem",
+  "ProofLib.Core.FastExec.FastSegRegion",
+  "ProofLib.Core.FastExec.FastFs",
+  "ProofLib.Core.FastExec.PartialOverlay",
+  "ProofLib.Core.FastExec.CkptMacro",
+  "ProofLib.Core.FastExec",
+]
+
+[[lean_lib]]
+name = "ProofLibCoreTesting"
+roots = ["ProofLib.Core.Testing"]
+globs = ["ProofLib.Core.Testing", "ProofLib.Core.Testing.+"]

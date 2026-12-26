@@ -31,6 +31,7 @@ import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetDrop3
 import LibsignalBinary.Proofs.Cli.SmallClonePool2
 import LibsignalBinary.Proofs.Cli.SmallClonePool
+import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.MainBridge3
 import LibsignalBinary.Proofs.Cli.MainDeps
@@ -58,9 +59,9 @@ namespace BugInjection.Proofs.Computational.Synthetic.Bug16
 open Arm64
 open Arm64.Process (ProcessOutcome bytesOfString initFsState)
 open AtomSep (SepProp SepPersistent Dfrac Entails VaGranularity AbiCallOk Reaches emp
-  ptsTo ptsToU64 stdoutStream stderrStream fsEntries pure_elim pure_intro pure_sepConj_elim_left
-  pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp sepConj_mono_right
-  sepConj_elim_left sepExists_sepConj_left updateFsEntries)
+  ptsTo ptsToU64 stdoutStream stderrStream fdCredit fdCredit_add fsTreeOwn pure_elim pure_intro
+  pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp
+  sepConj_mono_right sepConj_elim_left sepExists_sepConj_left updateFsEntries)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open AtomSep.Process (execveArgvPtr)
 open VerifiedLibraries.MuslRust (builtin_tlsAtom MuslAllocVmaDepsIfaceAt)
@@ -147,7 +148,7 @@ open BugInjection.Proofs.Computational.Tier1b.Bug09Witness (bug09KpkPub bug09Kpk
 open BugInjection.Proofs.Computational.Tier1b.Bug16Witness
 open BugInjection.Proofs.Computational.Bug16.StoreSession (BUG16_DIR_PUT_PHYS BUG16_DIR_PUT_SLOTS
   bug16StoreSessionPollAtom bug16StoreSessionPollSpec bug16StoreSessionPhys bug16StoreSessionSlots
-  bug16WriteEntries bug16_dir_put_string_empty_ok bug16_store_session_poll_ok)
+  bug16WriteTree bug16_dir_put_string_empty_ok bug16_store_session_poll_ok)
 open BugInjection.Proofs.Computational.Bug16.DecryptPrekey0 (b16ChainCloneAtomId b16DropPpiAtomId
   b16DropSpeAtomId b16DropSsAtomId b16TryDecClosureAtomId bug16ChainClonePhys bug16ChainCloneSlots
   bug16ChainCloneSpec Bug16MdpDeps)
@@ -409,7 +410,7 @@ private noncomputable def bug16KpkRec : CryptoVerification.RecordCodecs.SignedPr
 
 private noncomputable abbrev mkBug16Wit (pm : CryptoGames.LibsignalSessionApi.PreKeySignalMessage)
     (bobSd0 : ProtoSessionData) (sc : ProtoChainData) : B16Wit :=
-  { entries := bug16Entries, pm := pm, rName := bug16RName, rDev := bug16RDev,
+  { tree := bug16Tree, pm := pm, rName := bug16RName, rDev := bug16RDev,
     lName := bug16LName, lDev := bug16LDev,
     chIdOwn := [], chIdPeers := [], chSpk := [], chOt := [], chLr := [],
     spkRec := bug16SpkRec, kpkRec := bug16KpkRec, ourSpkKp := bug16SpkB,
@@ -422,7 +423,7 @@ private theorem bug16_witness_bundle_ok :
       (sc : ProtoChainData),
       CryptoVerification.SignalSession.Cli.RunProofs.Pksm.pksmParse bug16Msg.bytes = some pm ∧
       bug16BobSd.senderChain = some sc ∧ sc.messageKeys = [] ∧
-      DirValidRead bug16Entries [] [] addressFileBytes ∧
+      DirValidRead bug16Tree [] [] addressFileBytes ∧
       dirGetOpt bug16Entries [] [] addressFileBytes = some (bytesOfString (partyAddress .B).text) ∧
       LibsignalBinary.Proofs.Runtime.Defs.utf8Validate (bytesOfString (partyAddress .B).text) = none ∧
       Bug16MdpWitnessHyps b16Ops cliStoresSpqrOps (mkBug16Wit pm bobSd0 sc) := by
@@ -449,8 +450,10 @@ private theorem bug16_witness_bundle_ok :
   have hload_sess := evalLoadSession_pqInputsFor cliProtocolFullLawsFor_holds hpair hdomFor
     (cmd := cmd) (extra := []) (coins := keyToBytes32 bug16Rc) (stdin := wirePrekey :: bug16Msg.bytes) nofun nofun
   dsimp only at hdvr hdg_all hspk_bd hstores_ev hload_sess
+  have htree_eq : (initFsState (cliProcessInputs bug16Inputs)).tree = bug16Tree := rfl
   have hent_eq : (initFsState (cliProcessInputs bug16Inputs)).entries = bug16Entries := rfl
-  rw [hpi_eq, hent_eq] at hdvr hdg_all hspk_bd hstores_ev hload_sess
+  rw [hpi_eq, htree_eq] at hdvr
+  rw [hpi_eq, hent_eq] at hdg_all hspk_bd hstores_ev hload_sess
   have haddr_get : dirGetOpt bug16Entries [] [] addressFileBytes =
       some (bytesOfString (partyAddress .B).text) := hdg_all.1
   have haddr_utf : LibsignalBinary.Proofs.Runtime.Defs.utf8Validate (bytesOfString (partyAddress .B).text) = none := by
@@ -470,7 +473,7 @@ private theorem bug16_witness_bundle_ok :
   · decide
   · exact hdvr.2.2.2.2.1 bug16PeerAddr hvA [] nofun
   · intro bs hget hne
-    have h : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.dirGetOpt bug16Entries
+    have h : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.dirGetOpt bug16Tree.entries
         LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.sessionsDirBytes []
         (addressTextBytes bug16RName bug16RDev) = some [] := hdg_all.2.2.2.2.1
     rw [h] at hget; injection hget with heq; exact False.elim (hne heq.symm)
@@ -486,7 +489,7 @@ private theorem bug16_witness_bundle_ok :
     rw [show List.lookup 1#32 bug16StB0.signed =
         some { priv := certSk4, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 } from rfl] at h
     dsimp only [Option.map] at h
-    change LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetSignedPreKey bug16Entries [] 1#32 = _ at h
+    change LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetSignedPreKey bug16Tree.entries [] 1#32 = _ at h
     rw [h, keyPairOf_certSk4]; rfl
   · unfold LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.curveKeyPairDecode bug16SpkRec
     rw [deserialize_djbKey]; have hl : certSk4.toList.length = 32 := List.Vector.toList_length _
@@ -508,7 +511,7 @@ private theorem bug16_witness_bundle_ok :
   · exact hpm_opk
   · exact hdvr.2.1 [] nofun
   · have h := hstores_ev.2.1
-    change LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetIdentityKeyPair bug16Entries [] =
+    change LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetIdentityKeyPair bug16Tree.entries [] =
       some (⟨(CryptoVerification.E2E.keyPairOf realPEParams.C certSk3).publicKey⟩,
         (CryptoVerification.E2E.keyPairOf realPEParams.C certSk3).privateKey) at h
     rw [h, keyPairOf_certSk3]; rfl
@@ -525,14 +528,14 @@ private theorem bug16_witness_bundle_ok :
   · rfl
   · exact bug16_bobSd_serBounded
   · rfl
-  · rcases bug16_commit_sess_valid with ⟨_, _, _, hlt, hnul, hval, hrel, hndir, hanc⟩
+  · rcases bug16_commit_sess_valid with ⟨_, _, _, hlt, hnul, hval, hrel, hndir, hres, hmode, hino⟩
     have hlt' : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.sessionsDirBytes.length + 1 +
         (addressTextBytes bug16RName bug16RDev).length < 4096 := by
       dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirEffectivePath,
         LibsignalBinary.Proofs.Cli.ParseDefs.pathBytes] at hlt
       rw [show LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.sessionsDirBytes.isEmpty = false by decide] at hlt
       simp [List.length_append, List.length_cons] at hlt; omega
-    exact ⟨by decide, hlt', hnul, hval, hrel, hndir, hanc⟩
+    exact ⟨by decide, hlt', hnul, hval, hrel, hndir, hres, hmode, hino⟩
   · exact hsc_some
   · exact hrc_nil
   · exact hppk_none
@@ -554,7 +557,7 @@ private theorem bug16_witness_bundle_ok :
 private theorem bug16_proto_ok (s0Sp : BitVec 64) (γ : AtomSep.GName)
     (lseFlag : BitVec 8) (featWord : BitVec 64) :
     let hplStart := cliStartupPlacement_of_full bug16FullPlacement
-    let oBug : Outcome := Outcome.exited 1 [] (fsView { entries := bug16DirtyEntries })
+    let oBug : Outcome := Outcome.exited 1 [] (fsView { tree := bug16DirtyTree })
     let Q0 : Outcome → Prop := (· = oBug)
     let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
     let tp := copyTlsTp8 (bug16Pl.atomAddr builtin_tlsAtom.id)
@@ -653,7 +656,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   obtain ⟨elf, hparse, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := bug16_parse_ok
   let cmd : Cmd := .recv bug16PeerAddr
   let fs0 := initFsState (cliProcessInputs bug16Inputs)
-  let oBug : Outcome := Outcome.exited 1 [] (fsView { entries := bug16DirtyEntries })
+  let oBug : Outcome := Outcome.exited 1 [] (fsView { tree := bug16DirtyTree })
   have hpair := validAddressPair_partyAddress
   have hvA := validCliAddress_of_pair hpair .A; have hvB := validCliAddress_of_pair hpair .B
   obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvA cmd (Or.inr (Or.inr rfl))
@@ -679,6 +682,22 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     dsimp only [fs0]; rw [← hpi_eq]
     exact pqInputsFor_coins_entry realPEParams hpair bug16StB0 cmd (by intro _ h; cases h)
       (keyToBytes32 bug16Rc) (wirePrekey :: bug16Msg.bytes)
+  have hstd0 : LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree bug16Tree :=
+    LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree.initFsState (cliProcessInputs bug16Inputs)
+  have hcoins_valid : LibsignalBinary.Proofs.Cli.MainExecMain2.CoinsTreeValid bug16Tree
+      (some (keyToBytes32 bug16Rc)) := by
+    have hstr : AtomSep.cStringOfBytes coinsPathBytes = "coins" := by decide
+    have hnorm : Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes) = ["coins"] := by decide
+    have hvc : LibsignalBinary.Proofs.Cli.MainBridge1.ValidComp "coins" :=
+      ⟨by decide, by decide, by decide, by decide, by decide⟩
+    have hent : bug16Tree.entries ["coins"] = some (.file (keyToBytes32 bug16Rc)) := by
+      rw [← hnorm]; exact hcoins_ent
+    have hnd : bug16Tree.entries ["coins"] ≠ some .dir := by rw [hent]; intro h; cases h
+    unfold LibsignalBinary.Proofs.Cli.MainExecMain2.CoinsTreeValid
+    dsimp only [Option.map]
+    rw [hnorm, hstr]
+    refine ⟨hent, ?_, (hstd0.fsTreePathHasMode_file hent).1⟩
+    rw [hstd0.resolveAtPath_single hvc hnd]; rfl
   obtain ⟨pm, bobSd0, sc, hpksm_parse, hsc_some, hsc_mks, hvalid_id, haddr_get, haddr_utf, hhw⟩ :=
     bug16_witness_bundle_ok
   let w := mkBug16Wit pm bobSd0 sc
@@ -698,16 +717,27 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   have pc0 := bug16_protocolCoreSubCtxs_ok
   have pf0 := bug16_protocolFull_loaded_ok
   have hrun_res := cli_mutant_runsTo_of_main_gib2 (elf := elf) (i := bug16Inputs) (o := oBug)
-    (finalOut := []) (finalEntries := bug16DirtyEntries) hplMut bug16TlsLayout hwf hentry hphdr
+    (finalOut := []) (finalTree := bug16DirtyTree) hplMut bug16TlsLayout hwf hentry hphdr
     hphent hphnum hbrk hascii_inp hfit_inp hdirs hfiles (fun _ hl => bug16_carve_static hparse hl)
     (nonProtocol_to_core np0)
     (Entails.trans (nonProtocol_to_cliAll np0) cliAllLoadedCtx_to_mutantStartupCli)
     bug16_writable_ok
     fun s0 hload γ lseFlag featWord _hnz => ?_
   · have hdirty_at :
-        bug16DirtyEntries (Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes)) =
-          some (.file bug16SessBs) := by simp [bug16DirtyEntries, updateFsEntries]
-    exact bug16_refute_of_exit1_dirty_session hparse bug16DirtyEntries bug16SessBs hdirty_at hrun_res.2
+        ({ tree := bug16DirtyTree } : Arm64.FsState).entries
+            (Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes)) =
+          some (.file bug16SessBs) := by
+      have hnd : bug16Tree.entries (Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes)) ≠ some .dir := by
+        intro hdir
+        have hkind := bug16_commit_sess_valid.2.2.2.2.2.2.2.1 .dir hdir
+        cases hkind
+      have hne : Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes) ≠ [] := by decide
+      have hwf_ent := (hstd0.writeFileTree hne hnd bug16SessBs).2
+      change bug16DirtyTree.entries _ = _
+      unfold bug16DirtyTree
+      rw [hwf_ent]
+      simp [updateFsEntries]
+    exact bug16_refute_of_exit1_dirty_session hparse { tree := bug16DirtyTree } bug16SessBs hdirty_at hrun_res.2
   · let Q0 : Outcome → Prop := (· = oBug)
     let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
     let tp := copyTlsTp8 (bug16Pl.atomAddr builtin_tlsAtom.id)
@@ -789,16 +819,16 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       Entails.trans hvt (by unfold LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.StoresTraitVtablesLoaded
                             exact pure_sepConj_elim_left fun _ => Entails.rfl)
     have hbug16_poll_ss :
-        ∀ sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa,
+        ∀ sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa,
           AbiCallOk onExit (bug16Pl.atomAddr bug16StoreSessionPollAtom.id) mainCtx
             (bug16StoreSessionPollSpec m cliStoresSpqrOps.sessEnc cliStoresSpqrOps.sessSerBounded
-              sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa
+              sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa
               cliStoresSpqrOps.sessPollPhys cliStoresSpqrOps.sessPollSlots) := by
-      intro sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa
+      intro sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa
       have hbase := bug16_store_session_poll_ok m
         (sessEnc := cliStoresSpqrOps.sessEnc) (sessSerBounded := cliStoresSpqrOps.sessSerBounded)
         (codecPhys := cliSessCodecPhys) (codecSlots := cliSessCodecSlots)
-        sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa
+        sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa
         (Entails.trans hmut_ctx (by sep_cancel)) (nv _ _) (nv _ _) (nv _ _)
         (fun srP pa' sa' =>
           (by rfl_kernel :
@@ -807,8 +837,8 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           address_text_stores_ok m hplStart.cliAll.stores stCtx hrt_ctx hm_ctx srP ap dqA nm dv pa' sa')
         (fun srP pa' sa' => hsExt.session_record_serialize_ok srP rp dqR pr cu pa' sa')
         (fun kP vP pa' sa' =>
-          bug16_dir_put_string_empty_ok m sp pp kP vP dqD e dBs
-            (LibsignalBinary.Proofs.Cli.ParseDefs.addressTextBytes nm dv) ser
+          bug16_dir_put_string_empty_ok m sp pp kP vP dqD tr dBs
+            (LibsignalBinary.Proofs.Cli.ParseDefs.addressTextBytes nm dv) ser outBs errBs
             pa' sa' (Entails.trans hmut_ctx (by sep_cancel)) (nv _ _) (nv _ _) (nv _ _) (nv _ _)
             (fun sP nP p1 s1 =>
               (by rfl_kernel :
@@ -818,9 +848,9 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
                 dBs (LibsignalBinary.Proofs.Cli.ParseDefs.addressTextBytes nm dv) p1 s1
                 hplStart.cliAll.stores stCtx hrt_ctx hm_ctx)
             (fun pP bP =>
-              LibsignalBinary.Proofs.Cli.Io.write_file_ok_sym_ok pP bP .full .full e
+              LibsignalBinary.Proofs.Cli.Io.write_file_ok_sym_ok pP bP .full .full tr
                 (LibsignalBinary.Proofs.Cli.ParseDefs.pathBytes dBs
-                  (LibsignalBinary.Proofs.Cli.ParseDefs.addressTextBytes nm dv)) ser
+                  (LibsignalBinary.Proofs.Cli.ParseDefs.addressTextBytes nm dv)) ser outBs errBs
                 hplStart.cliAll.io hio_ctx)
             dealloc
             (fun selfP oldP p1 s1 =>
@@ -839,13 +869,13 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           LibsignalBinary.Proofs.Cli.Stores1.storesSessPollSlots]; omega
       refine AbiCallOk.conseq
         (spec := bug16StoreSessionPollSpec m cliStoresSpqrOps.sessEnc cliStoresSpqrOps.sessSerBounded
-          sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa cliSessCodecPhys cliSessCodecSlots)
+          sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa cliSessCodecPhys cliSessCodecSlots)
         (Nat.le_refl _) (fun _ => ?_) (fun _ _ => ?_) hbase
       · dsimp only [bug16StoreSessionPollSpec]
         exact pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ =>
           pure_sepConj_intro_left ⟨h1, h2, h3, h4, h5, h6, h7, h8, by omega, by omega⟩ Entails.rfl
       · dsimp only [bug16StoreSessionPollSpec]
-        iterate 8 (refine sepConj_mono_right _ ?_)
+        iterate 11 (refine sepConj_mono_right _ ?_)
         exact m.Heap_mono (by omega) (by omega)
     have hmdp : Bug16MdpDeps bug16Pl mainCtx m realCrypto.F realPqxdhPrims.K b16Ops
         cliStoresSpqrOps (CliAbortPre abortTidEnv) :=
@@ -913,21 +943,22 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         ((LibsignalBinary.Proofs.Cli.StoresSessionPreKey2.rodata_dir_ptsTo
           LibsignalBinary.Generated.Cli.cst8Atom bug16Pl sessionsDirBytes).trans (by sep_cancel))
     let pairs := transparentArgvPairs (cliInputs0 bug16Inputs)
-    have hw_ent : w.entries = bug16Entries := by dsimp only [w, mkBug16Wit]
+    have hw_tree : w.tree = bug16Tree := by dsimp only [w, mkBug16Wit]
+    have hw_ent : w.tree.entries = bug16Entries := by dsimp only [w, mkBug16Wit]; rfl
     have hw_ln : w.lName = bug16LName := by dsimp only [w, mkBug16Wit]
     have hw_ld : w.lDev = bug16LDev := by dsimp only [w, mkBug16Wit]
     have hw_pm : w.pm = pm := by dsimp only [w, mkBug16Wit]
     have hmain_call := bug16_cli_exec_main_recv_err_ok m b16Ops cliStoresSpqrOps
       hmain_deps hmdp hleaf (hproto.pksm_try_from_ok trivial) (by rfl_kernel) hcst8_ro
       (Nat.le_of_ble_eq_true (by rfl_kernel))
-      (execveArgvPtr s0.sp) bug16PeerAddr.text pairs (keyToBytes32 bug16Rc) bug16Msg.bytes []
+      (execveArgvPtr s0.sp) bug16PeerAddr.text pairs (keyToBytes32 bug16Rc) bug16Msg.bytes [] []
       (bytesOfString (partyAddress .B).text) w (2 ^ 30 : Nat) (130800 : Nat)
-      (hw_ent.symm ▸ hvalid_id) (hw_ent.symm ▸ haddr_get) haddr_utf
+      (hw_tree.symm ▸ hvalid_id) (hw_ent.symm ▸ haddr_get) haddr_utf
       (hw_ln.symm ▸ hw_ld.symm ▸ LibsignalBinary.Proofs.Cli.MainBridge2.parseCliAddress_validCliAddress hvB)
       (hw_pm.symm ▸ hpksm_parse) ⟨rfl, rfl, rfl, rfl, rfl⟩ hhw
     refine ⟨bug16MainRecvSpec m b16Ops cliStoresSpqrOps (execveArgvPtr s0.sp)
-        bug16PeerAddr.text pairs (keyToBytes32 bug16Rc) bug16Msg.bytes [] w (2 ^ 30) 130800,
-      false, emp, bug16MainRecvSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _, ?_, hmain_call, ?_, ?_⟩
+        bug16PeerAddr.text pairs (keyToBytes32 bug16Rc) bug16Msg.bytes [] [] w (2 ^ 30) 130800,
+      true, emp, bug16MainRecvSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _, ?_, hmain_call, ?_, ?_⟩
     · dsimp only [bug16MainRecvSpec]
       unfold mainStackNeed bug16CliRunStack bug16MdpClosureStack
         BugInjection.Proofs.Computational.Bug16.StoreSession.bug16StoreSessionStackNeed
@@ -961,37 +992,46 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       have hstdin_cap : (3#8 :: bug16Msg.bytes).length ≤ LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP := by
         have h := bug16_stdin_le; change (3#8 :: bug16Msg.bytes).length ≤ 1048576 at h
         unfold LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP; omega
+      have hfdc_join : (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) =
+          fdCredit (FsState.maxOpenFds - 3) := by
+        conv => rhs; rw [show FsState.maxOpenFds - 3 = 1 + (FsState.maxOpenFds - 4) by decide]
+        exact (fdCredit_add 1 (FsState.maxOpenFds - 4)).symm
       rw [sepConj_emp]
-      dsimp only [bug16MainRecvSpec, CliMainSpatialPre, VaGranularity.initSupply, w, mkBug16Wit]
+      dsimp only [bug16MainRecvSpec, CliMainSpatialPre, CliAbortEnv, VaGranularity.initSupply,
+        w, mkBug16Wit]
+      simp only [↓reduceIte]
       refine pure_sepConj_intro_left
-        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_ent, hparse_addr,
+        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_valid, hparse_addr,
           hcoins_cap, hstdin_cap, hpa_ok, hsa_ok⟩ ?_
       refine Entails.trans (by sep_cancel : _ ⊢
         LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗
           LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug16Pl 1#64 0 ∗
           AtomSep.stdinStream (3#8 :: bug16Msg.bytes) ∗
           LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv bug16Pl ∗
-          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug16Pl ∗ AtomSep.fdCredit 1 ∗
-          fsEntries .full bug16Entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800) ?_
+          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug16Pl ∗
+          (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) ∗
+          fsTreeOwn .full bug16Tree ∗ stdoutStream [] ∗ stderrStream [] ∗ m.Heap (2 ^ 30) 130800) ?_
+      rw [hfdc_join]
       sep_rw [LibsignalBinary.Proofs.Spqr.Gf16Accel.spqrOnceStorageInv_of_init bug16Pl]
       dsimp only [CliHwStorageInv]; sep_cancel
     · intro _ rb_out _ _ _
-      have herr_stream : abortEnv ⊢ stderrStream [] := by dsimp only [abortEnv, CliAbortEnv]; sep_cancel
-      dsimp only [bug16MainRecvSpec, w, mkBug16Wit]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [bug16MainRecvSpec, w, mkBug16Wit]; simp only [↓reduceIte]
       rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
       iterate 2 (rw [sepExists_sepConj_left]; refine sepExists_elim fun _ => ?_)
-      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
-      rw [show bug16WriteEntries bug16Entries sessionsDirBytes (addressTextBytes bug16RName bug16RDev)
-            bug16SessBs = bug16DirtyEntries from rfl]
+      rw [show bug16WriteTree bug16Tree sessionsDirBytes (addressTextBytes bug16RName bug16RDev)
+            bug16SessBs = bug16DirtyTree from rfl]
       refine Entails.trans (by sep_cancel : _ ⊢
         ⌜2 ^ 30 - bug16MainPhys b16Ops cliStoresSpqrOps bug16BobSd sc ≤ pa' ∧
           130800 - bug16MainSlots b16Ops cliStoresSpqrOps bug16BobSd sc ≤ sa' ∧
           rb_out.x0 = 1#64⌝ ∗
-        (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full bug16DirtyEntries)) ?_
+        (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full bug16DirtyTree)) ?_
       exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => by
         refine Entails.trans ?_ (sepExists_intro _ 1)
-        exact pure_sepConj_intro_left ⟨by decide, hr0, rfl⟩ Entails.rfl
+        exact pure_sepConj_intro_left ⟨by decide, hr0,
+          congrArg (Outcome.exited 1 [])
+            (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
+              { tree := bug16DirtyTree }).symm⟩ Entails.rfl
 
 end
 

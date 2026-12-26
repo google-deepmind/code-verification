@@ -95,8 +95,7 @@ theorem ofByteArray_toUTF8_eq_shift (s : String) :
     ofByteArray s.toUTF8 = shiftUtf8HwBytes s := by
   unfold ofByteArray shiftUtf8HwBytes
   conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
 
 /-- Kernel-reducible participant name bytes appearing in `Comparse.serialize` of `PQXDHState`
 records for `"alice"` or `"bob"`. -/
@@ -567,7 +566,7 @@ theorem noPostPqSt_of_storedSecrets_len {r0 : ProtocolSetup} {tr0 : ExecTrace}
         (List.range' (setupTrace r0).length (tr0.length - (setupTrace r0).length)).filterMap
           (fun j => (tr0.getLocalStateAt PQXDHState j).map DY.Comparse.serialize) := by
       unfold storedSecrets; rw [hrange, List.filterMap_append]
-      congr 1; exact List.filterMap_congr fun j hj => by
+      congr 1; exact List.filterMap_congr rfl fun j hj => by
         rw [getLocalStateAt_of_le hpref (List.mem_range.mp hj)]
     have htail_nil :
         (List.range' (setupTrace r0).length (tr0.length - (setupTrace r0).length)).filterMap

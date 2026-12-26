@@ -761,7 +761,7 @@ private theorem bug08_attack_step_exists :
   have hCleanEnc : encodeRecordStructure [] (some sdClean) =
       encodeRecordUnderExtras (fun _ => baseXA) gClean := by
     have hs := hlaws.sessEnc_curr hRCleanFor rfl
-    unfold sessEnc at hs; exact Option.some.inj hs
+    exact Option.some.inj hs
   have hCleanLen : (encodeRecordStructure [] (some sdClean)).length ≤ 1209331 := by
     rw [hCleanEnc]; exact reachPqFor_encodeRecord_le_1209331_of_eq hRCleanFor rfl
   have hch3_raw_le : (encodeChainRaw ch3P).length ≤ 100 := emptyMkChain_raw_len_le ch3 hmk3
@@ -1199,7 +1199,7 @@ private theorem bug08_evalTryDecrypt_ok {pops : CliProtocolModelOps}
 theorem bug08_recv_exec_and_ne :
     let fs0 := initFsState (cliProcessInputs bug08RecvInp)
     let cmd := Cmd.recv (partyAddress .B)
-    cliExecPre (cliRunDom bug08Hops) (cliRunEval bug08Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug08Hops) (cliRunEval bug08Hops) cmd fs0.tree
       (keyToBytes32 0#256) (wireWhisper :: bug08Body) ∧
     cliExecEval (cliRunEval bug08Hops) cmd fs0 (keyToBytes32 0#256) (wireWhisper :: bug08Body) ≠
       pqxdhExpectedOutcome realPEParams bug08RecvInp
@@ -1222,12 +1222,17 @@ theorem bug08_recv_exec_and_ne :
   set rDev := BitVec.ofNat 8 (partyAddress .B).device
   set lName := bytesOfString (partyAddress .A).name
   set lDev := BitVec.ofNat 8 (partyAddress .A).device
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
+      (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
+        (partyAddress .A) (partyAddress .B) bug08St5 cmd []
+        (keyToBytes32 0#256) (wireWhisper :: bug08Body)))).tree := by
+    dsimp only [fs0, bug08RecvInp, cmd]
+    rw [← pqRecvInputsFor_partyAddress]; rfl
   have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
       (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
         (partyAddress .A) (partyAddress .B) bug08St5 cmd []
-        (keyToBytes32 0#256) (wireWhisper :: bug08Body)))).entries := by
-    dsimp only [fs0, bug08RecvInp, cmd]
-    rw [← pqRecvInputsFor_partyAddress]; rfl
+        (keyToBytes32 0#256) (wireWhisper :: bug08Body)))).entries :=
+    congrArg Arm64.FsTree.entries hfs0_tree_eq
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := bug08St5)
     (cmd := cmd) (extra := []) (coins := keyToBytes32 0#256) (stdin := wireWhisper :: bug08Body)
@@ -1328,25 +1333,25 @@ theorem bug08_recv_exec_and_ne :
         (partyAddress .A) (partyAddress .B) Q).name).length ≤ 8180 := by
     cases Q <;> decide
   have hdom_dec : ratchetDecSignalDom realCrypto.F realPqxdhPrims.K bug08ProtocolOps
-      bug08StoresSpqrOps fs0.entries bug08Sm rName rDev lName lDev [] [] [] (keyToBytes32 0#256) := by
+      bug08StoresSpqrOps fs0.tree bug08Sm rName rDev lName lDev [] [] [] (keyToBytes32 0#256) := by
     refine ⟨hp_len .B, hp_len .A,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
       by omega, by rw [hser_eq]; omega, by omega,
       by unfold MAX_MALLOC_REQ; omega,
       by rw [hser_eq]; omega,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
       by decide, by decide, fun bs hg hne => by
-        rw [hfs0_eq] at hg
+        rw [hfs0_tree_eq] at hg
         exact sessDeserBounded_pqInputsFor (cmd := cmd) (extra := []) (coins := keyToBytes32 0#256)
           (stdin := wireWhisper :: bug08Body) hlaws hpair hdom (by intro _ h; cases h)
           (by intro _ h; cases h) hg hne, ?_⟩
     intro prev curr hls
     dsimp only [bug08StoresSpqrOps, concreteStoresSpqrOps] at hls
-    rw [hload'] at hls
+    rw [show fs0.tree.entries = fs0.entries from rfl, hload'] at hls
     simp only [Option.some.injEq, Prod.mk.injEq] at hls
     rcases hls with ⟨rfl, rfl⟩
     refine ⟨rfl, fun sd hsd => ?_⟩
@@ -1478,7 +1483,8 @@ theorem bug08_recv_exec_and_ne :
   have hcom_bug := commit_peer_session_bytes_fsView bug08G4 (wireWhisper :: bug08Body) 0#256
     (encodeRecordStructure [] (some sdBug)) hlenBug
   obtain ⟨hdom2, hev2⟩ := cliRun_recv_2 bug08Hops
-    fs0.entries rName lName rDev lDev bug08Body (keyToBytes32 0#256) hres_own'
+    fs0.tree rName lName rDev lDev bug08Body (keyToBytes32 0#256) hres_own'
+  rw [show fs0.tree.entries = fs0.entries from rfl] at hev2
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom bug08Hops) (re := cliRunEval bug08Hops)
     cmd (partyAddress .B) fs0 (keyToBytes32 0#256) (wireWhisper :: bug08Body)
     (validCliAddress_of_pair hpair .B) rfl (by simp [LibsignalBinary.Proofs.Cli.IoDefs.FILE_CAP])
@@ -1487,7 +1493,7 @@ theorem bug08_recv_exec_and_ne :
     (by simp [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend])
     (by dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
         rw [hdom2]
-        refine ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, fun sm' htf' => ?_⟩
+        refine ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, fun sm' htf' => ?_⟩
         rw [bug08Body_tryFrom] at htf'; injection htf' with hsm'; subst hsm'; exact hdom_dec)
     (by intro st' out hok
         dsimp only [cmdToCallVal, cmdEffInput, wireWhisper] at hok

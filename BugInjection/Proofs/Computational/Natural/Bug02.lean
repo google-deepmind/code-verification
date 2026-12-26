@@ -22,7 +22,7 @@ import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
 import BugInjection.Proofs.Computational.Common.CarveKit
-import BugInjection.Proofs.Computational.Tier1a.Bug02AcceptDecomp
+import BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 import BugInjection.Proofs.Computational.Tier1a.PrekeyRecvExec
 import BugInjection.Proofs.Computational.Tier1a.PrekeyRecvLeaf
 import BugInjection.Proofs.Computational.Tier1a.Witnesses
@@ -52,7 +52,7 @@ open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol (ProtocolCoreSubCtxs)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (CliRuntimeFmtPlacement)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded)
-open BugInjection.Proofs.Computational.Tier1a.Bug02AcceptDecomp (bug02AcceptAtom)
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (bug02AcceptAtom)
 open BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers (
   MutantLoadedPlus aliasWithExtra dup_entails
 )

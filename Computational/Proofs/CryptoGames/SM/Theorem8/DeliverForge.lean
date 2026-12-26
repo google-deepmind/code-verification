@@ -104,7 +104,7 @@ with matching header without requiring `safeInj`. -/
 @[expose] def deliverForgeBaseImpl (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ)
     (sameHdr : C → C → Bool) (cfg : Config Msg) :
     QueryImpl ((Party × C × C) →ₒ Option (RecvResult Msg))
-      (StateT (GameState St Msg C) ProbComp) := fun ⟨P, c, c'⟩ => do
+      (StateT (GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let s ← get
   if s.win then return none
   match s.inTransit P.other c with
@@ -138,7 +138,7 @@ abbrev fullImplBaseDF (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) [Samplea
 @[expose] def liftBaseImpl {ι : Type} {ospec : OracleSpec.{0, 0} ι}
     (impl : QueryImpl ospec (StateT (GameState St Msg C) ProbComp))
     (noneOut : (t : ι) → ospec.Range t) :
-    QueryImpl ospec (StateT (GameStateDF St Msg C) ProbComp) := fun t => do
+    QueryImpl ospec (StateT (GameStateDF St Msg C) ProbComp) := QueryImpl.mk fun t => do
   let s ← get
   if s.forgeWin then return noneOut t
   let (res, base') ← StateT.lift ((impl t).run s.base)
@@ -148,7 +148,7 @@ abbrev fullImplBaseDF (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) [Samplea
 @[expose] def deliverForgeImpl (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ)
     (sameHdr : C → C → Bool) (cfg : Config Msg) :
     QueryImpl ((Party × C × C) →ₒ Option (RecvResult Msg))
-      (StateT (GameStateDF St Msg C) ProbComp) := fun ⟨P, c, c'⟩ => do
+      (StateT (GameStateDF St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let s ← get
   if s.forgeWin || s.base.win then return none
   match s.base.inTransit P.other c with
@@ -206,7 +206,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
 @[expose] def deliverForgeE (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (Δ qep : ℕ) (cfg : Config M) :
     QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (RecvResult M)) EMt :=
-  fun ⟨P, c, c'⟩ => do
+  QueryImpl.mk fun ⟨P, c, c'⟩ => do
     let es ← get
     let s := es.g
     if es.abort || s.win then return none
@@ -327,7 +327,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
 
 @[expose] def simTransmitDF (Δ qep : ℕ) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) RedMDF :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     let res ← StateT.lift (transmitQueryDF (St := St) P m r)
     match res, s.epMgmt Δ qep P r.isSome with
@@ -337,7 +337,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
 
 @[expose] def simChallDF (Δ qep : ℕ) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) RedMDF :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     match s.epMgmt Δ qep P r.isSome with
     | none => return none
@@ -352,7 +352,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
         return some c
 
 @[expose] def simDeliverDF [DecidableEq C] : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) RedMDF :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     let res ← StateT.lift (deliverQueryDF (St := St) (Coins := Coins) P c)
     match res, s.inTransit P.other c with
@@ -362,7 +362,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
     | _, _ => return res
 
 @[expose] def simInjectDF : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) RedMDF :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     let res ← StateT.lift (injectQueryDF (St := St) (Coins := Coins) P c)
     match res with
@@ -370,7 +370,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
     | _ => pure ()
     return res
 
-@[expose] def simCorrDF : QueryImpl (Party →ₒ Option St) RedMDF := fun P => do
+@[expose] def simCorrDF : QueryImpl (Party →ₒ Option St) RedMDF := QueryImpl.mk fun P => do
   let s ← get
   let res ← StateT.lift (corrQueryDF (Msg := Msg) (Coins := Coins) (C := C) P)
   if res.isSome then set (s.afterCorr P)
@@ -378,7 +378,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
 
 @[expose] def simDeliverForgeDF :
     QueryImpl ((Party × C × C) →ₒ Option (RecvResult Msg)) RedMDF :=
-  fun ⟨P, c, c'⟩ => do
+  QueryImpl.mk fun ⟨P, c, c'⟩ => do
     let s ← get
     let res ← StateT.lift (deliverForgeQuery (St := St) (Coins := Coins) P c c')
     match res with
@@ -386,7 +386,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
     | _ => pure ()
     return res
 
-@[expose] def simCoinsDF : QueryImpl unifSpec RedMDF := fun n =>
+@[expose] def simCoinsDF : QueryImpl unifSpec RedMDF := QueryImpl.mk fun n =>
   StateT.lift (query (spec := unifSpec + specDF St Msg Coins C) (.inl n))
 
 @[expose] def simOraclesDF [DecidableEq C] (Δ qep : ℕ) : QueryImpl (specDF St Msg Coins C) RedMDF :=

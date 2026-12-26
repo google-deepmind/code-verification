@@ -12,12 +12,10 @@ module
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveLengths
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyCoupling
 import Computational.Proofs.SignalPqxdh.Security.FgGapDh1KeyPre
-public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShallow -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyDefs
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthCoreSim
 
 /-!
 # Creation-Order One-Key `KeyInd` Hop `G2 -> G3` (`KemShCr`) and `G0 -> G3` Combiner
@@ -41,7 +39,6 @@ open SignalPqxdh.Security.RoKem hiding InitKemRecord RecvKemRecord
 open Proofs.SignalPqxdh.Security Proofs.SignalPqxdh.Security.PqxdhDelta
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveLengths (
   keyIndActiveLengths_of_runKeyInd1KeyShCrSim)
-open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs (pqxdhKeyInd1KeyActiveCostedSims)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShallow
 
 namespace Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShcrHop
@@ -86,7 +83,8 @@ private def genSpkAct (e : Bool) (S : Setup) (P : Primitives) (u : Fin S.N_id) (
       else (liftShCrBase (genSpkBaseKi P u j)).run hst
 
 private def actImpl (e : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (ShSt S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (ShSt S) ProbComp) where
+  toFun
   | .initPrin u => liftKeyIndShCrBase (pqxdhKeyIndImpl1KeyRo S P (.initPrin u))
   | .genSPK u j => genSpkAct e S P u j
   | q           => pqxdhKeyIndShCrCachedImpl e S P q
@@ -1094,9 +1092,11 @@ theorem badKemShCrProbKeyInd1Key_le_kemShCr_active (S : Setup) (P : Primitives)
 
 /-! ## `KI1KeyActiveHopG0G3Stmt` combiner -/
 
-/-- Assembles `KI1KeyActiveHopG0G3Stmt` for `pqxdhKeyInd1KeyActiveCostedSims S` from the active
-    collision bounds, the `G0_1 -> G2` signature hop, and the DSL advantage equalities. -/
+/-- Assembles `KI1KeyActiveHopG0G3Stmt` for any `sig` and `shcr` reductions matching
+    `sigReductionKeyInd1KeyActive` and `shcrReductionKeyInd1KeyActive` in advantage. -/
 theorem ki1KeyActiveHopG0G3_of_active_hops (S : Setup)
+    {sig : (b : QueryBudget) → BoundedAdv (KeyIndAdversary S) b → GapSigEufCmaAdv}
+    {shcr : (b : QueryBudget) → BoundedAdv (KeyIndAdversary S) b → KemShCrAdv}
     (hG0_G0_1 : ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
       ∀ (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b),
         let n_dh := activeDhCount S b.q_on
@@ -1115,14 +1115,13 @@ theorem ki1KeyActiveHopG0G3_of_active_hops (S : Setup)
           ((n_spk * (n_spk - 1) : Nat) : ℝ) / (2 : ℝ) ^ 256)
     (hSigEq : ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
       ∀ (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b),
-        GapSigEufCmaReal P P.isValidDhTriple ((pqxdhKeyInd1KeyActiveCostedSims S).eval.sig b A) =
+        GapSigEufCmaReal P P.isValidDhTriple (sig b A) =
           GapSigEufCmaReal P P.isValidDhTriple (sigReductionKeyInd1KeyActive S b A))
     (hShcrEq : ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
       ∀ (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b),
-        KemShCrReal P ((pqxdhKeyInd1KeyActiveCostedSims S).eval.shcr b A) =
+        KemShCrReal P (shcr b A) =
           KemShCrReal P (shcrReductionKeyInd1KeyActive S b A)) :
-    KI1KeyActiveHopG0G3Stmt S (pqxdhKeyInd1KeyActiveCostedSims S).eval.sig
-      (pqxdhKeyInd1KeyActiveCostedSims S).eval.shcr := by
+    KI1KeyActiveHopG0G3Stmt S sig shcr := by
   intro P hP b A; dsimp only
   have h001 := hG0_G0_1 P hP b A; have h012 := hG0_1_G2 P hP b A; have h221 := hG2_G2_1 P hP b A
   dsimp only at h001 h012 h221

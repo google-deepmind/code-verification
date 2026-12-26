@@ -27,8 +27,8 @@ public import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 public import Computational.Proofs.WordRAM.Compile.CodeSize
 import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Form1.AutoV3.PipelineTransport
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Composable Lowering Pipeline Transport (`Compile/AutoAbsIntV2/LoweringPipe`, untrusted). -/
 
@@ -754,7 +754,7 @@ theorem sSup_nat_mono {S₁ S₂ : Set ℕ} (hSub : ∀ a ∈ S₁, ∃ b ∈ S�
     sSup S₁ ≤ sSup S₂ := by
   by_cases hne : S₁.Nonempty
   · exact csSup_le hne fun a ha => let ⟨b, hb, hab⟩ := hSub a ha; hab.trans (le_csSup hBdd hb)
-  · rw [Set.not_nonempty_iff_eq_empty.1 hne, csSup_empty]; exact Nat.zero_le _
+  · rw [Set.not_nonempty_iff_eq_empty.1 hne, sSup_empty]; exact bot_le
 
 theorem dynX_reSampC_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) (hSub : SampSuppSub f) (A : AnsPred I)

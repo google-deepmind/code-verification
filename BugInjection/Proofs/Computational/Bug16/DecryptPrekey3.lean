@@ -18,9 +18,11 @@ import LibsignalBinary.Proofs.Cli.ExtDepsProtocol1
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocol3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1
+import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import BugInjection.Proofs.Computational.PrekeyReject.MdpKit
 
 /-!
 # `Synthetic/Bug16` `message_decrypt_prekey::{closure#0}` Phase 3 & Outer `decrypt_prekey`
@@ -44,7 +46,7 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
-  ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
+  ptsToUninit fdCredit fsTreeOwn stdoutStream stderrStream emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
   sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro sepImp_mp ptsTo_append
   stackBelow_free_uninit)
@@ -79,21 +81,25 @@ open LibsignalBinary.Proofs.Cli.StoresDrop1 (freeBlockNoRefundSpec_frameX16
   freeBlockNoRefundSpec_frameX30 ofNat64_eq_zero_iff)
 open LibsignalBinary.Proofs.Cli.StoresDropSpe (dropGlueSpeAnySpec_frameX16 dropGlueSpeAnySpec_frameX30)
 open LibsignalBinary.Proofs.Cli.HandshakeBase (ptsToU64_pair_eq)
-open LibsignalBinary.Proofs.Cli.HandshakeClone0 (pure_eq_emp ofNat64_toNat ClonedVecParts
+open LibsignalBinary.Proofs.Cli.HandshakeClone0 (pure_eq_emp ofNat64_toNat
   pack_clonedVecParts max_malloc_req_lt_pow63 ProtoChainCloneBounded reloc_protoChain)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (MdpSavedRegs SimdV10To15Eq simdV10To15Eq_step)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (MdpFrontArgs MdpArgsBlock
-  peerTrustedBool regs_eq_of_fields cs_of_fields simdV10To15Eq_upd sepImp_mp_swap)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (Words96At ptsTo_eq_words96
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (peerTrustedBool)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock Words96At ptsTo_eq_words96
   unpack_rustVecU8_nonempty repack_vec_nonempty peek_vecProtoChain_len protoChain_peek_cap
   pksm_peek_msgVer ClonedOptPpkParts ClonedOptPkpParts pack_clonedOptPpkParts pack_clonedOptPkpParts)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1 (split_tail40_34ec repack_tail36_3558
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1 (split_tail40_34ec
   split_ptsTo_48_q3 pack_dec_failed_spe_wand lanon20_bytes_q0_b16)
+open LibsignalBinary.Proofs.Cli.RatchetClone0 (ClonedVecParts)
+open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  regs_eq_of_fields simdV10To15Eq_upd repack_tail36_3558
+)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (split_ptsTo_word64)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2 (spe_copy_tag_own)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (ptsToU128_pair_eq readSlice_zero_leBytes128_pair
   word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16)
-open BugInjection.Proofs.Computational.Bug16.StoreSession (Bug16WritePre bug16WriteEntries
+open BugInjection.Proofs.Computational.Bug16.StoreSession (Bug16WritePre bug16WriteTree
   bug16StoreSessionStackNeed bug16StoreSessionPhys bug16StoreSessionSlots)
 open BugInjection.Proofs.Computational.Bug16.DecryptPrekey0
 open BugInjection.Proofs.Computational.Bug16.Kit
@@ -1255,42 +1261,42 @@ structure Bug16MdpWitnessHyps (pops : CliProtocolModelOps) (sops : CliStoresSpqr
   allow_mlkem : pops.allowMlKem
   rn_len : w.rName.length ≤ 8180
   ln_len : w.lName.length ≤ 8180
-  v_sess : DirValidRead w.entries sessionsDirBytes [] (addressTextBytes w.rName w.rDev)
-  b_sess : ∀ bs, dirGetOpt w.entries sessionsDirBytes [] (addressTextBytes w.rName w.rDev) = some bs →
+  v_sess : DirValidRead w.tree sessionsDirBytes [] (addressTextBytes w.rName w.rDev)
+  b_sess : ∀ bs, dirGetOpt w.tree.entries sessionsDirBytes [] (addressTextBytes w.rName w.rDev) = some bs →
     bs ≠ [] → sops.sessDeserBounded bs
-  hload : evalLoadSession sops.sessDec w.entries [] w.rName w.rDev = some none
-  v_id_peers : DirValidRead w.entries identitiesDirBytes w.chIdPeers w.rName
-  peer_opt : ∃ peerOpt, evalPeerIdentity w.entries w.chIdPeers w.rName = some peerOpt ∧
+  hload : evalLoadSession sops.sessDec w.tree.entries [] w.rName w.rDev = some none
+  v_id_peers : DirValidRead w.tree identitiesDirBytes w.chIdPeers w.rName
+  peer_opt : ∃ peerOpt, evalPeerIdentity w.tree.entries w.chIdPeers w.rName = some peerOpt ∧
     peerTrustedBool peerOpt w.pm.identityKey = true
   pm_bnd : pops.promoteMatchingBounded [] none
   pm_eval : pops.promoteMatch [] none w.pm.messageVersion.toNat w.pm.baseKey.serialize = some (false, [], none)
   ver_ne3 : w.pm.messageVersion ≠ 3#8
-  v_spk : DirValidRead w.entries signedPreKeysDirBytes w.chSpk (decimalBytes w.pm.signedPreKeyId.toNat)
-  b_spk : SpkFileBounded w.entries signedPreKeysDirBytes w.chSpk (decimalBytes w.pm.signedPreKeyId.toNat)
-  spk_eval : evalGetSignedPreKey w.entries w.chSpk w.pm.signedPreKeyId = some w.spkRec
+  v_spk : DirValidRead w.tree signedPreKeysDirBytes w.chSpk (decimalBytes w.pm.signedPreKeyId.toNat)
+  b_spk : SpkFileBounded w.tree.entries signedPreKeysDirBytes w.chSpk (decimalBytes w.pm.signedPreKeyId.toNat)
+  spk_eval : evalGetSignedPreKey w.tree.entries w.chSpk w.pm.signedPreKeyId = some w.spkRec
   spk_kp : curveKeyPairDecode w.spkRec.publicKey w.spkRec.privateKey = .ok w.ourSpkKp
   kp_some : w.pm.kyberPayload = some w.kp
-  v_ot : DirValidRead w.entries oneTimeKyberDirBytes w.chOt (decimalBytes w.kp.preKeyId.toNat)
-  v_lr : DirValidRead w.entries lastResortKyberDirBytes w.chLr (decimalBytes w.kp.preKeyId.toNat)
-  b_ot : SpkFileBounded w.entries oneTimeKyberDirBytes w.chOt (decimalBytes w.kp.preKeyId.toNat)
-  b_lr : SpkFileBounded w.entries lastResortKyberDirBytes w.chLr (decimalBytes w.kp.preKeyId.toNat)
-  kpk_eval : evalGetKyberPreKey w.entries w.chOt w.chLr w.kp.preKeyId = some w.kpkRec
+  v_ot : DirValidRead w.tree oneTimeKyberDirBytes w.chOt (decimalBytes w.kp.preKeyId.toNat)
+  v_lr : DirValidRead w.tree lastResortKyberDirBytes w.chLr (decimalBytes w.kp.preKeyId.toNat)
+  b_ot : SpkFileBounded w.tree.entries oneTimeKyberDirBytes w.chOt (decimalBytes w.kp.preKeyId.toNat)
+  b_lr : SpkFileBounded w.tree.entries lastResortKyberDirBytes w.chLr (decimalBytes w.kp.preKeyId.toNat)
+  kpk_eval : evalGetKyberPreKey w.tree.entries w.chOt w.chLr w.kp.preKeyId = some w.kpkRec
   kpk_kem : kemKeyPairOpt w.kpkRec.publicKey w.kpkRec.privateKey = some (w.kpkPub, w.kpkSec)
   opk_none : w.pm.preKeyId = none
-  v_id_kp : DirValidRead w.entries [] w.chIdOwn idKeyPairFileBytes
-  id_kp_eval : evalGetIdentityKeyPair w.entries w.chIdOwn = some (w.ourIk, w.ourIdSk)
+  v_id_kp : DirValidRead w.tree [] w.chIdOwn idKeyPairFileBytes
+  id_kp_eval : evalGetIdentityKeyPair w.tree.entries w.chIdOwn = some (w.ourIk, w.ourIdSk)
   dec_term : Kyber1024DecapsTerminates w.kpkSec
   bob_pre : pops.bobPre w.ourIk w.ourIdSk w.ourSpkKp w.pm.identityKey w.pm.baseKey w.kp.ciphertext none
   bob_eval : pops.bobEval w.ourIk w.ourIdSk w.ourSpkKp w.pm.identityKey w.pm.baseKey w.kpkPub w.kpkSec
     w.kp.ciphertext none (isSameAccountBool w.ourIk w.lName w.pm.identityKey w.rName) w.ourSpkKp = .ok w.bobSd0
-  v_reg : DirValidRead w.entries [] w.chIdOwn regIdFileBytes
-  reg_eval : evalGetLocalRegId w.entries w.chIdOwn = some w.localRegId
+  v_reg : DirValidRead w.tree [] w.chIdOwn regIdFileBytes
+  reg_eval : evalGetLocalRegId w.tree.entries w.chIdOwn = some w.localRegId
   bob_sd1_eq : w.bobSd1 = { w.bobSd0 with remoteRegistrationId := w.pm.registrationId, localRegistrationId := w.localRegId }
   archive_bnd : pops.archiveCurrBounded none
   prom_prev : pops.promotePrev [] none = []
   sess_ser_bnd : sops.sessSerBounded [] (some w.bobSd1)
   sess_enc : sops.sessEnc [] (some w.bobSd1) = some w.serBytes
-  write_pre : Bug16WritePre w.entries sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes
+  write_pre : Bug16WritePre w.tree sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes
   sc_some : w.bobSd1.senderChain = some w.sc
   rc_nil : w.bobSd1.receiverChains = []
   ppk_none : w.bobSd1.pendingPreKey = none
@@ -1310,12 +1316,13 @@ structure Bug16MdpWitnessHyps (pops : CliProtocolModelOps) (sops : CliStoresSpqr
   ver_ne : w.bobSd1.sessionVersion ≠ w.pm.message.messageVersion.zeroExtend 32
 
 /-- `AbiSpec` for `bug16MdpClosureAtom` on the `Bug16` witness path:
-mutates `DirOwn ... [] ↦ [(addrTxt, serBytes)]` AND `fsEntries .full entries ↦ fsEntries .full dirtyEntries`,
+mutates `DirOwn ... [] ↦ [(addrTxt, serBytes)]` AND `fsTreeOwn .full tree ↦ fsTreeOwn .full dirtyTree`,
 then returns `Poll::Ready(Err)` with state `1#8` at `a.futPtr + 0x2d0`. -/
 @[expose] def bug16MdpClosureSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
     (a : MdpFrontArgs) (dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr : Dfrac)
-    (innerAddrs : Option (List (BitVec 8))) (w : B16Wit) (physAvail slotsAvail : Nat) : AbiSpec where
+    (innerAddrs : Option (List (BitVec 8))) (w : B16Wit) (outBs errBs : List (BitVec 8))
+    (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := bug16MdpClosureStack m pops sops
   pre := fun rb =>
     ⌜rb.x0 = a.pollSretPtr ∧ rb.x1 = a.futPtr ∧ rb.x2 = a.cxPtr ∧ Bug16MdpArgsValid a ∧
@@ -1325,10 +1332,11 @@ then returns `Poll::Ready(Err)` with state `1#8` at `a.futPtr + 0x2d0`. -/
     Bug16MdpFutureInitOwn pl a.futPtr a.ctPtr a.remoteAddrPtr a.localAddrPtr a.sessionStorePtr
       a.identityStorePtr a.preKeyStorePtr a.signedPreKeyStorePtr a.kyberPreKeyStorePtr a.csprngPtr ∗
     B16StoresOwn pl m.Block a dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [] ∗
-    openatCap ∗ fsEntries .full w.entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full w.tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let addrTxt := addressTextBytes w.rName w.rDev
-    let dirtyEntries := bug16WriteEntries w.entries sessionsDirBytes addrTxt w.serBytes
+    let dirtyTree := bug16WriteTree w.tree sessionsDirBytes addrTxt w.serBytes
     ∃ₛ paF saF : Nat,
       ⌜physAvail - bug16MdpClosurePhys pops sops w.bobSd1 w.sc ≤ paF ∧
         slotsAvail - bug16MdpClosureSlots pops sops w.bobSd1 w.sc ≤ saF⌝ ∗
@@ -1336,7 +1344,8 @@ then returns `Poll::Ready(Err)` with state `1#8` at `a.futPtr + 0x2d0`. -/
       ptsToUninit a.futPtr 0x2d0 ∗ ptsToU8 (a.futPtr + 0x2d0#64) .full 1#8 ∗
       ptsToUninit (a.futPtr + 0x2d1#64) 0x517 ∗
       B16StoresOwn pl m.Block a dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [(addrTxt, w.serBytes)] ∗
-      openatCap ∗ fsEntries .full dirtyEntries ∗ m.Heap paF saF
+      openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+      fsTreeOwn .full dirtyTree ∗ m.Heap paF saF
 
 #derive_abi_frames bug16MdpClosureSpec
 
@@ -1406,7 +1415,7 @@ private theorem b16_phase1_ok
           B16Ot pl m.Block a.kyberPreKeyStorePtr dqOt w.chOt ∗
           B16Lr pl m.Block a.kyberPreKeyStorePtr dqLr w.chLr ∗
           B16Sess pl m.Block a.sessionStorePtr [] ∗
-          openatCap ∗ fsEntries .full w.entries ∗ m.Heap pa4 sa4 ∗ Frame) post) :
+          openatCap ∗ fsTreeOwn .full w.tree ∗ m.Heap pa4 sa4 ∗ Frame) post) :
     Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (rem + 3344) ∗ ptsToUninit a.pollSretPtr 48 ∗
         Bug16MdpFutureInitOwn pl a.futPtr a.ctPtr a.remoteAddrPtr a.localAddrPtr a.sessionStorePtr
@@ -1418,7 +1427,7 @@ private theorem b16_phase1_ok
         B16Ot pl m.Block a.kyberPreKeyStorePtr dqOt w.chOt ∗
         B16Lr pl m.Block a.kyberPreKeyStorePtr dqLr w.chLr ∗
         B16Sess pl m.Block a.sessionStorePtr [] ∗
-        openatCap ∗ fsEntries .full w.entries ∗ m.Heap pa0 sa0 ∗ Frame) post := by
+        openatCap ∗ fsTreeOwn .full w.tree ∗ m.Heap pa0 sa0 ∗ Frame) post := by
   dsimp only [bug16Phase1Phys] at hpa0; dsimp only [bug16Phase1Slots] at hsa0
   rcases hw.peer_opt with ⟨peerOpt, hpeer, htrusted⟩
   let K3 := B16Spk pl m.Block a.signedPreKeyStorePtr dqSpk w.chSpk ∗
@@ -1472,7 +1481,7 @@ private theorem b16_phase1_ok
 private theorem b16_phase2_all_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre) (a : MdpFrontArgs)
     {rb0 r4 : MachineRegs} {rem pa4 sa4 : Nat} {dqCt dqR dqL dqIdOwn : Dfrac}
-    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit}
+    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit} {outBs errBs : List (BitVec 8)}
     (hcst8_ro : ctx ⊢ ptsTo (pl.atomAddr cst8Atom.id) .discarded sessionsDirBytes)
     (hcst8_bnd : (pl.atomAddr cst8Atom.id).toNat + sessionsDirBytes.length ≤ 2 ^ 64)
     (hw : Bug16MdpWitnessHyps pops sops w) (ha : Bug16MdpArgsValid a)
@@ -1496,8 +1505,8 @@ private theorem b16_phase2_all_ok
           CliAddressOwn m.Block a.localAddrPtr dqL w.lName w.lDev ∗
           DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn w.chIdOwn ∗
           B16Sess pl m.Block a.sessionStorePtr [(addressTextBytes w.rName w.rDev, w.serBytes)] ∗
-          openatCap ∗
-          fsEntries .full (bug16WriteEntries w.entries sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes) ∗
+          openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full (bug16WriteTree w.tree sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes) ∗
           m.Heap pa7 sa7 ∗ Frame) post) :
     Reaches onExit (pl.atomAddr bug16MdpClosureAtom.id + 0x36e8#64)
       (ctx ∗ regsOwn r4 ∗ StackBelow (rb0.sp - 0xd10#64) rem ∗
@@ -1508,7 +1517,8 @@ private theorem b16_phase2_all_ok
         CliAddressOwn m.Block a.localAddrPtr dqL w.lName w.lDev ∗
         DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn w.chIdOwn ∗
         B16Sess pl m.Block a.sessionStorePtr [] ∗
-        openatCap ∗ fsEntries .full w.entries ∗ m.Heap pa4 sa4 ∗ Frame) post := by
+        openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+        fsTreeOwn .full w.tree ∗ m.Heap pa4 sa4 ∗ Frame) post := by
   dsimp only [bug16Phase2Phys] at hpa4; dsimp only [bug16Phase2Slots] at hsa4
   let REM := CliAddressOwn m.Block a.remoteAddrPtr dqR w.rName w.rDev
   let LOC := CliAddressOwn m.Block a.localAddrPtr dqL w.lName w.lDev
@@ -1516,7 +1526,8 @@ private theorem b16_phase2_all_ok
     (b16_phase2a_id_kp_and_bob_ok (rem := rem) (pa4 := pa4) (sa4 := sa4)
       (dqCt := dqCt) (dqL := dqL) (dqR := dqR) (dqIdOwn := dqIdOwn) (dqFs := .full)
       (lDev := w.lDev) (rDev := w.rDev) (innerAddrs := innerAddrs)
-      (Frame := P1Header pl m.Block a rb0 ∗ B16Sess pl m.Block a.sessionStorePtr [] ∗ Frame)
+      (Frame := P1Header pl m.Block a rb0 ∗ B16Sess pl m.Block a.sessionStorePtr [] ∗
+        fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗ Frame)
       m d a ha hsp0 hf_le (by omega) (by omega) (by omega)
       hw.v_id_kp hw.id_kp_eval hw.kp_some hw.allow_mlkem hw.dec_term hw.bob_pre hw.bob_eval
       hcore4 h8_4 h23_4 h25_4 h26_4 h27_4
@@ -1526,7 +1537,8 @@ private theorem b16_phase2_all_ok
     LibsignalBinary.Proofs.Protocol.DefsLayout.KeyPairAt (a.futPtr + 0x3a8#64) .full w.ourSpkKp ∗
     ptsToUninit (a.futPtr + 0x3e8#64) 0x20 ∗ ptsToU8 (a.futPtr + 0x502#64) .full 0#8 ∗
     ptsToUninit (a.futPtr + 0x503#64) 5 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗
-    B16Sess pl m.Block a.sessionStorePtr [] ∗ REM ∗ LOC ∗ Frame
+    B16Sess pl m.Block a.sessionStorePtr [] ∗ REM ∗ LOC ∗
+    fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗ Frame
   refine reaches_pre
     (b16_phase2b_bob_and_promote_ok (rem := rem) (pa5 := pa5) (sa5 := sa5)
       (dqCt := dqCt) (dqIdOwn := dqIdOwn) (dqFs := .full) (innerAddrs := innerAddrs)
@@ -1541,7 +1553,7 @@ private theorem b16_phase2_all_ok
     (by dsimp only [F2b]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
   refine reaches_pre
     (b16_phase2c_drop_ppi_and_store_session_ok (rem := rem) (pa6 := pa6) (sa6 := sa6)
-      (dqR := dqR) (kpkId := w.kp.preKeyId) (spkId := w.pm.signedPreKeyId)
+      (dqR := dqR) (outBs := outBs) (errBs := errBs) (kpkId := w.kp.preKeyId) (spkId := w.pm.signedPreKeyId)
       (Frame := ptsToUninit a.pollSretPtr 48 ∗ ptsToUninit a.futPtr 0x70 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt w.pm innerAddrs ∗
         LOC ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn w.chIdOwn ∗ Frame)
@@ -1549,11 +1561,11 @@ private theorem b16_phase2_all_ok
       hw.rn_len hw.sess_ser_bnd hw.sess_enc hw.write_pre hcst8_ro hcst8_bnd
       hcore6 h10_6 h11_6 h21_6 h22_6 h23_6 h24_6 h25_6 h26_6 h28_6
       fun pa7 sa7 r7 hpa7 hsa7 hcore7 h25_7 h27_7 h28_7 => ?_)
-    (by dsimp only [F2b, REM, LOC]; sep_perm)
+    (by dsimp only [F2b, REM, LOC, B16Sess]; sep_perm)
   exact reaches_pre
     (hk pa7 sa7 r7 (by dsimp only [bug16Phase2Phys]; omega) (by dsimp only [bug16Phase2Slots]; omega)
       hcore7 h25_7 h27_7 h28_7)
-    (by dsimp only [LOC]; sep_perm)
+    (by dsimp only [LOC, B16Sess]; sep_perm)
 
 /-- Composes Phases 3a1–3b (`+0x1784 → ret`). -/
 private theorem b16_phase3_all_ok {Out : SepProp}
@@ -1628,13 +1640,14 @@ private theorem b16_phase3_all_ok {Out : SepProp}
 theorem bug16_message_decrypt_prekey_closure_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre) (a : MdpFrontArgs)
     {dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr : Dfrac}
-    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit} {physAvail slotsAvail : Nat}
+    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit} {outBs errBs : List (BitVec 8)}
+    {physAvail slotsAvail : Nat}
     (hcst8_ro : ctx ⊢ ptsTo (pl.atomAddr cst8Atom.id) .discarded sessionsDirBytes)
     (hcst8_bnd : (pl.atomAddr cst8Atom.id).toNat + sessionsDirBytes.length ≤ 2 ^ 64)
     (hw : Bug16MdpWitnessHyps pops sops w) :
     AbiCallOk onExit (pl.atomAddr bug16MdpClosureAtom.id) ctx
       (bug16MdpClosureSpec m pops sops a dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr
-        innerAddrs w physAvail slotsAvail) := by
+        innerAddrs w outBs errBs physAvail slotsAvail) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   let rem := bug16MdpClosureStack m pops sops - 3344
   have hrem_eq : bug16MdpClosureStack m pops sops = rem + 3344 := by
@@ -1661,20 +1674,23 @@ theorem bug16_message_decrypt_prekey_closure_ok
   refine reaches_pre
     (b16_phase1_ok (rem := rem) (pa0 := physAvail) (sa0 := slotsAvail)
       (dqCt := dqCt) (dqR := dqR) (dqIdPeers := dqIdPeers) (dqSpk := dqSpk) (dqOt := dqOt)
-      (dqLr := dqLr) (innerAddrs := innerAddrs) (w := w) (Frame := S2) m d a hw ha hsp0 hf_le
+      (dqLr := dqLr) (innerAddrs := innerAddrs) (w := w)
+      (Frame := S2 ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs)
+      m d a hw ha hsp0 hf_le
       hrem_ge (by clear * - hpa0; omega) (by clear * - hsa0; omega) hx0 hx1 hx2
       fun pa4 sa4 r4 hpa4 hsa4 hcore4 h8_4 h23_4 h25_4 h26_4 h27_4 => ?_)
     (by dsimp only [S2, B16IdP, B16Spk, B16Ot, B16Lr, B16Sess]; sep_perm)
   refine reaches_pre
     (b16_phase2_all_ok (rem := rem) (pa4 := pa4) (sa4 := sa4)
       (dqCt := dqCt) (dqR := dqR) (dqL := dqL) (dqIdOwn := dqIdOwn) (innerAddrs := innerAddrs) (w := w)
-      (Frame := F2) m d a hcst8_ro hcst8_bnd hw ha hsp0 hf_le
+      (outBs := outBs) (errBs := errBs) (Frame := F2) m d a hcst8_ro hcst8_bnd hw ha hsp0 hf_le
       hrem_ge (by clear * - hpa0 hpa4; omega) (by clear * - hsa0 hsa4; omega) hcore4 h8_4 h23_4 h25_4 h26_4 h27_4
       fun pa7 sa7 r7 hpa7 hsa7 hcore7 h25_7 h27_7 h28_7 => ?_)
     (by dsimp only [F2, S2]; sep_perm)
   let Rest := CliAddressOwn m.Block a.remoteAddrPtr dqR w.rName w.rDev ∗ S2 ∗ F2 ∗
     B16Sess pl m.Block a.sessionStorePtr [(addressTextBytes w.rName w.rDev, w.serBytes)] ∗
-    openatCap ∗ fsEntries .full (bug16WriteEntries w.entries sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes)
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full (bug16WriteTree w.tree sessionsDirBytes (addressTextBytes w.rName w.rDev) w.serBytes)
   refine reaches_pre
     (b16_phase3_all_ok (rem := rem) (pa7 := pa7) (sa7 := sa7)
       (dqCt := dqCt) (innerAddrs := innerAddrs) (w := w) (Frame := Rest)
@@ -1701,11 +1717,12 @@ abbrev B16StoresAt (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp)
 
 /-- `AbiSpec` for `bug16DecryptPrekeyAtom` (`libsignal_cli_handshake::decrypt_prekey`) on the
 `Bug16` witness path — identical calling convention to `HrmSpecs.handshakeDecryptPrekeySpec`,
-returning `PollReadyVecResultOwn ... none` with `fsEntries .full dirtyEntries` committed! -/
+returning `PollReadyVecResultOwn ... none` with `fsTreeOwn .full dirtyTree` committed! -/
 @[expose] def bug16DecryptPrekeySpec (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
     (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr : BitVec 64)
     (dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr : Dfrac)
-    (innerAddrs : Option (List (BitVec 8))) (w : B16Wit) (physAvail slotsAvail : Nat) : AbiSpec where
+    (innerAddrs : Option (List (BitVec 8))) (w : B16Wit) (outBs errBs : List (BitVec 8))
+    (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := 2160 + bug16MdpClosureStack m pops sops
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = ctPtr ∧ rb.x1 = remotePtr ∧ rb.x2 = localPtr ∧
@@ -1727,10 +1744,11 @@ returning `PollReadyVecResultOwn ... none` with `fsEntries .full dirtyEntries` c
     ptsToUninit sretPtr 48 ∗
     B16StoresAt pl m.Block ctPtr remotePtr localPtr sessPtr idPtr spkPtr kpkPtr
       dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [] ∗
-    openatCap ∗ fsEntries .full w.entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full w.tree ∗ m.Heap physAvail slotsAvail
   post := fun rb _ =>
     let addrTxt := addressTextBytes w.rName w.rDev
-    let dirtyEntries := bug16WriteEntries w.entries sessionsDirBytes addrTxt w.serBytes
+    let dirtyTree := bug16WriteTree w.tree sessionsDirBytes addrTxt w.serBytes
     ∃ₛ paF saF : Nat,
       ⌜physAvail - bug16MdpClosurePhys pops sops w.bobSd1 w.sc ≤ paF ∧
         slotsAvail - bug16MdpClosureSlots pops sops w.bobSd1 w.sc ≤ saF⌝ ∗
@@ -1741,7 +1759,8 @@ returning `PollReadyVecResultOwn ... none` with `fsEntries .full dirtyEntries` c
       PollReadyVecResultOwn m.Block sretPtr none ∗
       B16StoresAt pl m.Block ctPtr remotePtr localPtr sessPtr idPtr spkPtr kpkPtr
         dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [(addrTxt, w.serBytes)] ∗
-      openatCap ∗ fsEntries .full dirtyEntries ∗ m.Heap paF saF
+      openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+      fsTreeOwn .full dirtyTree ∗ m.Heap paF saF
 
 #derive_abi_frames bug16DecryptPrekeySpec
 
@@ -1751,13 +1770,14 @@ theorem bug16_decrypt_prekey_ok
     (d : Bug16MdpDeps pl ctx m F K pops sops abortPre)
     (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr : BitVec 64)
     {dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr : Dfrac}
-    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit} {physAvail slotsAvail : Nat}
+    {innerAddrs : Option (List (BitVec 8))} {w : B16Wit} {outBs errBs : List (BitVec 8)}
+    {physAvail slotsAvail : Nat}
     (hcst8_ro : ctx ⊢ ptsTo (pl.atomAddr cst8Atom.id) .discarded sessionsDirBytes)
     (hcst8_bnd : (pl.atomAddr cst8Atom.id).toNat + sessionsDirBytes.length ≤ 2 ^ 64)
     (hw : Bug16MdpWitnessHyps pops sops w) :
     AbiCallOk onExit (pl.atomAddr bug16DecryptPrekeyAtom.id) ctx
       (bug16DecryptPrekeySpec m pops sops sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr
-        spkPtr kpkPtr dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w
+        spkPtr kpkPtr dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w outBs errBs
         physAvail slotsAvail) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   dsimp only [bug16DecryptPrekeySpec]
@@ -1842,7 +1862,7 @@ theorem bug16_decrypt_prekey_ok
   rw [show B16StoresAt pl m.Block ctPtr remotePtr localPtr sessPtr idPtr spkPtr kpkPtr
       dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [] =
     B16StoresOwn pl m.Block a dqCt dqR dqL dqIdOwn dqIdPeers dqSpk dqOt dqLr innerAddrs w [] from rfl]
-  sym_call (bug16_message_decrypt_prekey_closure_ok m d a hcst8_ro hcst8_bnd hw)
+  sym_call (bug16_message_decrypt_prekey_closure_ok (outBs := outBs) (errBs := errBs) m d a hcst8_ro hcst8_bnd hw)
   sym_bind_regs rMdp; have hcsMdp := ‹CalleeSavedPreserved _ _›
   sym_open_inv as ⟨paF, saF, hpaF, hsaF⟩
   refine b16_apply (LibsignalBinary.Proofs.Cli.RatchetEncrypt1.relocHead_speAny m.Block (spF + 0x808#64) sretPtr hsret_48)

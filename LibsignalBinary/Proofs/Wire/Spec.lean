@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Object.StaticTypes
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Wire.Subtle -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Wire.Prost -- proof-setup: allow-public-import

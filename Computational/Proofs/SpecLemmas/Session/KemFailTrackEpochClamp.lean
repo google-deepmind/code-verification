@@ -16,7 +16,7 @@ public import ToMathlib.MeasureTheory.Measure.Bool
 import VCVio.OracleComp.SimSemantics.SimulateQ
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 public section
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -48,16 +48,17 @@ open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInputs ProcessInit ProcessOutcome ProcessTerminatedOutcome
   ProcessRunsTo ArgsValid FsValid MAX_ARG_STRLEN STACK_BASE_MIN
   argBytes argLimit bytesOfString buildInitialStack initFsState entryInExecRegion)
-open AtomSep (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt fullStateWorldAt
-  fullStateWorldAt_eq stateBaseWorldAt_eq memPool StackBelow ptsTo ptsToU32 ptsToU64 ptsTo_append
+open AtomSep (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt
+  fullStateWorldAt fullStateWorldTreeAt fullStateWorldTreeAt_eq stateBaseWorldTreeAt_eq
+  memPool StackBelow ptsTo ptsToU32 ptsToU64 ptsTo_append
   regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt vaSlotsAt_add
   sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn
-  stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsEntries
+  stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsTreeOwn
   countFreeDynamicFds countFreeDynamicFds_initFsState countFreeVaSlotsAt pers_dup pure_intro
   pure_sepConj_elim_left sepExists_elim sepConj_emp
   sepConj_mono sepConj_mono_left sepConj_mono_right bupd_bind bupd_frame_l
   bupd_frame_r bupd_mono ghostNatMapAuth ghostNatMapFrag ghostNatMap_lookup protNoneRange
-  stopAllowed elf_loadState_adequacy_or_stop_at pureMem_not_processRunsTo_of_steps_diverges)
+  stopAllowed elf_loadState_adequacy_or_stop_fsTree_at pureMem_not_processRunsTo_of_steps_diverges)
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom TargetRef CodeAtomLoaded RODataAtomLoaded
   relocSiteAt dataAtomRealizesSlice dataAtomRealizesBytes)
 open AtomSep.Process (initMachineRegs memPool_split_at_bound execveStackBaseNat execveArgvPtr
@@ -224,10 +225,10 @@ private theorem foldl_arg_len_eq_sum (argv : List String) :
 
 private theorem cliProcessInit_valid :
     ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).Valid :=
-  ⟨⟨by decide, rfl, ⟨rfl, rfl⟩, by decide, ⟨List.Pairwise.nil, by rintro _ ⟨⟩⟩,
-    by rintro _ ⟨⟩, by decide, by rintro _ ⟨⟩⟩,
-   ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide, by decide⟩,
-   ⟨rfl, rfl, rfl⟩⟩
+  ⟨⟨by decide, rfl, ⟨rfl, rfl⟩, by decide, ⟨List.Pairwise.nil, (fun _ h => nomatch h)⟩,
+      (fun _ h => nomatch h), by decide, (fun _ h => nomatch h), by decide⟩,
+    ⟨⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide, by decide⟩,
+    ⟨rfl, rfl, rfl⟩⟩
 
 theorem cliInputs0_valid {i : Inputs}
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a)
@@ -406,7 +407,7 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
     (hascii : ∀ a ∈ i.argv, PrintableAsciiArg a) (hfit : ArgvFitsInitialStack i.argv)
     (hload : elf.loadState (cliProcessInputs i) = .ok s0) :
-    fullStateWorldAt vg s0 ⊢
+    fullStateWorldTreeAt vg s0 ⊢
       |==> (LoadedCtx ∗ WritableInit ∗ regsOwn (initMachineRegs s0.sp) ∗
             TransparentExecveStackLayout s0.sp (cliInputs0 i) phdrVaddr 56 phnum entry ∗
             StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat (cliInputs0 i)) ∗
@@ -416,7 +417,7 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
             sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
             stdinStream i.stdin ∗ fdOwn 1#64 .full stdioOutFdEntry ∗
             fdOwn 2#64 .full stdioOutFdEntry ∗ stdoutStream [] ∗ stderrStream [] ∗
-            fsEntries .full (initFsState (cliProcessInputs i)).entries) := by
+            fsTreeOwn .full (initFsState (cliProcessInputs i)).tree) := by
   have hwf := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
   have hv0 := cliInputs0_valid hascii hfit
   obtain ⟨s0_0, hload0⟩ := loadState_ok_of_valid hwf hbrk hv0
@@ -452,22 +453,22 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
   have htr : s0.trace = [] := by rw [hs0_eq]; exact htr0
   have hout : ProcessOutcome.traceStreamBytes .stdout s0.trace = [] := by rw [htr]; rfl
   have herr : ProcessOutcome.traceStreamBytes .stderr s0.trace = [] := by rw [htr]; rfl
-  have hent : s0.fs.entries = (initFsState (cliProcessInputs i)).entries := by rw [hs0_eq]; rfl
-  rw [fullStateWorldAt_eq, stateBaseWorldAt_eq, hstdin, hmregs, htp, hbrks, hbrke, hpm, hfdc,
-      hva_split, hsa, hsas, hsm, hspnd, hout, herr, hent, memPool_split_at_bound s0.mem STACK_BASE_MIN]
+  have htree : s0.fs.tree = (initFsState (cliProcessInputs i)).tree := by rw [hs0_eq]; rfl
+  rw [fullStateWorldTreeAt_eq, stateBaseWorldTreeAt_eq, hstdin, hmregs, htp, hbrks, hbrke, hpm, hfdc,
+      hva_split, hsa, hsas, hsm, hspnd, hout, herr, htree, memPool_split_at_bound s0.mem STACK_BASE_MIN]
   let Wkeep : SepProp :=
     regsOwn (initMachineRegs s0.sp) ∗ tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗
     physMem (2 ^ 30) ∗ fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗
     sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
     stdinStream i.stdin ∗ fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-    stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (initFsState (cliProcessInputs i)).entries
+    stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full (initFsState (cliProcessInputs i)).tree
   have hdrop :
       (stdinStream i.stdin ∗ fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
         regsOwn (initMachineRegs s0.sp) ∗ tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗
         physMem (2 ^ 30) ∗ fdCredit (FsState.maxOpenFds - 3) ∗
         (vaSlotsAt vg vg.initSupply ∗ vaSlotsAt vg (countFreeVaSlotsAt vg s0.mem - vg.initSupply)) ∗
         sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
-        stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (initFsState (cliProcessInputs i)).entries ∗
+        stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full (initFsState (cliProcessInputs i)).tree ∗
         (memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ∗
           memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)))) ⊢
       memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ∗
@@ -637,7 +638,7 @@ lifts to `CliRunsTo elf i o₀` for the unique `o₀` satisfying `P`. -/
     (∀ o1 o2, P o1 → P o2 → o1 = o2) →
     elf.loadState (cliProcessInputs i) = .ok s0 →
     CryptoSampleNttSymtab elf pl →
-    ((fullStateWorldAt vg s0 ∗
+    ((fullStateWorldTreeAt vg s0 ∗
       SampleNttExcuseCtx (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
       ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
     OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P
@@ -645,7 +646,7 @@ lifts to `CliRunsTo elf i o₀` for the unique `o₀` satisfying `P`. -/
 abbrev SampleNttStuckAdequacyDet (elf : ElfImage) (pl : LinkPlacement) : Prop :=
   SampleNttStuckAdequacyDetAt .gib2 elf pl
 
-/-- Whole-process `SampleNttStuckAdequacyDetAt vg` discharge via `elf_loadState_adequacy_or_stop_at`. -/
+/-- Whole-process `SampleNttStuckAdequacyDetAt vg` discharge via `elf_loadState_adequacy_or_stop_fsTree_at`. -/
 theorem sampleNttStuckAdequacyDetAt_holds (vg : VaGranularity)
     (elf : ElfImage) (pl : LinkPlacement) : SampleNttStuckAdequacyDetAt vg elf pl := by
   intro i s0 P hdet hload hsym hexec
@@ -653,9 +654,9 @@ theorem sampleNttStuckAdequacyDetAt_holds (vg : VaGranularity)
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤ USER_VA_LIMIT
     decide
   have hexec' := Entails.trans
-    (sepConj_mono_right (fullStateWorldAt vg s0) (stopAllowed_entails_sampleNttExcuseCtx _ pl))
+    (sepConj_mono_right (fullStateWorldTreeAt vg s0) (stopAllowed_entails_sampleNttExcuseCtx _ pl))
     hexec
-  rcases elf_loadState_adequacy_or_stop_at vg htop rfl hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
+  rcases elf_loadState_adequacy_or_stop_fsTree_at vg htop rfl hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
   · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done hruns
     rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
     · have hruns_o : CliRunsTo elf i o0 :=
@@ -689,9 +690,29 @@ structure CliStartupPlacement (pl : LinkPlacement) (entryAddr : BitVec 64) : Pro
   ven_getauxval_errno : pl.veneerAt getauxvalAtom.id 0x48 = none := by decide
   sym_memset : pl.symAddr "memset" = pl.atomAddr memsetAtom.id := by decide
 
+@[expose] def fsViewOfEntries (entries : FsPath → Option FsEntry) (p : String) :
+    Option (List (BitVec 8)) :=
+  if Arm64.normalizePath p ∈ CryptoVerification.SignalSession.stdioPaths.map Arm64.normalizePath then none
+  else if Arm64.normalizePath p = [] then none
+  else
+    match entries (Arm64.normalizePath p) with
+    | some (.file bs) => some bs
+    | _ => none
+
+theorem fsView_eq_fsViewOfEntries (fs : FsState) :
+    fsView fs = fsViewOfEntries fs.entries := by
+  funext p
+  unfold fsView fsViewOfEntries FsState.files FsState.getEntry FsTree.getEntry FsState.entries FsTree.entries
+  simp only [List.isEmpty_iff]
+  split_ifs <;> rfl
+
 theorem fsView_eq_of_entries_eq {fs1 fs2 : FsState} (heq : fs1.entries = fs2.entries) :
     fsView fs1 = fsView fs2 := by
-  funext p; unfold fsView FsState.files FsState.getEntry; rw [heq]
+  rw [fsView_eq_fsViewOfEntries, fsView_eq_fsViewOfEntries, heq]
+
+theorem fsView_eq_of_tree_eq {fs1 fs2 : FsState} (heq : fs1.tree = fs2.tree) :
+    fsView fs1 = fsView fs2 :=
+  fsView_eq_of_entries_eq (congrArg FsTree.entries heq)
 
 private theorem roDataAtomLoaded_abs64_single {atom : ObjDataAtom} {pl : LinkPlacement}
     (tgt : TargetRef) (hsz : atom.size = 8 := by decide)

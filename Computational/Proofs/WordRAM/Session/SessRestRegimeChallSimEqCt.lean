@@ -19,7 +19,7 @@ import Computational.Proofs.WordRAM.DslBitCodecProofs
 import Computational.Proofs.WordRAM.Native.SessAnsBridge
 import Computational.Proofs.WordRAM.Native.SessLayPt
 import Computational.Proofs.WordRAM.Native.SessQuerySer
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared `mInTransitE` / `smEqCtExpr` & `ptEq` / `lctEqBody` Bounds (`SessRestRegimeChallSimEqCt`)

@@ -695,7 +695,8 @@ theorem sameWireFig8AtomicE_eval {Γ : List (Ty ASig)}
   rw [show (Expr.pair c1 c2).eval ρ = (fig8CtV ((t1, T1), i1, (ser1, tag1), s1),
       fig8CtV ((t2, T2), i2, (ser2, tag2), s2)) by simp [Expr.eval, hx, hy]]
   simp only [fig8CtV, lctV, wireSaltCtV, Expr.eval, optPtEqAtomicE_eval, eval_opPure,
-    AtomicPureOp.eval, Expr.v0, Env.get_cons_zero]
+    Expr.v0, Env.get_cons_zero]
+  dsimp only [AtomicPureOp.eval]
   apply Bool.eq_iff_iff.mpr; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5⟩; exact ⟨⟨h1, of_decide_eq_true h2⟩, h3, h4, h5⟩
@@ -728,8 +729,9 @@ theorem eqFig8CAtomicE_eval {Γ : List (Ty ASig)}
     ((t1, T1), i1, (ser1, tag1), s1) ((t2, T2), i2, (ser2, tag2), s2) rfl rfl
   change ((sameWireFig8AtomicE (.fst .v0) (.snd .v0)).eval ρ1 &&
     (opPure .bv256Eq (.pair (.snd (.snd (.snd (.fst .v0)))) (.snd (.snd (.snd (.snd .v0)))))).eval ρ1) = _
-  rw [hsw]; simp only [ρ1, fig8CtV, lctV, wireSaltCtV, eval_opPure, AtomicPureOp.eval, Expr.eval,
+  rw [hsw]; simp only [ρ1, fig8CtV, lctV, wireSaltCtV, eval_opPure, Expr.eval,
     Expr.v0, Env.get_cons_zero]
+  dsimp only [AtomicPureOp.eval]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq, hs_iff]; tauto
 
@@ -755,7 +757,8 @@ theorem senderToFreshVrAtomicE_cost {O' : Ops ASig} {Γ : List (Ty ASig)}
     (defaultMcAtomicE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam)).eval ρ =
       ((lpubV ⟨0, [], effectiveHkdfSalt32 none, none⟩, (default : Plain ℓ)), (0 : BitVec 256)) := by
-  simp only [defaultMcAtomicE, eval_opPure, AtomicPureOp.eval, lpubV, Expr.eval]
+  simp only [defaultMcAtomicE, eval_opPure, lpubV, Expr.eval]
+  dsimp only [AtomicPureOp.eval]
   have hdef : (List.Vector.replicate ℓ 0#8 : Plain ℓ) = default :=
     List.Vector.ext fun i => by
       change (List.Vector.replicate ℓ 0#8).get i = (List.Vector.ofFn default).get i
@@ -1025,7 +1028,8 @@ private theorem sanGammaAtomicE_eval {Γ : List (Ty ASig)}
     rw [sendsInE_eval _ _ _ st.id (by simp [f8Id, fig8StV, partyToBool_eq_partyEnc, Expr.eval, Expr.v0])]
     simp [f8Tcur, fig8StV, Expr.eval, Expr.v0]]
   rcases hγ : st.γ with h | x <;> by_cases hs : st.id.sendsIn (st.tcur + 1) = true <;>
-    simp [sanGamma, hs, hγ, f8Gamma, fig8StV, ckaStV, Expr.eval, Expr.v0, AtomicGroupOp.eval, AtomicPureOp.eval]
+    simp [sanGamma, hs, hγ, f8Gamma, fig8StV, ckaStV, Expr.eval, Expr.v0, AtomicGroupOp.eval]
+  dsimp only [AtomicPureOp.eval]
 
 private theorem sanGammaAtomicE_cost {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ fig8StT) :
@@ -1162,7 +1166,7 @@ theorem keptRecvAtomicE_eval (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty AS
       hsan rfl (fig8CkaInv_sanAt (lam := lam) T c.1.1 st) (skippedLenLe_sanAt T c.1.1 st)
     rw [caseOpt_eval, hrec]
     dsimp only [figS, fig8San, fig8Clamp, paramsV1, CryptoVerification.E2E.paramsIdsWithSpqr]
-    try simp only [beq_iff_eq]
+    simp only [beq_iff_eq]
     rcases hrcv : (lFig8 Dh encPt C protoSignalCodec ℓ encT (fun R => if R = Party.A then idA else idB)
         25000 lam).receive (sanAt T lam c.1.1 st) c with _ | ⟨st', t', i', p, m⟩ <;>
       simp [hrcv, ρ2, ρ1, keptEnc, f8VR, fig8StV, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
@@ -1215,7 +1219,7 @@ theorem keptEvalAtomicE_eval (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty 
         (sanAtAtomicE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)).eval ρ2 = _ from hrec]
     congr 1
     dsimp only [figS, fig8San, fig8Clamp, paramsV1, CryptoVerification.E2E.paramsIdsWithSpqr]
-    try simp only [beq_iff_eq]
+    simp only [beq_iff_eq]
     rcases hrcv : (lFig8 Dh encPt C protoSignalCodec ℓ encT (fun R => if R = Party.A then idA else idB)
         25000 lam).receive (sanAt T lam c.1.1 st) c with _ | ⟨st', t', i', p, m⟩ <;>
       simp [hrcv, Expr.eval, Expr.v0]

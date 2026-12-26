@@ -418,7 +418,7 @@ variable (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
 
 @[expose] def nilSpec : OracleSpec.{0, 0} Empty := fun e => nomatch e
 
-@[expose] def nilImpl : QueryImpl nilSpec ProbComp := fun e => nomatch e
+@[expose] def nilImpl : QueryImpl nilSpec ProbComp := QueryImpl.mk fun e => nomatch e
 
 @[expose] def lImpl : QueryImpl (unifSpec + nilSpec) ProbComp :=
   QueryImpl.ofLift unifSpec ProbComp + nilImpl

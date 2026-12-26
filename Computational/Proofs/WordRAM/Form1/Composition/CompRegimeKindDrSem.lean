@@ -320,12 +320,40 @@ end CoreFacts
 
 theorem noOpE_exprOps {S₀ : Sig} {O : Ops S₀} {P : O.Op → Prop}
     {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (h : noOpE e = true) : ExprOps P e := by
-  induction e with | op _ _ => cases h | _ => simp_all [noOpE, ExprOps]
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => trivial
+  | op _ _ => exact Bool.noConfusion h
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb =>
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h; exact ⟨iha h1, ihb h2⟩
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12; exact ⟨iha h1, ihb h2, ihc h3⟩
 
 theorem qFree_lift_noOp {S : Setup} {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
     {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (drOO ℓ MP) Γ t) (h : noOpE e = true) :
     qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) (liftE2EExpr (Pt := Pt) e) = true := by
-  induction e with | op _ _ => cases h | _ => simp_all [noOpE, liftE2EExpr, qFree]
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ => exact Bool.noConfusion h
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb =>
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+      change (qFree _ _ && qFree _ _) = true; rw [iha h1, ihb h2]; rfl
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+      obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12
+      change (qFree _ _ && qFree _ _ && qFree _ _) = true; rw [iha h1, ihb h2, ihc h3]; rfl
 
 theorem env_get_zero {S₀ : Sig} {Γ : List (Ty S₀)} {t : Ty S₀} (x : t.denote) (ρ : Env Γ) :
     (Env.cons x ρ).get .zero = x := rfl
@@ -671,19 +699,27 @@ private theorem gsWFW_setWin {k : ℕ} {Γ : List (Ty (e2eSig ℓ))}
   dsimp only [e2eGsMk, e2eGsSt, liftE2EExpr, Expr.eval, Expr.v0, liftVar, env_get_zero]
   exact gsWFW_succ hs
 
+private abbrev gsRestTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
+  match e2eGsTy ℓ with | .prod _ b => b | _ => .unit
+
 private theorem gsWFW_afterCorr {k : ℕ} {Γ : List (Ty (e2eSig ℓ))}
     (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (pE : Expr (drOO ℓ MP) Γ .bool)
     (ρ : Env (liftCtx (Pt := Pt) Γ)) (hs : GsWFW k ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
     GsWFW (k + 1) ((liftE2EExpr (Pt := Pt) (e2eAfterCorrAllowedE sE pE)).eval ρ) := by
-  unfold e2eAfterCorrAllowedE e2eLeakE
-  dsimp only [e2eGsMk, e2eGsSt, liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, liftVar,
-    env_get_zero, env_get_succ]
+  have hshape : ∃ (L : Expr (drOO ℓ MP) (.prod (e2eGsTy ℓ) .bool :: Γ) .nat)
+      (M : Expr (drOO ℓ MP) (.prod (e2eGsTy ℓ) .nat :: .prod (e2eGsTy ℓ) .bool :: Γ) .nat)
+      (R1 : Expr (drOO ℓ MP) (.nat :: .prod (e2eGsTy ℓ) .nat :: .prod (e2eGsTy ℓ) .bool :: Γ) (gsRestTy ℓ))
+      (R2 : Expr (drOO ℓ MP) (e2eGsTy ℓ :: .prod (e2eGsTy ℓ) .bool :: Γ) (gsRestTy ℓ)),
+      e2eAfterCorrAllowedE sE pE =
+        .letE (.pair sE pE)
+          (.letE (.letE (.pair (.fst .v0) L) (.letE M (.pair (.fst (.fst .v1)) R1)))
+            (.pair (.fst .v0) R2)) := ⟨_, _, _, _, rfl⟩
+  obtain ⟨L, M, R1, R2, h⟩ := hshape; rw [h]
+  dsimp only [liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, liftVar, env_get_zero, env_get_succ]
   exact gsWFW_succ hs
 
 private abbrev recTopTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod (e2eGsTy ℓ) (.prod .bool (.prod cGhostStT (.prod posTy (.prod cPlainT (.prod (cB 32) .bool)))))
-private abbrev gsRestTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
-  match e2eGsTy ℓ with | .prod _ b => b | _ => .unit
 
 private theorem record_gs {k : ℕ} {Γ : List (Ty (e2eSig ℓ))} (q Δ : ℕ)
     (s : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (p : Expr (drOO ℓ MP) Γ .bool)
@@ -704,6 +740,40 @@ private theorem record_gs {k : ℕ} {Γ : List (Ty (e2eSig ℓ))} (q Δ : ℕ)
   cases (liftE2EExpr (Pt := Pt) p).eval ρ
   · exact ⟨hst, ghostSnapWFW_mono (Nat.le_succ k) hs.2⟩
   · exact ⟨ghostSnapWFW_mono (Nat.le_succ k) hs.1, hst⟩
+
+omit [BitCodec Pt] in
+private theorem eval_liftE2E_bytesLit32_nil {Γ : List (Ty (e2eSig ℓ))} (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT)
+      (e2ePureOp (.bytesLit 32 []) .unit)).eval ρ = [] := by
+  have h : ExprOps IsInlE2EOp (e2ePureOp (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT)
+      (encT := MP.sp.encT) (Γ := Γ) (.bytesLit 32 []) .unit) := ⟨trivial, trivial⟩
+  rw [eval_liftE2EExpr_inl _ h ρ]; rfl
+
+omit [BitCodec Pt] in
+private theorem eval_liftE2E_spqrStateJoin {Γ : List (Ty (e2eSig ℓ))}
+    (a : Expr (drOO ℓ MP) Γ _) (ha : ExprOps IsInlE2EOp a) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (liftE2EExpr (Pt := Pt) (e2ePureOp .spqrStateJoin a)).eval ρ =
+      (mkPureOp .spqrStateJoin (liftPureAtomicExpr a ha)).eval ρ := by
+  have h : ExprOps IsInlE2EOp (e2ePureOp .spqrStateJoin a) := ⟨trivial, ha⟩
+  rw [eval_liftE2EExpr_inl _ h ρ]; rfl
+
+omit [BitCodec Pt] in
+private theorem eval_liftE2E_ghostStateJoin {Γ : List (Ty (e2eSig ℓ))}
+    (a : Expr (drOO ℓ MP) Γ _) (ha : ExprOps IsInlE2EOp a) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (liftE2EExpr (Pt := Pt) (e2ePureOp .ghostStateJoin a)).eval ρ =
+      _root_.ReductionDsl.AtomicPureOp.eval ℓ Pt .ghostStateJoin ((liftE2EExpr (Pt := Pt) a).eval ρ) := by
+  have h : ExprOps IsInlE2EOp (e2ePureOp .ghostStateJoin a) := ⟨trivial, ha⟩
+  rw [eval_liftE2EExpr_inl _ h ρ]
+  exact congrArg (_root_.ReductionDsl.AtomicPureOp.eval ℓ Pt .ghostStateJoin) (eval_liftE2EExpr_inl a ha ρ).symm
+
+omit [BitCodec Pt] in
+private theorem eval_liftE2E_ghostStateSplit {Γ : List (Ty (e2eSig ℓ))}
+    (a : Expr (drOO ℓ MP) Γ _) (ha : ExprOps IsInlE2EOp a) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (liftE2EExpr (Pt := Pt) (e2ePureOp .ghostStateSplit a)).eval ρ =
+      ghostSplitEval (ℓ := ℓ) (Pt := Pt) ((liftE2EExpr (Pt := Pt) a).eval ρ) := by
+  have h : ExprOps IsInlE2EOp (e2ePureOp .ghostStateSplit a) := ⟨trivial, ha⟩
+  rw [eval_liftE2EExpr_inl _ h ρ]
+  exact congrArg (ghostSplitEval (ℓ := ℓ) (Pt := Pt)) (eval_liftE2EExpr_inl a ha ρ).symm
 
 section AnyAns
 variable {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
@@ -954,11 +1024,11 @@ private theorem spqrSend_pq {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx (Pt 
   refine ksBindT (ksCaseOptT ksRetNone (ksCaseOptT ?_ (ksBindT (ksCaseOptT ksRetNone
     (ksBindT (ksCaseOptT ksRetNone ?_))))))
   · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun _ _ _ hv => ?_); cases hv
-    rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp])]
-    simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp]; exact Nat.zero_le _
+    change ((liftE2EExpr (Pt := Pt) (e2ePureOp (.bytesLit 32 []) .unit)).eval _).length ≤ 352000
+    rw [eval_liftE2E_bytesLit32_nil]; exact Nat.zero_le _
   · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun _ _ _ hv => ?_); cases hv
-    rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, Expr.v0, Expr.v2, Expr.v5])]
-    simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp]
+    change ((liftE2EExpr (Pt := Pt) (e2ePureOp .spqrStateJoin _)).eval _).length ≤ 352000
+    rw [eval_liftE2E_spqrStateJoin _ (noOpE_exprOps _ rfl)]
     exact List.length_take_le (32 * 11000) _
 
 private theorem drSendPost_ghost {k : ℕ} (hk : k + 1 ≤ 2 ^ 144) {Γ : List (Ty (e2eSig ℓ))}
@@ -980,15 +1050,16 @@ private theorem drSendPost_ghost {k : ℕ} (hk : k + 1 ≤ 2 ^ 144) {Γ : List (
   refine keCaseOptT (KESuppNF.of_qFree rfl fun | .cons _ _, ⟨_, hg, _, _⟩ => ghostSnapWFW_mono (Nat.le_succ k) hg) ?_
   refine KESuppNF.letE (Ra := fun _ _ => True) (KESuppNF.true_post _)
     (kePairL (KESuppNF.of_qFree rfl fun | .cons _ (.cons _ (.cons _ _)), ⟨⟨_, hg, hs, hpq⟩, _⟩ => ?_))
-  rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, gpMk, gpIsB, gpVer, gpLocId,
-    gpRemId, gpRk, gpPrevCtr, gpPend, gpEp, gpCEps, gpRcs, sendsInE, Expr.v0, Expr.v1, Expr.v2])]
-  simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp, gpMk, gpIsB, gpVer,
+  rw [eval_liftE2E_ghostStateJoin _ (noOpE_exprOps _ rfl)]
+  dsimp only [liftE2EExpr, Expr.eval, gpMk, gpIsB, gpVer,
     gpLocId, gpRemId, gpRk, gpPrevCtr, gpPend, gpEp, gpCEps, gpRcs, sendsInE, Expr.v0, Expr.v1,
-    Expr.v2, liftVar, Env.get]
+    Expr.v2, liftVar, env_get_zero, env_get_succ]
   simp only [envHd, envTl] at hg hs hpq
   have hsp := ghostSnapWFW_sat_parts (ℓ := ℓ) (Pt := Pt) hg; rw [hs] at hsp
   exact ghostSnapWFW_join_send hk hg hs _
-    (Nat.le_trans (by split_ifs <;> omega) (Nat.succ_le_succ hsp.2.2.2.2.2.2.2.1)) _ _ hpq
+    (Nat.le_trans ((show ∀ (b : Bool) (n : ℕ), (if b = true then n else n + 1) ≤ n + 1 from
+      fun | true, _ => Nat.le_succ _ | false, _ => le_rfl) _ _)
+      (Nat.succ_le_succ hsp.2.2.2.2.2.2.2.1)) _ _ hpq
 
 theorem drSend_ghost {k : ℕ} (hk : k + 1 ≤ 2 ^ 144) {Γ : List (Ty (e2eSig ℓ))}
     {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (e : Expr (drOO ℓ MP) Γ (.prod cGhostStT (.prod cPlainT cBV512)))
@@ -1000,12 +1071,18 @@ theorem drSend_ghost {k : ℕ} (hk : k + 1 ≤ 2 ^ 144) {Γ : List (Ty (e2eSig �
       ∀ v, o = some v → ghostSplitEval (ℓ := ℓ) (Pt := Pt) (envHd ρ).1 = v.1) ?_
     (KSuppNF.ret (KESuppNF.of_qFree rfl fun | .cons _ _, ⟨⟨_, hg⟩, _⟩ => ghostSnapWFW_mono (Nat.le_succ k) hg)) ?_
   · refine KESuppNF.of_qFree rfl fun ρ _ _ hv => ?_
-    rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, gpSc, gpVer, gpRemId,
-      sessionVersionEffE, drSendPreE, Expr.v0, Expr.v1, Expr.v2])] at hv
     rcases ρ with _ | ⟨x, ρ⟩
-    simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp, gpSc, gpVer,
-      gpRemId, sessionVersionEffE, drSendPreE, Expr.v0, Expr.v1, Expr.v2, liftVar, Env.get, envHd] at hv ⊢
-    split at hv <;> (try split_ifs at hv) <;> (try split at hv) <;> (try cases hv) <;> rfl
+    dsimp only [drSendPreE, liftE2EExpr, Expr.eval, envHd] at hv ⊢
+    rw [eval_liftE2E_ghostStateSplit (a := .fst .v0) (noOpE_exprOps _ rfl)] at hv
+    dsimp only [gpSc, gpRemId, liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, liftVar,
+      env_get_zero, env_get_succ] at hv ⊢
+    split at hv
+    · cases hv
+    · rcases ite_some hv with hv | hv
+      · split at hv
+        · cases hv
+        · cases hv; rfl
+      · cases hv
   refine KSuppNF.bind (Ra := fun _ (y : Option (liftTy (Pt := Pt) (.prod (cB 32) (.prod (.opt cBV256) (cB 32)))).denote) =>
       ∀ v, y = some v → v.1.length ≤ 352000)
     (by simp only [drHooks, spqrDslHooks]
@@ -1219,8 +1296,8 @@ private theorem drSendPost_wire {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx 
           (KESuppNF.true_post _) fun _ _ _ _ y hy =>
             wire_len_le_of_msgEncodeCap (bytes_len_le_of_sat (ℓ := ℓ) (Pt := Pt) y (hy rfl).2)))))
   refine KESuppNF.of_qFree rfl fun _ _ => ?_
-  rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, Expr.v0])]
-  simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp]; exact Nat.zero_le _
+  change ((liftE2EExpr (Pt := Pt) (e2ePureOp (.bytesLit 32 []) .unit)).eval _).length ≤ _
+  rw [eval_liftE2E_bytesLit32_nil]; exact Nat.zero_le _
 
 theorem drSend_wire {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx (Pt := Pt) Γ) → Prop}
     (e : Expr (drOO ℓ MP) Γ (.prod cGhostStT (.prod cPlainT cBV512))) :
@@ -1229,11 +1306,11 @@ theorem drSend_wire {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx (Pt := Pt) �
     (Γ := .prod (cB 32) (.prod (.opt cBV256) (cB 32)) :: .opt (.prod (cB 32) (.prod (.opt cBV256) (cB 32))) ::
       .prod cGhostPartsT (.prod cDrScT cIdKey) :: .prod cGhostStT (.prod cPlainT cBV512) :: Γ) _ _ _ _ _ _)))))
   · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun _ _ => ?_)
-    rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, Expr.v0])]
-    simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp]; exact Nat.zero_le _
+    change ((liftE2EExpr (Pt := Pt) (e2ePureOp (.bytesLit 32 []) .unit)).eval _).length ≤ _
+    rw [eval_liftE2E_bytesLit32_nil]; exact Nat.zero_le _
   · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun _ _ => ?_)
-    rw [eval_liftE2EExpr_inl _ (by simp [ExprOps, IsInlE2EOp, e2ePureOp, Expr.v2])]
-    simp only [liftPureAtomicExpr, liftPureAtomicOp, mkPureOp, Expr.eval, e2ePureOp]; exact Nat.zero_le _
+    change ((liftE2EExpr (Pt := Pt) (e2ePureOp (.bytesLit 32 []) .unit)).eval _).length ≤ _
+    rw [eval_liftE2E_bytesLit32_nil]; exact Nat.zero_le _
 
 private theorem kemOnDeliverPost_v1 (L : ℕ) {Γ : List AT} {Pre : Env Γ → Prop}
     (qBE : Expr KO Γ .bool) (jOptE : Expr KO Γ (.opt .nat))

@@ -298,7 +298,7 @@ theorem support_capChal_of_queryBound {ι : Type} {T : OracleSpec ι} {k : ℕ}
     (p : α × (Fin k → ℕ))
     (hp : p ∈ support ((simulateQ (capChal ps d impl) Z).run b)) :
     p.1 ∈ support (simulateQ impl Z) ∧ ∀ j, b j - m j ≤ p.2 j := by
-  let implS : QueryImpl T (StateT Unit ProbComp) := fun i _ => (·, ()) <$> impl i
+  let implS : QueryImpl T (StateT Unit ProbComp) := QueryImpl.mk fun i _ => (·, ()) <$> impl i
   have hrunS : ∀ {β} (W : OracleComp T β) (b' : Fin k → ℕ),
       (simulateQ (capChalS ps d implS) W).run (b', ()) =
         (fun q => (q.1, (q.2, ()))) <$> (simulateQ (capChal ps d impl) W).run b' := by
@@ -356,7 +356,7 @@ theorem liftC_advCls_comp_queryBound {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec
     rw [hIU n, simulateQ_query]
     change IsQueryBoundP (liftM ((unifSpec + (sessPrimSpec ℓ Pt + W)).query (.inl n)) >>= pure) _ 0
     rw [isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by fin_cases j <;> simp [advCls]), fun _ => trivial⟩
+    exact ⟨Or.inl (by fin_cases j <;> simp [advCls]), fun _ => isQueryBoundP_pure _ _ _⟩
   intro j
   fin_cases j
   · have hw0 : ∀ g' x', advCls ℓ Pt ιW 0 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
@@ -402,7 +402,7 @@ theorem liftC_coinCls_comp_queryBound {ℓ : ℕ} {Pt : Type}
     rw [hIU n, simulateQ_query]
     change IsQueryBoundP (liftM ((unifSpec + sessPrimSpec ℓ Pt).query (.inl n)) >>= pure) _ 0
     rw [isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [coinCls]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [coinCls]), fun _ => isQueryBoundP_pure _ _ _⟩
   intro j; fin_cases j
   have hw0 : ∀ g' x', coinCls ℓ Pt 0 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
       1 ≤ wOp I Emb tbl (noStbl I) g' := by
@@ -491,7 +491,7 @@ theorem answersInSInvQ_fsCapChalS {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
   let chal := capChalS (advCls ℓ Pt ιW) (advDflt ℓ Pt W) (impl ∘ₛ P.simAdv W)
   have heqLift : ∀ {α : Type} (oa : ProbComp α),
       (liftM oa : OracleComp (unifSpec + W) α) =
-        simulateQ (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+        simulateQ (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
           OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) oa := by
     intro α oa
     induction oa using OracleComp.inductionOn with
@@ -620,7 +620,8 @@ theorem evalRAMPhase_transport_bridge {S : Sig} {ι : Type} {T : OracleSpec ι}
       (evalRAMPhase (spec := wireSpec J) w RAMMacros.none prog fuel snap bs_in) := by
   rw [evalRAMPhase_transport e, ← QueryImpl.simulateQ_compose]
   have hChalEq : (chal₀ ∘ₛ (unifBridge T).toQueryImpl) ∘ₛ e.impl = chal₀ ∘ₛ wireBridge J := by
-    funext q
+    apply QueryImpl.ext
+    intro q
     change simulateQ (chal₀ ∘ₛ (unifBridge T).toQueryImpl) (e.impl q) =
       simulateQ chal₀ (wireBridge J q)
     rw [QueryImpl.simulateQ_compose]

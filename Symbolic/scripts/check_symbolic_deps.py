@@ -10,7 +10,7 @@
 
 Usage (from any directory): Symbolic/scripts/check_symbolic_deps.py [--root REPO]
 
-Scans non-ignored `.lean` files outside `arm64-semantics/`, `.GeneratedLean/`, and
+Scans non-ignored `.lean` files outside `asm-verify/`, `.GeneratedLean/`, and
 `Symbolic/docs/` (except `lakefile.lean`), plus any materialized checkpoint files under
 `BugInjection/Proofs/Binary/*/Call<k>/`. A module is local if its first component is a
 top-level repository directory or file; all other modules are treated as external packages.
@@ -66,7 +66,7 @@ import re
 import subprocess
 import sys
 
-EXCLUDE = ("arm64-semantics/", ".GeneratedLean/", "Symbolic/docs/")
+EXCLUDE = ("asm-verify/", ".GeneratedLean/", "Symbolic/docs/")
 # Comparator challenge and solution tree, exempt from rule 3.
 COMPARATOR_DIRS = ("comparator/",)
 IGNORE_DIRS = frozenset({".git", ".lake", "build", "target", "vendor", ".GeneratedLean"})

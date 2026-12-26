@@ -11,9 +11,9 @@ module
 
 public import Arm64
 public import ProofLib.Core.GroundDefs
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.ABI
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Arm64.FastExec.HoareHookBridge
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
@@ -167,7 +167,20 @@ theorem hook_kyber1024_keygen_stepReaches
     (hpl : KyberKeyGenPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> KyberKeyGenLoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> KyberKeyGenLoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let (pk, sk) := kyber1024KeyPair seed.toList
       Stage2bHookPost (kyber1024KeygenWritableDom s0.sp sretPtr) s0 sf ∧
@@ -194,6 +207,7 @@ theorem hook_kyber1024_keygen_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, kyberKeyGenCallSpec]; rw [hkp]; exact sepConj_elim_right _ _)
+    hicache hfpcr
   dsimp only [spec, kyberKeyGenCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx8, hx0, hterm, hseed_bnd, hsret_bnd⟩ Entails.rfl
@@ -240,7 +254,20 @@ theorem hook_kyber1024_encaps_stepReaches
     (hkeccak : KeccakNeonPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> Kyber1024LoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> Kyber1024LoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       let (ct, ss) := kyber1024Encaps pkBs coinsBs
       Stage2bHookPost (kyber1024EncapsWritableDom s0.sp sretPtr) s0 sf ∧
@@ -276,6 +303,7 @@ theorem hook_kyber1024_encaps_stepReaches
       rcases hr with rfl | rfl
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
+    hicache hfpcr
   dsimp only [spec, kyber1024EncapsulateCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -324,7 +352,20 @@ theorem hook_kyber1024_decaps_stepReaches
     (hkeccak : KeccakNeonPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> Kyber1024LoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> Kyber1024LoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2bHookPost (kyber1024DecapsWritableDom s0.sp sretPtr) s0 sf ∧
       sf.mem.readBytes sretPtr 32 = kyber1024Decaps dkBs ctBs) s0 := by
@@ -358,6 +399,7 @@ theorem hook_kyber1024_decaps_stepReaches
       rcases hr with rfl | rfl
       · exact sepConj_elim_left _ _
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
+    hicache hfpcr
   dsimp only [spec, kyber1024DecapsulateTermCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -400,7 +442,20 @@ theorem hook_mlkem768_from_seed_stepReaches
     (hpl : FromSeedPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> FromSeedLoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> FromSeedLoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2bHookPost (mlkem768FromSeedWritableDom s0.sp sretPtr) s0 sf ∧
       sf.mem.readBytes sretPtr 2400 = (mlkem768Incremental.keyPair seed).toList) s0 := by
@@ -424,6 +479,7 @@ theorem hook_mlkem768_from_seed_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, mlkemFromSeedCallSpec]; exact sepConj_elim_right _ _)
+    hicache hfpcr
   dsimp only [spec, mlkemFromSeedCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx0, hx8, hterm, hseed_bnd, hsret_bnd⟩ Entails.rfl
@@ -498,7 +554,20 @@ theorem hook_mlkem768_encaps1_stepReaches
     (hpl : Encaps1Placement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> Encaps1LoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> Encaps1LoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2bHookPost (mlkem768Encaps1WritableDom s0.sp esPtr ssPtr sretPtr) s0 sf ∧
       Mlkem768Encaps1MemPost sf.mem esPtr ssPtr sretPtr
@@ -575,6 +644,7 @@ theorem hook_mlkem768_encaps1_stepReaches
       rcases hr with rfl | rfl
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
+    hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨hpost, _, _, _, hrel, hpost_spec⟩
   have hout_post := hpost_spec.entails (sepConj_elim_left _ _)
@@ -658,7 +728,20 @@ theorem hook_mlkem768_decaps_stepReaches
     (hpl : Decaps768Placement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> Decaps768LoadedCtx pl) :
+      memPool m frozenDom ⊢ |==> Decaps768LoadedCtx pl)
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2bHookPost (mlkem768DecapsWritableDom s0.sp sretPtr) s0 sf ∧
       sf.mem.readBytes sretPtr 32 = (mlkem768Incremental.decaps dkVec ct1Vec ct2Vec).toList) s0 := by
@@ -701,6 +784,7 @@ theorem hook_mlkem768_decaps_stepReaches
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
       · exact Entails.trans (sepConj_elim_right _ _)
           (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)))
+    hicache hfpcr
   dsimp only [spec, mlKemDecapsCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left

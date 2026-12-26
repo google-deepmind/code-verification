@@ -112,7 +112,7 @@ private theorem range_filterMap_at?_append {E1 E2 α : Type} [ExecTraceTypes.Has
     ((List.range (tr.append e).length).filterMap fun i => f ((tr.append e).at? i)) =
       ((List.range tr.length).filterMap fun i => f (tr.at? i)) ++ (f (projInj e)).toList := by
   rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
-  exact congrArg (· ++ _) (List.filterMap_congr fun i hi => by rw [at?_append_of_lt tr e (List.mem_range.mp hi)])
+  exact congrArg (· ++ _) (List.filterMap_congr rfl fun i hi => by rw [at?_append_of_lt tr e (List.mem_range.mp hi)])
 
 private theorem newIndices_filterMap_at?_append {E1 E2 α : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr₀ tr : ExecTrace) (e : E1) (f : Nat → Option E2 → Option α) (hle : tr₀.length ≤ tr.length) :
@@ -122,7 +122,7 @@ private theorem newIndices_filterMap_at?_append {E1 E2 α : Type} [ExecTraceType
   rw [length_append, show tr.length + 1 - tr₀.length = (tr.length - tr₀.length) + 1 by omega,
     List.range'_concat, show tr₀.length + 1 * (tr.length - tr₀.length) = tr.length by omega,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
-  refine congrArg (· ++ _) (List.filterMap_congr fun i hi => ?_)
+  refine congrArg (· ++ _) (List.filterMap_congr rfl fun i hi => ?_)
   have := List.mem_range'_1.mp hi; rw [at?_append_of_lt tr e (by omega)]
 
 private theorem someEventB_nil (p : PQXDHEvent → Bool) : (anyEventOnTrace PQXDHEvent) Trace.nil p = false := by
@@ -548,7 +548,7 @@ private theorem bobDoneBaseKeys_append {E1 : Type} [ExecTraceTypes.Has E1] (tr :
         | some ⟨.BobDone _ _ _ _ _ _ _ ek _ _⟩ => some ek | _ => none).toList := by
   unfold bobDoneBaseKeys; simp only [DY.Trace.getEventAt_eq_1]
   rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
-  refine congrArg₂ List.append (List.filterMap_congr fun i hi => by rw [at?_append_of_lt tr e (List.mem_range.mp hi)]) ?_
+  refine congrArg₂ List.append (List.filterMap_congr rfl fun i hi => by rw [at?_append_of_lt tr e (List.mem_range.mp hi)]) ?_
   rcases (projInj e : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with _ | ⟨⟨ev⟩⟩ <;> [rfl; (cases ev <;> rfl)]
 
 theorem bobDoneBaseKeys_trAt_4 : bobDoneBaseKeys (trAt 4) = [x4Rep.ek] := by

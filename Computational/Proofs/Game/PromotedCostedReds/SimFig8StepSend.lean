@@ -486,7 +486,8 @@ private theorem simFig8SendHookC_eval (idA idB : IdentityKey) (qep : ℕ) {Γ : 
           have hidx0 : (pGet (mIdx (ssMir (scBase (.fst .v2)))) (.fst (.snd .v2)) : Expr AOps _ .nat).eval ρ3 = sC.base.mir.idx Q := by cases Q <;> rfl
           have hpn0 : (pGet (ssPn (scBase (.fst .v2))) (.fst (.snd .v2)) : Expr AOps _ U32).eval ρ3 = sC.base.pn Q := by cases Q <;> rfl
           dsimp only [pn]; rw [ite_eval]
-          simp only [Expr.eval, eval_sOpPure, AtomicPureOp.eval, hep1, hep0, hidx0, hpn0]
+          simp only [Expr.eval, eval_sOpPure, hep1, hep0, hidx0, hpn0]
+          dsimp only [AtomicPureOp.eval]
           by_cases heq : s₁.epoch Q = sC.base.mir.epoch Q <;> simp [heq]
         rw [hpn]
         let ρ4 := Env.cons (t := U32) pn ρ3

@@ -37,8 +37,8 @@ import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
+import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
-import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
 
 /-!
@@ -117,12 +117,9 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
-  ptsToU32_regIds_eq regIdWord
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid reaches_bupd_sub
-  reaches_pers_extract reaches_with_fut_vt sepImp_mp_swap simdV10To15Eq_upd
+  MdpArgsBlock ptsToU32_regIds_eq regIdWord
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (
   split_vec24_4_16_4
@@ -130,6 +127,7 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (
 open BugInjection.Proofs.Computational.Tier1a.MdpCommon
 open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekeyAtoms
 open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekeyBase
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1
 
 attribute [local irreducible] CliHwStorageInv
 
@@ -1265,13 +1263,30 @@ private theorem bug33_fut_drop_ok (site : MdpCommitFutSite)
     mdp_fut_drop_arm reaches_with_bug33Mdp bug33MdpWin_0218 0x218 0x110 0x150 0x13c
       0x140#64 0x374#64 0x2a8#64 0x2b0#64 0x330#64 0x3d0#64
 
+abbrev Bug33CommitDirs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (a : MdpFrontArgs) (dqCt dqR dqFs : Dfrac)
+    (tree : FsTree) (pm : PreKeySignalMessage)
+    (innerAddrs : Option (List (BitVec 8))) (rName : List (BitVec 8)) (rDev : BitVec 8)
+    (chPeers chOt chLr chSess : DirChanges) : SepProp :=
+  PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
+  CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block (a.identityStorePtr + 40#64)
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chPeers ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block a.kyberPreKeyStorePtr
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chOt ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block a.sessionStorePtr
+    (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
+  LibsignalBinary.Proofs.Runtime.Defs.openatCap ∗ AtomSep.fsTreeOwn dqFs tree
+
 theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (a : MdpFrontArgs)
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 rD : MachineRegs} {rem paD saD : Nat} {saveFut : BitVec 64}
-    {dqCt dqR dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqR dqFs : Dfrac} {tree : FsTree}
     {pm : PreKeySignalMessage} {kp : KyberPayload}
     {innerAddrs : Option (List (BitVec 8))}
     {rName : List (BitVec 8)} {rDev : BitVec 8}
@@ -1293,13 +1308,13 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
     (hrn_len : rName.length ≤ 8180)
     (hch_peers : chIdPeers.length ≤ 64) (hch_ot : chKpkOt.length ≤ 64)
     (hch_lr : chKpkLr.length ≤ 64) (hch_sess : chSess.length ≤ 64)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hpeer_some : ∃ peerOpt, evalPeerIdentity entries chIdPeers rName = some peerOpt)
-    (hv_ot : DirValidRead entries oneTimeKyberDirBytes chKpkOt
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hpeer_some : ∃ peerOpt, evalPeerIdentity tree.entries chIdPeers rName = some peerOpt)
+    (hv_ot : DirValidRead tree oneTimeKyberDirBytes chKpkOt
       (decimalBytes kp.preKeyId.toNat))
-    (hv_lr : DirValidRead entries lastResortKyberDirBytes chKpkLr
+    (hv_lr : DirValidRead tree lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat ++ baseKeysSuffixBytes))
-    (hmk_ok : evalMarkKyberUsed entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId
+    (hmk_ok : evalMarkKyberUsed tree.entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId
       pm.baseKey = (true, chOt', chLr'))
     (hser_bnd : sops.sessSerBounded [] (some sd''))
     (hser_ok : sops.sessEnc [] (some sd'') = some serBs)
@@ -1322,7 +1337,7 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
       (PollReadyVecResultOwn m.Block a.pollSretPtr (some pt) ∗
        ptsToUninit a.futPtr 0x2a4 ∗ ptsToU8 (a.futPtr + 0x2a4#64) .full 1#8 ∗
        ptsToUninit (a.futPtr + 0x2a5#64) 0x513 ∗
-       MdpCommitDirs m a dqCt dqR dqFs entries pm innerAddrs rName rDev
+       Bug33CommitDirs m a dqCt dqR dqFs tree pm innerAddrs rName rDev
          (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) chOt' chLr'
          (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
        m.Heap paE saE ∗ Keep) ⊢ Out) :
@@ -1342,14 +1357,14 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
        ptsToUninit (a.futPtr + 0x2b8#64) 0x500 ∗
        LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.BoxedFuture32Ptr3Own
          m.Block saveFut a.identityStorePtr a.remoteAddrPtr (a.ctPtr + 0xc8#64) 0#8 ∗
-       MdpCommitDirs m a dqCt dqR dqFs entries pm innerAddrs rName rDev
+       Bug33CommitDirs m a dqCt dqR dqFs tree pm innerAddrs rName rDev
          chIdPeers chKpkOt chKpkLr chSess ∗
        ptsToUninit spF 0xc60 ∗
        MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap paD saD ∗ Keep)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
         StackBelow rb0.sp (rem + 3280) ∗ Out) := by
-  dsimp only [MdpCommitDirs]; set spF := rb0.sp - 0xcd0#64
+  dsimp only [Bug33CommitDirs]; set spF := rb0.sp - 0xcd0#64
   have _ := ha.2.1; have hsret_48 : a.pollSretPtr.toNat + 48 ≤ 2 ^ 64 := ha.2.2.1
   have _ := ha.2.2.2.2.1; have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
   have hsp_lt : spF.toNat + 0xc60 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
@@ -1372,7 +1387,7 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
   have hsimdPS : SimdV10To15Eq rb0 rPollS := simdV10To15Eq_upd hsimdD
   refine reaches_mdp_blr rPollS rem
     (hs.poll_save_identity_ok (spF + 0x3d0#64) saveFut a.identityStorePtr
-        a.remoteAddrPtr (a.ctPtr + 0xc8#64) dqR dqCt dqFs entries chIdPeers
+        a.remoteAddrPtr (a.ctPtr + 0xc8#64) dqR dqCt dqFs tree chIdPeers
         rName rDev pm.identityKey paD saD)
     hspF_al (by dsimp [saveIdentityPollSpec]; omega)
     (by dsimp only [saveIdentityPollSpec]
@@ -1439,7 +1454,7 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
   have hsimdPK : SimdV10To15Eq rb0 rPollK := simdV10To15Eq_upd (simdV10To15Eq_upd hsimdK1)
   refine reaches_mdp_blr rPollK rem
     (hs.poll_mark_kpk_ok (spF + 0x3d0#64) rK1.x0 a.kyberPreKeyStorePtr
-        (a.ctPtr + 0xa8#64) kp.preKeyId pm.signedPreKeyId dqCt dqFs entries
+        (a.ctPtr + 0xa8#64) kp.preKeyId pm.signedPreKeyId dqCt dqFs tree
         chKpkOt chKpkLr pm.baseKey (pa1 - mallocPhysCost 32) (sa1 - mallocSlotsCost 32))
     hspF_al (by dsimp [markKyberPreKeyUsedPollSpec]; omega)
     (by dsimp only [markKyberPreKeyUsedPollSpec]
@@ -1571,7 +1586,7 @@ theorem bug33_stageb_commit_01e0 {onExit : ProcessOutcome → Prop}
     refine reaches_with_bug33Mdp bug33MdpWin_0418 0x418 0 hven hctx (by decide) rfl
       (by sep_frame; exact Entails.rfl) fun [_] _ _ => ?_
     have hwand3 := hwand pa3 sa3 (by omega) (by omega)
-    dsimp only [MdpCommitDirs] at hwand3
+    dsimp only [Bug33CommitDirs] at hwand3
     sym_steps 1; sym_branch hcbzC
     · have hc0 : prevCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzC
       subst hc0; simp only [↓reduceIte]; sym_bind_regs r06d4

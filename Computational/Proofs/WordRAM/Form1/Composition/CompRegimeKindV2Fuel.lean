@@ -102,7 +102,7 @@ import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # V2 Unified PrepStart, FinishStart, KiFuel, & Spec17 StepFuel (`CompRegimeKindV2Fuel`)
@@ -1341,7 +1341,9 @@ private theorem guardInnerRaw_false_hit_mem (b : QueryBudget) (qStart : ℕ)
   have hp1 := (Bool.and_eq_true _ _ |>.mp hchk1).1
   obtain ⟨e, hm, he⟩ := List.any_eq_true.mp hp1
   have heq := (Bool.and_eq_true _ _ |>.mp he).2
-  simp only [eval_e2ePureOp, E2EPureOp.eval, Expr.eval, Env.get, beq_iff_eq] at heq
+  simp only [eval_e2ePureOp, Expr.eval, Env.get] at heq
+  dsimp only [E2EPureOp.eval] at heq
+  simp only [beq_iff_eq] at heq
   exact ⟨⟨sbh, hsbh_mem, rfl⟩, ⟨e, List.mem_of_mem_take hm, heq.symm⟩⟩
 
 private theorem pbLen_le_of_sat_2p17 [BitCodec Pt] {s₁ : ℕ}

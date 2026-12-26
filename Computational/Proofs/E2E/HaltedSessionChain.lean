@@ -443,17 +443,17 @@ private theorem runRTrackHalted_eq_genHalted {Key St Msg RCoins C : Type}
             cases (stepKemFailSend F K tr P coins).cand.isSome <;> simp
   have htr : transmitRTrackHalted F K sm Δ qep cfg =
       transmitRGenHalted (kemBridgeTracker F K) sm Δ qep cfg := by
-    funext ⟨P, m, r⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
+    apply QueryImpl.ext; intro ⟨P, m, r⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
     have h0 := hstep P r (fun _ => false) (fun _ _ => m) false s tr hw
     simp only [Bool.false_eq_true, ↓reduceIte] at h0; exact h0
   have hch : challRTrackHalted F K sm Δ qep cfg =
       challRGenHalted (kemBridgeTracker F K) sm Δ qep cfg := by
-    funext ⟨P, m₀, m₁, r⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
+    apply QueryImpl.ext; intro ⟨P, m₀, m₁, r⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
     exact hstep P r (fun s₁ => !(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
       (fun s s₁ => (cfg.base.challMsg (s₁.epoch P)).getD (if s.b then m₁ else m₀)) true s tr hw
   have hdel : deliverRTrackHalted F K sm cfg =
       deliverRGenHalted (kemBridgeTracker F K) sm cfg := by
-    funext ⟨Q, w⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
+    apply QueryImpl.ext; intro ⟨Q, w⟩; apply StateT.ext; intro s; apply StateT.ext; intro ⟨tr, hw⟩
     unfold deliverRTrackHalted deliverRGenHalted kemBridgeTracker mkStepDeliverTracker
     simp only [StateT.run_bind, stateT_lift_get_run, liftStateT_run_state, pure_bind, bind_assoc]
     refine bind_congr fun ⟨res, s'⟩ => ?_

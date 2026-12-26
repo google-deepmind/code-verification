@@ -38,7 +38,7 @@ set_option maxRecDepth 200000
 
 namespace BugInjection.Proofs.Computational.PrekeyReject.Bug05Witness
 
-open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath)
+open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath FsTree)
 open Arm64.Process (bytesOfString initFsState)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.HMAC (keyToBytes32)
@@ -358,7 +358,7 @@ theorem bug05_recv_exec_and_ne :
     let inp := pqRecvInputs realPEParams prekeyStB (wirePrekey :: bug05Body) 0#256
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (partyAddress prekeyStB.party.other)
-    cliExecPre (cliRunDom bug05Hops) (cliRunEval bug05Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug05Hops) (cliRunEval bug05Hops) cmd fs0.tree
       (keyToBytes32 0#256) (wirePrekey :: bug05Body) ∧
     cliExecEval (cliRunEval bug05Hops) cmd fs0 (keyToBytes32 0#256)
       (wirePrekey :: bug05Body) ≠ .exited 1 [] (filesOf inp.files) := by
@@ -369,12 +369,16 @@ theorem bug05_recv_exec_and_ne :
     (pqxdhPartyInSpecDomainFor_partyAddress_iff).mpr prekeyStB_in_domain
   have hlaws := cliProtocolFullLawsFor_holds
   have hcap : (wirePrekey :: bug05Body).length ≤ stdinCapBytes := bug05Body_stdin_cap
-  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
       (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) prekeyStB cmd []
-        (keyToBytes32 0#256) (wirePrekey :: bug05Body)))).entries := by
+        (keyToBytes32 0#256) (wirePrekey :: bug05Body)))).tree := by
     dsimp only [fs0, inp, cmd]
     rw [← pqRecvInputsFor_partyAddress]
     rfl
+  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) prekeyStB cmd []
+        (keyToBytes32 0#256) (wirePrekey :: bug05Body)))).entries :=
+    congrArg FsTree.entries hfs0_tree_eq
   set rName := bytesOfString (partyAddress .A).name
   set rDev := BitVec.ofNat 8 (partyAddress .A).device
   set lName := bytesOfString (partyAddress .B).name
@@ -519,7 +523,7 @@ theorem bug05_recv_exec_and_ne :
   obtain ⟨hrec_enc, hser_bnd, hrec_len⟩ := prekey_sessEnc_and_bounded
   obtain ⟨_, _, _, h9, hmsg_lt, hct_lt, hpq_lt, hkp_lt⟩ := pksmParse_bounds bug05Body_parse
   have hdom_pk : handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K bug05Pops
-      cliStoresSpqrOps fs0.entries bug05Pm rName rDev lName lDev
+      cliStoresSpqrOps fs0.tree bug05Pm rName rDev lName lDev
       [] [] [] [] [] [] [] (keyToBytes32 0#256) := by
     have hp_len (Q : CryptoGames.Party) :
         (bytesOfString (addrOfParty (partyAddress .A) (partyAddress .B) Q).name).length ≤ 8180 := by
@@ -545,30 +549,30 @@ theorem bug05_recv_exec_and_ne :
         have hl := bug05CtBs_length
         have hmr : 1570 ≤ MAX_MALLOC_REQ := by decide
         exact ⟨by omega, by omega⟩,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .A) (validCliAddress_of_pair hpair .A) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .A) (validCliAddress_of_pair hpair .A) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.1 [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.1 [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.1 [] nofun,
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.1 [] nofun,
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.2.1 bug05Pm.signedPreKeyId [] nofun,
-      by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.1 bug05Pm.signedPreKeyId),
+      by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.1 bug05Pm.signedPreKeyId),
       fun _ h => by simp [bug05Pm, prekeyPmWith] at h,
       fun kp hkp => by
         have hkp' : kp = ⟨1#32, bug05CtBs⟩ := Option.some.inj hkp.symm
         subst hkp'
-        exact ⟨by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+        exact ⟨by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
             hdvr.2.2.2.2.2.2.2.1 1#32 [] nofun,
-          by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.1 1#32 [] nofun),
-          by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+          by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.1 1#32 [] nofun),
+          by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
             hdvr.2.2.2.2.2.2.2.2.1 1#32 [] nofun,
-          by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.2 1#32 [] rfl),
-          by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+          by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.2 1#32 [] rfl),
+          by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
             hdvr.2.2.2.2.2.2.2.2.2 1#32 [] nofun⟩,
       by decide, by decide, by decide, by decide, by decide,
       fun bs hbs hne => by
-        rw [hfs0_eq] at hbs
+        rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq] at hbs
         have hnil : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.dirGetOpt
             (initFsState (cliProcessInputs (pqInputsFor realPEParams (partyAddress .A)
               (partyAddress .B) prekeyStB cmd [] (keyToBytes32 0#256)
@@ -579,7 +583,7 @@ theorem bug05_recv_exec_and_ne :
             hpair hdom (cmd := cmd) (extra := []) (coins := keyToBytes32 0#256)
             (stdin := wirePrekey :: bug05Body) nofun nofun).2.2.2.2.1
         exact False.elim (hne (Option.some.inj (hnil.symm.trans hbs)).symm),
-      fun _ _ h => by rw [hload'] at h; simp at h,
+      fun _ _ h => by rw [show fs0.tree.entries = fs0.entries from rfl, hload'] at h; simp at h,
       fun curr hcurr => by
         rcases hcurr with ⟨_, rfl⟩ | ⟨_, h⟩
         · refine ⟨by rw [bug05Pops_promoteMatchingBounded]; exact hlaws.promoteMatchingBounded_nil none hlaws.archiveCurrBounded_none,
@@ -595,14 +599,14 @@ theorem bug05_recv_exec_and_ne :
                   by rw [bug05Pops_promotePrev, hlaws.promotePrev_nil_none]; decide,
                   fun _ hb => by rw [bug05Pops_promotePrev, hlaws.promotePrev_nil_none] at hb; cases hb⟩⟩,
             fun prevFinal sd kyberUsedOpt opkUsedOpt hpr => by
-              rw [hproc_res, Option.some.injEq] at hpr
+              rw [show fs0.tree.entries = fs0.entries from rfl, hproc_res, Option.some.injEq] at hpr
               rcases Prod.mk.inj hpr with ⟨rfl, h2⟩
               rcases Prod.mk.inj h2 with ⟨rfl, _⟩
               exact ⟨hstr, fun pt sd'' htd => by
                 rw [htd_eval, LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.ok.injEq] at htd
                 rcases Prod.mk.inj htd with ⟨_, rfl⟩
                 exact hser_bnd, Or.inl rfl⟩⟩
-        · rw [hload'] at h; simp at h,
+        · rw [show fs0.tree.entries = fs0.entries from rfl, hload'] at h; simp at h,
       Or.inr fun kp kpkRec kpkPub kpkSec hkp hkrec hkem => by
         have hkp' : kp = ⟨1#32, bug05CtBs⟩ := Option.some.inj hkp.symm
         subst hkp'
@@ -611,7 +615,7 @@ theorem bug05_recv_exec_and_ne :
             some ⟨1#32, kyberKey klrPub, 0x08#8 :: klrSec.toList,
               (List.Vector.replicate 64 0#8).toList, 0#64⟩ := by
           rw [hfs0_eq]; exact hstores.2.2.2.2.2.2 1#32
-        rw [hkpk_eq, Option.some.injEq] at hkrec
+        rw [show fs0.tree.entries = fs0.entries from rfl, hkpk_eq, Option.some.injEq] at hkrec
         subst hkrec
         rw [kemKeyPairOpt_klr, Option.some.injEq] at hkem
         rcases Prod.mk.inj hkem with ⟨_, rfl⟩
@@ -624,7 +628,7 @@ theorem bug05_recv_exec_and_ne :
             some (⟨(keyPairOf realCrypto meB.idPriv).publicKey⟩,
               (keyPairOf realCrypto meB.idPriv).privateKey) := by
           rw [hfs0_eq]; exact hstores.2.1
-        rw [hid_eq, Option.some.injEq] at hid
+        rw [show fs0.tree.entries = fs0.entries from rfl, hid_eq, Option.some.injEq] at hid
         rcases Prod.mk.inj hid with ⟨rfl, rfl⟩
         rcases hspk with ⟨spkRec, hspk_get, hspk_dec⟩
         have hspk_eq : LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout.evalGetSignedPreKey
@@ -632,7 +636,7 @@ theorem bug05_recv_exec_and_ne :
             some ⟨1#32, djbKey (keyPairOf realCrypto spkPriv).publicKey.bytes,
               spkPriv.toList, (List.Vector.replicate 64 0#8).toList, 0#64⟩ := by
           rw [hfs0_eq]; exact hstores.2.2.2.2.1 1#32
-        rw [hspk_eq, Option.some.injEq] at hspk_get
+        rw [show fs0.tree.entries = fs0.entries from rfl, hspk_eq, Option.some.injEq] at hspk_get
         subst hspk_get
         rw [curveKeyPairDecode_spkPriv, Except.ok.injEq] at hspk_dec
         subst hspk_dec
@@ -670,12 +674,12 @@ theorem bug05_recv_exec_and_ne :
     hpair hdom prekey_markKyberUsed_eq
     (Or.inr ⟨hnot_ot, klr', seen', hlr_eq, hcap_seen, hnot_mem, rfl⟩)
     nofun (by unfold FS_SAFE_MAX_FILESIZE; omega)
-  have hrun_dom : cliRunDom bug05Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom bug05Hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: bug05Body)) (keyToBytes32 0#256) := by
     dsimp only [cliRunDom, cmdToCallVal, cmdEffInput, cmd, wirePrekey, bug05Hops,
       mkSynOpkHops]
-    rw [hres_own]
-    refine ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
+    rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]
+    refine ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
     rw [bug05Body_parse] at hpm'; injection hpm' with hEq; subst hEq; exact hdom_pk
   have hrun_ev : cliRunEval bug05Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: bug05Body)) (keyToBytes32 0#256) =
@@ -707,7 +711,7 @@ theorem bug05_recv_exec_and_ne :
     (fun st' out hok => by
       rw [hrun_ev] at hok; injection hok with hp'
       rcases Prod.mk.inj hp' with ⟨rfl, _⟩
-      rw [hfs0_eq]; exact hcom_bug.1)
+      rw [hfs0_tree_eq]; exact hcom_bug.1)
   refine ⟨hpre, ?_⟩
   rw [hev, hrun_ev]
   intro h; cases h

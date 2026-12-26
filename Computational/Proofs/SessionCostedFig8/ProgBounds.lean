@@ -108,8 +108,10 @@ private theorem pureRetRed_isQueryBoundP
   | query_bind q mx ih =>
     intro s
     rcases q with n | t
-    · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        StateT.run_bind, StateT.run_lift, _root_.ReductionDsl.handlerImpl, hFwdU,
+    · have hApp : _root_.ReductionDsl.handlerImpl (I := I) (C := C) (Comp.ret handleE) (.inl n) =
+          StateT.lift (I.fwdU n) := rfl
+      simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+        hApp, StateT.run_bind, StateT.run_lift, hFwdU,
         map_eq_bind_pure_comp, bind_assoc, pure_bind]
       rw [isQueryBoundP_query_bind_iff]
       exact ⟨Or.inl (hP n), fun u => by simpa [hP n] using ih u s⟩

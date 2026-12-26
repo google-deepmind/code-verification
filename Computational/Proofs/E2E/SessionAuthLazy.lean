@@ -49,7 +49,7 @@ variable {σ : Type}
 /-- Lazily initialised implementation. On state `none`, sample the initial state from `init`,
 then answer with `impl`; on state `some s`, answer with `impl` from `s`. -/
 @[expose] def lazyInit (init : ProbComp σ) (impl : QueryImpl spec (StateT σ ProbComp)) :
-    QueryImpl spec (StateT (Option σ) ProbComp) := fun t =>
+    QueryImpl spec (StateT (Option σ) ProbComp) := QueryImpl.mk fun t =>
   StateT.mk fun os => do
     let s ← match os with
       | some s => pure s

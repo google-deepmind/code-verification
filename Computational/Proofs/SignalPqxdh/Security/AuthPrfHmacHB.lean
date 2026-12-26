@@ -152,7 +152,7 @@ theorem sim_gStep (defer : ℕ → Prop) [DecidablePred defer]
 
 @[expose] def pOuter (gen : ℕ → ProbComp MessageKeys) (defer : ℕ → Prop) [DecidablePred defer]
     (ptag : ℕ → Bytes → ProbComp Bytes) :
-    QueryImpl AeadMuIntSimSpec (StateT PrfHmacMuState ProbComp) := fun q =>
+    QueryImpl AeadMuIntSimSpec (StateT PrfHmacMuState ProbComp) := QueryImpl.mk fun q =>
   match q with
   | Sum.inl pq => StateT.mk fun s => (primBaseImpl P pq) >>= fun u => pure (u, s)
   | Sum.inr mq => StateT.mk fun s => pStep P gen defer ptag mq s
@@ -177,12 +177,21 @@ theorem sim_gOuter (defer : ℕ → Prop) [DecidablePred defer]
     rcases t with pq | mq
     · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
         id_map, StateT.run_bind, map_bind]
-      simp [gOuter, pOuter, ih]
+      have h1 : (gOuter P (prfEvalImpl P b k) defer tag (Sum.inl pq)).run (st, c) =
+          (primBaseImpl P pq) >>= fun u => pure (u, (st, c)) := rfl
+      have h2 : (pOuter P gen80 defer ptag (Sum.inl pq)).run st =
+          (primBaseImpl P pq) >>= fun u => pure (u, st) := rfl
+      rw [h1, h2]
+      simp [ih]
     · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
         id_map, StateT.run_bind, map_bind]
       have h := sim_gStep P b k defer tag ptag htag mq st c
-      simp only [gOuter, pOuter, StateT.run_mk, gFull]
-      erw [h]
+      have h1 : (gOuter P (prfEvalImpl P b k) defer tag (Sum.inr mq)).run (st, c) =
+          (simulateQ (prfFullImpl P b k) (gStep defer tag mq st)).run c >>=
+            fun w => pure (w.1.1, (w.1.2, w.2)) := rfl
+      have h2 : (pOuter P gen80 defer ptag (Sum.inr mq)).run st =
+          pStep P gen80 defer ptag mq st := rfl
+      rw [h1, h2, h]
       simp [ih]
 
 theorem sim_gFinish (tag : ℕ → Bytes → OracleComp PrfHmacSimSpec Bytes)
@@ -806,9 +815,9 @@ theorem outer_cpl (t : AeadMuIntSimSpec.Domain) (sL sR : PrfHmacMuState) (hI : H
     CplLe (fun p q => p.1 = q.1 ∧ HBInv P m k p.2 q.2)
       ((pOuter P (genK m k) D uT t).run sL) ((pOuter P gen80 (fun r => r ≤ m) (pT P m k) t).run sR) := by
   rcases t with pq | mq
-  · simp only [pOuter, StateT.run_mk]
+  · simp only [pOuter, QueryImpl.mk_apply, StateT.run_mk]
     exact CplLe_same _ (fun u _ => CplLe_pure ⟨rfl, hI⟩)
-  · simp only [pOuter, StateT.run_mk]
+  · simp only [pOuter, QueryImpl.mk_apply, StateT.run_mk]
     exact step_cpl P hP m k D hD mq sL sR hI
 
 theorem finish_le (sL sR : PrfHmacMuState) (hI : HBInv P m k sL sR) :

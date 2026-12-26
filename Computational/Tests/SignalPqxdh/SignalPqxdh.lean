@@ -1052,7 +1052,9 @@ def trivialKeyIndAdv (S : Setup) : KeyIndAdversary S := ⟨pure false⟩
 
 theorem trivialKeyIndAdv_bounded (S : Setup) (b : QueryBudget) :
     QueryBounded (trivialKeyIndAdv S) b :=
-  ⟨trivial, trivial, trivial, trivial, trivial⟩
+  ⟨OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+   OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+   OracleComp.isQueryBoundP_pure _ _ _⟩
 
 /-- `KeyIndAdversary` that draws `unifSpec` coins and makes one `.roQuery` (`q_on = 0`,
     `q_ro = 1`, `q_total = 1`). -/
@@ -1070,31 +1072,31 @@ theorem roAndCoinKeyIndAdv_bounded (S : Setup) :
     refine ⟨Or.inl (by simp [isKeyIndRoQuery]), fun _ => ?_⟩
     simp only [isKeyIndRoQuery, ↓reduceIte]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [roAndCoinKeyIndAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
     refine ⟨Or.inl (by simp [isKeyIndSendQuery]), fun _ => ?_⟩
     simp only [isKeyIndSendQuery, ↓reduceIte]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndSendQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndSendQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [roAndCoinKeyIndAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
     refine ⟨Or.inl (by simp [isKeyIndRecvQuery]), fun _ => ?_⟩
     simp only [isKeyIndRecvQuery, ↓reduceIte]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndRecvQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndRecvQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [roAndCoinKeyIndAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
     refine ⟨Or.inl (by simp [isGameQuery]), fun _ => ?_⟩
     simp only [isGameQuery, Bool.false_eq_true, ↓reduceIte]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [roAndCoinKeyIndAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
     refine ⟨Or.inl (by simp [isKeyIndOnlineQuery]), fun _ => ?_⟩
     simp only [isKeyIndOnlineQuery, ↓reduceIte]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndOnlineQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndOnlineQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 /-- `KeyIndAdversary` that makes one online `.initPrin u` query (`q_on = 1`, `q_ro = 0`). -/
 def initPrinKeyIndAdv (S : Setup) (u : Fin S.N_id) : KeyIndAdversary S where
@@ -1106,15 +1108,15 @@ theorem initPrinKeyIndAdv_bounded (S : Setup) (u : Fin S.N_id) :
     QueryBounded (initPrinKeyIndAdv S u) { q_ro := 0, q_roRoot := 0, q_total := 1, q_on := 1 } := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp only [initPrinKeyIndAdv]; rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndRoQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndRoQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [initPrinKeyIndAdv]; rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndSendQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndSendQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [initPrinKeyIndAdv]; rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl (by simp [isKeyIndRecvQuery]), fun _ => trivial⟩
+    exact ⟨Or.inl (by simp [isKeyIndRecvQuery]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [initPrinKeyIndAdv]; rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   · simp only [initPrinKeyIndAdv]; rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 theorem initPrinKeyIndAdv_not_bounded_zero (S : Setup) (u : Fin S.N_id) :
     ¬ QueryBounded (initPrinKeyIndAdv S u) { q_ro := 0, q_roRoot := 0, q_total := 1, q_on := 0 } := by
@@ -1134,9 +1136,14 @@ def dummyKeyIndSimulators (S : Setup) : KeyIndReductionFamily S where
 
 theorem dummyKeyIndSimulators_bounds (S : Setup) :
     KeyIndReductionQueryBounds S (dummyKeyIndSimulators S) where
-  sig_bounded  := fun _ _ => ⟨fun _ => trivial, fun _ => trivial, fun _ => trivial⟩
-  shcr_bounded := fun _ _ => ⟨fun _ _ => trivial, fun _ _ _ => trivial⟩
-  gdh_bounded  := fun _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial⟩
+  sig_bounded  := fun _ _ =>
+    ⟨fun _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ => OracleComp.isQueryBoundP_pure _ _ _,
+     fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
+  shcr_bounded := fun _ _ =>
+    ⟨fun _ _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
+  gdh_bounded  := fun _ _ =>
+    ⟨fun _ _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _,
+     fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 def dummyKeyInd2KeySimulators (S : Setup) : KeyInd2KeyReductionFamily S where
   sig  := fun _ _ => { run := fun _ => pure ([], []), q_sig := 0, q_prim := 0 }
@@ -1147,9 +1154,12 @@ def dummyKeyInd2KeySimulators (S : Setup) : KeyInd2KeyReductionFamily S where
 
 theorem dummyKeyInd2KeySimulators_bounds (S : Setup) :
     KeyInd2KeyReductionQueryBounds S (dummyKeyInd2KeySimulators S) where
-  sig_bounded  := fun _ _ => ⟨fun _ => trivial, fun _ => trivial⟩
-  shcr_bounded := fun _ _ => ⟨fun _ _ => trivial, fun _ _ _ => trivial⟩
-  gdh_bounded  := fun _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩
+  sig_bounded  := fun _ _ =>
+    ⟨fun _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
+  shcr_bounded := fun _ _ =>
+    ⟨fun _ _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
+  gdh_bounded  := fun _ _ =>
+    ⟨fun _ _ => OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 /-- `GapDhAdv` witness that makes a single `PrimQuery.x25519` call (`q_prim = 1`, `q_ddh = 0`). -/
 def primQueryingGapDhAdv : GapDhAdv where
@@ -1163,11 +1173,11 @@ theorem primQueryingGapDhAdv_bounded : primQueryingGapDhAdv.Bounded :=
   ⟨fun _ _ => by
     simp only [primQueryingGapDhAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl Bool.false_ne_true, fun _ => trivial⟩,
+    exact ⟨Or.inl Bool.false_ne_true, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩,
    fun _ _ => by
     simp only [primQueryingGapDhAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩⟩
 
 def primQueryingGapDhWithSignAdv : GapDhWithSignAdv where
   run := fun U V =>
@@ -1181,15 +1191,15 @@ theorem primQueryingGapDhWithSignAdv_bounded : primQueryingGapDhWithSignAdv.Boun
   ⟨fun _ _ => by
     simp only [primQueryingGapDhWithSignAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl Bool.false_ne_true, fun _ => trivial⟩,
+    exact ⟨Or.inl Bool.false_ne_true, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩,
    fun _ _ => by
     simp only [primQueryingGapDhWithSignAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inl Bool.false_ne_true, fun _ => trivial⟩,
+    exact ⟨Or.inl Bool.false_ne_true, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩,
    fun _ _ => by
     simp only [primQueryingGapDhWithSignAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨Or.inr Nat.one_pos, fun _ => trivial⟩⟩
+    exact ⟨Or.inr Nat.one_pos, fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩⟩
 
 def d4Hdr : HandshakeHdr :=
   { ikAPk := sampleIkA, ekAPk := sampleEkA, spkId := 0, opkId? := none, pqspkId := 0,

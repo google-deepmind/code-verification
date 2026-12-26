@@ -136,7 +136,7 @@ private theorem cpaNormalStepPrim_sendCount_le {S : Setup} (idx : ℕ) (q : Auth
     r.2.sendCount ≤ s.sendCount + 1 := by
   cases q with
   | sendOPK u i bu m0 m1 =>
-    unfold cpaNormalStepPrim at hr; dsimp only at hr
+    unfold cpaNormalStepPrim at hr
     split_ifs at hr
     · rw [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
     · rw [mem_support_bind_iff] at hr; rcases hr with ⟨p?, _, hr⟩
@@ -144,7 +144,7 @@ private theorem cpaNormalStepPrim_sendCount_le {S : Setup} (idx : ℕ) (q : Auth
       | none => rw [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
       | some p => exact le_of_eq (finishPreparedSendCpaNormalPrim_sendCount p s hr)
   | sendNoOPK u i bu m0 m1 =>
-    unfold cpaNormalStepPrim at hr; dsimp only at hr
+    unfold cpaNormalStepPrim at hr
     split_ifs at hr
     · rw [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
     · rw [mem_support_bind_iff] at hr; rcases hr with ⟨p?, _, hr⟩
@@ -196,7 +196,7 @@ private theorem cpaChooseStepPrim_dead_slot {S : Setup} (idx : ℕ) (q : AuthQue
     exact ⟨r.1, r.2, rfl, cpaNormalStepPrim_sendCount_le idx (.sendNoOPK u i bu m0 m1) s hr⟩
   | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | initPrin _ | corruptIK _ | genSPK _ _
   | genOPK _ _ _ | registerKey _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
-    unfold cpaChooseStepPrim at hout; dsimp only at hout
+    unfold cpaChooseStepPrim at hout
     rw [map_eq_bind_pure_comp, mem_support_bind_iff] at hout
     rcases hout with ⟨r, hr, hout⟩
     rw [Function.comp_apply, support_pure, Set.mem_singleton_iff] at hout; subst hout

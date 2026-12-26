@@ -69,13 +69,14 @@ theorem primImpl_eq_pure (P : Primitives) (q : PrimQuery) :
 
 /-- Pure primitive elimination on `PrimBaseSpec + X`. -/
 @[expose] def primElimL {ι : Type} (X : OracleSpec.{0, 0} ι) (P : Primitives) :
-    QueryImpl (PrimBaseSpec + X) (OracleComp (PrimBaseSpec + X))
+    QueryImpl (PrimBaseSpec + X) (OracleComp (PrimBaseSpec + X)) := QueryImpl.mk fun
   | .inl (.inl n) => query (spec := PrimBaseSpec + X) (.inl (.inl n))
   | .inl (.inr q) => pure (primVal P q)
   | .inr y => query (spec := PrimBaseSpec + X) (.inr y)
 
 /-- Pure primitive elimination on `PrimBaseSpec`. -/
-@[expose] def primElim0 (P : Primitives) : QueryImpl PrimBaseSpec (OracleComp PrimBaseSpec)
+@[expose] def primElim0 (P : Primitives) : QueryImpl PrimBaseSpec (OracleComp PrimBaseSpec) :=
+  QueryImpl.mk fun
   | .inl n => query (spec := PrimBaseSpec) (.inl n)
   | .inr q => pure (primVal P q)
 
@@ -86,7 +87,7 @@ theorem absorb_primElimL {ι : Type} {X : OracleSpec.{0, 0} ι} {P : Primitives}
     ∀ t, simulateQ impl (primElimL X P t) = impl t := by
   rintro ((n | q) | y)
   · exact simulateQ_spec_query _ _
-  · simp only [primElimL, simulateQ_pure, h]
+  · simp only [primElimL, QueryImpl.mk_apply, simulateQ_pure, h]
   · exact simulateQ_spec_query _ _
 
 /-- Any implementation answering primitive queries by `primVal P` absorbs `primElim0 P`. -/
@@ -96,7 +97,7 @@ theorem absorb_primElim0 {P : Primitives}
     ∀ t, simulateQ impl (primElim0 P t) = impl t := by
   rintro (n | q)
   · exact simulateQ_spec_query _ _
-  · simp only [primElim0, simulateQ_pure, h]
+  · simp only [primElim0, QueryImpl.mk_apply, simulateQ_pure, h]
 
 theorem primBaseImpl_inr (P : Primitives) (q : PrimQuery) :
     primBaseImpl P (.inr q) = pure (primVal P q) :=

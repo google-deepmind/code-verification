@@ -16,7 +16,7 @@ public import Computational.Proofs.WordRAM.Session.SpkCompile  -- proof-setup: a
 public import Computational.Specifications.LibsignalCli.CliBudgets
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Session.BankedRegimeS2Adv1Core
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.ReductionDsl.CostAlg.Work

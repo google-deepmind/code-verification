@@ -69,7 +69,8 @@ private abbrev MultiAdSpec (Pt : Type) (ℓ : ℕ) :=
     (Header Pt × LibsignalMsgPublicPart) (Plain ℓ) LibsignalCiphertextWithSalt32)
 
 /-- Session-tag query implementation inside `multiSessPubToAD`. -/
-private def msTag (s : ℕ) : QueryImpl (SingleAdSpec Pt ℓ) (OracleComp (MultiAdSpec Pt ℓ))
+private def msTag (s : ℕ) : QueryImpl (SingleAdSpec Pt ℓ) (OracleComp (MultiAdSpec Pt ℓ)) :=
+  QueryImpl.mk fun
   | .inl n => query (spec := MultiAdSpec Pt ℓ) (.inl n)
   | .inr q => query (spec := MultiAdSpec Pt ℓ) (.inr ⟨s, q⟩)
 

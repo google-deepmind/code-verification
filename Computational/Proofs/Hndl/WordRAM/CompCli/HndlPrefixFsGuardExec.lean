@@ -382,19 +382,35 @@ private theorem ramStepWithin_time_le {ι : Type} {W : OracleSpec ι}
     | some ins =>
         rw [hpc] at hst₀
         cases ins with
-        | const _ _ | bin _ _ _ _ | halt _ _ | «macro» _ _ _ _ _ =>
+        | const _ _ | bin _ _ _ _ =>
+            dsimp only at hst₀
+            split_ifs at hst₀
+            · simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀
+              exact ⟨by rintro _ ⟨⟩; dsimp; omega, by rintro _ _ ⟨⟩⟩
+            · simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
+        | halt _ _ =>
+            dsimp only at hst₀
+            split_ifs at hst₀
+            · simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩; dsimp; omega⟩
+            · simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
+        | «macro» _ _ _ _ _ =>
             simp only [RAMMacros.none] at hst₀
             split_ifs at hst₀ <;>
-              (simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀;
-               exact ⟨by rintro _ ⟨⟩ <;> (dsimp; omega), by rintro _ _ ⟨⟩ <;> (dsimp; omega)⟩)
+              (simp only [supportAnsAt, pure_bind, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀;
+               exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩)
         | copy _ _ | load _ _ | store _ _ | jump _ | branch _ _ =>
             simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst₀; subst hst₀
             exact ⟨by rintro _ ⟨⟩; dsimp; omega, by rintro _ _ ⟨⟩⟩
         | rand _ _ =>
             simp only [supportAnsAt, simulateQ_bind, mem_support_bind_iff] at hst₀; obtain ⟨_, _, hv⟩ := hst₀
-            split_ifs at hv <;>
-              (simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hv; subst hv;
-               exact ⟨by rintro _ ⟨⟩ <;> (dsimp; omega), by rintro _ _ ⟨⟩⟩)
+            split_ifs at hv
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hv; subst hv
+              exact ⟨by rintro _ ⟨⟩; dsimp; omega, by rintro _ _ ⟨⟩⟩
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hv; subst hv
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
         | query _ _ _ _ =>
             dsimp only at hst₀
             split_ifs at hst₀
@@ -403,9 +419,11 @@ private theorem ramStepWithin_time_le {ι : Type} {W : OracleSpec ι}
               | some _ =>
                   rw [hDec] at hst₀; simp only [supportAnsAt, simulateQ_bind, mem_support_bind_iff] at hst₀
                   obtain ⟨_, _, ha⟩ := hst₀
-                  split_ifs at ha <;>
-                    (simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at ha; subst ha;
-                     exact ⟨by rintro _ ⟨⟩ <;> (dsimp; omega), by rintro _ _ ⟨⟩⟩)
+                  split_ifs at ha
+                  · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at ha; subst ha
+                    exact ⟨by rintro _ ⟨⟩; dsimp; omega, by rintro _ _ ⟨⟩⟩
+                  · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at ha; subst ha
+                    exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
             · simp [supportAnsAt] at hst₀; subst hst₀; exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
   unfold ramStepWithin at hst
   cases hpc : p[c.pc]? with
@@ -417,10 +435,18 @@ private theorem ramStepWithin_time_le {ι : Type} {W : OracleSpec ι}
         obtain ⟨st₀, hst₀, hst⟩ := hst; have h0 := hStep0 hst₀
         cases st₀ with
         | fault => simp at hst; subst hst; exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
-        | next c' | halt out c' =>
-            dsimp only at hst; split_ifs at hst <;>
-              (simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst; subst hst;
-               exact ⟨by rintro _ ⟨⟩ <;> exact h0.1 _ rfl, by rintro _ _ ⟨⟩ <;> exact h0.2 _ _ rfl⟩)
+        | next c' =>
+            dsimp only at hst; split_ifs at hst
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst; subst hst
+              exact ⟨by rintro _ ⟨⟩; exact h0.1 _ rfl, by rintro _ _ ⟨⟩⟩
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst; subst hst
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
+        | halt out c' =>
+            dsimp only at hst; split_ifs at hst
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst; subst hst
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩; exact h0.2 _ _ rfl⟩
+            · simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst; subst hst
+              exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
       · simp [supportAnsAt] at hst; subst hst; exact ⟨by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
 
 private theorem mem_supportAnsAt_rand {ι : Type} {W : OracleSpec ι}
@@ -1375,7 +1401,8 @@ instance instDecidablePredIsNonCorrSessDomain {Pt : Type} {ℓ : ℕ} :
 @[expose] def trackCorrFlagStep {Pt : Type} {ℓ : ℕ}
     (P : (q : (MPrimGA ℓ Pt + SessGA ℓ).Domain) → (MPrimGA ℓ Pt + SessGA ℓ).Range q → Prop) :
     QueryImpl (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P)
-      (StateT Bool (OracleComp (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P)))
+      (StateT Bool (OracleComp (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P))) where
+  toFun
   | .inl u => StateT.lift
       (OracleSpec.query (spec := unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P) (.inl u) :
         OracleComp (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P) (unifSpec.Range u))
@@ -1392,6 +1419,12 @@ instance instDecidablePredIsNonCorrSessDomain {Pt : Type} {ℓ : ℕ} :
           OracleComp (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) P) _)
       if a.val.isSome then set true
       return a
+
+private theorem restrictAnsPred_inl {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (u : unifSpec.Domain) :
+    restrictAnsPred (spec := spec) P (.inl u) =
+      (query (spec := unifSpec + specAnsPred spec P) (.inl u) :
+        OracleComp (unifSpec + specAnsPred spec P) (unifSpec.Range u)) := rfl
 
 /-- Run `oa` while tracking the persistent Forward-Secrecy corruption flag `corr : Bool`. -/
 @[expose] def trackCorrFlag {Pt : Type} {ℓ : ℕ}
@@ -1687,6 +1720,59 @@ private theorem simulateQ_query_fg {ι : Type} {W : OracleSpec.{0, 0} ι}
     {m : Type → Type} [Monad m] [LawfulMonad m] (so : QueryImpl W m) (t : W.Domain) :
     simulateQ so (query (spec := W) t) = so t := by simp [OracleSpec.query]
 
+private theorem restrictAnsAt_inl {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (u : unifSpec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inl u) =
+      (query (spec := unifSpec + MainSecurity.specAnsAt spec ansBudget) (.inl u) :
+        OracleComp (unifSpec + MainSecurity.specAnsAt spec ansBudget) (unifSpec.Range u)) := rfl
+
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + MainSecurity.specAnsAt spec ansBudget) (.inr q) :
+        OracleComp (unifSpec + MainSecurity.specAnsAt spec ansBudget)
+          { a : spec.Range q // ShortAnsAt spec ansBudget q a }) := rfl
+
+private theorem simPrimAdv_inl {ιP ιW : Type} {Prim : OracleSpec ιP} (primImpl : QueryImpl Prim ProbComp)
+    (W : OracleSpec ιW) (u : unifSpec.Domain) :
+    simPrimAdv primImpl W (.inl u) =
+      (OracleSpec.query (spec := unifSpec + W) (.inl u) :
+        OracleComp (unifSpec + W) (unifSpec.Range u)) := rfl
+
+private theorem simPrimAdv_inr_inl {ιP ιW : Type} {Prim : OracleSpec ιP} (primImpl : QueryImpl Prim ProbComp)
+    (W : OracleSpec ιW) (p : Prim.Domain) :
+    simPrimAdv primImpl W (.inr (.inl p)) = liftM (primImpl p) := rfl
+
+private theorem simPrimAdv_inr_inr {ιP ιW : Type} {Prim : OracleSpec ιP} (primImpl : QueryImpl Prim ProbComp)
+    (W : OracleSpec ιW) (t : W.Domain) :
+    simPrimAdv primImpl W (.inr (.inr t)) =
+      (OracleSpec.query (spec := unifSpec + W) (.inr t) :
+        OracleComp (unifSpec + W) (W.Range t)) := rfl
+
+private theorem guardPostCorrSmStep_inl {St Msg Coins C : Type} (n : unifSpec.Domain) :
+    guardPostCorrSmStep (St := St) (Msg := Msg) (Coins := Coins) (C := C) (.inl n) =
+      StateT.lift (query (spec := unifSpec + CryptoGames.SM.spec St Msg Coins C) (.inl n)) := rfl
+
+private theorem guardPostCorrSmStep_inr_inr {St Msg Coins C : Type} (P : CryptoGames.Party) :
+    guardPostCorrSmStep (St := St) (Msg := Msg) (Coins := Coins) (C := C) (.inr (.inr P)) = (do
+      let r ← StateT.lift (query (spec := unifSpec + CryptoGames.SM.spec St Msg Coins C) (.inr (.inr P)))
+      if r.isSome then set true
+      return r) := rfl
+
+private theorem guardPostCorrSmStep_inr_inl {St Msg Coins C : Type}
+    (sq : (((CryptoGames.Party × Msg × Option Coins) →ₒ Option C) +
+      ((CryptoGames.Party × Msg × Msg × Option Coins) →ₒ Option C) +
+      ((CryptoGames.Party × C) →ₒ Option (CryptoGames.SM.RecvResult Msg)) +
+      ((CryptoGames.Party × C) →ₒ Option (CryptoGames.SM.RecvResult Msg))).Domain) :
+    guardPostCorrSmStep (St := St) (Msg := Msg) (Coins := Coins) (C := C) (.inr (.inl sq)) = (do
+      let c ← get
+      if c then
+        return smDefaultResp (St := St) (.inl sq)
+      else
+        StateT.lift (query (spec := unifSpec + CryptoGames.SM.spec St Msg Coins C) (.inr (.inl sq)))) := rfl
+
 private theorem guardPostCorrSm_liftM_probComp {St Msg Coins C α β : Type}
     (corr : Bool) (m : ProbComp α)
     (k : α → OracleComp (unifSpec + CryptoGames.SM.spec St Msg Coins C) β) :
@@ -1705,7 +1791,7 @@ private theorem guardPostCorrSm_liftM_probComp {St Msg Coins C α β : Type}
           OracleComp (unifSpec + CryptoGames.SM.spec St Msg Coins C) (Fin (u + 1))) >>=
           fun v => (liftM (f v) : OracleComp (unifSpec + CryptoGames.SM.spec St Msg Coins C) α) >>= fun a =>
             (simulateQ guardPostCorrSmStep (k a)).run' corr
-      simp only [StateT.run'_eq, simulateQ_bind, StateT.run_bind, simulateQ_query, guardPostCorrSmStep,
+      simp only [StateT.run'_eq, simulateQ_bind, StateT.run_bind, simulateQ_query, guardPostCorrSmStep_inl,
         OracleQuery.input_query, OracleQuery.cont_query, StateT.run_lift,
         map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
       exact bind_congr fun v => by simpa [StateT.run'_eq, map_eq_bind_pure_comp] using ih v
@@ -1758,42 +1844,42 @@ theorem eqOnAnsAt_guardPostCorrSm_of_smFsGuardedShort {ιP : Type} {Prim : Oracl
     | query_bind q k ih =>
         intro hC
         rcases q with u | (mp | (sq | P))
-        · simp only [simulateQ_bind, simPrimAdv, simulateQ_query, OracleQuery.input_query,
+        · simp only [simulateQ_bind, simPrimAdv_inl, simulateQ_query, OracleQuery.input_query,
             OracleQuery.cont_query, flatAbortLongQueries, OracleComp.construct_query_bind,
-            StateT.run'_eq, StateT.run_bind, guardPostCorrSmStep, StateT.run_lift,
+            StateT.run'_eq, StateT.run_bind, guardPostCorrSmStep_inl, StateT.run_lift,
             map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind,
-            simulateQ_query_fg, restrictAnsAt]
+            simulateQ_query_fg, restrictAnsAt_inl]
           exact bind_congr fun v => by
             simpa [StateT.run'_eq, flatAbortLongQueries, map_eq_bind_pure_comp] using ih v corr (hC v)
         · rw [simulateQ_bind, simulateQ_query]
-          simp only [simPrimAdv, OracleQuery.input_query, OracleQuery.cont_query, id_map]
+          simp only [simPrimAdv_inr_inl, OracleQuery.input_query, OracleQuery.cont_query, id_map]
           rw [flatAbortLongQueries_liftM_probComp, guardPostCorrSm_liftM_probComp]
           exact simulateQ_restrictAnsAt_liftM_probComp_congr (prim mp) _ _
             fun a ha => ih a corr (hC a (hPrim mp a ha))
         · rw [smFsGuardedShort_query_bind_iff] at hC
           obtain ⟨rfl, hK⟩ := hC
           rw [simulateQ_bind, simulateQ_query]
-          simp only [simPrimAdv, OracleQuery.input_query, OracleQuery.cont_query, id_map,
+          simp only [simPrimAdv_inr_inr, OracleQuery.input_query, OracleQuery.cont_query, id_map,
             flatAbortLongQueries, OracleComp.construct_query_bind]
           split_ifs
           · simp only [StateT.run'_eq, simulateQ_bind, StateT.run_bind, simulateQ_query,
-              guardPostCorrSmStep, OracleQuery.input_query, OracleQuery.cont_query,
+              guardPostCorrSmStep_inr_inl, OracleQuery.input_query, OracleQuery.cont_query,
               StateT.run_get, StateT.run_lift, Bool.false_eq_true, ↓reduceIte,
               map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind,
-              simulateQ_query_fg, restrictAnsAt]
+              simulateQ_query_fg, restrictAnsAt_inr]
             exact bind_congr fun a => by
               simpa [StateT.run'_eq, flatAbortLongQueries, map_eq_bind_pure_comp] using
                 ih a.val false (hK a.val a.property)
           · simp [StateT.run'_eq]
         · rw [smFsGuardedShort_query_bind_iff] at hC
           rw [simulateQ_bind, simulateQ_query]
-          simp only [simPrimAdv, OracleQuery.input_query, OracleQuery.cont_query, id_map,
+          simp only [simPrimAdv_inr_inr, OracleQuery.input_query, OracleQuery.cont_query, id_map,
             flatAbortLongQueries, OracleComp.construct_query_bind]
           split_ifs
           · simp only [StateT.run'_eq, simulateQ_bind, StateT.run_bind, simulateQ_query,
-              guardPostCorrSmStep, OracleQuery.input_query, OracleQuery.cont_query,
+              guardPostCorrSmStep_inr_inr, OracleQuery.input_query, OracleQuery.cont_query,
               StateT.run_lift, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply,
-              pure_bind, simulateQ_query_fg, restrictAnsAt]
+              pure_bind, simulateQ_query_fg, restrictAnsAt_inr]
             refine bind_congr fun a => ?_
             have hC' := hC a.val a.property
             cases hS : a.val.isSome
@@ -2771,7 +2857,7 @@ private theorem wrapSessFsGuard_honest_support
           exact wrapSessFsGuard_honest_support hHonShort fuel qP qG₀ wP qSess hInv' (by have := hB'.2.2.2.2.2.2.2.2.1; omega) hNH0' hNC0' hQB o ho
         · simp only [ramRunWithin, hSt1, hSt0, pure_bind, simulateQ_pure, support_pure, Set.mem_singleton_iff] at ho ⊢
           exact ⟨out, c', c₀', ho, rfl, hdata', hTch', hDF' hInv.hDF, by have := hInv.hs7Le; omega⟩
-        · simp only [ramRunWithin, hSt1, hSt0, bind_assoc, pure_bind, simulateQ_bind, restrictAnsPred,
+        · simp only [ramRunWithin, hSt1, hSt0, bind_assoc, pure_bind, simulateQ_bind, restrictAnsPred_inl,
             simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map] at hQB ho ⊢
           rw [mem_support_bind_iff] at ho; obtain ⟨v, _, hov⟩ := ho
           change OracleComp.IsQueryBoundP
@@ -2839,8 +2925,8 @@ private theorem wrapSessFsGuard_honest_exact
             · simp [trackCorrFlag, trackCorrFlagStep, nextCorrOf]
             · simp [trackCorrFlag, trackCorrFlagStep, nextCorrOf]
             · simp only [trackCorrFlag, trackCorrFlagStep, nextCorrOf, simulateQ_query, OracleQuery.input_query,
-                OracleQuery.cont_query, StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc,
-                Function.comp_apply, pure_bind]
+                OracleQuery.cont_query, StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp,
+                bind_assoc, Function.comp_apply, pure_bind]
               refine bind_congr fun a => by cases hS : a.val.isSome <;> cases initCorr <;> simp
           rw [hTrQ, bind_assoc, map_bind]
           refine bind_congr fun a => ?_
@@ -2892,7 +2978,7 @@ private theorem wrapSessFsGuard_honest_exact
             trackCorrFlag_pure, Option.map_some, proj8, hdata', hTchEq' hTchEq, hs7', hs7Eq]
           cases initCorr <;> rfl
         · simp only [ramRunWithin, hSt1, hSt0, bind_assoc, pure_bind, map_bind, simulateQ_bind,
-            restrictAnsPred, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map] at hQB hNoNC ⊢
+            restrictAnsPred_inl, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map] at hQB hNoNC ⊢
           rw [trackCorrFlag_bind]
           have hTrInl : trackCorrFlag (P := P_hon) initCorr
               (query (spec := unifSpec + specAnsPred W P_hon) (.inl m) : OracleComp (unifSpec + specAnsPred W P_hon) (Fin (m + 1))) =

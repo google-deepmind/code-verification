@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -41,10 +41,11 @@ namespace LibsignalBinary.Proofs.Cli.MainExecStartup2
 open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessOutcome STACK_BASE_MIN initFsState)
 open AtomSep (SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs AbiSpec AbiCallOk
-  CalleeSavedPreserved ExecAt Reaches fullStateWorldAt memPool StackBelow emp ptsTo ptsToU8
+  CalleeSavedPreserved ExecAt Reaches fullStateWorldTreeAt memPool StackBelow emp ptsTo ptsToU8
   ptsToU32 ptsToU64 ptsTo_persist regsOwn tpidrOwn brkOwn physMem fdCredit fdCredit_add
   vaSlotsAt sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn stdinStream fdOwn stdioOutFdEntry
-  stdoutStream stderrStream fsEntries false_elim pers_dup pure_sepConj_elim_left pure_sepConj_intro_left
+  stdoutStream stderrStream fsEntries fsTreeOwn fsTreeOwn_to_fsEntries false_elim pers_dup
+  pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepExists_mono sepConj_assoc sepConj_emp sepConj_mono
   sepConj_mono_left sepConj_mono_right bupd_bind bupd_frame_r bupd_mono)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit BssDataAtomInit)
@@ -90,16 +91,16 @@ open LibsignalBinary.Proofs.Runtime.StartupCli.Top (
   transparent_random_ptsTo transparent_auxv_encode transparent_auxv_props
   init_libc_with_tid_sym_ok muslRust_start_tid_reaches)
 open LibsignalBinary.Proofs.LinkBase (LibsignalCliCoreLoaded LibsignalCliStaticLoaded
-  LibsignalCliRustStdWritable MuslRustWritableInit LibsignalCliStaticWritable)
+  LibsignalCliRustStdWritable MuslRustWritableInit LibsignalCliStaticWritable
+  CliAllPlacement CliAllLoadedCtx)
 open LibsignalBinary.Proofs.Cli.Base (CliWritableInit)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsGlobalsOwn coinsGlobals_of_writableInit)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllPlacement CliAllLoadedCtx)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (CliArgvCstrsOwn)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   outcomeMatchesProcess_exited_of_u8 outcomeMatchesProcess_aborted
   cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap cli_world_init_at
   transparentArgvPairs_cliInputs0_length transparent_cliArgvCstrsOwn
-  cliMainSym CliStartupPlacement fsView_eq_of_entries_eq staticLoaded_to_muslStartCtx)
+  cliMainSym CliStartupPlacement fsViewOfEntries fsView_eq_fsViewOfEntries fsView_eq_of_entries_eq staticLoaded_to_muslStartCtx)
 
 export MainExecStartup1 (cliMainSym SampleNttStuckAdequacyAt sampleNttStuckAdequacyAt_gib2)
 export MainExecStartup1 (CliStartupPlacement fsView_eq_of_entries_eq init_fini_arrays_of_rodata)
@@ -129,10 +130,11 @@ stdio fds, and `stderrStream []`), preserved on normal exit when `needAbort = fa
   abortTidEnv ∗ stdoutStream []
 
 /-- `CliExtProtocol` / `CliExtStoresSpqr` `abortPre` bundling `abortTidEnv`
-with `stdoutStream []` and live `fsEntries .full curEntries` (`dqFs = .full` on panic). -/
+with `stdoutStream []` and an updateable `|==> fsEntries .full curEntries` (`dqFs = .full` on panic),
+so both `fsEntries` and `fsTreeOwn` callers can enter panic hooks via `fsTreeOwn_to_fsEntries`. -/
 @[expose] def CliAbortPre (abortTidEnv : SepProp) : SepProp :=
   ∃ₛ curEntries : FsPath → Option FsEntry,
-    abortTidEnv ∗ stdoutStream [] ∗ fsEntries .full curEntries
+    abortTidEnv ∗ stdoutStream [] ∗ |==> fsEntries .full curEntries
 
 theorem cliAbortTidEnv_to_runEnv (abortTidEnv : SepProp) :
     abortTidEnv ∗ stdoutStream [] ⊢ CliAbortRunEnv abortTidEnv :=
@@ -143,8 +145,18 @@ theorem cliAbortRunEnv_with_fsEntries (abortTidEnv : SepProp)
     CliAbortRunEnv abortTidEnv ∗ fsEntries .full curEntries ⊢ CliAbortPre abortTidEnv := by
   unfold CliAbortRunEnv CliAbortPre
   refine Entails.trans ?_
-    (sepExists_intro (fun e => abortTidEnv ∗ stdoutStream [] ∗ fsEntries .full e) curEntries)
-  sep_perm
+    (sepExists_intro (fun e => abortTidEnv ∗ stdoutStream [] ∗ |==> fsEntries .full e) curEntries)
+  rw [sepConj_assoc]
+  exact sepConj_mono_right abortTidEnv (sepConj_mono_right (stdoutStream []) (AtomSep.bupd_intro _))
+
+theorem cliAbortRunEnv_with_fsTree (abortTidEnv : SepProp)
+    (curTree : FsTree) :
+    CliAbortRunEnv abortTidEnv ∗ fsTreeOwn .full curTree ⊢ CliAbortPre abortTidEnv := by
+  unfold CliAbortRunEnv CliAbortPre
+  refine Entails.trans ?_
+    (sepExists_intro (fun e => abortTidEnv ∗ stdoutStream [] ∗ |==> fsEntries .full e) curTree.entries)
+  rw [sepConj_assoc]
+  exact sepConj_mono_right abortTidEnv (sepConj_mono_right (stdoutStream []) (fsTreeOwn_to_fsEntries curTree))
 
 theorem abiCallOk_divergeSpec_mono {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx P1 P2 : SepProp} {s1 s2 : Nat} (hs : s1 ≤ s2) (hpre : P2 ⊢ P1)
@@ -188,20 +200,20 @@ instance instSepPersistentCliMainStartupCtx {onExit : ProcessOutcome → Prop} {
 
 @[expose] def CliMainSpatialPre {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     (m : MallocngIface onExit pl) (sp0 : BitVec 64) (i : Inputs)
-    (entries0 : FsPath → Option FsEntry) (slotsInit : Nat) : SepProp :=
+    (tree0 : FsTree) (slotsInit : Nat) : SepProp :=
   CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs (cliInputs0 i)) ∗
   CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗ fdCredit 1 ∗
-  fsEntries .full entries0 ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) slotsInit ∗
+  fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) slotsInit ∗
   SpqrWritableInit pl ∗ fdCredit (FsState.maxOpenFds - 4)
 
 @[expose] def CliMainStepPlainAt (vg : VaGranularity) (pl : LinkPlacement)
     (ExtraLoaded : SepProp) (sp0 : BitVec 64) (i : Inputs) (P : Outcome → Prop)
     (mkM : GName → MallocngIface (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl)
     (phdrAddr entryAddr : BitVec 64) (phnum : Nat) (tdataBytes finalOut : List (BitVec 8))
-    (finalEntries : FsPath → Option FsEntry) : Prop :=
+    (finalTree : FsTree) : Prop :=
   let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-  let entries0 := (initFsState (cliProcessInputs i)).entries
+  let tree0 := (initFsState (cliProcessInputs i)).tree
   ∀ (γ : GName) (lseFlag : BitVec 8) (featWord : BitVec 64), featWord ≠ 0#64 →
       let m := mkM γ
       let mainCtx := CliMainStartupCtx m ExtraLoaded sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
@@ -212,7 +224,7 @@ instance instSepPersistentCliMainStartupCtx {onExit : ProcessOutcome → Prop} {
         (∀ rb_in : MachineRegs,
           rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
           rb_in.x1 = execveArgvPtr sp0 →
-          (CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗
+          (CliMainSpatialPre pl m sp0 i tree0 vg.initSupply ∗
             (if needAbort then abortEnv else emp)) ⊢ innerSpec.pre rb_in ∗ R_keep) ∧
         (∀ rb_in rb_out : MachineRegs, CalleeSavedPreserved rb_in rb_out →
           rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
@@ -220,9 +232,8 @@ instance instSepPersistentCliMainStartupCtx {onExit : ProcessOutcome → Prop} {
           (innerSpec.post rb_in rb_out ∗ R_keep ∗ (if needAbort then emp else abortEnv)) ⊢
             ∃ₛ code : Nat,
               ⌜code < 256 ∧ rb_out.x0 = BitVec.ofNat 64 code ∧
-                P (.exited code finalOut
-                  (fsView { initFsState (cliProcessInputs i) with entries := finalEntries }))⌝ ∗
-              stdoutStream finalOut ∗ stderrStream [] ∗ fsEntries .full finalEntries)
+                P (.exited code finalOut (fsViewOfEntries finalTree.entries))⌝ ∗
+              stdoutStream finalOut ∗ stderrStream [] ∗ fsTreeOwn .full finalTree)
 
 /-! ## 2. Shared `_start → __init_libc → .init_array[0..2] → main → .fini_array[0] → exit` Core -/
 
@@ -258,7 +269,7 @@ set_option maxHeartbeats 400000 in
 theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0 : State}
     {P : Outcome → Prop} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
-    {finalEntries : FsPath → Option FsEntry} {LoadedCtx ExtraCtx WritableInit : SepProp}
+    {finalTree : FsTree} {LoadedCtx ExtraCtx WritableInit : SepProp}
     [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
     (hpl : CliStartupPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
@@ -277,15 +288,15 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
     (hmk_init : ((MallocngGlobalsInit pl ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗ vaSlotsAt vg vg.initSupply) ∗
       (Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl)) ⊢
       |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply)
-    (hmain : CliMainStepPlainAt vg pl (LoadedCtx ∗ ExtraCtx) s0.sp i P mkM phdrAddr entryAddr phnum tdataBytes finalOut finalEntries) :
-    (fullStateWorldAt vg s0 ∗ ExtraCtx) ⊢ ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
+    (hmain : CliMainStepPlainAt vg pl (LoadedCtx ∗ ExtraCtx) s0.sp i P mkM phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
+    (fullStateWorldTreeAt vg s0 ∗ ExtraCtx) ⊢ ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
   let onExit : ProcessOutcome → Prop := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
   let inputs := cliInputs0 i; let sp0 := s0.sp
   let auxvPtr := execveAuxvPtr sp0 inputs
   let auxvPairs := transparentAuxvEntries inputs phdrAddr 56 phnum entryAddr
   let randPtr := transparentRandomAddr inputs; let rand16 := inputs.init.auxv.randomBytes
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-  let entries0 := (initFsState (cliProcessInputs i)).entries
+  let tree0 := (initFsState (cliProcessInputs i)).tree
   let lseVal := lseFlagOfHwcap (lookupAuxvFirst auxvPairs 16#64)
   obtain ⟨_, hsp_init, _, hcap_raw⟩ := cli_loadState_sp_and_cap hbrk hascii hfit hload
   have hv0 := cliInputs0_valid hascii hfit
@@ -354,7 +365,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
   let mainNonHeap : SepProp :=
     CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs inputs) ∗
     CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗ fdCredit 1 ∗
-    fsEntries .full entries0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗ fdCredit (FsState.maxOpenFds - 4)
+    fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗ fdCredit (FsState.maxOpenFds - 4)
   let mallocPre : SepProp :=
     (MallocngGlobalsInit pl ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗ vaSlotsAt vg vg.initSupply) ∗
       (Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl)
@@ -369,7 +380,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗ sigActionsOwn (fun _ => {}) ∗
           sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗ stdinStream i.stdin ∗
           fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-          stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) ∗ ExtraCtx) ⊢
+          stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) ∗ ExtraCtx) ⊢
       (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
         ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
         MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) := by
@@ -393,7 +404,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗ sigActionsOwn (fun _ => {}) ∗
       sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗ stdinStream i.stdin ∗
       fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-      stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0 ∗ ExtraCtx
+      stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0 ∗ ExtraCtx
     refine Entails.trans (by dsimp only [Wrest]; sep_perm : _ ⊢ LoadedCtx ∗ E ∗ Wrest) ?_
     refine Entails.trans (sepConj_mono hL4 (sepConj_mono_left Wrest hE7)) ?_
     dsimp only [Wrest, crtCtx, initArrGlobals, mainRest, mallocPre, mainNonHeap, abortCore, E]
@@ -479,7 +490,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       QFini1 := ptsTo (pl.atomAddr finalized_3275Atom.id) .full [1#8], RFini0 := emp
       dqOfl := .full, dqStdin := .full, dqStdout := .full, dqStderr := .full, dqFile := .full
       fPtr := pl.atomAddr stderr_FILEAtom.id, fileBs := fileBs
-      outBytes := finalOut, errBytes := [], dqFs := .full, entries := finalEntries
+      outBytes := finalOut, errBytes := [], dqFs := .full, entries := finalTree.entries
       hs0 := by dsimp only [initHaveLseAtomicsSpec]; decide
       hs1 := by dsimp only [doInitSpec]; decide
       hs2 := by dsimp only [initCpuFeaturesSpec]; decide
@@ -509,8 +520,8 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       post := fun _ rbOut =>
         ∃ₛ code : Nat,
           ⌜code < 256 ∧ rbOut.x0 = BitVec.ofNat 64 code ∧
-            P (.exited code finalOut (fsView { initFsState (cliProcessInputs i) with entries := finalEntries }))⌝ ∗
-          stdoutStream finalOut ∗ stderrStream [] ∗ fsEntries .full finalEntries }
+            P (.exited code finalOut (fsViewOfEntries finalTree.entries))⌝ ∗
+          stdoutStream finalOut ∗ stderrStream [] ∗ fsEntries .full finalTree.entries }
   have houter_ok : AbiCallOk onExit (pl.symAddr "main") stage2Ctx outerMainSpec := by
     apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [outerMainSpec]
     refine Reaches.mono_pre
@@ -613,20 +624,36 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           (tpTid ∗ abortEnv) ∗ Cpre ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
             m.Heap (2 ^ 30) vg.initSupply ∗ mainNonHeap ⊢
           (Cpre ∗ tpTid) ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
-            (CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗ abortEnv) := by
+            (CliMainSpatialPre pl m sp0 i tree0 vg.initSupply ∗ abortEnv) := by
         dsimp only [Cpre, CliMainSpatialPre, mainNonHeap]; sep_perm
       refine Entails.trans hg2 (sepConj_mono (Entails.trans (by dsimp only [Cpre]; sep_perm) hm_ctx)
         (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
       refine Entails.trans (sepConj_mono_right _ habort_split) ?_
       let Arem := if needAbort then emp else abortEnv
-      have hsp_assoc : CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗ ((if needAbort then abortEnv else emp) ∗ Arem) ⊢
-          (CliMainSpatialPre pl m s0.sp i (initFsState (cliProcessInputs i)).entries vg.initSupply ∗
-            (if needAbort then abortEnv else emp)) ∗ Arem := by dsimp only [sp0, entries0, Arem, abortEnv, tp]; sep_perm
+      have hsp_assoc : CliMainSpatialPre pl m sp0 i tree0 vg.initSupply ∗ ((if needAbort then abortEnv else emp) ∗ Arem) ⊢
+          (CliMainSpatialPre pl m s0.sp i (initFsState (cliProcessInputs i)).tree vg.initSupply ∗
+            (if needAbort then abortEnv else emp)) ∗ Arem := by dsimp only [sp0, tree0, Arem, abortEnv, tp]; sep_perm
       exact Entails.trans hsp_assoc (Entails.trans (sepConj_mono_left Arem (hinner_pre rb0 hx0 hx1)) (by dsimp only [Arem]; sep_perm))
-    refine Reaches.mono_pre hpre_all (Reaches.mono_post ?_ hcall)
-    intro pc'; dsimp only [AbiSpec.frame]
-    refine sepConj_mono_right _ (sepExists_mono fun rb' => pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs ?_)
-    exact sepConj_mono_right _ (sepConj_mono_right _ (Entails.trans (by sep_perm) (hinner_post rb0 rb' hcs hx0 hx1)))
+    refine Reaches.trans (Reaches.mono_pre hpre_all hcall) (fun pc' => ?_)
+    dsimp only [AbiSpec.frame]
+    refine Reaches.pure_left fun hpc' => Reaches.exists_left fun rb' => Reaches.pure_left fun hcs => ?_
+    refine Reaches.mono_pre
+      (sepConj_mono_right _ (sepConj_mono_right _ (Entails.trans (by sep_perm) (hinner_post rb0 rb' hcs hx0 hx1)))) ?_
+    refine Reaches.mono_pre
+      (by simp only [AtomSep.sepExists_sepConj_right]; exact Entails.rfl)
+      (Reaches.exists_left fun code => ?_)
+    refine Reaches.bupd_in_pre
+      (A := fsTreeOwn .full finalTree)
+      (Pre := regsOwn rb' ∗ StackBelow rb0.sp 6283264 ∗
+        ⌜code < 256 ∧ rb'.x0 = BitVec.ofNat 64 code ∧
+          P (.exited code finalOut (fsViewOfEntries finalTree.entries))⌝ ∗
+        stdoutStream finalOut ∗ stderrStream [])
+      (by sep_perm) (fsTreeOwn_to_fsEntries finalTree) ?_
+    refine Reaches.mono_pre ?_ (Reaches.refl_post onExit pc' _)
+    refine pure_sepConj_intro_left hpc' (Entails.trans ?_ (sepExists_intro _ rb'))
+    refine pure_sepConj_intro_left hcs (Entails.trans ?_
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepExists_intro _ code))))
+    sep_perm
   have hinit_libc_ok : AbiCallOk onExit (pl.symAddr "__init_libc") crtCtx
       ((initLibcTidSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx phdrBytes tdataBytes 0#64).frame initArrGlobals) := by
     have hmset : AbiCallOk onExit (pl.symAddr "memset") (initLibcRustCtx pl) _ :=
@@ -684,7 +711,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hcode, hx0_c, hP⟩ => ?_
       rw [sepConj_emp]; refine pure_sepConj_intro_left (fun fs hfs_ent => ?_) (by sep_perm)
       refine ⟨.exited code finalOut (fsView fs), ?_, ?_⟩
-      · rw [fsView_eq_of_entries_eq (fs2 := { initFsState (cliProcessInputs i) with entries := finalEntries }) hfs_ent]
+      · rw [fsView_eq_fsViewOfEntries fs, hfs_ent]
         exact hP
       · rw [hx0_c]; exact outcomeMatchesProcess_exited_of_u8 hcode)
 

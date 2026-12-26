@@ -35,7 +35,7 @@ open _root_.ReductionDsl (Sig Ty Var Expr Comp Env Ops Iface)
 
 @[expose] def coinImplX {ι : Type} (X : OracleSpec.{0, 0} ι) :
     QueryImpl unifSpec (OracleComp (PrimBaseSpec + X)) :=
-  fun n => query (spec := PrimBaseSpec + X) (.inl (.inl n))
+  QueryImpl.mk fun n => query (spec := PrimBaseSpec + X) (.inl (.inl n))
 
 /-- Relational refinement allowing the right-hand (unhoisted) computation to draw unused uniform
 coins via `coinImplX X` before returning the same result as the left-hand (hoisted) computation. -/
@@ -493,17 +493,17 @@ private theorem simulateQ_primElimL_gPrim_sBytes32 {Γ₀ : List PT} (env₀ : E
         (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()) := by
   rw [gPrim_eval, simulateQ_primElimL_embedPrim]
   change _root_.SignalPqxdh.Security.embedPrim (spec := gapDhOracleSpec) (simulateQ (primElim0 P)
-    (simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU
+    (simulateQ (QueryImpl.mk _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU)
       (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()))) = _
   generalize _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 () = u
   induction u using OracleComp.inductionOn with
   | pure _ => rfl
   | query_bind n k ih =>
     have hstep :
-        simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU
+        simulateQ (QueryImpl.mk _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU)
           (liftM (unifSpec.query n) >>= k) =
         liftM (OracleSpec.query (spec := PrimBaseSpec) (Sum.inl n)) >>=
-          fun x => simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU (k x) := by
+          fun x => simulateQ (QueryImpl.mk _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU) (k x) := by
       rw [simulateQ_bind]
       simp only [_root_.SignalPqxdh.LegacyCosted.pqPrimIface, simulateQ_query,
         OracleQuery.input_query, OracleQuery.cont_query, id_map]; rfl

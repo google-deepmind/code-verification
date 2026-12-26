@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Object.StaticTypes
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 
 /-!

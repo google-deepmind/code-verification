@@ -9,14 +9,18 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.MlKemV5KeyPairPk1Decomp
+import GeneratedLean.VDec.MlKemV5KeyPairPk2Decomp
 
 /-!
 # `KeyPairCompressedBytes::{pk1, pk2}` Verification (`LibsignalBinary.Proofs.Crypto.MlKem.KeyPairSlice`)
 
 Proves `0-sorry` `AbiCallOk` contracts for `KeyPairCompressedBytes::pk1` (`x0 + 0x900`) and
-`KeyPairCompressedBytes::pk2` (`x0 + 0x480`) in `GeneratedLean.CryptoAtoms` (`LibsignalBinary`).
+`KeyPairCompressedBytes::pk2` (`x0 + 0x480`) in `GeneratedLean.CryptoAtoms` (`LibsignalBinary`)
+via ProofLib V5 Tier-1 (`BufReaches` + `abiCallOk_of_funcIR_buf_noTpidr_gpr_cc`).
 -/
 
 set_option autoImplicit false
@@ -27,11 +31,22 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeyPairSlice
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiSpec AbiCallOk SepProp emp)
+open AtomSep (AbiSpec AbiCallOk SepProp emp Entails affine_elim pure_intro)
+open AtomSep.ABI.V2 (atomVeneersLoaded_of_noRelocs)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open ProofLib.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V5
 open LibsignalBinary.Generated.Crypto (
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom
+)
+open GeneratedLean.VDec.MlKemV5KeyPairPk1Decomp (
+  mlkemV5KeyPairPk1_l2 mlkemV5KeyPairPk1_lowerSound
+)
+open GeneratedLean.VDec.MlKemV5KeyPairPk2Decomp (
+  mlkemV5KeyPairPk2_l2 mlkemV5KeyPairPk2_lowerSound
 )
 
 /-- Symbol name of `libcrux_ml_kem::mlkem768::incremental::KeyPairCompressedBytes::pk1`. -/
@@ -54,11 +69,31 @@ theorem mlkem_pk1_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
       (pl.atomAddr rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom.id)
       (CodeAtomLoaded rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom pl)
       mlkemPk1Spec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [mlkemPk1Spec]
-  sym_steps
-  sym_ret
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr_cc
+    (plan := Mem2RegPlan.empty)
+    (checkMem2Reg_empty mlkemV5KeyPairPk1_l2)
+    rfl
+    (by decide)
+    (mlkemV5KeyPairPk1_lowerSound onExit pl
+      (CodeAtomLoaded rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom pl)
+      (Arm64EnvCtx.empty (fun _ => 0#64))
+      (Entails.refl _)
+      (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noRelocs rfl)))
+    (fun _ => emp)
+    (fun xs ys => match xs, ys with
+      | [x0], [r0] => ⌜r0 = x0 + 0x900#64⌝
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _)
+    (fun _ _ => Entails.refl _)
+    (fun xs ab hLen => ?_)
+  match xs, hLen with
+  | [x0], _ =>
+    refine bufWitness_intro (raw := BufRawSem.empty) (m₀ := []) (m₁ := []) (F := emp)
+      (rets := [.int .w64 (x0 + 0x900#64)])
+      (by buf_enter; buf_steps; exact ⟨⟨_, rfl⟩, rfl⟩)
+      (by simp only [interpBufMem, AtomSep.sepConj_emp]; exact Entails.refl _)
+      (pure_intro rfl)
+      (hLe := ProofLib.Core.V5.instBufRawLeEmpty _)
 
 /-- Symbol-addressed `AbiCallOk` contract for `KeyPairCompressedBytes::pk1` (`0-sorry`). -/
 theorem mlkem_pk1_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -83,11 +118,31 @@ theorem mlkem_pk2_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
       (pl.atomAddr rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom.id)
       (CodeAtomLoaded rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom pl)
       mlkemPk2Spec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [mlkemPk2Spec]
-  sym_steps
-  sym_ret
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr_cc
+    (plan := Mem2RegPlan.empty)
+    (checkMem2Reg_empty mlkemV5KeyPairPk2_l2)
+    rfl
+    (by decide)
+    (mlkemV5KeyPairPk2_lowerSound onExit pl
+      (CodeAtomLoaded rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom pl)
+      (Arm64EnvCtx.empty (fun _ => 0#64))
+      (Entails.refl _)
+      (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noRelocs rfl)))
+    (fun _ => emp)
+    (fun xs ys => match xs, ys with
+      | [x0], [r0] => ⌜r0 = x0 + 0x480#64⌝
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _)
+    (fun _ _ => Entails.refl _)
+    (fun xs ab hLen => ?_)
+  match xs, hLen with
+  | [x0], _ =>
+    refine bufWitness_intro (raw := BufRawSem.empty) (m₀ := []) (m₁ := []) (F := emp)
+      (rets := [.int .w64 (x0 + 0x480#64)])
+      (by buf_enter; buf_steps; exact ⟨⟨_, rfl⟩, rfl⟩)
+      (by simp only [interpBufMem, AtomSep.sepConj_emp]; exact Entails.refl _)
+      (pure_intro rfl)
+      (hLe := ProofLib.Core.V5.instBufRawLeEmpty _)
 
 /-- Symbol-addressed `AbiCallOk` contract for `KeyPairCompressedBytes::pk2` (`0-sorry`). -/
 theorem mlkem_pk2_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

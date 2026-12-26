@@ -175,7 +175,7 @@ theorem newRandoms_append {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e
   unfold newRandoms
   rw [newIndices_append h, List.filterMap_append, List.filterMap_cons, List.filterMap_nil]
   congr 1
-  refine List.filterMap_congr fun i hi => ?_
+  refine List.filterMap_congr rfl fun i hi => ?_
   rw [at?_append_lt tr e (mem_newIndices.mp hi).2]
 
 theorem newRandoms_append_rnd {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (n : Nat) :

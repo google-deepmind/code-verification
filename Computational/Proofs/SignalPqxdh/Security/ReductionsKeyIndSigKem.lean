@@ -577,7 +577,8 @@ inductive SigStepResultPrim (St R : Type) where
 
 
 @[expose] def pqxdhKeyIndImplPrim (useRo : Bool) (S : Setup) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) (OracleComp PrimBaseSpec)) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) (OracleComp PrimBaseSpec)) :=
+  QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u =>
@@ -1243,7 +1244,8 @@ abbrev KeyIndShCrState (S : Setup) := ShCrState S (KeyIndState S)
 
 
 @[expose] def pqxdhKeyIndShCrPrimImpl (embedTarget : Bool) (S : Setup) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec))
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec)) :=
+  QueryImpl.mk fun
   | .genSPK u j => runKeyIndShCrGenSPKPrim embedTarget S u j
   | .initiateOPK u i bundle =>
     if bundle.opkB?.isNone then pure .noneResp

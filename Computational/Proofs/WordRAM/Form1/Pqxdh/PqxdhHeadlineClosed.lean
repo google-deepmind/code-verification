@@ -20,7 +20,7 @@ import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaCert
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WIntCert
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCert
-import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiHeadlineClosed
+import Computational.Proofs.WordRAMVM.FunVM.Pqxdh.KeyInd.Headline
 
 /-!
 # Unconditional Zero-Hypothesis PQXDH Lemma 1 Word-RAM Headline Closer (`PqxdhHeadlineClosed`)
@@ -69,7 +69,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface
   (form1Auth1KeyForAbstract_38_of_10arms pqxdhAuth1KeyAbstractδAt_38_of_10arms)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCert (authM5CkRecvCert_closed
   authM5CkSendCert_closed authM5MkRecvCert_closed authM5MkSendCert_closed)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiHeadlineClosed
+open Computational.Proofs.WordRAMVM.FunVM.Pqxdh.KeyInd.Headline
   (pqxdhKeyIndAbstractδAt_35_closed)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (Form1Auth1KeyForAbstract)
 

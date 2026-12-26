@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Object.StaticTypes
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import

@@ -15,6 +15,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyS
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyShcr -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndShcrLoop
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveConstants -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Bound
 
 /-!
@@ -63,11 +64,6 @@ section
 set_option allowUnsafeReducibility true
 attribute [implicit_reducible] sigAndDdhOracle
 end
-
-/-- Clamped signing-oracle budget `min b.q_total (min S.N_spk_tot S.N_recv)` so `.nat` literals stay
-    bounded by `b.q_total` while remaining `≤ min S.N_spk_tot S.N_recv`. -/
-@[expose] def activeSigBudget (S : Setup) (b : QueryBudget) : Nat :=
-  min b.q_total (min S.N_spk_tot S.N_recv)
 
 @[expose] def optNatMatchesE {Γ : List PT} (tpOpt : Expr pqxdhOps Γ (.opt .nat))
     (u : Expr pqxdhOps Γ .nat) : Expr pqxdhOps Γ .bool :=
@@ -291,16 +287,6 @@ abbrev S1ARS : PT := .prod keyIndRespTy sig1KeyActiveStTy
       (Δ := [shcrStTy, .bool, .prod (B 32) (B 1568)]) Q .zero .zero }
 
 /-! ## Creation-order `GapDhWithSign` program -/
-
-/-- Total active DH pair count across the four PQXDH DH legs:
-    `n_id * n_spk + n_send * n_spk + n_send * n_id + n_send_opk * n_opk`. -/
-@[expose] def fgActiveTotalIndexCount (S : Setup) (q_on : Nat) : Nat :=
-  let n_id := activeIdCount S q_on
-  let n_spk := activeSpkCount S q_on
-  let n_opk := activeOpkCount S q_on
-  let n_send := activeSendCount S q_on
-  let n_send_opk := activeSendOpkCount S q_on
-  n_id * n_spk + n_send * n_spk + n_send * n_id + n_send_opk * n_opk
 
 /-- Full DSL state type `(((params, simState), sigBudget), (resolvedPrin?, sendOpkCnt))` for
     `fgKeyInd1KeyGapDhActiveDslProg`. -/

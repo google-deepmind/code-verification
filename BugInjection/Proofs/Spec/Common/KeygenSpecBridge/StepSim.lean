@@ -1887,7 +1887,7 @@ theorem traceRel_bobDoneBaseKeys {cfg : ProjCfg} {trN tr0 : ExecTrace} (hr : Tra
         | none => rfl | some e => rcases hNmid e he with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
       · rw [hr.pqEv_ge i (by omega)]; cases trN.getEventAt PQXDHEvent i with | none => rfl | some e => cases e <;> rfl,
     by
-    unfold bobDoneLrBaseKeysKg bobDoneBaseKeysKg; apply List.filterMap_congr; intro i _
+    unfold bobDoneLrBaseKeysKg bobDoneBaseKeysKg; apply List.filterMap_congr rfl; intro i _
     cases he : trN.getEventAt PQXDHEvent i with
     | none => rfl
     | some e => cases e with
@@ -1902,7 +1902,7 @@ private theorem traceRel_newRandoms {cfg : ProjCfg} {trN trN' tr0 tr0' : ExecTra
     (hr : TraceRel cfg trN tr0) (hr' : TraceRel cfg trN' tr0') :
     newRandoms tr0 tr0' = newRandoms trN trN' := by
   unfold newRandoms; rw [traceRel_newIndices hr hr']
-  exact List.filterMap_congr fun i hi => by
+  exact List.filterMap_congr rfl fun i hi => by
     simp only [newIndices, List.mem_range'_1] at hi; rw [hr'.rnd_ge i (by have := hr.base_le; omega)]
 
 private theorem traceRel_received {cfg : ProjCfg} {trN tr0 : ExecTrace}

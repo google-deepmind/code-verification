@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Common.AllocIfaceDefs
@@ -237,7 +237,7 @@ theorem genDelimitedCost_congr {S : Type}
 theorem le_exactVecCap : ∀ n : Nat, n ≤ exactVecCap n
   | 0 => Nat.le_refl 0
   | n + 1 => by
-    have := le_exactVecCap n; rw [exactVecCap]; split
+    have := le_exactVecCap n; rw [exactVecCap]; dsimp only; split
     · split <;> omega
     · omega
 
@@ -245,7 +245,7 @@ theorem exactVecCap_ge_four_of_pos {n : Nat} (h : 1 ≤ n) : 4 ≤ exactVecCap n
   induction n with
   | zero => omega
   | succ k ih => cases k with | zero => decide | succ m =>
-      have := ih (by omega); rw [exactVecCap]; split
+      have := ih (by omega); rw [exactVecCap]; dsimp only; split
       · split <;> omega
       · exact this
 

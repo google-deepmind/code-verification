@@ -90,7 +90,7 @@ def prfHmacExp (P : Primitives) (A : PrfHmacAdv) : ProbComp Bool := do
   let b ← $ᵗ Bool
   let k ← sampleBytes32
   let impl : QueryImpl prfHmacSpec (StateT (List (Bytes × Bytes)) ProbComp) :=
-    fun (.eval msg) => do
+    QueryImpl.mk fun (.eval msg) => do
       if b then
         return hmacSha256Ref P k msg
       else
@@ -177,7 +177,7 @@ def prfMsgKeysExp (P : Primitives) (A : PrfMsgKeysAdv) : ProbComp Bool := do
   let mkSeed ← sampleBytes32
   let impl : QueryImpl prfMsgKeysSpec
       (StateT (List (List.Vector UInt8 32 × MessageKeys)) ProbComp) :=
-    fun (.derive salt) => do
+    QueryImpl.mk fun (.derive salt) => do
       if b then
         return P.deriveMsgKeys mkSeed (some salt.toList)
       else

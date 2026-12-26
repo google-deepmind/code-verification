@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
@@ -21,7 +21,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Kyber1024 -- proof-setup: allo
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyber -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenTop
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata

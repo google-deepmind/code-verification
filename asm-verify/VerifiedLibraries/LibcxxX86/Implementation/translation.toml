@@ -1,0 +1,30 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Translation configuration for `VerifiedLibraries/LibcxxX86/Implementation` (`rust-obj2lean`).
+
+obj_name = "libcxx_x86"
+arch = "x86_64"
+title = "`VerifiedLibraries/LibcxxX86/Implementation`"
+namespace_prefix = "VerifiedLibraries.LibcxxX86"
+hashed_inputs = ["build.sh"]
+build_script = "build.sh"
+cxx_flags = ["-fno-sanitize=all", "-fomit-frame-pointer"]
+c_archives = ["build/liblibcxx_x86_runtime.a"]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/LibcxxX86Atoms.lean"
+prefix = "libcxxX86"
+# Keep `exports` empty with `cone_only = false`: `rust-obj2lean` extracts every atom and `.symtab`
+# export from `liblibcxx_x86_runtime.a`, while `place-elf` allows downstream binaries to link only
+# the subset of libc++ runtime functions they reference under `-Wl,--gc-sections`.
+exports = []
+bind_strong_exports = false
+cone_only = false

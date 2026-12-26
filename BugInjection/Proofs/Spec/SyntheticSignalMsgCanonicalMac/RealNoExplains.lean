@@ -529,9 +529,8 @@ private theorem netPubMac_bobTr0 {W : Bytes → Prop} {L : Nat → Prop} {tr : E
 private theorem gamma_computeMac_len8 {interp : ExternInterpretation}
     (S : OpaqueSymbolSemantics) (g : Ghost) (hReal : RealPrimsMatch interp) (mk ikS ikR w : Bytes) :
     (gamma interp S g (computeMac mk ikS ikR w)).length = 8 := by
-  have h32 : ∀ k m, (hmacSha256Fast k m).length = 32 := fun _ _ => by
-    unfold hmacSha256Fast; rw [forceListBV8_eq, forceListBV8_eq, forceListBV8_eq]
-    exact sha256With_length sha256CompressFast _
+  have h32 : ∀ k m, (hmacSha256Fast k m).length = 32 :=
+    Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length
   unfold computeMac; rw [gamma_trunc8, gamma_hmac_real S g hReal, List.length_take, h32]; decide
 
 private theorem not_pubMac_seed_of_consume {W : Bytes → Prop} {L : Nat → Prop}

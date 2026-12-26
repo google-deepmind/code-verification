@@ -508,7 +508,7 @@ private theorem ok_kemTrackDeliver_gen (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt e
               rcases ρ3 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact ⟨trivial, hp.1.2⟩))
             (ok_scalarOp ctx (.bytesLit 32 [0#8]) rfl (.unit : Expr _ _ _) (Qa := fun _ _ => True)
               (Q := fun _ v => v.length ≤ 96) (ok_unitE ctx)
-              fun _ _ _ _ => by simp [AtomicPureOp.eval]))
+              fun _ x _ _ => by cases x; dsimp only [AtomicPureOp.eval]; decide))
             (fun _ _ _ h => ⟨len_le_96_of_sat h.1, h.2⟩) le_rfl))
           fun _ _ _ _ _ _ => trivial)
         (ok_noOpE ctx _ (B := 0) rfl fun _ _ _ =>

@@ -103,7 +103,9 @@ theorem one_le_hmacPrfOracle_qCost (t : SignalPqxdh.Costed.hmacPrfOracle.Tag) :
 
 theorem one_le_sigAndDdhOracle_qCost (t : SignalPqxdh.Costed.sigAndDdhOracle.Tag) :
     1 ≤ SignalPqxdh.Costed.sigAndDdhOracle.qCost t := by
-  rcases t with _ | ⟨⟩ <;> (simp [SignalPqxdh.Costed.sigAndDdhOracle]; try omega)
+  rcases t with _ | ⟨⟩
+  · simp [SignalPqxdh.Costed.sigAndDdhOracle]; omega
+  · simp [SignalPqxdh.Costed.sigAndDdhOracle]
 
 theorem comp_nq_le_cost_atomic {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (hq : ∀ g, 1 ≤ I.qCost g) (hs : ∀ s, 1 ≤ I.smp.sCost s)
@@ -766,6 +768,18 @@ theorem mapSamp_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     SignalPqxdh.LegacyCosted.PSamp.ty, SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
     SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;> omega
 
+private theorem atomicPureOp_eval_bv256ToPbytes32 (v : BitVec 256) :
+    AtomicPureOp.eval 0 Empty .bv256ToPbytes32 v = SignalPqxdh.word256ToBytes v := rfl
+
+private theorem atomicPureOp_eval_pbytesCat (m n : ℕ+) (x : SignalPqxdh.Bytes × SignalPqxdh.Bytes) :
+    AtomicPureOp.eval 0 Empty (.pbytesCat m n) x = x.1 ++ x.2 := rfl
+
+private theorem atomicPureOp_eval_bytesToPbytes (w : ℕ+) (x : List (BitVec 8)) :
+    AtomicPureOp.eval 0 Empty (.bytesToPbytes w) x = CryptoVerification.E2E.toU8 x := rfl
+
+private theorem atomicPureOp_eval_bv128ToBytes16 (v : BitVec 128) :
+    AtomicPureOp.eval 0 Empty .bv128ToBytes16 v = _root_.ReductionDsl.toLEBytes 16 v := rfl
+
 theorem mapSamp_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
     (hfwd : A.fwdU = I.fwdU) {Γ : List (Ty pqAtomicSig)}
@@ -779,7 +793,9 @@ theorem mapSamp_eval {ι : Type} {T : OracleSpec ι}
     simp [mapSamp, Comp.eval, hLift, hIdx, SignalPqxdh.LegacyCosted.PSamp.run, embedVal]
   | _ =>
     simp [mapSamp, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, pqAtomicOps,
-      atomicPureOps, AtomicPureOp.eval, hLift, hfwd, Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
+      atomicPureOps, atomicPureOp_eval_bv256ToPbytes32, atomicPureOp_eval_pbytesCat,
+      atomicPureOp_eval_bytesToPbytes, atomicPureOp_eval_bv128ToBytes16, hLift, hfwd,
+      Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
       SignalPqxdh.sampleBytes32, SignalPqxdh.sampleRandom64, SignalPqxdh.sampleDRKey96,
       SignalPqxdh.sampleMessageKeys80, SignalPqxdh.LegacyCosted.drKeyV, SignalPqxdh.LegacyCosted.msgKeysV,
       toU8_toLEBytes_16, simulateQ_bind, simulateQ_map, simulateQ_pure, bind_assoc, map_eq_bind_pure_comp,

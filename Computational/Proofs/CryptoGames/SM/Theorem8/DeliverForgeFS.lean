@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeCKA -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11 -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePRNG
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `DeliverForge` Lemma 11 and Generic Combinators
@@ -39,20 +39,22 @@ attribute [local supp_simp]
 
 local macro "st_simp" : tactic =>
   `(tactic| simp only [StateT.run_bind, StateT.run_pure, StateT.run_get, StateT.run_modify,
-    run_liftH, pure_bind, bind_assoc, simulateQ_pure, simulateQ_bind, Bool.false_eq_true, ↓reduceIte])
+    run_liftH, pure_bind, bind_assoc, simulateQ_pure, simulateQ_bind, QueryImpl.mk_apply,
+    Bool.false_eq_true, ↓reduceIte])
 local macro "st_simp" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [StateT.run_bind, StateT.run_pure, StateT.run_get, StateT.run_modify,
-    run_liftH, pure_bind, bind_assoc, simulateQ_pure, simulateQ_bind, Bool.false_eq_true, ↓reduceIte, $xs,*])
+    run_liftH, pure_bind, bind_assoc, simulateQ_pure, simulateQ_bind, QueryImpl.mk_apply,
+    Bool.false_eq_true, ↓reduceIte, $xs,*])
 local macro "st_pure" : tactic =>
   `(tactic| simp only [StateT.run_bind, StateT.run_pure, StateT.run_get, StateT.run_modify,
-    pure_bind, bind_assoc, simulateQ_pure, Bool.false_eq_true, ↓reduceIte])
+    pure_bind, bind_assoc, simulateQ_pure, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte])
 local macro "st_pure" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [StateT.run_bind, StateT.run_pure, StateT.run_get, StateT.run_modify,
-    pure_bind, bind_assoc, simulateQ_pure, Bool.false_eq_true, ↓reduceIte, $xs,*])
+    pure_bind, bind_assoc, simulateQ_pure, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, $xs,*])
 local macro "st_get" : tactic =>
-  `(tactic| simp only [StateT.run_bind, StateT.run_get, pure_bind])
+  `(tactic| simp only [StateT.run_bind, StateT.run_get, pure_bind, QueryImpl.mk_apply])
 local macro "st_get" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| simp only [StateT.run_bind, StateT.run_get, pure_bind, $xs,*])
+  `(tactic| simp only [StateT.run_bind, StateT.run_get, pure_bind, QueryImpl.mk_apply, $xs,*])
 local macro "st_qbind" : tactic =>
   `(tactic| simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query,
     OracleQuery.cont_query, Function.comp_apply, id_eq, StateT.run_bind,
@@ -153,7 +155,7 @@ set_option linter.unusedSectionVars false
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (isTriv : GS(VP Γv T Sv SSv RSv) → Pos → Bool)
     (Δ qep : ℕ) (cfg : SM.Config M) :
     QueryImpl ((Party × Ct) →ₒ Option (SM.RecvResult M)) (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let es ← get
     let s := es.g
     if es.abort || s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
@@ -164,7 +166,7 @@ set_option linter.unusedSectionVars false
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (isTriv : GS(VP Γv T Sv SSv RSv) → Pos → Bool)
     (qep : ℕ) (cfg : SM.Config M) :
     QueryImpl (DFArg →ₒ Option (SM.RecvResult M)) (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, c, c'⟩ => do
+  QueryImpl.mk fun ⟨P, c, c'⟩ => do
     let es ← get
     let s := es.g
     if es.abort || s.win then return none
@@ -177,7 +179,7 @@ set_option linter.unusedSectionVars false
 private theorem injectE_eq_gen {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS : Type}
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (Δ qep : ℕ) (cfg : SM.Config M) :
     injectE hk Δ qep cfg = injectGen hk (fun s pos => s.trivial Δ pos) Δ qep cfg := by
-  funext ⟨P, c⟩; apply StateT.ext; intro es; unfold injectE injectGen; st_get
+  apply QueryImpl.ext; intro ⟨P, c⟩; apply StateT.ext; intro es; unfold injectE injectGen; st_get
   split_ifs
   · rfl
   · simp only [StateT.run_bind, run_liftH, bind_assoc]; rfl
@@ -185,7 +187,7 @@ private theorem injectE_eq_gen {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS
 private theorem deliverForgeE_eq_gen {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS : Type}
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (Δ qep : ℕ) (cfg : SM.Config M) :
     deliverForgeE hk Δ qep cfg = deliverForgeGen hk (fun s pos => s.trivial Δ pos) qep cfg := by
-  funext ⟨P, c, c'⟩; apply StateT.ext; intro es; unfold deliverForgeE deliverForgeGen; st_get
+  apply QueryImpl.ext; intro ⟨P, c, c'⟩; apply StateT.ext; intro es; unfold deliverForgeE deliverForgeGen; st_get
   split_ifs
   · rfl
   · cases es.g.inTransit P.other c with
@@ -198,7 +200,7 @@ private theorem deliverForgeE_eq_gen {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv 
 private theorem deliverE_cfg_moT {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (maxSkip : ℕ) (mo : Mode) :
     deliverE hk maxSkip (Mode.mk true mo.tL mo.tStar).cfg = deliverE hk maxSkip mo.cfg := by
-  funext arg; cases h : mo.auth <;> simp [deliverE, Mode.cfg, h, SM.Config.auth, SM.Config.priv]
+  apply QueryImpl.ext; intro arg; cases h : mo.auth <;> simp [deliverE, Mode.cfg, h, SM.Config.auth, SM.Config.priv]
 
 theorem vRecvTail_recvPost_congr {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS : Type}
     {hk₁ hk₂ : Hk(tspec, HS, Γv, Sv, SSv, RSv)} (hfr : hk₁.fsRecv = hk₂.fsRecv) (hc : hk₁.commit = hk₂.commit)
@@ -938,7 +940,7 @@ set_option linter.unusedSectionVars false
     (corrAllow : ∀ {St : Type}, GS(St) → Party → Bool) (afterC : ∀ {St : Type}, GS(St) → Party → GS(St))
     (hk : Hk(tspec, HS, Γv, Sv, SSv, RSv)) (π : Policy) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(corrAllow es.g P) then return none
   let s₁ := afterC es.g P
@@ -1135,7 +1137,7 @@ private theorem initLocal_sessInv {q : ℕ} {vA vB : PS_L} {h : LS}
     (hx : (some (vA, vB), h) ∈ support (runL(initLocal cka prng fs lam mo, {}))) :
     SessInv mo q q ({ g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h } : EstL) := by
   simp only [initLocal, StateT.run_bind, simulateQ_bind, simulateQ_lImpl_run_lift_sampleT,
-    MonadAttach.mem_support_bind] at hx
+    MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
   rcases hx with ⟨⟨kr, s1⟩, ⟨_, _, hs1⟩, ⟨kc, s2⟩, ⟨_, _, hs2⟩,
     ⟨⟨σ, k, sid⟩, s3⟩, hroot, ⟨idx?, s4⟩, hreg, hpure⟩
   injection hs1 with _ hs1; subst hs1; injection hs2 with _ hs2; subst hs2

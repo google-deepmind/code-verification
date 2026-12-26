@@ -23,7 +23,7 @@ import LibsignalBinary.Proofs.Wire.Top
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
 import LibsignalBinary.Proofs.Cli.MainExecStartup2
 import BugInjection.Proofs.Computational.Common.CarveKit
-import BugInjection.Proofs.Computational.Tier1a.Bug25ComputeMacDecomp
+import BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 import BugInjection.Proofs.Computational.Tier1a.SignalMsgNewWiring
 import BugInjection.Proofs.Computational.Tier1a.SingleCallExec
 import BugInjection.Proofs.Computational.Tier1a.Witnesses
@@ -54,7 +54,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtProtocol (ProtocolCoreSubCtxs)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (CliRuntimeFmtPlacement)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (CliMainStartupCtx)
-open BugInjection.Proofs.Computational.Tier1a.Bug25ComputeMacDecomp (
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (
   bug25ComputeMacAtom bug25ComputeMac_ro_2500Id
 )
 open BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers (

@@ -38,7 +38,8 @@ variable {SS RS AD Pub M C : Type} (pubOf : C → Option Pub) (k : ℕ)
 
 theorem pubRedProg_impl :
     (pubRedProg (SS := SS) (RS := RS) (AD := AD) (M := M) pubOf k).impl = pubRedImpl pubOf := by
-  funext t
+  apply QueryImpl.ext
+  intro t
   rcases t with n | (((((⟨a, p, m⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩)
   all_goals (apply StateT.ext; intro (s : Bool))
   all_goals simp [CostedReduction.impl, handlerImpl, pubRedProg, pubHandle, pubRedImpl, pubCodec,

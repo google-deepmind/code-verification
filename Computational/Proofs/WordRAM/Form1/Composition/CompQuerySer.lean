@@ -21,6 +21,7 @@ public import Computational.Proofs.E2E.Dsl.SmReachInv  -- proof-setup: allow-pub
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackEpochClamp  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CodecSchema.Schema  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CodecSchema.SerSound  -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec
 import Computational.Proofs.WordRAM.Compile.Touched.NativePhase
 import Computational.Proofs.WordRAM.Compile.CodecSchema.Bridges
@@ -41,130 +42,6 @@ set_option autoImplicit false
 set_option linter.unusedSimpArgs false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
-
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !(← Lean.Meta.isProp ty) then continue
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
 
 open OracleSpec OracleComp
 open _root_.MainSecurity (BitCodec LawfulBitCodec RAMMacros RAMProgram RAMCfg RAMData RAMInstr
@@ -5157,7 +5034,7 @@ private theorem mprimBudget_le_e2eOp (MP : ModelPrimArgs ℓ Pt) (J : Iface (ato
       dsimp only [ansBudgetSum, mprimTightBudget, sessPrimTightAnsBudget, e2eOpGuardCap, mprimAnsBudget, sessPrimAnsBudget, e2eOpRawExt]
       constructor <;> first | exact le_rfl | pm_omega | (refine le_trans ?_ (Nat.add_le_add_right (Nat.add_le_add_right (hsub _) _) _); pm_omega))
   · cases osp <;> (dsimp only [ansBudgetSum, mprimTightBudget, sessPrimTightAnsBudget, e2eOpGuardCap, mprimAnsBudget, sessPrimAnsBudget, e2eOpRawExt]; pm_omega)
-  · cases op <;> (try rcases x with ⟨_, _, _⟩) <;>
+  · cases op <;> (rcases x with ⟨_, _, _⟩) <;>
       (dsimp only [pqxdhQ, ansBudgetSum, mprimTightBudget, primTightAnsBudget, e2eOpGuardCap, mprimAnsBudget, primAnsBudget, e2eOpRawExt]; pm_omega)
 
 /-- Exact op-for-op equality between `mprimTightBudget ℓ` and `e2eOpGuardCap ℓ o`. -/
@@ -5340,10 +5217,10 @@ theorem prefixLiftAnsPred_stageOneModelImpl {ℓ w capM capS : ℕ}
       (e2eOp_sim_shortAnsAt hPt MP hP hSpqr _ (SB ℓ Pt w hw0) o ho x u ?_) trivial
     obtain ⟨a, ha⟩ := e2eOp_sim_is_pure MP (SJ ℓ Pt w hw0) o ho x
     change u ∈ support (simulateQ _ (MP.sim (SessG ℓ) ((e2eIface ℓ Pt (SessG ℓ) MP _).enc (.inl (.inl ⟨o, ho⟩)) x))) at hu
-    rw [ha, simulateQ_pure] at hu; rwa [ha]
+    rw [ha, simulateQ_pure, support_pure] at hu; rw [ha, support_pure]; exact hu
   · nomatch s
   · have hq : ∀ s : (SessG ℓ).Domain, stageOneModelImpl MP (.inr (.inr s)) = pure (bhModelSmDefault s) := fun s => by
-      change simulateQ (QueryImpl.ofLift unifSpec ProbComp + fun q => pure (bhModelSmDefault q))
+      change simulateQ (QueryImpl.ofLift unifSpec ProbComp + QueryImpl.mk fun q => pure (bhModelSmDefault q))
         (liftM (OracleSpec.query (spec := unifSpec + SessG ℓ) (.inr s))) = pure (bhModelSmDefault s)
       rw [simulateQ_query]; rfl
     have hfin : ∀ (s : (SessG ℓ).Domain) (u : (unifSpec + (MPrimG ℓ Pt + SessG ℓ)).Range (.inr (.inr s))),
@@ -5530,7 +5407,7 @@ private theorem zeroHalt_ctrl_touched {ι : Type} {spec : OracleSpec ι}
               obtain ⟨rfl, rfl⟩ := hs1; exact hs0
             · simp only [support_pure, Set.mem_singleton_iff, reduceCtorEq] at hs
           simp only [runInOrHaltK, support_pure, Set.mem_singleton_iff, Option.some.injEq] at hk; cases hk
-          cases instr <;> first | exact hI.elim | (simp only [ramStep, hp] at hst; try simp only [hI, hwf0, Nat.add_zero] at hst; try split_ifs at hst)
+          cases instr <;> first | exact hI.elim | (simp only [ramStep, hp] at hst; try simp only [hI, hwf0, Nat.add_zero] at hst; split_ifs at hst)
           all_goals (rw [support_pure, Set.mem_singleton_iff] at hst; try split_ifs at hst)
           all_goals first | contradiction | (obtain ⟨_, rfl⟩ := RAMStep.halt.inj hst; simp only [outCfg, Finset.Ico_self, Finset.union_empty])
     · simp only [support_pure, Set.mem_singleton_iff, reduceCtorEq] at hres

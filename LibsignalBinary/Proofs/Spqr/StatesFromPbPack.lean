@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-import ProofLib.IPM
+public import ProofLib.Arm64
+import ProofLib.Arm64.IPM
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.States
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
@@ -113,13 +113,13 @@ theorem pack_tail_200 (sretPtr : BitVec 64) (v4 : BitVec 128) (wa8 : BitVec 64)
       ptsTo (sretPtr + 0x230#64) .full s100 ∗
       ptsTo (sretPtr + 0x378#64) .full s770) ⊢
       ∃ₛ tail : List (BitVec 8), ⌜tail.length = 416⌝ ∗ ptsTo (sretPtr + 0x200#64) .full tail := by
-  iStart as [hv4 [hwa8 [h218 [h100 h770]]]]
-  iDestruct (pack_tail_218 sretPtr b94 s100 s250 s770 hs100 hs250 hs770) with [h218 h100 h770] as ⟨%t218, %ht, htP⟩
-  iExists (leBytes128 v4 ++ (leBytes64 wa8 ++ t218))
-  iSplitL []; · iPureIntro; simp [leBytes128, ht]
+  ipm enter as [hv4, [hwa8, [h218, [h100, h770]]]]
+  ipm have ⟨pure t218, pure ht, htP⟩ consuming [h218, h100, h770] by (pack_tail_218 sretPtr b94 s100 s250 s770 hs100 hs250 hs770)
+  ipm goal exists (leBytes128 v4 ++ (leBytes64 wa8 ++ t218))
+  ipm goal split left []; · ipm goal pure; simp [leBytes128, ht]
   rw [← merge_pts_off (o1 := 0x200) (o2 := 0x210) (n1 := 16) (n2 := 400) _ _ (by simp [leBytes128]) (by simp [ht]),
     ← merge_u64_off (o1 := 0x210) (o2 := 0x218) (n2 := 392) wa8 t218 ht]
-  iFrame!
+  ipm frame!
 
 private theorem prepend_3u64_tail {sretPtr : BitVec 64} {o0 o1 o2 o3 nTail : Nat}
     (w0 w1 w2 : BitVec 64)
@@ -132,13 +132,13 @@ private theorem prepend_3u64_tail {sretPtr : BitVec 64} {o0 o1 o2 o3 nTail : Nat
       ptsToU64 (sretPtr + BitVec.ofNat 64 o2) .full w2) ⊢
       ∃ₛ tail : List (BitVec 8), ⌜tail.length = 24 + nTail⌝ ∗
         ptsTo (sretPtr + BitVec.ofNat 64 o0) .full tail := by
-  iStart as [⟨%t, %ht, htP⟩ [h0 [h1 h2]]]
-  iExists (leBytes64 w0 ++ (leBytes64 w1 ++ (leBytes64 w2 ++ t)))
-  iSplitL []; · iPureIntro; simp [ht]; omega
+  ipm enter as [⟨pure t, pure ht, htP⟩, [h0, [h1, h2]]]
+  ipm goal exists (leBytes64 w0 ++ (leBytes64 w1 ++ (leBytes64 w2 ++ t)))
+  ipm goal split left []; · ipm goal pure; simp [ht]; omega
   rw [← merge_u64_off (o1 := o0) (o2 := o1) (n2 := 16 + nTail) w0 _ (by simp [ht]; omega) ho0 (by omega),
     ← merge_u64_off (o1 := o1) (o2 := o2) (n2 := 8 + nTail) w1 _ (by simp [ht]) ho1 (by omega),
     ← merge_u64_off (o1 := o2) (o2 := o3) (n2 := nTail) w2 t ht ho2 (by omega)]
-  iFrame!
+  ipm frame!
 
 theorem pack_tail_1e8 (sretPtr : BitVec 64) (x14 wd8 x17 : BitVec 64)
     (v4 : BitVec 128) (wa8 : BitVec 64) (b94 s100 s250 s770 : List (BitVec 8))
@@ -351,15 +351,15 @@ theorem pack_tail_040 (sretPtr : BitVec 64) (rb : MachineRegs)
   sep_rw [prepend_3u64_tail (o0 := 0x1b8) (o1 := 0x1c0) (o2 := 0x1c8) (o3 := 0x1d0) (nTail := 464) rb.x10 wc0 rb.x26]
   sep_rw [prepend_3u64_tail (o0 := 0x1a0) (o1 := 0x1a8) (o2 := 0x1b0) (o3 := 0x1b8) (nTail := 488) wf0 rb.x24 w918]
   sep_rw [Entails.of_eq (merge_sret_040_190 sretPtr rb bbc s250 s360 hs250 hs360)]
-  iStart as [hb40 [⟨%t1a0, %ht1a0, htP⟩ [hx5 hx11]]]
+  ipm enter as [hb40, [⟨pure t1a0, pure ht1a0, htP⟩, [hx5, hx11]]]
   have ht512 : t1a0.length = 512 := ht1a0
   have h40 := sretBytes040_190_len rb bbc s250 s360 hs250 hs360
-  iExists (sretBytes040_190 rb bbc s250 s360 ++ (leBytes64 rb.x5 ++ (leBytes64 rb.x11 ++ t1a0)))
-  iSplitL []; · iPureIntro; simp [h40, ht512]
+  ipm goal exists (sretBytes040_190 rb bbc s250 s360 ++ (leBytes64 rb.x5 ++ (leBytes64 rb.x11 ++ t1a0)))
+  ipm goal split left []; · ipm goal pure; simp [h40, ht512]
   rw [← merge_pts_off (o1 := 0x40) (o2 := 0x190) (n1 := 336) (n2 := 528) _ _ h40 (by simp [ht512]),
     ← merge_u64_off (o1 := 0x190) (o2 := 0x198) (n2 := 520) rb.x5 _ (by simp [ht512]),
     ← merge_u64_off (o1 := 0x198) (o2 := 0x1a0) (n2 := 512) rb.x11 t1a0 ht512]
-  iFrame!
+  ipm frame!
 
 /-! ## 3. Shared `PolyEncoder` & `PolyDecoder` Packers -/
 

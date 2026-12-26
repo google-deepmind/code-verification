@@ -37,84 +37,99 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2A
-open OracleComp OracleSpec
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (mprim_shortAnsAt)
+open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (eqOnAnsPred restrictAnsPred)
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkBase (oracleComp_bind_congr_support)
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessSem (
+  advContOfCfg_at_nonquery advContOfCfg_at_query pc_isSome_of_noFault r1_query_step_next
+  runRAMHandleLoop_liftComp_bind runRAMHandleLoop_query_succ runRAMHandleLoop_query_zero
+  runRAMHandleLoop_rand runRAMStage1Loop_liftComp_bind runRAMStage1Loop_query_succ
+  runRAMStage1Loop_query_zero runRAMStage1Loop_rand shortAnsNonemptyAt_sum simMPrimAdv_inl_bind
+  simMPrimAdv_inl_eq_liftComp simMPrimAdv_inr_bind simMPrimAdv_liftM_inl
+  simulateQ_restrictAnsAt_liftComp_unif simulateQ_restrictAnsPred_liftComp_unif
+  simulateQ_simMPrimAdv_liftComp_unif supportAnsAt_ramStepWithin_nonquery_eq
+  support_evalRAMPhase_of_haltsFlat
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1A (
+  decode_flatR1QBufOK flatCliHybDispatchBlock flatCliHybDispatchBlock_instrBits_le
+  flatCliHybDispatchBlock_length flatCliHybDispatchBlock_progAllowed flatCliR1AdvBlock
+  flatCliR1AdvBlock_instrBits_le flatCliR1AdvBlock_length flatCliR1AdvBlock_progAllowed
+  flatCliR1AdvLen flatCliStage1AdvLoop flatCliStage1ChDone flatCliStage1FinRun flatCliStage1R1Run
+  flatCliStage1Raw flatCli_bits_r2 flatCli_bits_sm flatCli_dispPC_bounds flatCli_pa_r2
+  instrBits_flatten_le progAllowed_flatten
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSpec (
+  FlatCliCtx FlatCliDoneValid FlatCliMid FlatCliPausedFinValidAt FlatCliPausedHandleValidAt
+  FlatCliPausedInitValidAt FlatCliPausedR1OKAt FlatCliSpec FlatCliSpecAt RemDecN flatCliAdvLim
+  flatCliR1Sz flatR1QBufOK r1PhaseContOfCfg r1PhaseQueryCont r1TailFromLoop remDecN_pos remDecN_step
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (
+  RAMPhaseHaltsFlat embFlatR2 fcBank2 fcBit2 fcFuel2P fcPaused fcR2SavePh fcR2SaveRet flatCtrl
+  flatLoadBoolPairCode flatLoadBoolPairCode_length flatLoadBoolPairCode_progAllowed
+  flatLoadBoolPairCode_progSmallC flatLoadFlipCode flatLoadFlipCode_length
+  flatLoadFlipCode_progAllowed flatLoadFlipCode_progSmallC flatRShift not_isProtectedCapReg_flatCtrl
+  ramRunHaltsFlat ramRunHaltsFlat_counters_le regSmall_flatCtrl relocCallUnit2A relocCallUnit2ALen
+  relocCallUnit2A_length relocQNextCfg
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueGadgets (
+  flatR1GameQCode flatR1GameQCode_length flatR1GameQCode_progAllowed flatR1GameQCode_progSmallC
+  flatR1GameRetCode flatR1GameRetCode_length flatR1GameRetCode_progAllowed
+  flatR1GameRetCode_progSmallC flatR2SessBridgeCode flatR2SessBridgeCode_length
+  flatR2SessBridgeCode_progAllowed flatR2SessBridgeCode_progSmallC flatR2SessRetCode
+  flatR2SessRetCode_length flatR2SessRetCode_progAllowed flatR2SessRetCode_progSmallC
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (
+  RAMKindBudgetAt advContOfCfg advQueryCont advUnitLenF fcSessCap flatR2QBufOK zeroPrefixCtx
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2A (
+  allGameQueriesShortWhere_bind allGameQueriesShortWhere_capInrChal
+  allGameQueriesShortWhere_liftMPrimToHybS0 allGameQueriesShortWhere_of_ramCanon_true
+  allGameQueriesShortWhere_ramStepWithin_nonquery ramStepWithin_nonquery_support
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem (
+  FlatModelNoAbortPred advContOfCfg_eq_evalOracleRAM eqOnAnsPred_cap_lift_of_raw flatAdvLoop_ind
+  flatMPrimPred flatQBPred flatSessPred isQueryBoundP_mprim_bind_evalRAMPhase_of_flat
+  isQueryBoundP_r2_bind_flat isQueryBoundP_ramStepWithin_nonquery_transfer
+  mem_supportAnsAt_of_mem_support_simMPrimAdv mem_supportAnsAt_of_mem_support_simMPrimAdv_pred
+  ramStepWithin_nonquery_bind_congr stageOneAsProbComp_map_eq_of_eqOnAnsAt
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (
+  HybS0 hybImpl hybS0CapBudget liftMPrimToHybS0
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (
+  natFieldBits_add_le_small relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight
+)
+open Computational.Proofs.WordRAM.Link.BankedChainExec (
+  BankGeom InstrSmallC ProgSmallC bankSz extractBoolBitCode_progSmallC immCapC rChain
+)
+open Computational.Proofs.WordRAM.Link.BankedChainLink (regSmall_sys)
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubSkel capInrChal)
+open Computational.Proofs.WordRAM.Link.BankedChainStages (
+  AllGameQueriesShortWhere shortAnsAt_of_pair_encode_append
+)
+open Computational.Proofs.WordRAM.Link.NativePhaseReloc (
+  isProtectedCapReg linkRegs regALen regAPtr regOne regRetIdx regTmp1 regZero
+)
+open Computational.Proofs.WordRAM.Link.RelocCallUnit2 (relocCallDispPC2)
+open Computational.Proofs.WordRAM.Link.TransducerCompose (
+  extractBoolBitCode extractBoolBitCode_length extractBoolBitCode_progAllowed shortAnsAt_sum_inl_iff
+  shortAnsAt_sum_inr_iff simPrimAdv
+)
+open Computational.Proofs.WordRAM.Link.TransducerLink2 (InstrAllowed ProgAllowed advQuerySitesAux)
 open CryptoVerification.E2E (stageOneAsProbComp)
 open CryptoVerification.E2E.Abstract (MPrimGA ModelPrimBundle SessGA mprimAnsBudget simMPrimAdv)
 open CryptoVerification.E2E.RAM (PrefixCtx)
+open OracleComp (IsQueryBoundP isQueryBoundP_query_bind_iff support_liftComp)
+open _root_.MainSecurity (
+  BitCodec Fits LawfulBitCodec OracleRAMTransducer RAMCfg RAMInstr RAMMacros
+  RAMPhaseCanonQueriesWhere RAMProgram RAMSnapshot RAMStep ShortAnsAt TransducerWireSpec
+  TwoStageRAMTransducer TwoStageWireSpec ansBudgetSum decodeOrDefault eqOnAnsAt evalOracleRAM
+  evalRAMPhase natFieldBits packBits ramCanonQueriesWhere ramInstrBits ramInstrPreCost ramLinkFactor
+  ramLoad ramProgramBits ramRunHaltsAt ramRunPhase ramRunWithin ramStep ramStepWithin restrictAnsAt
+  runRAMHandleLoop runRAMStage1Loop stepFuel supportAnsAt unpackWords wordsFor writeWords
+)
 open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ)
 open _root_.SignalPqxdh.Security.Abstract (SpqrOutBounded)
-open _root_.MainSecurity (BitCodec Fits LawfulBitCodec OracleRAMTransducer RAMCfg
-  RAMInstr RAMMacros RAMPhaseCanonQueriesWhere RAMProgram RAMSnapshot RAMStep ShortAnsAt
-  TransducerWireSpec TwoStageRAMTransducer TwoStageWireSpec ansBudgetSum decodeOrDefault
-  eqOnAnsAt evalOracleRAM evalRAMPhase natFieldBits packBits ramCanonQueriesWhere ramInstrBits
-  ramInstrPreCost ramLinkFactor ramLoad ramProgramBits ramRunHaltsAt ramRunPhase ramRunWithin
-  ramStep ramStepWithin restrictAnsAt runRAMHandleLoop runRAMStage1Loop stepFuel
-  supportAnsAt unpackWords wordsFor writeWords)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (mprim_shortAnsAt)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (eqOnAnsPred restrictAnsPred)
-open Computational.Proofs.WordRAM.Link.NativePhaseReloc (isProtectedCapReg linkRegs
-  regALen regAPtr regOne regRetIdx regTmp1 regZero)
-open Computational.Proofs.WordRAM.Link.TransducerLink2 (InstrAllowed ProgAllowed
-  advQuerySitesAux)
-open Computational.Proofs.WordRAM.Link.TransducerCompose (extractBoolBitCode
-  extractBoolBitCode_length extractBoolBitCode_progAllowed shortAnsAt_sum_inl_iff
-  shortAnsAt_sum_inr_iff simPrimAdv)
-open Computational.Proofs.WordRAM.Link.RelocCallUnit2 (relocCallDispPC2)
-open Computational.Proofs.WordRAM.Link.BankedChainLink (regSmall_sys)
-open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom InstrSmallC ProgSmallC bankSz
-  extractBoolBitCode_progSmallC immCapC rChain)
-open Computational.Proofs.WordRAM.Link.BankedChainStages (AllGameQueriesShortWhere
-  shortAnsAt_of_pair_encode_append)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubSkel capInrChal)
-open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybImpl hybS0CapBudget
-  liftMPrimToHybS0)
-open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (natFieldBits_add_le_small
-  relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkBase (oracleComp_bind_congr_support)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessSem (advContOfCfg_at_nonquery
-  advContOfCfg_at_query pc_isSome_of_noFault r1_query_step_next runRAMHandleLoop_liftComp_bind
-  runRAMHandleLoop_query_succ runRAMHandleLoop_query_zero runRAMHandleLoop_rand
-  runRAMStage1Loop_liftComp_bind runRAMStage1Loop_query_succ runRAMStage1Loop_query_zero
-  runRAMStage1Loop_rand shortAnsNonemptyAt_sum simMPrimAdv_inl_bind simMPrimAdv_inl_eq_liftComp
-  simMPrimAdv_inr_bind simMPrimAdv_liftM_inl simulateQ_restrictAnsAt_liftComp_unif
-  simulateQ_restrictAnsPred_liftComp_unif simulateQ_simMPrimAdv_liftComp_unif
-  supportAnsAt_ramStepWithin_nonquery_eq support_evalRAMPhase_of_haltsFlat)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (RAMPhaseHaltsFlat
-  embFlatR2 fcBank2 fcBit2 fcFuel2P fcPaused fcR2SavePh fcR2SaveRet flatCtrl
-  flatLoadBoolPairCode flatLoadBoolPairCode_length flatLoadBoolPairCode_progAllowed
-  flatLoadBoolPairCode_progSmallC flatLoadFlipCode flatLoadFlipCode_length
-  flatLoadFlipCode_progAllowed flatLoadFlipCode_progSmallC flatRShift
-  not_isProtectedCapReg_flatCtrl ramRunHaltsFlat ramRunHaltsFlat_counters_le regSmall_flatCtrl
-  relocCallUnit2A relocCallUnit2ALen relocCallUnit2A_length relocQNextCfg)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueGadgets (flatR1GameQCode
-  flatR1GameQCode_length flatR1GameQCode_progAllowed flatR1GameQCode_progSmallC flatR1GameRetCode
-  flatR1GameRetCode_length flatR1GameRetCode_progAllowed flatR1GameRetCode_progSmallC
-  flatR2SessBridgeCode flatR2SessBridgeCode_length flatR2SessBridgeCode_progAllowed
-  flatR2SessBridgeCode_progSmallC flatR2SessRetCode flatR2SessRetCode_length
-  flatR2SessRetCode_progAllowed flatR2SessRetCode_progSmallC)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (RAMKindBudgetAt
-  advContOfCfg advQueryCont advUnitLenF fcSessCap flatR2QBufOK zeroPrefixCtx)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2A
-  (allGameQueriesShortWhere_bind allGameQueriesShortWhere_capInrChal
-  allGameQueriesShortWhere_liftMPrimToHybS0 allGameQueriesShortWhere_of_ramCanon_true
-  allGameQueriesShortWhere_ramStepWithin_nonquery ramStepWithin_nonquery_support)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem (FlatModelNoAbortPred
-  advContOfCfg_eq_evalOracleRAM eqOnAnsPred_cap_lift_of_raw flatAdvLoop_ind flatMPrimPred
-  flatQBPred flatSessPred isQueryBoundP_mprim_bind_evalRAMPhase_of_flat
-  isQueryBoundP_r2_bind_flat isQueryBoundP_ramStepWithin_nonquery_transfer
-  mem_supportAnsAt_of_mem_support_simMPrimAdv mem_supportAnsAt_of_mem_support_simMPrimAdv_pred
-  ramStepWithin_nonquery_bind_congr stageOneAsProbComp_map_eq_of_eqOnAnsAt)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1A (decode_flatR1QBufOK
-  flatCliHybDispatchBlock flatCliHybDispatchBlock_instrBits_le flatCliHybDispatchBlock_length
-  flatCliHybDispatchBlock_progAllowed flatCliR1AdvBlock flatCliR1AdvBlock_instrBits_le
-  flatCliR1AdvBlock_length flatCliR1AdvBlock_progAllowed flatCliR1AdvLen flatCliStage1AdvLoop
-  flatCliStage1ChDone flatCliStage1FinRun flatCliStage1R1Run flatCliStage1Raw flatCli_bits_r2
-  flatCli_bits_sm flatCli_dispPC_bounds flatCli_pa_r2 instrBits_flatten_le progAllowed_flatten)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSpec (FlatCliCtx
-  FlatCliDoneValid FlatCliMid FlatCliPausedFinValidAt FlatCliPausedHandleValidAt
-  FlatCliPausedInitValidAt FlatCliPausedR1OKAt FlatCliSpec FlatCliSpecAt RemDecN
-  flatCliAdvLim flatCliR1Sz flatR1QBufOK r1PhaseContOfCfg r1PhaseQueryCont r1TailFromLoop
-  remDecN_pos remDecN_step)
 
 /-! ## §1. Stage-2 Abstract Computations, Traversals, Query Bounds, & Honest Bridges -/
 
@@ -1416,8 +1431,12 @@ private theorem cli_qb_mprim_step {γ : Type} {isM : Bool} {qP qP1_0 qP2 : ℕ}
       (flatQBPred isM) (if isM then qP1_0 - qP + qP2 else 0) := by
   change IsQueryBoundP
     (resMS ((OracleSpec.query (spec := unifSpec + spMS) (.inr (.inl pq)) : CompMS _) >>= k)) _ _
-  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp,
-    bind_assoc, Function.comp_apply, pure_bind]
+  rw [simulateQ_bind, simulateQ_spec_query]
+  have hq : restrictAnsAt (spec := spMS) (bMS ansSess) (.inr (.inl pq)) =
+      Subtype.val <$> (liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt spMS (bMS ansSess))
+        (.inr (.inl pq))) : OracleComp _ _) := rfl
+  rw [hq]
+  simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
   cases isM with
   | false =>
       exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp), fun a => by
@@ -2025,41 +2044,14 @@ theorem flatCliSubCodeAt_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
     repeat' apply And.intro
     all_goals first | rfl | exact hGe _ (by omega)
 
-private theorem flatCli_sub_add_lt_of {a k m cap : ℕ} (h : a + m < cap) (hkm : k ≤ m) :
-    a + k < cap :=
-  Nat.lt_of_le_of_lt (Nat.add_le_add_left hkm a) h
-
-private theorem flatCli_sub_lt_of_add {a m cap : ℕ} (h : a + m < cap) : a < cap :=
-  Nat.lt_of_le_of_lt (Nat.le_add_right a m) h
-
-private theorem flatCli_sub_postAbort_lt {base l2f l2r l1i lAdv l1h l1f l2hp cap : ℕ}
-    (h : base + (l2f + l2r + l1i + lAdv + l1h + l1f + l2hp + 365 + 140) + 10 < cap) :
-    (base + 12 + l2f + 6 + l2r + 60 + (l1i + lAdv + l1h + l1f + 122) + 98 + l2hp) + 217 < cap := by
+private theorem flatCliSub_bs_sum_le (sA r1 r2Res r2Post r2Fin : ℕ) :
+    ([500 * 4, 500 * 7, 500 * 1, r2Fin, 500 * 5, 500 * 1, r2Res, 500 * 1, 500 * 59,
+      512 * sA + r1 + 61456, 500 * 5, 500 * 6, 500 * 87, r2Post, 500 * 7, 500 * 60,
+      500 * 51, 500 * 2, 500 * 87] : List ℕ).sum ≤
+      512 * sA + r1 + r2Res + r2Post + r2Fin + 255000 := by
+  repeat rw [List.sum_cons]
+  rw [List.sum_nil, add_zero]
   omega
-
-private theorem flatCli_sub_advRet_eq (u1 l1i lAdv l1h l1f : ℕ) :
-    u1 + l1i + 2 + lAdv + 56 + l1h + 64 + l1f = u1 + (l1i + lAdv + l1h + l1f + 122) := by
-  omega
-
-private theorem flatCli_sub_afterD_lt (isCoin : Bool) {mid cap : ℕ}
-    (hMid : mid < cap) (h45 : 45 < cap) :
-    (mid - if isCoin then 325 else 81) + 45 < cap := by
-  cases isCoin <;> simp only [↓reduceIte, Bool.false_eq_true] <;> omega
-
-private theorem list_sum19_le
-    {x1 x2 x3 bf x5 x6 br x8 x9 a c k10 x11 x12 x13 bhp x15 x16 x17 x18 x19 cap : ℕ}
-    (h : x1 + x2 + x3 + x5 + x6 + x8 + x9 + k10 + x11 + x12 + x13 + x15 + x16 + x17 + x18 + x19 ≤ cap) :
-    ([x1, x2, x3, bf, x5, x6, br, x8, x9, 512 * a + c + k10, x11, x12, x13, bhp,
-      x15, x16, x17, x18, x19]).sum ≤ 512 * a + c + br + bhp + bf + cap := by
-  simp only [List.sum_cons, List.sum_nil]
-  omega
-
-private theorem flatCli_sub_sum_le (a c br bhp bf : ℕ) :
-    ([500 * 4, 500 * 7, 500 * 1, bf, 500 * 5, 500 * 1, br, 500 * 1, 500 * 59,
-      512 * a + c + 61456, 500 * 5, 500 * 6, 500 * 87, bhp, 500 * 7, 500 * 60, 500 * 51,
-      500 * 2, 500 * 87]).sum ≤
-      512 * a + c + br + bhp + bf + 255000 :=
-  list_sum19_le (by decide)
 
 /-- Tight `< immCapC` description-bit bound for `flatCliSubCodeAt`. -/
 theorem flatCliSubCodeAt_instrBits_le {r_A w slotWords Q_G2_tot : ℕ}
@@ -2078,140 +2070,103 @@ theorem flatCliSubCodeAt_instrBits_le {r_A w slotWords Q_G2_tot : ℕ}
         relocPhaseBitsTight R₂.resumeP + relocPhaseBitsTight R₂.handlePostP +
         relocPhaseBitsTight R₂.finishP + 255000 := by
   have hB : 2 * bankSz w < immCapC := G_geom.bank_lt_immCap (k := 2) (by decide)
-  have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
-  have c1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
-  have c2 : (2 : ℕ) < immCapC := by unfold immCapC; decide
-  have c45 : (45 : ℕ) < immCapC := by unfold immCapC; decide
+  have hImm : ∀ n < 50, n < immCapC := fun _ h =>
+    Nat.lt_of_lt_of_le h (by
+      unfold immCapC
+      decide)
+  have c0 : (0 : ℕ) < immCapC := hImm 0 (by decide)
+  have c1 : (1 : ℕ) < immCapC := hImm 1 (by decide)
+  have c2 : (2 : ℕ) < immCapC := hImm 2 (by decide)
+  let ltAdd {a m : ℕ} (h : a + m < immCapC) : a < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right a m) h
+  let addLt {a k m : ℕ} (h : a + m < immCapC) (hkm : k ≤ m := by decide) : a + k < immCapC :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hkm a) h
+  let add2Lt {a k₁ k₂ m : ℕ} (h : a + m < immCapC) (hkm : k₁ + k₂ ≤ m := by decide) :
+      a + k₁ + k₂ < immCapC :=
+    Nat.add_assoc a k₁ k₂ ▸ addLt h hkm
   unfold flatCliSubLen flatCliSubQRetOff at hEnd
-  let afterDPC := midPrimPC - if isCoin then 325 else 81
-  let pausedEntryPC := basePC + 12 + relocCallUnit2ALen R₂.finishP
-  let resAbortChkPC := pausedEntryPC + 6 + relocCallUnit2ALen R₂.resumeP
-  let loadAdvPC := resAbortChkPC + 60 + relocCallUnit2ALen R₁.initP
-  let advQBridgePC := loadAdvPC + 2 + advUnitLenF p_A
-  let advQRetPC := advQBridgePC + 56 + relocCallUnit2ALen R₁.handleP
-  let r1HaltPC := resAbortChkPC + 60 + flatCliR1AdvLen p_A R₁
-  let postAbortChkPC := r1HaltPC + 98 + relocCallUnit2ALen R₂.handlePostP
-  have hPostLt : postAbortChkPC + 217 < immCapC := flatCli_sub_postAbort_lt hEnd
-  have hPost0 : postAbortChkPC < immCapC := flatCli_sub_lt_of_add hPostLt
+  unfold flatCliSubCodeAt
+  extract_lets afterDPC pausedEntryPC resAbortChkPC loadAdvPC advQBridgePC advQRetPC r1HaltPC postAbortChkPC
+  have hPostLt : postAbortChkPC + 217 < immCapC := by
+    dsimp only [postAbortChkPC, r1HaltPC, advQRetPC, advQBridgePC, loadAdvPC, resAbortChkPC,
+      pausedEntryPC]
+    unfold flatCliR1AdvLen
+    omega
+  have hPost0 : postAbortChkPC < immCapC := ltAdd hPostLt
   have hR1H98 : r1HaltPC + 98 + relocCallUnit2ALen R₂.handlePostP < immCapC := hPost0
-  have hR1HLt : r1HaltPC + 98 < immCapC := flatCli_sub_lt_of_add hR1H98
-  have hRes60Adv : resAbortChkPC + 60 + flatCliR1AdvLen p_A R₁ + 10 < immCapC :=
-    flatCli_sub_add_lt_of hR1HLt (by decide)
+  have hR1HLt : r1HaltPC + 98 < immCapC := ltAdd hR1H98
   have hAdvRet64 : advQRetPC + 64 + relocCallUnit2ALen R₁.finishP < immCapC := by
-    have hEq : advQRetPC + 64 + relocCallUnit2ALen R₁.finishP = r1HaltPC :=
-      flatCli_sub_advRet_eq (resAbortChkPC + 60) (relocCallUnit2ALen R₁.initP) (advUnitLenF p_A)
-        (relocCallUnit2ALen R₁.handleP) (relocCallUnit2ALen R₁.finishP)
-    rw [hEq]; exact flatCli_sub_lt_of_add hR1HLt
+    dsimp only [advQRetPC, advQBridgePC, loadAdvPC]
+    dsimp only [r1HaltPC] at hR1HLt
+    unfold flatCliR1AdvLen at hR1HLt
+    omega
   have hAdvBr56 : advQBridgePC + 56 + relocCallUnit2ALen R₁.handleP < immCapC :=
-    flatCli_sub_lt_of_add (flatCli_sub_lt_of_add hAdvRet64)
+    ltAdd (ltAdd hAdvRet64)
   have hRes60Init : resAbortChkPC + 60 + relocCallUnit2ALen R₁.initP < immCapC :=
-    flatCli_sub_lt_of_add (flatCli_sub_lt_of_add (flatCli_sub_lt_of_add (flatCli_sub_lt_of_add hAdvBr56)))
-  have hResLt : resAbortChkPC + 60 < immCapC := flatCli_sub_lt_of_add hRes60Init
-  have hRes0 : resAbortChkPC < immCapC := flatCli_sub_lt_of_add hResLt
+    ltAdd (ltAdd (ltAdd (ltAdd hAdvBr56)))
+  have hResLt : resAbortChkPC + 60 < immCapC := ltAdd hRes60Init
+  have hRes0 : resAbortChkPC < immCapC := ltAdd hResLt
   have hPaused6 : pausedEntryPC + 6 + relocCallUnit2ALen R₂.resumeP < immCapC := hRes0
-  have hPaused0 : pausedEntryPC < immCapC := flatCli_sub_lt_of_add (flatCli_sub_lt_of_add hPaused6)
+  have hPaused0 : pausedEntryPC < immCapC := ltAdd (ltAdd hPaused6)
   have hBase12 : basePC + 12 + relocCallUnit2ALen R₂.finishP < immCapC := hPaused0
-  have hBase4 : basePC + 4 < immCapC := flatCli_sub_add_lt_of (flatCli_sub_lt_of_add hBase12) (by decide)
-  have hRes1 : resAbortChkPC + 1 < immCapC := flatCli_sub_add_lt_of hResLt (by decide)
-  have hRes1_59 : resAbortChkPC + 1 + 59 < immCapC := by rw [Nat.add_assoc]; exact hResLt
-  have hR1H6 : r1HaltPC + 6 < immCapC := flatCli_sub_add_lt_of hR1HLt (by decide)
-  have hR1H8 : r1HaltPC + 8 < immCapC := flatCli_sub_add_lt_of hR1HLt (by decide)
-  have hR1H11 : r1HaltPC + 11 < immCapC := flatCli_sub_add_lt_of hR1HLt (by decide)
-  have hR1H11_87 : r1HaltPC + 11 + 87 < immCapC := by rw [Nat.add_assoc]; exact hR1HLt
-  have hPost2 : postAbortChkPC + 2 < immCapC := flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost7 : postAbortChkPC + 7 < immCapC := flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost7_60 : postAbortChkPC + 7 + 60 < immCapC := by
-    rw [Nat.add_assoc]; exact flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost67_51 : postAbortChkPC + 67 + 51 < immCapC := by
-    rw [Nat.add_assoc]; exact flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost120 : postAbortChkPC + 120 < immCapC := flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost120_90 : postAbortChkPC + 120 + 90 < immCapC := by
-    rw [Nat.add_assoc]; exact flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost122 : postAbortChkPC + 122 < immCapC := flatCli_sub_add_lt_of hPostLt (by decide)
-  have hPost193 : postAbortChkPC + 193 < immCapC := flatCli_sub_add_lt_of hPostLt (by decide)
-  have hAfter45 : afterDPC + 45 < immCapC := flatCli_sub_afterD_lt isCoin hMid c45
+  have hBase4 : basePC + 4 < immCapC := addLt (ltAdd hBase12)
+  have hRes1 : resAbortChkPC + 1 < immCapC := addLt hResLt
+  have hR1H8 : r1HaltPC + 8 < immCapC := addLt hR1HLt
+  have hPost7 : postAbortChkPC + 7 < immCapC := addLt hPostLt
+  have hPost193 : postAbortChkPC + 193 < immCapC := addLt hPostLt
   have hDLt : ∀ {r₀} uPC (p₀ : RAMProgram r₀),
       uPC + relocCallUnit2ALen p₀ < immCapC → relocCallDispPC2 uPC p₀ < immCapC :=
-    fun uPC p₀ hu => lt_of_le_of_lt (flatCli_dispPC_bounds uPC p₀).2 hu
-  have hD_u1i := hDLt _ _ hRes60Init
-  have hD_u1h := hDLt _ _ hAdvBr56
-  have hD_u1f := hDLt _ _ hAdvRet64
-  have hD_u2r := hDLt _ _ hPaused6
-  have hD_u2p := hDLt _ _ hR1H98
-  have hD_u2f := hDLt _ _ hBase12
-  let segs : List (RAMProgram (linkRegs rChain (flatRShift + r_A))) := [
-    [ .const fcSessCap Q_G2_tot,
-      .branch (.eq fcPaused regZero) (basePC + 4),
-      .branch (.eq fcPaused regOne) pausedEntryPC,
-      .jump (r1HaltPC + 8) ],
-    flatLoadBoolPairCode (2 * bankSz w) fcBit2 flip,
-    [ .const fcR2SavePh 2 ],
-    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
-      (basePC + 12) (postAbortChkPC + 2) hDonePC faultPC R₂.finishP,
-    flatLoadFlipCode (2 * bankSz w) flip,
-    [ .const fcR2SavePh 0 ],
-    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
-      (pausedEntryPC + 6) (postAbortChkPC + 2) resAbortChkPC faultPC R₂.resumeP,
-    [ .branch (.eq regALen regZero) (r1HaltPC + 8) ],
-    flatR1GameRetCode w slotWords (resAbortChkPC + 1)
-      (relocCallDispPC2 (resAbortChkPC + 60) R₁.initP)
-      (relocCallDispPC2 (advQBridgePC + 56) R₁.handleP)
-      (relocCallDispPC2 (advQRetPC + 64) R₁.finishP) faultPC,
-    flatCliR1AdvBlock w slotWords r1InHi3 p_A R₁ hr₁ (resAbortChkPC + 60) (r1HaltPC + 11) faultPC,
-    extractBoolBitCode fcBit2 r1HaltPC,
-    [ .jump (basePC + 4), .const fcBit2 0, .jump (basePC + 4),
-      .const regAPtr (2 * bankSz w), .const regALen 0, .jump hDonePC ],
-    flatR1GameQCode w slotWords 1 (r1HaltPC + 11) (postAbortChkPC + 120) (r1HaltPC + 6) fcFuel2P,
-    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
-      (r1HaltPC + 98) (postAbortChkPC + 2) postAbortChkPC faultPC R₂.handlePostP,
-    [ .branch (.eq regALen regZero) (r1HaltPC + 8), .jump (resAbortChkPC + 1),
-      .load regTmp1 regAPtr, .bin .and regTmp1 regTmp1 regOne,
-      .branch (.eq regTmp1 regZero) (postAbortChkPC + 7),
-      .branch (.eq fcSessCap regZero) (r1HaltPC + 8),
-      .bin .sub fcSessCap fcSessCap regOne ],
-    flatR2SessBridgeCode w slotWords (postAbortChkPC + 7) (postAbortChkPC + 122) qUpPC,
-    flatR2SessRetCode w slotWords (postAbortChkPC + 67),
-    [ .copy regRetIdx fcR2SaveRet, .jump (postAbortChkPC + 193) ],
-    flatCliHybDispatchBlock isCoin w 0 afterDPC
-      (relocCallDispPC2 (pausedEntryPC + 6) R₂.resumeP)
-      (relocCallDispPC2 (r1HaltPC + 98) R₂.handlePostP)
-      (relocCallDispPC2 (basePC + 12) R₂.finishP)
-      (relocCallDispPC2 (resAbortChkPC + 60) R₁.initP)
-      (relocCallDispPC2 (advQBridgePC + 56) R₁.handleP)
-      (relocCallDispPC2 (advQRetPC + 64) R₁.finishP) (postAbortChkPC + 120) faultPC ]
-  have hSegs : flatCliSubCodeAt isCoin r1InHi3 w slotWords Q_G2_tot flip p_A R₁ hr₁ R₂ hr₂
-      basePC qUpPC hDonePC midPrimPC faultPC = segs.flatten := rfl
-  rw [hSegs]
-  refine le_trans (instrBits_flatten_le (segs := segs) (bs := [500 * 4, 500 * 7, 500 * 1,
+    fun uPC p₀ hu => Nat.lt_of_le_of_lt (flatCli_dispPC_bounds uPC p₀).2 hu
+  refine Nat.le_trans (instrBits_flatten_le (bs := [500 * 4, 500 * 7, 500 * 1,
     relocPhaseBitsTight R₂.finishP, 500 * 5, 500 * 1, relocPhaseBitsTight R₂.resumeP, 500 * 1,
     500 * 59, 512 * (p_A.map ramInstrBits).sum + relocTransducer1BitsTight R₁ + 61456,
     500 * 5, 500 * 6, 500 * 87, relocPhaseBitsTight R₂.handlePostP, 500 * 7, 500 * 60, 500 * 51,
     500 * 2, 500 * 87]) ?_)
-    (flatCli_sub_sum_le _ _ _ _ _)
-  dsimp only [segs]
-  simp only [List.forall₂_cons, List.Forall₂.nil, and_true]
-  refine ⟨?_,
-    flatCli_bits_sm (flatLoadBoolPairCode_progSmallC fcBit2 (regSmall_flatCtrl 3 (by decide)) flip hB)
-      (flatLoadBoolPairCode_length _ _ _).le, ?_,
-    flatCli_bits_r2 hr₂ _ hB hBase12 hPost2 hHD hFault,
-    flatCli_bits_sm (flatLoadFlipCode_progSmallC flip hB) (flatLoadFlipCode_length _ _).le, ?_,
-    flatCli_bits_r2 hr₂ _ hB hPaused6 hPost2 hRes0 hFault, ?_,
-    flatCli_bits_sm (flatR1GameRetCode_progSmallC G_geom hD_u1i hD_u1h hD_u1f hFault hRes1_59)
-      (flatR1GameRetCode_length _ _ _ _ _ _ _).le,
-    flatCliR1AdvBlock_instrBits_le G_geom r1InHi3 p_A R₁ hr₁ _ _ _ hRes60Adv hR1H11 hFault,
-    flatCli_bits_sm (extractBoolBitCode_progSmallC fcBit2 _ (regSmall_flatCtrl 3 (by decide)) hR1H6)
-      (extractBoolBitCode_length _ _).le, ?_,
-    flatCli_bits_sm (flatR1GameQCode_progSmallC G_geom fcFuel2P (regSmall_flatCtrl 9 (by decide))
-      c1 hPost120 hR1H6 hR1H11_87) (flatR1GameQCode_length _ _ _ _ _ _ _).le,
-    flatCli_bits_r2 hr₂ _ hB hR1H98 hPost2 hPost0 hFault, ?_,
-    flatCli_bits_sm (flatR2SessBridgeCode_progSmallC G_geom hPost122 hQUp hPost7_60)
-      (flatR2SessBridgeCode_length _ _ _ _ _).le,
-    flatCli_bits_sm (flatR2SessRetCode_progSmallC G_geom hPost67_51)
-      (flatR2SessRetCode_length _ _ _).le, ?_,
-    flatCliHybDispatchBlock_instrBits_le G_geom isCoin _ _ _ _ _ _ _ _ c0 hAfter45
-      hPost120_90 hFault hD_u2r hD_u2p hD_u2f hD_u1i hD_u1h hD_u1f⟩
+    (flatCliSub_bs_sum_le (p_A.map ramInstrBits).sum (relocTransducer1BitsTight R₁)
+      (relocPhaseBitsTight R₂.resumeP) (relocPhaseBitsTight R₂.handlePostP)
+      (relocPhaseBitsTight R₂.finishP))
+  refine .cons ?_ <|
+    .cons (flatCli_bits_sm (flatLoadBoolPairCode_progSmallC fcBit2 (regSmall_flatCtrl 3 (by decide)) flip hB)
+      (Nat.le_of_eq (flatLoadBoolPairCode_length _ _ _))) <|
+    .cons ?_ <|
+    .cons (flatCli_bits_r2 hr₂ _ hB hBase12 (addLt hPostLt) hHD hFault) <|
+    .cons (flatCli_bits_sm (flatLoadFlipCode_progSmallC flip hB)
+      (Nat.le_of_eq (flatLoadFlipCode_length _ _))) <|
+    .cons ?_ <|
+    .cons (flatCli_bits_r2 hr₂ _ hB hPaused6 (addLt hPostLt) hRes0 hFault) <|
+    .cons ?_ <|
+    .cons (flatCli_bits_sm (flatR1GameRetCode_progSmallC G_geom (hDLt _ _ hRes60Init)
+      (hDLt _ _ hAdvBr56) (hDLt _ _ hAdvRet64) hFault (add2Lt hResLt))
+      (Nat.le_of_eq (flatR1GameRetCode_length _ _ _ _ _ _ _))) <|
+    .cons (flatCliR1AdvBlock_instrBits_le G_geom r1InHi3 p_A R₁ hr₁ _ _ _
+      (addLt hR1HLt) (addLt hR1HLt) hFault) <|
+    .cons (flatCli_bits_sm (extractBoolBitCode_progSmallC fcBit2 _ (regSmall_flatCtrl 3 (by decide))
+      (addLt hR1HLt)) (Nat.le_of_eq (extractBoolBitCode_length _ _))) <|
+    .cons ?_ <|
+    .cons (flatCli_bits_sm (flatR1GameQCode_progSmallC G_geom fcFuel2P (regSmall_flatCtrl 9 (by decide))
+      c1 (addLt hPostLt) (addLt hR1HLt) (add2Lt hR1HLt))
+      (Nat.le_of_eq (flatR1GameQCode_length _ _ _ _ _ _ _))) <|
+    .cons (flatCli_bits_r2 hr₂ _ hB hR1H98 (addLt hPostLt) hPost0 hFault) <|
+    .cons ?_ <|
+    .cons (flatCli_bits_sm (flatR2SessBridgeCode_progSmallC G_geom (addLt hPostLt) hQUp (add2Lt hPostLt))
+      (Nat.le_of_eq (flatR2SessBridgeCode_length _ _ _ _ _))) <|
+    .cons (flatCli_bits_sm (flatR2SessRetCode_progSmallC G_geom (add2Lt hPostLt))
+      (Nat.le_of_eq (flatR2SessRetCode_length _ _ _))) <|
+    .cons ?_ <|
+    .cons (flatCliHybDispatchBlock_instrBits_le G_geom isCoin _ _ _ _ _ _ _ _ c0
+      (by
+        dsimp only [afterDPC]
+        cases isCoin with
+        | true =>
+            simp only [↓reduceIte]
+            omega
+        | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            omega)
+      (add2Lt hPostLt) hFault (hDLt _ _ hPaused6) (hDLt _ _ hR1H98) (hDLt _ _ hBase12)
+      (hDLt _ _ hRes60Init) (hDLt _ _ hAdvBr56) (hDLt _ _ hAdvRet64)) .nil
   all_goals
-    refine flatCli_bits_sm ?_ le_rfl
+    refine flatCli_bits_sm ?_ (Nat.le_refl _)
     simp only [ProgSmallC, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
       InstrSmallC, regSmall_sys, regSmall_flatCtrl, fcSessCap, fcPaused, fcR2SavePh, fcBit2,
       fcR2SaveRet, hQGS, hB, hHD, c0, c2, hBase4, hPaused0, hR1H8, hRes1, hPost7, hPost193,

@@ -114,6 +114,8 @@ theorem runFuel_inr_succ (t : κ) (mx : G.Range t → OracleComp (unifSpec + G) 
         runFuel (I := I) h dflt (mx (C.rdec t p.1)) n p.2 := by
   simp [runFuel]
 
+private theorem wireBridge_inl (u : ℕ) : wireBridge I (.inl u) = I.fwdU u := rfl
+
 /-- `wireBridge I` maps `wireRunFuel` onto `runFuel`. -/
 theorem simulateQ_wireRunFuel (oa : OracleComp (unifSpec + G) α) (n : ℕ) (s : σ.denote) :
     simulateQ (wireBridge I) (wireRunFuel h dflt oa n s) = runFuel (I := I) h dflt oa n s := by
@@ -122,7 +124,7 @@ theorem simulateQ_wireRunFuel (oa : OracleComp (unifSpec + G) α) (n : ℕ) (s :
   | query_bind q mx ih =>
     rcases q with u | t
     · rw [wireRunFuel_inl, runFuel_inl]
-      simp [ih, wireBridge]
+      simp [ih, wireBridge_inl]
     · cases n with
       | zero => simp [wireRunFuel, runFuel]
       | succ n =>
@@ -215,7 +217,7 @@ theorem simulateQ_wireRun1 (oa : OracleComp (unifSpec + G) α) (n : ℕ) (s : R.
   | query_bind q mx ih =>
     rcases q with u | t
     · rw [wireRun1_inl, run1_inl]
-      simp [ih, wireBridge]
+      simp [ih, wireBridge_inl]
     · cases n with
       | zero => simp [wireRun1, TwoStageCostedReduction.run1]
       | succ n =>

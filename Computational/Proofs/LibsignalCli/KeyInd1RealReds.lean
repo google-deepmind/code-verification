@@ -112,7 +112,7 @@ theorem simulateQ_keyIndFullImplWith_bhLiftP_run {α : Type}
     simp only [bhLiftP, simulateQ_bind, StateT.run_bind]
     show ((query (spec := unifSpec) t >>= fun u => pure (u, st)) >>= fun y =>
         (simulateQ (keyIndFullImplWith S ki)
-          (simulateQ (bhFwdU (G := SignalPqxdh.keyIndSpec S)) (m y.1))).run y.2) =
+          (simulateQ (QueryImpl.mk (bhFwdU (G := SignalPqxdh.keyIndSpec S))) (m y.1))).run y.2) =
       ((query (spec := unifSpec) t >>= m) >>= fun a => pure (a, st))
     simp only [bind_assoc, pure_bind]
     refine bind_congr fun u => ih u st

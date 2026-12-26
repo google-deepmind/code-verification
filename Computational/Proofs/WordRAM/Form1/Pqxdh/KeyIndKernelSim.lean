@@ -85,7 +85,8 @@ open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1g2KindProgH a1s2
 
 @[expose] def mapImplA {ι : Type} {T : OracleSpec ι} (J : Iface pqAtomicSig T)
     {A₁ A₂ : AnsPred J} (h : ∀ g x y, A₂ g x y → A₁ g x y) :
-    QueryImpl (unifSpec + wireSpecA J A₁) (OracleComp (unifSpec + wireSpecA J A₂))
+    QueryImpl (unifSpec + wireSpecA J A₁) (OracleComp (unifSpec + wireSpecA J A₂)) where
+  toFun
   | .inl u => (query (spec := unifSpec + wireSpecA J A₂) (.inl u) :
       OracleComp (unifSpec + wireSpecA J A₂) (unifSpec.Range u))
   | .inr ⟨g, x⟩ =>
@@ -95,9 +96,10 @@ open SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1g2KindProgH a1s2
 theorem mapImplA_comp_implA {ι : Type} {T : OracleSpec ι} (J : Iface pqAtomicSig T)
     {A₁ A₂ : AnsPred J} (h : ∀ g x y, A₂ g x y → A₁ g x y) :
     mapImplA J h ∘ₛ implA J A₁ = implA J A₂ := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   rcases q with u | ⟨g, x⟩
-  · simp [QueryImpl.apply_compose, implA, mapImplA]
+  · simp [implA, mapImplA]
   · have hq : simulateQ (mapImplA J h) (queryA J A₁ g x) = mapImplA J h (.inr ⟨g, x⟩) :=
       simulateQ_spec_query (impl := mapImplA J h) (Sum.inr ⟨g, x⟩)
     change simulateQ (mapImplA J h) (Subtype.val <$> queryA J A₁ g x) = Subtype.val <$> queryA J A₂ g x
@@ -301,14 +303,14 @@ private theorem keyIndArm_runEqD_canon {S : Setup} {rIn out}
       (keyIndNativeSigDdhAns cap) (canonAuthSigDdhR tightWidths (pqSigDdhToAuthR (clampIn1 P0)))
       wire R w qFuel oa x) :
     let Js := reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw)
-    RunEqD (fun _ chal s => CoinUnif (fun m => Js.fwdU m) chal ∧
+    RunEqD (fun _ chal s => CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
         ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s)
       (R.eval w MainSecurity.RAMMacros.none wire (fun _ => oa) x qFuel) (P0.eval (fun _ => oa) x) := by
   intro Js
   let fs := pqBaseSampFn w hw; let WS := pqAuthSigDdhWireSecW tightWidths
   let R0 := pqSigDdhToAuthR (clampIn1 P0); let Rd := canonAuthSigDdhR tightWidths R0
   let Good₁ : ImplClass (PrimBaseSpec + sigAndDdhSpec) := fun _ chal s =>
-    CoinUnif (fun m => Js.fwdU m) chal ∧
+    CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
       ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s
   have hWire0 : RunEqD Good₁ (R.eval w MainSecurity.RAMMacros.none wire (fun _ => oa) x qFuel)
       ((reSampR fs Rd).eval (fun _ => oa) x) :=
@@ -334,7 +336,7 @@ theorem keyIndSig_runEqD_canon {pk : Bytes} (hpkLen : SigInHonest pk)
       (canonAuthSigDdhR tightWidths (pqSigDdhToAuthR (clampIn1 (sigKeyInd1KeyKindAtomicProgH S b))))
       (sigWire (keyIndGame S)) R w b.q_total A.1.run pk) :
     let Js := reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw)
-    RunEqD (fun _ chal s => CoinUnif (fun m => Js.fwdU m) chal ∧
+    RunEqD (fun _ chal s => CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
         ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s)
       (R.eval w MainSecurity.RAMMacros.none (sigWire (keyIndGame S)) (fun _ => A.1.run) pk b.q_total)
       ((sigKeyInd1KeyKindAtomicProgH S b).eval (fun _ => A.1.run) pk) :=
@@ -347,7 +349,7 @@ theorem keyIndGdh_runEqD_canon {U V : Bytes} (hUVLen : GdhInHonest (U, V))
       (canonAuthSigDdhR tightWidths (pqSigDdhToAuthR (clampIn1 (fgKeyInd1KeyGapDhKindAtomicProgH S b))))
       (gdhWire (keyIndGame S)) R w b.q_total A.1.run (U, V)) :
     let Js := reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw)
-    RunEqD (fun _ chal s => CoinUnif (fun m => Js.fwdU m) chal ∧
+    RunEqD (fun _ chal s => CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
         ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s)
       (R.eval w MainSecurity.RAMMacros.none (gdhWire (keyIndGame S)) (fun _ => A.1.run) (U, V) b.q_total)
       ((fgKeyInd1KeyGapDhKindAtomicProgH S b).eval (fun _ => A.1.run) (U, V)) :=

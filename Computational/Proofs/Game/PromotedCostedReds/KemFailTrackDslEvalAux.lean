@@ -144,13 +144,20 @@ private theorem issue1275ScanStepE_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (ρ : Env Γ)
     (st : (Ty.prod (B (ℓ := ℓ) (Pt := Pt) 512) (Ty.opt .bool)).denote) :
     (issue1275ScanStepE emb).eval (.cons st ρ) = issue1275ScanStepFn st := by
-  have hOr (a b : Bool) : (if a = true then true else b) = (a || b) := by cases a <;> rfl
+  have hBoolOr {Γ' : List (Ty ASig)} (a b : Expr O Γ' .bool) (ρ' : Env Γ') :
+      (boolOrE a b).eval ρ' = (a.eval ρ' || b.eval ρ') := by
+    simp only [boolOrE, Expr.eval]; cases a.eval ρ' <;> rfl
   have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
   rcases st with ⟨rem, _ | b⟩
-  · by_cases hlen : 1 < rem.length <;>
-      simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, boolOrE, Expr.eval,
-        Expr.v0, Expr.v1, Env.get, emb.eval_pureE, AtomicPureOp.eval, hp2, hlen,
-        decide_true, decide_false, Bool.false_eq_true, ↓reduceIte, hOr]
+  · by_cases hlen : 1 < rem.length
+    · simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, hBoolOr, Expr.eval,
+        Expr.v0, Expr.v1, Env.get, emb.eval_pureE]
+      dsimp only [AtomicPureOp.eval]
+      simp only [hp2, hlen, decide_true, ↓reduceIte]
+    · simp only [issue1275ScanStepE, issue1275ScanStepFn, Expr.eval, Expr.v0, Env.get,
+        emb.eval_pureE]
+      dsimp only [AtomicPureOp.eval]
+      simp only [hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
   · rfl
 
 private theorem swapPairsStep64E_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
@@ -160,10 +167,11 @@ private theorem swapPairsStep64E_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   rcases st with ⟨rem, acc⟩
-  by_cases hlen : 1 < rem.length <;>
+  by_cases hlen : 1 < rem.length <;> (
     simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
-      emb.eval_pureE, AtomicPureOp.eval, hp1, hp64, hlen,
-      decide_true, decide_false, Bool.false_eq_true, ↓reduceIte]
+      emb.eval_pureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hp1, hp64, hlen, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte])
 
 private theorem swapChunk64StepC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -175,8 +183,9 @@ private theorem swapChunk64StepC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   by_cases hlen : 63 < rem.length
   · simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
-      Expr.v0, Expr.v1, Env.get, emb.eval_pureE, AtomicPureOp.eval,
-      hp64, hp2048, hlen, decide_true, ↓reduceIte]
+      Expr.v0, Expr.v1, Env.get, emb.eval_pureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hp64, hp2048, hlen, decide_true, ↓reduceIte]
     have hInner :
         iterM (m := OracleComp T)
           (fun a => pure ((swapPairsStep64E emb).eval
@@ -188,8 +197,9 @@ private theorem swapChunk64StepC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     rw [hInner, pure_bind, swapPairsStep64Fn_iter 32 (rem.take 64) [] (by simp; omega) (by simp)]
     simp
   · simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
-      Expr.v0, Env.get, emb.eval_pureE, AtomicPureOp.eval,
-      hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
+      Expr.v0, Env.get, emb.eval_pureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
 
 theorem issue1275FixEsC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -202,7 +212,9 @@ theorem issue1275FixEsC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl; have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl; have hp2080 : ((2080 : ℕ+) : ℕ) = 2080 := rfl
   simp only [issue1275FixEsC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get, hes',
-    emb.eval_pureE, AtomicPureOp.eval, hp32, hp512, hp2048, hp2080, pure_bind]
+    emb.eval_pureE, pure_bind]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hp32, hp512, hp2048, hp2080]
   have hIter1 :
       iterM (m := OracleComp T)
         (fun a => pure ((issue1275ScanStepE emb).eval (.cons a (.cons esD ρ))))
@@ -251,7 +263,8 @@ theorem honestExchangeFailsC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
   simp only [honestExchangeFailsC, Comp.eval, Expr.eval,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
     hs, hr, emb.eval_spqrE, emb.eval_pureE,
-    AtomicSpqrKemOp.eval, AtomicPureOp.eval, pure_bind]
+    AtomicSpqrKemOp.eval, pure_bind]
+  dsimp only [AtomicPureOp.eval]
   refine Eq.trans ?_ (honestExchangeFails_eval_core K seed rand
     (fun hdr ek dk x =>
       (issue1275FixEsC emb (I := I) (.fst (.snd .v0))).eval

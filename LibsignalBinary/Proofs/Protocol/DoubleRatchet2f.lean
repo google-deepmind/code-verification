@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 import LibsignalBinary.Proofs.Protocol.SessionClone0

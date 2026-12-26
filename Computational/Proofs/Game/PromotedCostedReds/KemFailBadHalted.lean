@@ -374,13 +374,18 @@ private theorem issue1275ScanStepPolyE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = issue1275ScanStepFn st := by
   have hOr (a b : Bool) : (if a = true then true else b) = (a || b) := by cases a <;> rfl
+  have hBytesLen : ∀ xs, AtomicPureOp.eval ℓ Pt (.bytesLen 512) xs = xs.length := fun _ => rfl
+  have hBytesTake : ∀ xs, AtomicPureOp.eval ℓ Pt (.bytesTakeK 512 2) xs = xs.take 2 := fun _ => rfl
+  have hBytesDrop : ∀ p, AtomicPureOp.eval ℓ Pt (.bytesDrop 512) p = p.2.drop p.1 := fun _ => rfl
+  have hBytesEq : ∀ p, AtomicPureOp.eval ℓ Pt (.bytesEq 2 2) p = (p.1 == p.2) := fun _ => rfl
+  have hBytesLit : ∀ bs u, AtomicPureOp.eval ℓ Pt (.bytesLit 2 bs) u = bs := fun _ _ => rfl
   rcases st with ⟨rem, _ | b⟩
   · by_cases hlen : 1 < rem.length
     · simp only [issue1275ScanStepPolyE, issue1275ScanStepFn, bytes2EqLitE, boolOrE, Expr.eval,
-        Expr.v0, Expr.v1, Env.get, eval_sessPureE, AtomicPureOp.eval, hlen, decide_true,
-        ↓reduceIte, hOr]; rfl
+        Expr.v0, Expr.v1, Env.get, eval_sessPureE, hBytesLen, hBytesTake, hBytesDrop,
+        hBytesEq, hBytesLit, hlen, decide_true, ↓reduceIte, hOr]
     · simp only [issue1275ScanStepPolyE, issue1275ScanStepFn, Expr.eval, Expr.v0, Env.get,
-        eval_sessPureE, AtomicPureOp.eval, hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
+        eval_sessPureE, hBytesLen, hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
   · rfl
 
 private theorem issue1275ScanStepFn_iter_some (n : ℕ) (rem : Bytes) (b : Bool) :
@@ -457,10 +462,14 @@ private theorem swapPairsStep64E_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = swapPairsStep64Fn st := by
   rcases st with ⟨rem, acc⟩
-  by_cases hlen : 1 < rem.length <;>
-    (simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
-      eval_sessPureE, AtomicPureOp.eval, hlen, decide_true, decide_false, Bool.false_eq_true,
-      ↓reduceIte]; try rfl)
+  by_cases hlen : 1 < rem.length
+  · simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get, eval_sessPureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hlen, decide_true, ↓reduceIte]
+    rfl
+  · simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get, eval_sessPureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
 
 theorem swapAdjacentPairs_length :
     ∀ xs : Bytes, (swapAdjacentPairs xs).length = xs.length
@@ -512,8 +521,9 @@ private theorem swapChunk64StepC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
   have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   by_cases hlen : 63 < rem.length
   · simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
-      Expr.v0, Expr.v1, Env.get, eval_sessPureE, AtomicPureOp.eval,
-      hp64, hlen, decide_true, ↓reduceIte]
+      Expr.v0, Expr.v1, Env.get, eval_sessPureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hp64, hlen, decide_true, ↓reduceIte]
     have hInner :
         iterM (m := OracleComp T)
           (fun a => pure ((swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -530,8 +540,9 @@ private theorem swapChunk64StepC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
       Ops.sum, AtomicPureOp.eval]
     simp
   · simp only [swapChunk64StepC, swapChunk64StepFn, Comp.eval, Expr.eval,
-      Expr.v0, Env.get, eval_sessPureE, AtomicPureOp.eval,
-      hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
+      Expr.v0, Env.get, eval_sessPureE]
+    dsimp only [AtomicPureOp.eval]
+    simp only [hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
 
 theorem swapChunk64StepFn_iter (m : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 64 * m → acc.length + 64 * m ≤ 2048 →
@@ -565,7 +576,9 @@ private theorem issue1275FixEsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : If
   have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
   simp only [issue1275FixEsPolyC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get, hes',
-    eval_sessPureE, AtomicPureOp.eval, hp512, hp2048, pure_bind]
+    eval_sessPureE, pure_bind]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hp512, hp2048]
   have hIter1 :
       iterM (m := OracleComp T)
         (fun a => pure ((issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -772,8 +785,8 @@ theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
       pure (K.honestExchangeFails ⟨coinBytes seed, coinBytes_length seed⟩ (keyToBytesVec32 rand)) := by
   simp only [honestExchangeFailsPolyC, Comp.eval, Expr.eval,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
-    hs, hr, eval_sessSpqrE, eval_sessPureE,
-    AtomicSpqrKemOp.eval, AtomicPureOp.eval, pure_bind]
+    hs, hr, eval_sessSpqrE, eval_sessPureE, pure_bind]
+  dsimp only [AtomicSpqrKemOp.eval, AtomicPureOp.eval]
   refine Eq.trans ?_ (honestExchangeFails_eval_core K seed rand
     (fun hdr ek dk x =>
       (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)

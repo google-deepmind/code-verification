@@ -104,7 +104,7 @@ set_option autoImplicit false
 /-- Concrete `PEParams` for `withRealSha256 compHooks0`. -/
 @[expose] def compP0Real : PEParams := withShaF sha256Compress compP0
 
-/-! ## Forced-`BitVec 32` SHA-256 Compression for Kernel Evaluation -/
+/-! ## Pure-`Nat` CPS Forced SHA-256 Compression & Streaming HMAC for Kernel Evaluation -/
 @[expose] def withForcedNat {α : Type} (n : Nat) (k : Nat → α) : α :=
   @Nat.casesOn (fun _ => α) n (k 0) (fun m => k (Nat.add m 1))
 private theorem withForcedNat_eq {α : Type} (n : Nat) (k : Nat → α) : withForcedNat n k = k n := by
@@ -116,151 +116,181 @@ private theorem withForcedBV32_eq {α : Type} (x : BitVec 32) (k : BitVec 32 →
   unfold withForcedBV32; rw [withForcedNat_eq]
   rw [show BitVec.ofNat 32 x.toNat = x from
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])]
-@[expose] def xor4Table : Nat :=
-  0x123456789abcdef1032547698badcfe23016745ab89efcd32107654ba98fedc45670123cdef89ab54761032dcfe98ba67452301efcdab8976543210fedcba9889abcdef0123456798badcfe10325476ab89efcd23016745ba98fedc32107654cdef89ab45670123dcfe98ba54761032efcdab8967452301fedcba9876543210
-@[expose] def and4Table : Nat :=
-  0xfedcba9876543210eeccaa8866442200dcdc989854541010cccc888844440000ba98ba9832103210aa88aa88220022009898989810101010888888880000000076543210765432106644220066442200545410105454101044440000444400003210321032103210220022002200220010101010101010100000000000000000
-@[expose] def xor4 (x y : Nat) : Nat := Nat.mod (Nat.div xor4Table (Nat.pow 16 (Nat.add (Nat.mul x 16) y))) 16
-@[expose] def and4 (x y : Nat) : Nat := Nat.mod (Nat.div and4Table (Nat.pow 16 (Nat.add (Nat.mul x 16) y))) 16
-private theorem xor4_and4_table_ok :
-    ((List.range 16).all fun x => (List.range 16).all fun y =>
-      decide (xor4 x y = x ^^^ y) && decide (and4 x y = x &&& y)) = true := by decide +kernel
-private theorem xor4_eq {x y : Nat} (hx : x < 16) (hy : y < 16) : xor4 x y = x ^^^ y :=
-  of_decide_eq_true ((Bool.and_eq_true _ _).mp
-    (List.all_eq_true.mp (List.all_eq_true.mp xor4_and4_table_ok x (List.mem_range.mpr hx))
-      y (List.mem_range.mpr hy))).1
-private theorem and4_eq {x y : Nat} (hx : x < 16) (hy : y < 16) : and4 x y = x &&& y :=
-  of_decide_eq_true ((Bool.and_eq_true _ _).mp
-    (List.all_eq_true.mp (List.all_eq_true.mp xor4_and4_table_ok x (List.mem_range.mpr hx))
-      y (List.mem_range.mpr hy))).2
 
-@[expose] def nibbleCombine (op : Nat → Nat → Nat) : Nat → Nat → Nat → Nat
-  | 0, _, _ => 0
-  | k + 1, a, b => Nat.add (op (Nat.mod a 16) (Nat.mod b 16))
-      (Nat.mul 16 (nibbleCombine op k (Nat.div a 16) (Nat.div b 16)))
+@[expose] def rotr32N (a p q : Nat) : Nat :=
+  Nat.add (Nat.div a p) (Nat.mul (Nat.mod a p) q)
+@[expose] def s256SmallS0N (x : Nat) : Nat :=
+  Nat.xor (Nat.xor (rotr32N x 128 33554432) (rotr32N x 262144 16384)) (Nat.shiftRight x 3)
+@[expose] def s256SmallS1N (x : Nat) : Nat :=
+  Nat.xor (Nat.xor (rotr32N x 131072 32768) (rotr32N x 524288 8192)) (Nat.shiftRight x 10)
+@[expose] def s256BigS0N (x : Nat) : Nat :=
+  Nat.xor (Nat.xor (rotr32N x 4 1073741824) (rotr32N x 8192 524288)) (rotr32N x 4194304 1024)
+@[expose] def s256BigS1N (x : Nat) : Nat :=
+  Nat.xor (Nat.xor (rotr32N x 64 67108864) (rotr32N x 2048 2097152)) (rotr32N x 33554432 128)
+@[expose] def s256ChN (x y z : Nat) : Nat :=
+  Nat.xor z (Nat.land x (Nat.xor y z))
+@[expose] def s256MajN (x y z : Nat) : Nat :=
+  Nat.lor (Nat.land x y) (Nat.land z (Nat.xor x y))
 
-private theorem nibbleCombine_xor_eq :
-    ∀ (k a b : Nat), a < 16 ^ k → b < 16 ^ k → nibbleCombine xor4 k a b = a ^^^ b
-  | 0, a, b, ha, hb => by cases (show a = 0 by omega); cases (show b = 0 by omega); rfl
-  | k + 1, a, b, ha, hb => by
-    unfold nibbleCombine; change xor4 (a % 16) (b % 16) + 16 * nibbleCombine xor4 k (a / 16) (b / 16) = a ^^^ b
-    have ha' : a / 16 < 16 ^ k := by rw [Nat.pow_succ] at ha; omega
-    have hb' : b / 16 < 16 ^ k := by rw [Nat.pow_succ] at hb; omega
-    rw [xor4_eq (Nat.mod_lt _ (by omega)) (Nat.mod_lt _ (by omega)), nibbleCombine_xor_eq k (a / 16) (b / 16) ha' hb']
-    have hlo : (a % 16) ^^^ (b % 16) = (a ^^^ b) % 16 := (Nat.xor_mod_two_pow (a := a) (b := b) (n := 4)).symm
-    have hhi : (a / 16) ^^^ (b / 16) = (a ^^^ b) / 16 := by
-      simpa [Nat.shiftRight_eq_div_pow] using (Nat.shiftRight_xor_distrib (a := a) (b := b) (i := 4)).symm
-    omega
+@[expose] def sha256KNats : List Nat := [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]
 
-private theorem nibbleCombine_and_eq :
-    ∀ (k a b : Nat), a < 16 ^ k → b < 16 ^ k → nibbleCombine and4 k a b = a &&& b
-  | 0, a, b, ha, hb => by cases (show a = 0 by omega); cases (show b = 0 by omega); rfl
-  | k + 1, a, b, ha, hb => by
-    unfold nibbleCombine; change and4 (a % 16) (b % 16) + 16 * nibbleCombine and4 k (a / 16) (b / 16) = a &&& b
-    have ha' : a / 16 < 16 ^ k := by rw [Nat.pow_succ] at ha; omega
-    have hb' : b / 16 < 16 ^ k := by rw [Nat.pow_succ] at hb; omega
-    rw [and4_eq (Nat.mod_lt _ (by omega)) (Nat.mod_lt _ (by omega)), nibbleCombine_and_eq k (a / 16) (b / 16) ha' hb']
-    have hlo : (a % 16) &&& (b % 16) = (a &&& b) % 16 := (Nat.and_mod_two_pow (a := a) (b := b) (n := 4)).symm
-    have hhi : (a / 16) &&& (b / 16) = (a &&& b) / 16 := by
-      simpa [Nat.shiftRight_eq_div_pow] using (Nat.shiftRight_and_distrib (a := a) (b := b) (i := 4)).symm
-    omega
+@[expose] def parseW16Stream {α : Type} :
+    Nat → List (BitVec 8) → List Nat → (List Nat → List (BitVec 8) → α) → α → α
+  | 0, rest, acc, ok, _ => ok acc rest
+  | n + 1, b0 :: b1 :: b2 :: b3 :: rest, acc, ok, fail =>
+    withForcedNat
+      (Nat.add (Nat.mul (Nat.add (Nat.mul (Nat.add (Nat.mul b0.toNat 256)
+        b1.toNat) 256) b2.toNat) 256) b3.toNat)
+      fun w => parseW16Stream n rest (w :: acc) ok fail
+  | _, _, _, _, fail => fail
 
-@[expose] def nibble8 (op : Nat → Nat → Nat) (a b : Nat) : Nat :=
-  let a1 := Nat.div a 16; let b1 := Nat.div b 16; let a2 := Nat.div a1 16; let b2 := Nat.div b1 16
-  let a3 := Nat.div a2 16; let b3 := Nat.div b2 16; let a4 := Nat.div a3 16; let b4 := Nat.div b3 16
-  let a5 := Nat.div a4 16; let b5 := Nat.div b4 16; let a6 := Nat.div a5 16; let b6 := Nat.div b5 16
-  let a7 := Nat.div a6 16; let b7 := Nat.div b6 16
-  Nat.add (op (Nat.mod a 16) (Nat.mod b 16))
-    (Nat.mul 16 (Nat.add (op (Nat.mod a1 16) (Nat.mod b1 16))
-      (Nat.mul 16 (Nat.add (op (Nat.mod a2 16) (Nat.mod b2 16))
-        (Nat.mul 16 (Nat.add (op (Nat.mod a3 16) (Nat.mod b3 16))
-          (Nat.mul 16 (Nat.add (op (Nat.mod a4 16) (Nat.mod b4 16))
-            (Nat.mul 16 (Nat.add (op (Nat.mod a5 16) (Nat.mod b5 16))
-              (Nat.mul 16 (Nat.add (op (Nat.mod a6 16) (Nat.mod b6 16))
-                (Nat.mul 16 (Nat.add (op (Nat.mod a7 16) (Nat.mod b7 16)) (Nat.mul 16 0)))))))))))))))
-private theorem nibble8_eq (op : Nat → Nat → Nat) (a b : Nat) : nibble8 op a b = nibbleCombine op 8 a b := rfl
+@[expose] def sha256SchedLoop : Nat → List Nat → List Nat
+  | 0, ws => ws
+  | n + 1, ws@(_ :: w2 :: _ :: _ :: _ :: _ :: w7 :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: w15 :: w16 :: _) =>
+    withForcedNat
+      (Nat.mod (Nat.add (Nat.add (Nat.add w16 (s256SmallS0N w15)) w7) (s256SmallS1N w2)) 4294967296)
+      fun wn => sha256SchedLoop n (wn :: ws)
+  | _ + 1, ws => ws
 
-@[expose] def xor32Fast (x y : BitVec 32) : BitVec 32 :=
-  withForcedNat x.toNat fun a => withForcedNat y.toNat fun b => BitVec.ofNat 32 (nibble8 xor4 a b)
-@[expose] def and32Fast (x y : BitVec 32) : BitVec 32 :=
-  withForcedNat x.toNat fun a => withForcedNat y.toNat fun b => BitVec.ofNat 32 (nibble8 and4 a b)
-@[expose] def not32Fast (x : BitVec 32) : BitVec 32 := BitVec.ofNat 32 (Nat.sub 4294967295 x.toNat)
-@[expose] def shr32Fast (x : BitVec 32) (s : Nat) : BitVec 32 := BitVec.ofNat 32 (Nat.div x.toNat (Nat.pow 2 s))
-@[expose] def rotr32Fast (x : BitVec 32) (s : Nat) : BitVec 32 :=
-  withForcedNat x.toNat fun a => let p := Nat.pow 2 s
-    BitVec.ofNat 32 (Nat.add (Nat.div a p) (Nat.mul (Nat.mod a p) (Nat.pow 2 (Nat.sub 32 s))))
+@[expose] def sha256RoundsN {α : Type} :
+    List Nat → List Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat →
+    (Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α) → α
+  | [], _, a, b, c, d, e, f, g, h, cont => cont a b c d e f g h
+  | _, [], a, b, c, d, e, f, g, h, cont => cont a b c d e f g h
+  | k :: ks, w :: ws, a, b, c, d, e, f, g, h, cont =>
+    withForcedNat
+      (Nat.mod (Nat.add (Nat.add (Nat.add (Nat.add h (s256BigS1N e)) (s256ChN e f g)) k) w)
+        4294967296) fun t1 =>
+    withForcedNat (Nat.mod (Nat.add t1 (Nat.add (s256BigS0N a) (s256MajN a b c))) 4294967296) fun a' =>
+    withForcedNat (Nat.mod (Nat.add d t1) 4294967296) fun e' =>
+    sha256RoundsN ks ws a' a b c e' e f g cont
 
-private theorem xor32Fast_eq (x y : BitVec 32) : xor32Fast x y = x ^^^ y := by
-  apply BitVec.eq_of_toNat_eq
-  unfold xor32Fast
-  rw [withForcedNat_eq, withForcedNat_eq, nibble8_eq, BitVec.toNat_ofNat,
-      nibbleCombine_xor_eq 8 x.toNat y.toNat x.isLt y.isLt, BitVec.toNat_xor]
-  exact Nat.mod_eq_of_lt (x ^^^ y).isLt
+@[expose] def sha256StepWordsN {α : Type}
+    (h0 h1 h2 h3 h4 h5 h6 h7 : Nat) (ws16Rev : List Nat)
+    (cont : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α) : α :=
+  sha256RoundsN sha256KNats (sha256SchedLoop 48 ws16Rev).reverse
+    h0 h1 h2 h3 h4 h5 h6 h7 fun a b c d e f g h =>
+  withForcedNat (Nat.mod (Nat.add h0 a) 4294967296) fun r0 =>
+  withForcedNat (Nat.mod (Nat.add h1 b) 4294967296) fun r1 =>
+  withForcedNat (Nat.mod (Nat.add h2 c) 4294967296) fun r2 =>
+  withForcedNat (Nat.mod (Nat.add h3 d) 4294967296) fun r3 =>
+  withForcedNat (Nat.mod (Nat.add h4 e) 4294967296) fun r4 =>
+  withForcedNat (Nat.mod (Nat.add h5 f) 4294967296) fun r5 =>
+  withForcedNat (Nat.mod (Nat.add h6 g) 4294967296) fun r6 =>
+  withForcedNat (Nat.mod (Nat.add h7 h) 4294967296) fun r7 =>
+  cont r0 r1 r2 r3 r4 r5 r6 r7
 
-private theorem and32Fast_eq (x y : BitVec 32) : and32Fast x y = x &&& y := by
-  apply BitVec.eq_of_toNat_eq
-  unfold and32Fast
-  rw [withForcedNat_eq, withForcedNat_eq, nibble8_eq, BitVec.toNat_ofNat,
-      nibbleCombine_and_eq 8 x.toNat y.toNat x.isLt y.isLt, BitVec.toNat_and]
-  exact Nat.mod_eq_of_lt (x &&& y).isLt
+@[expose] def sha256CompressBlockFast (st : List (BitVec 32)) (block : List (BitVec 8)) :
+    List (BitVec 32) :=
+  match st with
+  | [b0, b1, b2, b3, b4, b5, b6, b7] =>
+    parseW16Stream 16 block []
+      (fun ws16Rev rest =>
+        match rest with
+        | [] =>
+          withForcedNat b0.toNat fun h0 => withForcedNat b1.toNat fun h1 =>
+          withForcedNat b2.toNat fun h2 => withForcedNat b3.toNat fun h3 =>
+          withForcedNat b4.toNat fun h4 => withForcedNat b5.toNat fun h5 =>
+          withForcedNat b6.toNat fun h6 => withForcedNat b7.toNat fun h7 =>
+          sha256StepWordsN h0 h1 h2 h3 h4 h5 h6 h7 ws16Rev fun r0 r1 r2 r3 r4 r5 r6 r7 =>
+          [BitVec.ofNat 32 r0, BitVec.ofNat 32 r1, BitVec.ofNat 32 r2, BitVec.ofNat 32 r3,
+           BitVec.ofNat 32 r4, BitVec.ofNat 32 r5, BitVec.ofNat 32 r6, BitVec.ofNat 32 r7]
+        | _ :: _ => sha256CompressBlock st block)
+      (sha256CompressBlock st block)
+  | _ => sha256CompressBlock st block
 
-private theorem not32Fast_eq (x : BitVec 32) : not32Fast x = ~~~x := by
-  change BitVec.ofNat 32 (4294967295 - x.toNat) = ~~~x; bv_omega
+private theorem bv_or_eq_add_of_disj {w : Nat} (a b : Nat)
+    (hdisj : a &&& b = 0) (hlt : a + b < 2 ^ w) : a + b = a ||| b := by
+  have ha : a < 2 ^ w := by omega
+  have hb : b < 2 ^ w := by omega
+  have hand : (BitVec.ofNat w a &&& BitVec.ofNat w b) = 0#w := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, hdisj]
+    rfl
+  simpa [BitVec.toNat_add, BitVec.toNat_or, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
+    Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hlt] using
+    congrArg BitVec.toNat (BitVec.add_eq_or_of_and_eq_zero _ _ hand)
 
-private theorem shr32Fast_eq (x : BitVec 32) (s : Nat) : shr32Fast x s = x >>> s := by
-  apply BitVec.eq_of_toNat_eq
-  change (BitVec.ofNat 32 (x.toNat / 2 ^ s)).toNat = (x >>> s).toNat
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt)
-
-private theorem rotr32Fast_eq (x : BitVec 32) (s : Nat) (hs : 0 < s ∧ s < 32) :
-    rotr32Fast x s = x.rotateRight s := by
-  unfold rotr32Fast; rw [withForcedNat_eq]
-  change BitVec.ofNat 32 (x.toNat / (2 ^ s) + (x.toNat % (2 ^ s)) * (2 ^ (32 - s))) = x.rotateRight s
-  apply BitVec.eq_of_toNat_eq
-  have hmod : s % 32 = s := Nat.mod_eq_of_lt hs.2
-  rw [BitVec.toNat_ofNat, BitVec.toNat_rotateRight, hmod, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+private theorem rotr32N_eq (x : BitVec 32) (s : Nat) (hs : 0 < s ∧ s < 32) :
+    rotr32N x.toNat (2 ^ s) (2 ^ (32 - s)) = (x.rotateRight s).toNat := by
+  change x.toNat / 2 ^ s + x.toNat % 2 ^ s * 2 ^ (32 - s) = (x.rotateRight s).toNat
+  rw [BitVec.toNat_rotateRight, Nat.mod_eq_of_lt hs.2, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
   have hpow : (2 : Nat) ^ 32 = 2 ^ s * 2 ^ (32 - s) := by
     rw [← Nat.pow_add, Nat.add_sub_cancel' (Nat.le_of_lt hs.2)]
   have h1 : x.toNat / 2 ^ s < 2 ^ (32 - s) := by
     rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos s), Nat.mul_comm, ← hpow]; exact x.isLt
-  have hlt : x.toNat / 2 ^ s + (x.toNat % 2 ^ s) * 2 ^ (32 - s) < 2 ^ 32 := by
+  have hlt : x.toNat / 2 ^ s + x.toNat % 2 ^ s * 2 ^ (32 - s) < 2 ^ 32 := by
     have h2 := Nat.le_sub_one_of_lt (Nat.mod_lt x.toNat (Nat.two_pow_pos s))
-    calc x.toNat / 2 ^ s + (x.toNat % 2 ^ s) * 2 ^ (32 - s)
-      _ < 2 ^ (32 - s) + (2 ^ s - 1) * 2 ^ (32 - s) := Nat.add_lt_add_of_lt_of_le h1 (Nat.mul_le_mul_right _ h2)
+    calc x.toNat / 2 ^ s + x.toNat % 2 ^ s * 2 ^ (32 - s)
+      _ < 2 ^ (32 - s) + (2 ^ s - 1) * 2 ^ (32 - s) :=
+        Nat.add_lt_add_of_lt_of_le h1 (Nat.mul_le_mul_right _ h2)
       _ = (1 + (2 ^ s - 1)) * 2 ^ (32 - s) := by rw [Nat.add_mul, Nat.one_mul]
-      _ = 2 ^ s * 2 ^ (32 - s) := by rw [Nat.add_sub_cancel' (Nat.two_pow_pos s)]
-      _ = 2 ^ 32 := hpow.symm
-  have hm2 : (x.toNat * 2 ^ (32 - s)) % 2 ^ 32 = (x.toNat % 2 ^ s) * 2 ^ (32 - s) := by
-    have hdiv : x.toNat = 2 ^ s * (x.toNat / 2 ^ s) + x.toNat % 2 ^ s := (Nat.div_add_mod _ _).symm
-    conv_lhs => rw [hdiv, Nat.add_mul, Nat.mul_right_comm (2 ^ s), ← hpow, Nat.mul_add_mod_self_left]
+      _ = 2 ^ 32 := by rw [Nat.add_sub_cancel' (Nat.two_pow_pos s), ← hpow]
+  have hm2 : (x.toNat * 2 ^ (32 - s)) % 2 ^ 32 = x.toNat % 2 ^ s * 2 ^ (32 - s) := by
+    conv_lhs =>
+      rw [(Nat.div_add_mod x.toNat (2 ^ s)).symm, Nat.add_mul, Nat.mul_right_comm (2 ^ s), ← hpow,
+        Nat.mul_add_mod_self_left]
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt)
-  rw [hm2, Nat.mod_eq_of_lt hlt]
-  have hdisj : (x.toNat / 2 ^ s) &&& ((x.toNat % 2 ^ s) * 2 ^ (32 - s)) = 0 := by
-    apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_and, Nat.zero_testBit]
-    by_cases hi : i < 32 - s
-    · have hlow : ((x.toNat % 2 ^ s) * 2 ^ (32 - s)).testBit i = false := by
-        rw [← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]; simp [Nat.not_le_of_lt hi]
-      rw [hlow, Bool.and_false]
-    · rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) (by omega))), Bool.false_and]
-  have ha_lt : x.toNat / 2 ^ s < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hlt
-  have hb_lt : (x.toNat % 2 ^ s) * 2 ^ (32 - s) < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hlt
-  have hand0 : (BitVec.ofNat 32 (x.toNat / 2 ^ s) &&&
-      BitVec.ofNat 32 ((x.toNat % 2 ^ s) * 2 ^ (32 - s))) = 0#32 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt ha_lt, Nat.mod_eq_of_lt hb_lt, hdisj]; rfl
-  have h := congrArg BitVec.toNat (BitVec.add_eq_or_of_and_eq_zero _ _ hand0)
-  rw [BitVec.toNat_add, BitVec.toNat_or, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt ha_lt, Nat.mod_eq_of_lt hb_lt, Nat.mod_eq_of_lt hlt] at h
-  exact h
+  rw [hm2]
+  refine bv_or_eq_add_of_disj (w := 32) _ _ ?_ hlt
+  apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_and, Nat.zero_testBit]
+  by_cases hi : i < 32 - s
+  · rw [← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]; simp [Nat.not_le_of_lt hi]
+  · rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) (by omega))),
+      Bool.false_and]
 
-@[expose] def beU32Fast (bs : List (BitVec 8)) : BitVec 32 :=
-  match bs with
-  | [b0, b1, b2, b3] => BitVec.ofNat 32 (b0.toNat * 16777216 + b1.toNat * 65536 + b2.toNat * 256 + b3.toNat)
-  | _ => beU32OfBytes bs
+private theorem s256Xor3_eq {a b c : Nat} {u v w : BitVec 32}
+    (ha : a = u.toNat) (hb : b = v.toNat) (hc : c = w.toNat) :
+    Nat.xor (Nat.xor a b) c = (u ^^^ v ^^^ w).toNat := by
+  change (a ^^^ b) ^^^ c = _; rw [ha, hb, hc, ← BitVec.toNat_xor, ← BitVec.toNat_xor]
 
-private theorem beU32Fast_eq (bs : List (BitVec 8)) : beU32Fast bs = beU32OfBytes bs := by
+private theorem s256SmallS0N_eq (x : BitVec 32) : s256SmallS0N x.toNat = (sha256SmallSigma0 x).toNat :=
+  s256Xor3_eq (rotr32N_eq x 7 (by decide)) (rotr32N_eq x 18 (by decide)) (BitVec.toNat_ushiftRight x 3).symm
+
+private theorem s256SmallS1N_eq (x : BitVec 32) : s256SmallS1N x.toNat = (sha256SmallSigma1 x).toNat :=
+  s256Xor3_eq (rotr32N_eq x 17 (by decide)) (rotr32N_eq x 19 (by decide)) (BitVec.toNat_ushiftRight x 10).symm
+
+private theorem s256BigS0N_eq (x : BitVec 32) : s256BigS0N x.toNat = (sha256BigSigma0 x).toNat :=
+  s256Xor3_eq (rotr32N_eq x 2 (by decide)) (rotr32N_eq x 13 (by decide)) (rotr32N_eq x 22 (by decide))
+
+private theorem s256BigS1N_eq (x : BitVec 32) : s256BigS1N x.toNat = (sha256BigSigma1 x).toNat :=
+  s256Xor3_eq (rotr32N_eq x 6 (by decide)) (rotr32N_eq x 11 (by decide)) (rotr32N_eq x 25 (by decide))
+
+private theorem s256ChN_eq (x y z : BitVec 32) :
+    s256ChN x.toNat y.toNat z.toNat = (sha256Ch x y z).toNat := by
+  unfold s256ChN sha256Ch
+  change z.toNat ^^^ (x.toNat &&& (y.toNat ^^^ z.toNat)) = ((x &&& y) ^^^ (~~~x &&& z)).toNat
+  rw [← BitVec.toNat_xor, ← BitVec.toNat_and, ← BitVec.toNat_xor]
+  congr 1
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true,
+    Bool.true_and]
+  cases x.getLsbD i <;> cases y.getLsbD i <;> cases z.getLsbD i <;> rfl
+
+private theorem s256MajN_eq (x y z : BitVec 32) :
+    s256MajN x.toNat y.toNat z.toNat = (sha256Maj x y z).toNat := by
+  unfold s256MajN sha256Maj
+  change (x.toNat &&& y.toNat) ||| (z.toNat &&& (x.toNat ^^^ y.toNat)) =
+    ((x &&& y) ^^^ (x &&& z) ^^^ (y &&& z)).toNat
+  rw [← BitVec.toNat_xor, ← BitVec.toNat_and, ← BitVec.toNat_and, ← BitVec.toNat_or]
+  congr 1
+  apply BitVec.eq_of_getLsbD_eq; intro i _
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor]
+  cases x.getLsbD i <;> cases y.getLsbD i <;> cases z.getLsbD i <;> rfl
+
+private theorem beU32_4_toNat (b0 b1 b2 b3 : BitVec 8) :
+    Nat.add (Nat.mul (Nat.add (Nat.mul (Nat.add (Nat.mul b0.toNat 256)
+      b1.toNat) 256) b2.toNat) 256) b3.toNat =
+      (beU32OfBytes [b0, b1, b2, b3]).toNat := by
   have step (acc : BitVec 32) (b : BitVec 8) (hacc : acc.toNat < 2 ^ 24) :
       (acc <<< 8 ||| b.zeroExtend 32).toNat = acc.toNat * 256 + b.toNat := by
     have hsh : (acc <<< 8).toNat = acc.toNat * 256 := by
@@ -276,71 +306,238 @@ private theorem beU32Fast_eq (bs : List (BitVec 8)) : beU32Fast bs = beU32OfByte
       · rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by omega) (by omega))), Bool.and_false]
     rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand, BitVec.toNat_add, hsh, hze]
     exact Nat.mod_eq_of_lt (by have := b.isLt; omega)
-  unfold beU32Fast; split
-  · next b0 b1 b2 b3 =>
-    apply BitVec.eq_of_toNat_eq; unfold beU32OfBytes; simp only [List.foldl_cons, List.foldl_nil]
-    have hz : (0#32).toNat = 0 := rfl
-    have s0 := step 0#32 b0 (by decide)
-    have s1 := step (0#32 <<< 8 ||| b0.zeroExtend 32) b1 (by rw [s0, hz]; have := b0.isLt; omega)
-    have s2 := step ((0#32 <<< 8 ||| b0.zeroExtend 32) <<< 8 ||| b1.zeroExtend 32) b2
-      (by rw [s1, s0, hz]; have := b0.isLt; have := b1.isLt; omega)
-    have s3 := step (((0#32 <<< 8 ||| b0.zeroExtend 32) <<< 8 ||| b1.zeroExtend 32) <<< 8 ||| b2.zeroExtend 32) b3
-      (by rw [s2, s1, s0, hz]; have := b0.isLt; have := b1.isLt; have := b2.isLt; omega)
-    rw [BitVec.toNat_ofNat, s3, s2, s1, s0, hz]
-    have hlt : b0.toNat * 16777216 + b1.toNat * 65536 + b2.toNat * 256 + b3.toNat < 2 ^ 32 := by
-      have := b0.isLt; have := b1.isLt; have := b2.isLt; have := b3.isLt; omega
-    rw [Nat.mod_eq_of_lt hlt]; omega
-  · rfl
-@[expose] def smallSigma0Fast (x : BitVec 32) : BitVec 32 := xor32Fast (xor32Fast (rotr32Fast x 7) (rotr32Fast x 18)) (shr32Fast x 3)
-@[expose] def smallSigma1Fast (x : BitVec 32) : BitVec 32 := xor32Fast (xor32Fast (rotr32Fast x 17) (rotr32Fast x 19)) (shr32Fast x 10)
-@[expose] def bigSigma0Fast (x : BitVec 32) : BitVec 32 := xor32Fast (xor32Fast (rotr32Fast x 2) (rotr32Fast x 13)) (rotr32Fast x 22)
-@[expose] def bigSigma1Fast (x : BitVec 32) : BitVec 32 := xor32Fast (xor32Fast (rotr32Fast x 6) (rotr32Fast x 11)) (rotr32Fast x 25)
-@[expose] def chFast (x y z : BitVec 32) : BitVec 32 := xor32Fast (and32Fast x y) (and32Fast (not32Fast x) z)
-@[expose] def majFast (x y z : BitVec 32) : BitVec 32 := xor32Fast (xor32Fast (and32Fast x y) (and32Fast x z)) (and32Fast y z)
-@[expose] def sha256ScheduleFast (w16 : List (BitVec 32)) : List (BitVec 32) :=
-  (List.range 48).foldl (fun ws i =>
-    withForcedBV32 (ws.getD i 0#32 + smallSigma0Fast (ws.getD (i + 1) 0#32) +
-      ws.getD (i + 9) 0#32 + smallSigma1Fast (ws.getD (i + 14) 0#32)) fun next => ws ++ [next])
-    ((w16.take 16).map fun w => withForcedBV32 w id)
-@[expose] def sha256RoundFast (st : List (BitVec 32)) (k w : BitVec 32) : List (BitVec 32) :=
-  match st with
-  | [a, b, c, d, e, f, g, h] =>
-    let t1 := h + bigSigma1Fast e + chFast e f g + k + w; let t2 := bigSigma0Fast a + majFast a b c
-    withForcedBV32 (t1 + t2) fun a' => withForcedBV32 (d + t1) fun e' => [a', a, b, c, e', e, f, g]
-  | _ =>
-    let a := st.getD 0 0#32; let b := st.getD 1 0#32; let c := st.getD 2 0#32; let d := st.getD 3 0#32
-    let e := st.getD 4 0#32; let f := st.getD 5 0#32; let g := st.getD 6 0#32; let h := st.getD 7 0#32
-    let t1 := h + bigSigma1Fast e + chFast e f g + k + w; let t2 := bigSigma0Fast a + majFast a b c
-    withForcedBV32 (t1 + t2) fun a' => withForcedBV32 (d + t1) fun e' => [a', a, b, c, e', e, f, g]
-@[expose] def sha256CompressBlockFast (st : List (BitVec 32)) (block : List (BitVec 8)) : List (BitVec 32) :=
-  let st0 := st.map fun w => withForcedBV32 w id
-  let ws := sha256ScheduleFast ((List.range 16).map fun i => beU32Fast ((block.drop (4 * i)).take 4))
-  let final := (List.range 64).foldl (fun cur i => sha256RoundFast cur (sha256K.getD i 0#32) (ws.getD i 0#32)) st0
-  (List.range 8).map fun i => withForcedBV32 (st0.getD i 0#32 + final.getD i 0#32) id
+  unfold beU32OfBytes; simp only [List.foldl_cons, List.foldl_nil]
+  have hz : (0#32).toNat = 0 := rfl
+  have s0 := step 0#32 b0 (by decide)
+  have s1 := step (0#32 <<< 8 ||| b0.zeroExtend 32) b1 (by rw [s0, hz]; have := b0.isLt; omega)
+  have s2 := step ((0#32 <<< 8 ||| b0.zeroExtend 32) <<< 8 ||| b1.zeroExtend 32) b2
+    (by rw [s1, s0, hz]; have := b0.isLt; have := b1.isLt; omega)
+  have s3 := step (((0#32 <<< 8 ||| b0.zeroExtend 32) <<< 8 ||| b1.zeroExtend 32) <<< 8 ||| b2.zeroExtend 32) b3
+    (by rw [s2, s1, s0, hz]; have := b0.isLt; have := b1.isLt; have := b2.isLt; omega)
+  rw [s3, s2, s1, s0, hz]
+  change ((b0.toNat * 256 + b1.toNat) * 256 + b2.toNat) * 256 + b3.toNat = _
+  omega
+
+private theorem parseW16Stream_eq {α : Type} :
+    ∀ (n : Nat) (bs : List (BitVec 8)) (acc : List Nat) (ok : List Nat → List (BitVec 8) → α) (fail : α),
+      4 * n ≤ bs.length →
+      parseW16Stream n bs acc ok fail =
+        ok ((((List.range n).map fun i => (beU32OfBytes ((bs.drop (4 * i)).take 4)).toNat).reverse) ++ acc)
+           (bs.drop (4 * n))
+  | 0, bs, acc, ok, _, _ => by simp [parseW16Stream]
+  | n + 1, b0 :: b1 :: b2 :: b3 :: rest, acc, ok, fail, hlen => by
+    simp only [List.length_cons] at hlen
+    unfold parseW16Stream
+    rw [withForcedNat_eq, beU32_4_toNat]
+    rw [parseW16Stream_eq n rest ((beU32OfBytes [b0, b1, b2, b3]).toNat :: acc) ok fail (by omega)]
+    rw [List.range_succ_eq_map, List.map_cons, List.map_map, List.reverse_cons, List.append_assoc]
+    have hmap : (List.map (fun i => (beU32OfBytes ((rest.drop (4 * i)).take 4)).toNat) (List.range n)) =
+        List.map ((fun i => (beU32OfBytes (((b0 :: b1 :: b2 :: b3 :: rest).drop (4 * i)).take 4)).toNat) ∘ Nat.succ)
+          (List.range n) := by
+      apply List.map_congr_left
+      intro i _
+      simp only [Function.comp_def]
+      have h4 : 4 * i.succ = 4 + 4 * i := by omega
+      rw [h4, ← List.drop_drop]; rfl
+    have hdrop : rest.drop (4 * n) = (b0 :: b1 :: b2 :: b3 :: rest).drop (4 * (n + 1)) := by
+      rw [show 4 * (n + 1) = 4 + 4 * n by omega, ← List.drop_drop]; rfl
+    rw [hmap, hdrop]; rfl
+  | _ + 1, [], _, _, _, hlen => by simp at hlen
+  | _ + 1, [_], _, _, _, hlen => by simp at hlen; omega
+  | _ + 1, [_, _], _, _, _, hlen => by simp at hlen; omega
+  | _ + 1, [_, _, _], _, _, _, hlen => by simp at hlen; omega
+
+private theorem sha256KNats_eq : sha256KNats = sha256K.map BitVec.toNat := by decide
+
+private theorem list_split16_guard : ∀ (xs : List (BitVec 32)), 16 ≤ xs.length →
+    ∃ w15 w14 w13 w12 w11 w10 w9 w8 w7 w6 w5 w4 w3 w2 w1 w0 rest,
+      xs = w15 :: w14 :: w13 :: w12 :: w11 :: w10 :: w9 :: w8 ::
+        w7 :: w6 :: w5 :: w4 :: w3 :: w2 :: w1 :: w0 :: rest
+  | w15 :: w14 :: w13 :: w12 :: w11 :: w10 :: w9 :: w8 ::
+    w7 :: w6 :: w5 :: w4 :: w3 :: w2 :: w1 :: w0 :: rest, _ =>
+    ⟨w15, w14, w13, w12, w11, w10, w9, w8, w7, w6, w5, w4, w3, w2, w1, w0, rest, rfl⟩
+  | [], h | [_], h | [_, _], h | [_, _, _], h | [_, _, _, _], h | [_, _, _, _, _], h
+  | [_, _, _, _, _, _], h | [_, _, _, _, _, _, _], h | [_, _, _, _, _, _, _, _], h
+  | [_, _, _, _, _, _, _, _, _], h | [_, _, _, _, _, _, _, _, _, _], h
+  | [_, _, _, _, _, _, _, _, _, _, _], h | [_, _, _, _, _, _, _, _, _, _, _, _], h
+  | [_, _, _, _, _, _, _, _, _, _, _, _, _], h | [_, _, _, _, _, _, _, _, _, _, _, _, _, _], h
+  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _], h => by simp at h
+
+private theorem sha256SchedLoop_eq :
+    ∀ (n : Nat) (acc : List (BitVec 32)), 16 ≤ acc.length →
+      (sha256SchedLoop n (acc.reverse.map BitVec.toNat)).reverse =
+        ((List.range' (acc.length - 16) n).foldl (fun ws i =>
+          ws ++ [ws.getD i 0#32 + sha256SmallSigma0 (ws.getD (i + 1) 0#32) +
+            ws.getD (i + 9) 0#32 + sha256SmallSigma1 (ws.getD (i + 14) 0#32)])
+          acc).map BitVec.toNat
+  | 0, acc, _ => by
+    unfold sha256SchedLoop
+    rw [List.range'_zero, List.foldl_nil, ← List.map_reverse, List.reverse_reverse]
+  | n + 1, acc, hlen => by
+    have hrev_len : 16 ≤ acc.reverse.length := by simp [hlen]
+    obtain ⟨w15, w14, w13, w12, w11, w10, w9, w8, w7, w6, w5, w4, w3, w2, w1, w0, rest, hrev⟩ :=
+      list_split16_guard acc.reverse hrev_len
+    have hacc : acc = rest.reverse ++ [w0, w1, w2, w3, w4, w5, w6, w7,
+        w8, w9, w10, w11, w12, w13, w14, w15] := by
+      simpa using congrArg List.reverse hrev
+    have hm : acc.length - 16 = rest.reverse.length := by rw [hacc]; simp
+    have hget (j : Nat) (hj : j < 16) :
+        acc.getD (acc.length - 16 + j) 0#32 =
+          [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15].getD j 0#32 := by
+      rw [hm, hacc]; simp only [List.getD, List.getElem?_append_right (Nat.le_add_right _ _),
+        Nat.add_sub_cancel_left]
+    have hg0 : acc.getD (acc.length - 16) 0#32 = w0 := by simpa using hget 0 (by decide)
+    have hg1 : acc.getD (acc.length - 16 + 1) 0#32 = w1 := hget 1 (by decide)
+    have hg9 : acc.getD (acc.length - 16 + 9) 0#32 = w9 := hget 9 (by decide)
+    have hg14 : acc.getD (acc.length - 16 + 14) 0#32 = w14 := hget 14 (by decide)
+    let nextBV : BitVec 32 := w0 + sha256SmallSigma0 w1 + w9 + sha256SmallSigma1 w14
+    have hnext : Nat.mod (Nat.add (Nat.add (Nat.add w0.toNat (s256SmallS0N w1.toNat)) w9.toNat)
+        (s256SmallS1N w14.toNat)) 4294967296 = nextBV.toNat := by
+      rw [s256SmallS0N_eq, s256SmallS1N_eq]; dsimp only [nextBV]
+      simp only [BitVec.toNat_add]
+      change (w0.toNat + (sha256SmallSigma0 w1).toNat + w9.toNat + (sha256SmallSigma1 w14).toNat) %
+        2 ^ 32 = _
+      simp [Nat.add_mod]
+    rw [hrev]; simp only [List.map_cons, sha256SchedLoop, withForcedNat_eq, hnext]
+    have hrev_next : nextBV.toNat :: w15.toNat :: w14.toNat :: w13.toNat :: w12.toNat ::
+        w11.toNat :: w10.toNat :: w9.toNat :: w8.toNat :: w7.toNat :: w6.toNat :: w5.toNat ::
+        w4.toNat :: w3.toNat :: w2.toNat :: w1.toNat :: w0.toNat :: rest.map BitVec.toNat =
+        (acc ++ [nextBV]).reverse.map BitVec.toNat := by
+      rw [List.reverse_append, List.reverse_singleton, List.singleton_append, hrev]; rfl
+    rw [hrev_next, sha256SchedLoop_eq n (acc ++ [nextBV]) (by simp; omega)]
+    rw [List.range'_succ, List.foldl_cons, hg0, hg1, hg9, hg14]
+    have hl1 : (acc ++ [nextBV]).length - 16 = acc.length - 16 + 1 := by simp; omega
+    rw [hl1]
+
+private theorem sha256RoundsN_eq {α : Type} :
+    ∀ (ks ws : List (BitVec 32)) (a b c d e f g h : BitVec 32)
+      (cont : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α),
+      ks.length = ws.length →
+      sha256RoundsN (ks.map BitVec.toNat) (ws.map BitVec.toNat)
+        a.toNat b.toNat c.toNat d.toNat e.toNat f.toNat g.toNat h.toNat cont =
+      let fin := (List.range ks.length).foldl
+        (fun cur i => sha256Round cur (ks.getD i 0#32) (ws.getD i 0#32))
+        [a, b, c, d, e, f, g, h]
+      cont (fin.getD 0 0#32).toNat (fin.getD 1 0#32).toNat (fin.getD 2 0#32).toNat
+           (fin.getD 3 0#32).toNat (fin.getD 4 0#32).toNat (fin.getD 5 0#32).toNat
+           (fin.getD 6 0#32).toNat (fin.getD 7 0#32).toNat
+  | [], [], _, _, _, _, _, _, _, _, _, _ => rfl
+  | k :: ks, w :: ws, a, b, c, d, e, f, g, h, cont, hlen => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+    simp only [List.map_cons, sha256RoundsN, withForcedNat_eq]
+    let t1 : BitVec 32 := h + sha256BigSigma1 e + sha256Ch e f g + k + w
+    let t2 : BitVec 32 := sha256BigSigma0 a + sha256Maj a b c
+    let a' : BitVec 32 := t1 + t2
+    let e' : BitVec 32 := d + t1
+    have ht1 : Nat.mod (Nat.add (Nat.add (Nat.add (Nat.add h.toNat (s256BigS1N e.toNat))
+        (s256ChN e.toNat f.toNat g.toNat)) k.toNat) w.toNat) 4294967296 = t1.toNat := by
+      rw [s256BigS1N_eq, s256ChN_eq]; dsimp only [t1]
+      simp only [BitVec.toNat_add]
+      change (h.toNat + (sha256BigSigma1 e).toNat + (sha256Ch e f g).toNat + k.toNat + w.toNat) %
+        2 ^ 32 = _
+      simp [Nat.add_mod]
+    have ha' : Nat.mod (Nat.add t1.toNat (Nat.add (s256BigS0N a.toNat) (s256MajN a.toNat b.toNat c.toNat)))
+        4294967296 = a'.toNat := by
+      rw [s256BigS0N_eq, s256MajN_eq]; dsimp only [a', t2]
+      simp only [BitVec.toNat_add]
+      change (t1.toNat + ((sha256BigSigma0 a).toNat + (sha256Maj a b c).toNat)) % 2 ^ 32 = _
+      simp [Nat.add_mod]
+    have he' : Nat.mod (Nat.add d.toNat t1.toNat) 4294967296 = e'.toNat := by
+      dsimp only [e']; rw [BitVec.toNat_add]; rfl
+    rw [ht1, ha', he', sha256RoundsN_eq ks ws a' a b c e' e f g cont hlen]
+    rw [List.length_cons, List.range_succ_eq_map, List.foldl_cons, List.foldl_map]
+    rfl
+  | [], _ :: _, _, _, _, _, _, _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp at h
+
+private theorem sha256StepWordsN_eq {α : Type}
+    (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 32) (block : List (BitVec 8))
+    (cont : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α) :
+    sha256StepWordsN b0.toNat b1.toNat b2.toNat b3.toNat b4.toNat b5.toNat b6.toNat b7.toNat
+      (((List.range 16).map fun i => (beU32OfBytes ((block.drop (4 * i)).take 4)).toNat).reverse)
+      cont =
+    let fin := sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7] block
+    cont (fin.getD 0 0#32).toNat (fin.getD 1 0#32).toNat (fin.getD 2 0#32).toNat
+         (fin.getD 3 0#32).toNat (fin.getD 4 0#32).toNat (fin.getD 5 0#32).toNat
+         (fin.getD 6 0#32).toNat (fin.getD 7 0#32).toNat := by
+  unfold sha256StepWordsN
+  have hw16 : ((List.range 16).map fun i => (beU32OfBytes ((block.drop (4 * i)).take 4)).toNat).reverse =
+      (((List.range 16).map fun i => beU32OfBytes ((block.drop (4 * i)).take 4)).reverse).map
+        BitVec.toNat := by
+    rw [List.map_reverse]; simp only [List.map_map, Function.comp_def]
+  rw [hw16]
+  set w16bv := (List.range 16).map fun i => beU32OfBytes ((block.drop (4 * i)).take 4)
+  have hw16_len : w16bv.length = 16 := by simp [w16bv]
+  have hws_eq : (sha256SchedLoop 48 (w16bv.reverse.map BitVec.toNat)).reverse =
+      (sha256Schedule w16bv).map BitVec.toNat := by
+    rw [sha256SchedLoop_eq 48 w16bv (by omega)]
+    unfold sha256Schedule
+    rw [List.take_of_length_le (by omega), hw16_len, Nat.sub_self]
+    rfl
+  have hws_len : (sha256Schedule w16bv).length = 64 := by
+    have step : ∀ (xs : List Nat) (acc : List (BitVec 32)),
+        (xs.foldl (fun ws i =>
+          ws ++ [ws.getD i 0#32 + sha256SmallSigma0 (ws.getD (i + 1) 0#32) +
+            ws.getD (i + 9) 0#32 + sha256SmallSigma1 (ws.getD (i + 14) 0#32)])
+          acc).length = acc.length + xs.length := by
+      intro xs; induction xs with
+      | nil => intro acc; simp
+      | cons x xs ih => intro acc; rw [List.foldl_cons, ih]; simp; omega
+    unfold sha256Schedule; rw [step]; simp [hw16_len]
+  have hk64 : sha256K.length = 64 := rfl
+  rw [hws_eq, sha256KNats_eq, sha256RoundsN_eq sha256K (sha256Schedule w16bv) b0 b1 b2 b3 b4 b5 b6 b7 _
+    (by rw [hws_len, hk64]), hk64]
+  simp only [withForcedNat_eq]
+  unfold sha256CompressBlock; dsimp only [w16bv]
+  have hadd (x y : BitVec 32) : Nat.mod (Nat.add x.toNat y.toNat) 4294967296 = (x + y).toNat := by
+    rw [BitVec.toNat_add]; rfl
+  simp only [List.getD, List.getElem?_map, List.getElem?_range,
+    show (0 : Nat) < 8 by decide, show (1 : Nat) < 8 by decide, show (2 : Nat) < 8 by decide,
+    show (3 : Nat) < 8 by decide, show (4 : Nat) < 8 by decide, show (5 : Nat) < 8 by decide,
+    show (6 : Nat) < 8 by decide, show (7 : Nat) < 8 by decide, Option.map_some,
+    Option.getD_some, List.getElem?_cons_zero, List.getElem?_cons_succ, hadd]
+
 private theorem sha256CompressBlockFast_eq (st : List (BitVec 32)) (block : List (BitVec 8)) :
     sha256CompressBlockFast st block = sha256CompressBlock st block := by
-  have hs0 : smallSigma0Fast = sha256SmallSigma0 := by
-    funext x; unfold smallSigma0Fast sha256SmallSigma0
-    simp only [xor32Fast_eq, shr32Fast_eq, rotr32Fast_eq x 7 (by decide), rotr32Fast_eq x 18 (by decide)]
-  have hs1 : smallSigma1Fast = sha256SmallSigma1 := by
-    funext x; unfold smallSigma1Fast sha256SmallSigma1
-    simp only [xor32Fast_eq, shr32Fast_eq, rotr32Fast_eq x 17 (by decide), rotr32Fast_eq x 19 (by decide)]
-  have hb0 : bigSigma0Fast = sha256BigSigma0 := by
-    funext x; unfold bigSigma0Fast sha256BigSigma0
-    simp only [xor32Fast_eq, rotr32Fast_eq x 2 (by decide), rotr32Fast_eq x 13 (by decide), rotr32Fast_eq x 22 (by decide)]
-  have hb1 : bigSigma1Fast = sha256BigSigma1 := by
-    funext x; unfold bigSigma1Fast sha256BigSigma1
-    simp only [xor32Fast_eq, rotr32Fast_eq x 6 (by decide), rotr32Fast_eq x 11 (by decide), rotr32Fast_eq x 25 (by decide)]
-  have hch : chFast = sha256Ch := by funext x y z; unfold chFast sha256Ch; simp only [xor32Fast_eq, and32Fast_eq, not32Fast_eq]
-  have hmaj : majFast = sha256Maj := by funext x y z; unfold majFast sha256Maj; simp only [xor32Fast_eq, and32Fast_eq]
-  have hsched : ∀ w16, sha256ScheduleFast w16 = sha256Schedule w16 := by
-    intro w16; unfold sha256ScheduleFast sha256Schedule; simp only [withForcedBV32_eq, List.map_id, hs0, hs1]
-  have hround : sha256RoundFast = sha256Round := by
-    funext cur k w; unfold sha256RoundFast sha256Round; split
-    · simp only [withForcedBV32_eq, hb0, hb1, hch, hmaj]; rfl
-    · simp only [withForcedBV32_eq, hb0, hb1, hch, hmaj]
-  unfold sha256CompressBlockFast sha256CompressBlock
-  simp only [withForcedBV32_eq, List.map_id, beU32Fast_eq, hsched, hround]; rfl
+  unfold sha256CompressBlockFast
+  split
+  · next b0 b1 b2 b3 b4 b5 b6 b7 =>
+    by_cases hlen : 64 ≤ block.length
+    · rw [parseW16Stream_eq 16 block [] _ _ (by omega), List.append_nil]
+      cases hdrop : block.drop 64 with
+      | cons _ _ => rfl
+      | nil =>
+        simp only [withForcedNat_eq]
+        rw [sha256StepWordsN_eq b0 b1 b2 b3 b4 b5 b6 b7 block]
+        have hfin_len : (sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7] block).length = 8 :=
+          sha256CompressBlock_length [b0, b1, b2, b3, b4, b5, b6, b7] block
+        generalize sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7] block = fin at hfin_len ⊢
+        rcases fin with _ | ⟨f0, _ | ⟨f1, _ | ⟨f2, _ | ⟨f3, _ | ⟨f4, _ | ⟨f5, _ | ⟨f6,
+          _ | ⟨f7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hfin_len
+        have hof (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x :=
+          BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
+        simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hof]
+    · have hlt : block.length < 64 := by omega
+      have hfail : ∀ (n : Nat) (bs : List (BitVec 8)) (acc : List Nat)
+          (ok : List Nat → List (BitVec 8) → List (BitVec 32)) (fail : List (BitVec 32)),
+          bs.length < 4 * n → parseW16Stream n bs acc ok fail = fail := by
+        intro n; induction n with
+        | zero => intro _ _ _ _ h; omega
+        | succ n ih =>
+          intro bs acc ok fail h
+          cases bs with
+          | nil => rfl
+          | cons _ r1 => cases r1 with
+            | nil => rfl
+            | cons _ r2 => cases r2 with
+              | nil => rfl
+              | cons _ r3 => cases r3 with
+                | nil => rfl
+                | cons _ rest =>
+                  simp only [List.length_cons] at h
+                  unfold parseW16Stream; rw [withForcedNat_eq]; exact ih rest _ ok fail (by omega)
+      exact hfail 16 block [] _ _ hlt
+  · rfl
 
 @[expose] def sha256CompressFast (st : ShaState) (block : List (BitVec 8)) : ShaState :=
   ⟨sha256CompressBlockFast st.toList block, by rw [sha256CompressBlockFast_eq]; exact sha256CompressBlock_length st.toList block⟩
@@ -348,6 +545,231 @@ private theorem sha256CompressBlockFast_eq (st : List (BitVec 32)) (block : List
 private theorem sha256CompressFast_eq_spqr : sha256CompressFast = sha256Compress := by
   rw [← LibsignalBinary.Proofs.HookDischarge.CryptoSha256.SpqrBridge.sha256CompressState_eq_spqrSha256Compress]
   funext st block; apply List.Vector.eq; exact sha256CompressBlockFast_eq st.toList block
+
+@[expose] def beBytes4Nat (w : Nat) : HwBytes :=
+  [BitVec.ofNat 8 (Nat.div w 16777216),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 65536) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 256) 256),
+   BitVec.ofNat 8 (Nat.mod w 256)]
+
+@[expose] def beBytes8Fast (n : Nat) : HwBytes :=
+  let w := Nat.mod n 18446744073709551616
+  [BitVec.ofNat 8 (Nat.div w 72057594037927936),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 281474976710656) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 1099511627776) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 4294967296) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 16777216) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 65536) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 256) 256),
+   BitVec.ofNat 8 (Nat.mod w 256)]
+
+@[expose] def sha256FoldBlocksN (fuel : Nat) (bs : HwBytes)
+    (h0 h1 h2 h3 h4 h5 h6 h7 : Nat) : HwBytes :=
+  match fuel with
+  | 0 =>
+    beBytes4Nat h0 ++ beBytes4Nat h1 ++ beBytes4Nat h2 ++ beBytes4Nat h3 ++
+    beBytes4Nat h4 ++ beBytes4Nat h5 ++ beBytes4Nat h6 ++ beBytes4Nat h7
+  | fuel' + 1 =>
+    parseW16Stream 16 bs []
+      (fun ws16Rev rest =>
+        sha256StepWordsN h0 h1 h2 h3 h4 h5 h6 h7 ws16Rev fun r0 r1 r2 r3 r4 r5 r6 r7 =>
+          sha256FoldBlocksN fuel' rest r0 r1 r2 r3 r4 r5 r6 r7)
+      (beBytes4Nat h0 ++ beBytes4Nat h1 ++ beBytes4Nat h2 ++ beBytes4Nat h3 ++
+       beBytes4Nat h4 ++ beBytes4Nat h5 ++ beBytes4Nat h6 ++ beBytes4Nat h7)
+
+@[expose] def sha256PureFast (m : HwBytes) : HwBytes :=
+  let len := m.length
+  let pad := m ++ [0x80#8] ++ List.replicate ((119 - len % 64) % 64) 0#8 ++ beBytes8Fast (8 * len)
+  sha256FoldBlocksN (Nat.div pad.length 64) pad
+    0x6a09e667 0xbb67ae85 0x3c6ef372 0xa54ff53a
+    0x510e527f 0x9b05688c 0x1f83d9ab 0x5be0cd19
+
+@[expose] def xorPadKey (padByte : Nat) : Nat → HwBytes → HwBytes → HwBytes
+  | 0, _, tail => tail
+  | n + 1, b :: bs, tail =>
+    withForcedNat (Nat.xor b.toNat padByte) fun x =>
+      BitVec.ofNat 8 x :: xorPadKey padByte n bs tail
+  | n + 1, [], tail => BitVec.ofNat 8 padByte :: xorPadKey padByte n [] tail
+
+@[expose] def hmacPureFast (k m : HwBytes) : HwBytes :=
+  let k' := if Nat.blt 64 k.length then sha256PureFast k else k
+  let inner := sha256PureFast (xorPadKey 0x36 64 k' m)
+  sha256PureFast (xorPadKey 0x5c 64 k' inner)
+
+private theorem beBytes4Nat_eq (x : BitVec 32) :
+    beBytes4Nat x.toNat = ByteSpecs.toBEBytes 4 x := by
+  unfold beBytes4Nat ByteSpecs.toBEBytes
+  change [BitVec.ofNat 8 (x.toNat / 16777216), BitVec.ofNat 8 (x.toNat / 65536 % 256),
+          BitVec.ofNat 8 (x.toNat / 256 % 256), BitVec.ofNat 8 (x.toNat % 256)] =
+    [x.extractLsb' 24 8, x.extractLsb' 16 8, x.extractLsb' 8 8, x.extractLsb' 0 8]
+  have hex : ∀ (s : Nat), x.extractLsb' s 8 = BitVec.ofNat 8 ((x.toNat / 2 ^ s) % 256) := by
+    intro s
+    have htr : x.extractLsb' s 8 = (x >>> s).truncate 8 := by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+    rw [htr]; apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_ofNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [hex 24, hex 16, hex 8, hex 0]
+  have h24 : (x.toNat / 16777216) % 256 = x.toNat / 16777216 :=
+    Nat.mod_eq_of_lt (by have := x.isLt; omega)
+  simp only [Nat.pow_zero, Nat.div_one]
+  congr 2; exact h24.symm
+
+private theorem beBytes8Fast_eq (n : Nat) :
+    beBytes8Fast n = ByteSpecs.toBEBytes 8 (BitVec.ofNat 64 n) := by
+  unfold beBytes8Fast ByteSpecs.toBEBytes
+  have hw : Nat.mod n 18446744073709551616 = (BitVec.ofNat 64 n).toNat := by
+    rw [BitVec.toNat_ofNat]; rfl
+  rw [hw]
+  generalize BitVec.ofNat 64 n = x
+  change [BitVec.ofNat 8 (x.toNat / 72057594037927936),
+          BitVec.ofNat 8 (x.toNat / 281474976710656 % 256),
+          BitVec.ofNat 8 (x.toNat / 1099511627776 % 256),
+          BitVec.ofNat 8 (x.toNat / 4294967296 % 256),
+          BitVec.ofNat 8 (x.toNat / 16777216 % 256),
+          BitVec.ofNat 8 (x.toNat / 65536 % 256),
+          BitVec.ofNat 8 (x.toNat / 256 % 256),
+          BitVec.ofNat 8 (x.toNat % 256)] =
+    [x.extractLsb' 56 8, x.extractLsb' 48 8, x.extractLsb' 40 8, x.extractLsb' 32 8,
+     x.extractLsb' 24 8, x.extractLsb' 16 8, x.extractLsb' 8 8, x.extractLsb' 0 8]
+  have hex : ∀ (s : Nat), x.extractLsb' s 8 = BitVec.ofNat 8 ((x.toNat / 2 ^ s) % 256) := by
+    intro s
+    have htr : x.extractLsb' s 8 = (x >>> s).truncate 8 := by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+    rw [htr]; apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_ofNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [hex 56, hex 48, hex 40, hex 32, hex 24, hex 16, hex 8, hex 0]
+  have h56 : (x.toNat / 72057594037927936) % 256 = x.toNat / 72057594037927936 :=
+    Nat.mod_eq_of_lt (by have := x.isLt; omega)
+  simp only [Nat.pow_zero, Nat.div_one]
+  congr 2; exact h56.symm
+
+private theorem sha256FoldBlocksN_eq :
+    ∀ (n : Nat) (bs : HwBytes) (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 32),
+      64 * n ≤ bs.length →
+      sha256FoldBlocksN n bs b0.toNat b1.toNat b2.toNat b3.toNat b4.toNat b5.toNat b6.toNat b7.toNat =
+        (((List.range n).map fun i => (bs.drop (64 * i)).take 64).foldl
+          sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7]).flatMap (ByteSpecs.toBEBytes 4)
+  | 0, _, b0, b1, b2, b3, b4, b5, b6, b7, _ => by
+    simp only [sha256FoldBlocksN, List.range_zero, List.map_nil, List.foldl_nil,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, beBytes4Nat_eq, List.append_assoc]
+  | n + 1, bs, b0, b1, b2, b3, b4, b5, b6, b7, hlen => by
+    unfold sha256FoldBlocksN
+    rw [parseW16Stream_eq 16 bs [] _ _ (by omega), List.append_nil]
+    have htake : ∀ i, i < 16 → ((bs.take 64).drop (4 * i)).take 4 = (bs.drop (4 * i)).take 4 := by
+      intro i hi
+      rw [List.drop_take, List.take_take]
+      congr 1; omega
+    have hw16 : ((List.range 16).map fun i => (beU32OfBytes ((bs.drop (4 * i)).take 4)).toNat) =
+        ((List.range 16).map fun i => (beU32OfBytes (((bs.take 64).drop (4 * i)).take 4)).toNat) := by
+      apply List.map_congr_left; intro i hi
+      rw [htake i (List.mem_range.mp hi)]
+    rw [hw16, sha256StepWordsN_eq b0 b1 b2 b3 b4 b5 b6 b7 (bs.take 64)]
+    have hfin_len : (sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7] (bs.take 64)).length = 8 :=
+      sha256CompressBlock_length [b0, b1, b2, b3, b4, b5, b6, b7] (bs.take 64)
+    generalize hfin_eq : sha256CompressBlock [b0, b1, b2, b3, b4, b5, b6, b7] (bs.take 64) = fin at hfin_len ⊢
+    rcases fin with _ | ⟨f0, _ | ⟨f1, _ | ⟨f2, _ | ⟨f3, _ | ⟨f4, _ | ⟨f5, _ | ⟨f6,
+      _ | ⟨f7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hfin_len
+    simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    rw [sha256FoldBlocksN_eq n (bs.drop 64) f0 f1 f2 f3 f4 f5 f6 f7 (by simp; omega)]
+    rw [List.range_succ_eq_map, List.map_cons, List.foldl_cons, List.map_map]
+    simp only [Nat.mul_zero, List.drop_zero, hfin_eq]
+    congr 2
+    apply List.map_congr_left
+    intro i _
+    simp only [Function.comp_def, List.drop_drop]
+    rw [show 64 + 64 * i = 64 * i.succ by omega]
+
+theorem sha256PureFast_eq (m : HwBytes) :
+    sha256PureFast m = ByteSpecs.sha256With sha256Compress m := by
+  rw [← LibsignalBinary.Proofs.HookDischarge.CryptoSha256.SpqrBridge.sha256CompressState_eq_spqrSha256Compress]
+  unfold sha256PureFast ByteSpecs.sha256With ByteSpecs.sha256Pad
+  dsimp only
+  rw [beBytes8Fast_eq]
+  set pad := m ++ [0x80#8] ++ List.replicate ((119 - m.length % 64) % 64) 0#8 ++
+    ByteSpecs.toBEBytes 8 (BitVec.ofNat 64 (8 * m.length))
+  have hchunks : ByteSpecs.chunks64 pad =
+      (List.range (pad.length / 64)).map fun i => (pad.drop (64 * i)).take 64 :=
+    LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math.chunks64_eq_map_range pad
+  have hfold := LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math.foldl_sha256CompressState_toList
+    ((List.range (pad.length / 64)).map fun i => (pad.drop (64 * i)).take 64) ByteSpecs.sha256IV
+  change sha256FoldBlocksN (pad.length / 64) pad _ _ _ _ _ _ _ _ =
+    ((ByteSpecs.chunks64 pad).foldl
+      LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math.sha256CompressState
+      ByteSpecs.sha256IV).toList.flatMap (ByteSpecs.toBEBytes 4)
+  rw [hchunks, hfold]
+  exact sha256FoldBlocksN_eq (pad.length / 64) pad
+    0x6a09e667#32 0xbb67ae85#32 0x3c6ef372#32 0xa54ff53a#32
+    0x510e527f#32 0x9b05688c#32 0x1f83d9ab#32 0x5be0cd19#32 (Nat.mul_div_le pad.length 64)
+
+private theorem xorPadKey_eq (padByte : Nat) (hpb : padByte < 256) :
+    ∀ (n : Nat) (ks tail : HwBytes), ks.length ≤ n →
+      xorPadKey padByte n ks tail =
+        (ks ++ List.replicate (n - ks.length) 0#8).map (· ^^^ BitVec.ofNat 8 padByte) ++ tail
+  | 0, [], tail, _ => rfl
+  | 0, _ :: _, _, h => by simp at h
+  | n + 1, b :: bs, tail, h => by
+    simp only [List.length_cons] at h
+    unfold xorPadKey; rw [withForcedNat_eq, xorPadKey_eq padByte hpb n bs tail (by omega)]
+    have hbx : BitVec.ofNat 8 (Nat.xor b.toNat padByte) = b ^^^ BitVec.ofNat 8 padByte := by
+      apply BitVec.eq_of_toNat_eq
+      change (b.toNat ^^^ padByte) % 256 = (b ^^^ BitVec.ofNat 8 padByte).toNat
+      have hp : (BitVec.ofNat 8 padByte).toNat = padByte := by
+        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hpb
+      have hlt : b.toNat ^^^ padByte < 256 := by
+        rw [← hp, ← BitVec.toNat_xor]; exact (b ^^^ BitVec.ofNat 8 padByte).isLt
+      rw [BitVec.toNat_xor, hp, Nat.mod_eq_of_lt hlt]
+    simp only [List.cons_append, List.map_cons, List.length_cons, Nat.add_sub_add_right, hbx]
+  | n + 1, [], tail, _ => by
+    unfold xorPadKey; rw [xorPadKey_eq padByte hpb n [] tail (by simp)]
+    simp [List.replicate_succ]
+
+private theorem sha256With_len32 (m : HwBytes) :
+    (ByteSpecs.sha256With sha256Compress m).length = 32 := by
+  rw [← LibsignalBinary.Proofs.HookDischarge.CryptoSha256.SpqrBridge.sha256CompressState_eq_spqrSha256Compress]
+  unfold ByteSpecs.sha256With
+  have hfold := LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math.foldl_sha256CompressState_toList
+    (ByteSpecs.chunks64 (ByteSpecs.sha256Pad m)) ByteSpecs.sha256IV
+  change (((ByteSpecs.chunks64 (ByteSpecs.sha256Pad m)).foldl
+    LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math.sha256CompressState
+    ByteSpecs.sha256IV).toList.flatMap (ByteSpecs.toBEBytes 4)).length = 32
+  rw [hfold, List.length_flatMap]
+  have hl : ∀ (cs : List (List (BitVec 8))) (st : List (BitVec 32)), st.length = 8 →
+      (cs.foldl sha256CompressBlock st).length = 8 := by
+    intro cs; induction cs with
+    | nil => intro st h; exact h
+    | cons c cs ih => intro st _; exact ih _ (sha256CompressBlock_length st c)
+  have h4 : ∀ w : BitVec 32, (ByteSpecs.toBEBytes 4 w).length = 4 := fun _ => rfl
+  have hlen8 : ((ByteSpecs.chunks64 (ByteSpecs.sha256Pad m)).foldl sha256CompressBlock
+      ByteSpecs.sha256IV.toList).length = 8 := hl _ _ rfl
+  simp [h4, hlen8]
+
+theorem hmacPureFast_eq (k m : HwBytes) :
+    hmacPureFast k m = ByteSpecs.hmacWith sha256Compress k m := by
+  unfold hmacPureFast ByteSpecs.hmacWith
+  dsimp only
+  have hlt_iff : Nat.blt 64 k.length = decide (64 < k.length) := by
+    apply Bool.eq_iff_iff.mpr; simp [Nat.blt_eq]
+  rw [hlt_iff]
+  by_cases hk : 64 < k.length
+  · simp only [hk, decide_true, ↓reduceIte, sha256PureFast_eq]
+    have hlen : (ByteSpecs.sha256With sha256Compress k).length ≤ 64 := by
+      rw [sha256With_len32]; omega
+    rw [xorPadKey_eq 0x36 (by decide) 64 _ m hlen, xorPadKey_eq 0x5c (by decide) 64 _ _ hlen]
+    rfl
+  · simp only [hk, decide_false, Bool.false_eq_true, ↓reduceIte, sha256PureFast_eq]
+    rw [xorPadKey_eq 0x36 (by decide) 64 k m (by omega),
+        xorPadKey_eq 0x5c (by decide) 64 k _ (by omega)]
+    rfl
+
+theorem hmacPureFast_eq_fast (k m : HwBytes) :
+    hmacPureFast k m = ByteSpecs.hmacWith sha256CompressFast k m := by
+  rw [hmacPureFast_eq, sha256CompressFast_eq_spqr]
+
+theorem hmacPureFast_length (k m : HwBytes) :
+    (hmacPureFast k m).length = 32 := by
+  rw [hmacPureFast_eq]
+  unfold ByteSpecs.hmacWith
+  exact sha256With_len32 _
 
 /-! ## Certified Witness SHA-256 Table Cache + Fallback to `sha256CompressFast` -/
 
@@ -598,9 +1020,7 @@ decreasing_by have : i < arr.size := ‹_›; omega
 private theorem u8StrFast_eq (s : String) : s.toUTF8.toList = u8StrFast s := by
   conv_lhs => rw [← String.ofList_toList (s := s)]
   unfold u8StrFast; rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have h1 : (s.toList.flatMap String.utf8EncodeChar).toByteArray =
-      ⟨(s.toList.flatMap String.utf8EncodeChar).toArray⟩ := by ext1; exact List.data_toByteArray
-  rw [ByteArray.toList.eq_1, h1, byteArray_loop_eq]; simp
+  rw [ByteArray.toList.eq_1, byteArray_loop_eq]; simp
 
 private theorem utf8_eq_fast (s : String) :
     CryptoVerification.LibsignalTripleRatchetRepr.utf8 s = textBytesFast s := by

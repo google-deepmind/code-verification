@@ -890,25 +890,25 @@ theorem defaultHrmModelOps_decPrekeyEval
 /-- Direct witness rule for `cliRunDom` on a `recv` command with a wire-tagged `PreKeySignalMessage`. -/
 theorem cliRunDom_recvPrekey_of
     (hops : LibsignalBinary.Proofs.Cli.HrmSpecs.CliHrmModelOps)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (tree : Arm64.FsTree)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (body tape : List (BitVec 8))
     (pm : CryptoGames.LibsignalSessionApi.PreKeySignalMessage)
-    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead entries [] []
+    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead tree [] []
       LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes)
-    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? entries [] =
+    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? tree.entries [] =
       some (lName, lDev))
     (hparse : CryptoVerification.SignalSession.Cli.RunProofs.Pksm.pksmParse body = some pm)
-    (hdom : hops.decPrekeyDom entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape) :
-    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom hops entries (.recv rName rDev) {}
+    (hdom : hops.decPrekeyDom tree pm rName rDev lName lDev [] [] [] [] [] [] [] tape) :
+    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom hops tree (.recv rName rDev) {}
       (CryptoVerification.E2E.wirePrekey :: body) tape := by
   unfold LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom
   refine ⟨hdvr, ?_⟩
   dsimp only [CryptoVerification.E2E.wirePrekey]
   rw [hown]
   change ∀ pm', CryptoVerification.SignalSession.Cli.RunProofs.Pksm.pksmParse body = some pm' →
-    hops.decPrekeyDom entries pm' rName rDev lName lDev [] [] [] [] [] [] [] tape
+    hops.decPrekeyDom tree pm' rName rDev lName lDev [] [] [] [] [] [] [] tape
   intro pm' hp'
   rw [hparse] at hp'; exact Option.some.inj hp' ▸ hdom
 

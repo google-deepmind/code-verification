@@ -9,23 +9,19 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Sha2.HaclPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdate -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
-import ProofLib.ABI.V2
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import LibsignalBinary.Proofs.Crypto.V2Helpers
-import LibsignalBinary.Proofs.V2Bridge
-import GeneratedLean.VDec.HaclSha256UpdateLastDecomp
-import GeneratedLean.VDec.HaclHash256Decomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.Sha2V5HaclSha256UpdateLastDecomp
+import GeneratedLean.VDec.Sha2V5HaclHash256Decomp
 
 /-! # Verification of `sha256_update_last` & `hash_256` (`Crypto.Sha2.HaclApi`)
-Completes the 6-function `libcrux_sha2::hacl` SHA-256 verification suite via ProofLib V2 (`LibsignalBinary`). -/
+Completes the 6-function `libcrux_sha2::hacl` SHA-256 verification suite via ProofLib V5 (`LibsignalBinary`). -/
 
 set_option autoImplicit false
 
@@ -42,9 +38,6 @@ open AtomSep (
   pure_sepConj_intro_left
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded roDataAtomLoaded_noRelocs)
-open AtomSep.ABI.V2 (
-  CallSig CallSpec FnSpecAt fnSpecAt_of_abiCallOk_conseq abiCallOk_of_fnSpecAt_conseq
-)
 open CryptoGames.HMAC (ShaState sha256IV chunks64 sha256With)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpySpec memcpy_sym_ok)
 open LibsignalBinary.Generated.Crypto (
@@ -68,37 +61,139 @@ open LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase (
   setWidth32_64 simdRev32Word simdRev32_128 bytes32_chunks2 shaStateBytes_rev32_pair_eq
   leBytes64_rev64_eq_toBEBytes_8 lsr6_zext32_of_lt32 add64_lsr6_eq pos_div64_beq_zero_false
 )
-open LibsignalBinary.Proofs.Crypto.V2Helpers (ptsTo_take_drop_eq ptsToUninit_zero_eq_chunks)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.V2Bridge (cut_hyp liftFn_sound_liveVen)
-open GeneratedLean.VDec.HaclSha256UpdateLastDecomp (
-  haclSha256UpdateLastMachCFG haclSha256UpdateLastHints haclSha256UpdateLastIR
-  haclSha256UpdateLast_decompiled
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open GeneratedLean.VDec.Sha2V5HaclSha256UpdateLastDecomp (
+  sha2HaclSha256UpdateLast_cc sha2HaclSha256UpdateLast_ccTable
+  sha2HaclSha256UpdateLast_hints sha2HaclSha256UpdateLast_l1
 )
-open GeneratedLean.VDec.HaclHash256Decomp (
-  haclHash256MachCFG haclHash256Hints haclHash256IR haclHash256_decompiled
+open GeneratedLean.VDec.Sha2V5HaclHash256Decomp (
+  sha2HaclHash256_cc sha2HaclHash256_ccTable
+  sha2HaclHash256_hints sha2HaclHash256_l1
 )
 
-private def haclSha256UpdateCallSpec (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState) : CallSpec :=
-  .fn4_void (stackNeed := 160)
-    (pre := fun x0 x1 x2 x3 =>
-      ⌜x0 = blkA ∧ x1.toNat = bs.length ∧ 64 ≤ bs.length ∧ blkA.toNat + bs.length ≤ 2 ^ 64 ∧
-        x2 = stA ∧ 8 ≤ x3.toNat ∧ stA.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo blkA dqBlk bs ∗ ptsTo stA .full (shaStateBytes st))
-    (post := fun _ _ _ _ => ptsTo blkA dqBlk bs ∗ ptsTo stA .full (shaStateBytes (sha256CompressState st (bs.take 64))))
+/-! ## Shared V5 Helpers -/
 
-private theorem haclSha256Update_fnSpecAt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState)
-    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom pl) :
-    ctx ⊢ FnSpecAt onExit (pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtomId)
-      (haclSha256UpdateCallSpec blkA dqBlk bs stA st) :=
-  fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-    (fun _ => by dsimp only [haclSha256UpdateCallSpec, CallSpec.fn4_void, haclSha256UpdateSpec]; exact Entails.rfl)
-    (fun _ _ _ => by dsimp only [haclSha256UpdateCallSpec, CallSpec.fn4_void, haclSha256UpdateSpec]; exact Entails.rfl)
-    (hacl_sha256_update_atom_ok blkA dqBlk bs stA st hcode)
+private def markDeadHints (deadOffs : List Nat) (liveSyms : List SymId) (h : Arm64AtomHints) : Arm64AtomHints :=
+  { h with
+    blocks := h.blocks.map fun b => if deadOffs.contains b.off then { b with dead := true } else b
+    callees := h.callees.filter fun c => liveSyms.contains c.sym
+    syms := [] }
 
-/-! ## 1. `libcrux_sha2::hacl::sha256_update_last` (`74` Instructions, VDec V2) -/
+private def markDeadFn (deadOffs : List Nat) (h : Arm64AtomHints) (fn : V4Fn) : V4Fn :=
+  { fn with
+    blocks := (h.blocks.zip fn.blocks).map fun (bh, b) =>
+      if deadOffs.contains bh.off then { b with ops := [], term := .unreachable } else b }
+
+private def liveCallRelocsIn (atom : AtomSep.ObjLink.CodeAtom) (hints : Arm64AtomHints) (allowed : List Nat) : Bool :=
+  atom.relocs.all fun r =>
+    if r.kind == .call26 || r.kind == .jump26 then
+      if hints.blocks.any (fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))
+      then allowed.contains r.offset else true
+    else true
+
+private theorem atomLiveVeneers_of_offsets {ctx : SepProp} {pl : LinkPlacement}
+    (atom : AtomSep.ObjLink.CodeAtom) (hints : Arm64AtomHints) (allowed : List Nat)
+    (hchk : liveCallRelocsIn atom hints allowed = true)
+    (hnone : ∀ off ∈ allowed, pl.veneerAt atom.id off = none) :
+    ctx ⊢ AtomLiveVeneersLoaded atom hints pl := by
+  refine Entails.trans (by sep_cancel : ctx ⊢ emp) (atomLiveVeneersLoaded_of_relocs fun r hmem hkind hlive => ?_)
+  have hr := List.all_eq_true.mp hchk r hmem
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by rcases hkind with h | h <;> simp [h]
+  obtain ⟨b, hb_mem, hb_dead, hb_lo, hb_hi⟩ := hlive
+  have hl : hints.blocks.any (fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+    List.any_eq_true.mpr ⟨b, hb_mem, by simp [hb_dead, hb_lo, hb_hi]⟩
+  simp only [hk, hl, ↓reduceIte, List.contains_eq_mem, decide_eq_true_eq] at hr
+  exact hnone r.offset hr
+
+private theorem linkSingleLiveFn {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {ext : Arm64EnvCtx} {stackOf : SymId → Nat}
+    {atom : AtomSep.ObjLink.CodeAtom} {ccTable : CallConvTable Arm64Loc} {cc : CallConv Arm64Loc}
+    {hints : Arm64AtomHints} {l1 l2 : V4Fn} {maxCalleeStack : Nat} {entrySym : SymId}
+    (hExtSound : Arm64ExtSound onExit ctx ext stackOf .sysv)
+    (hConvEq : ext.callConvs = ccTable) (hEntryAddr : ext.symAddr entrySym = pl.atomAddr atom.id)
+    (hStackEq : stackOf entrySym = hints.frameSize + maxCalleeStack)
+    (hL2 : l2 = ProofLib.V4.L2.raiseFn .erased l1 ProofLib.V4.L2.L2Hints.default)
+    (hCc0 : ccTable.lookup 0 = some cc) (hCcFn : ccTable.lookup l1.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hNoTls : fnUsesTlsBase l1 = false) (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hAtomOk : checkArm64Atom atom ccTable hints l1 = true)
+    (hStackLe : ∀ d ∈ hints.callees, stackOf d.sym ≤ maxCalleeStack)
+    (hTarget : ∀ d ∈ hints.callees, d.flavor = .sysv ∧ pl.isUndefWeakTarget d.target = false ∧
+      pl.resolveTarget d.target d.addend = ext.symAddr d.sym)
+    (hDataRefs : ∀ d ∈ hints.dataRefs, ext.symAddr d.sym + BitVec.ofInt 64 d.symAddend =
+      pl.resolveTarget d.target d.addend := by intro _ h; cases h)
+    (hNoJump : atom.relocs.all (fun r => r.kind != .jump26) = true := by decide +kernel)
+    (hEmpty : hints.indCallees = [] ∧ hints.gotPairs = [] ∧ hints.tlsDescRefs = [] ∧
+      hints.indCalls = [] ∧ hints.gotRefs = [] ∧ hints.syms = [] ∧
+      hints.tailAllocCallees = [] ∧ hints.indCalleesExt = [] ∧
+      hints.tailAllocIndCallees = [] ∧ hints.jumpTablesExt = [] := by
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) :
+    Arm64ProgLinked onExit ctx
+      (MidProg.empty.add entrySym { fn := l2, cc := 0, abPred := FrameChunksAbLayout hints.frameSize hints.chunks })
+      ext stackOf .sysv := by
+  rcases hEmpty with ⟨hInd, hGot, hTls, hIndC, hGotR, hSyms, hTA, hIE, hTI, hJT⟩
+  refine (arm64ProgLinked_empty hExtSound).add (cc := cc) (by rw [hConvEq]; exact hCc0)
+    fun envCtx hSym _ _ hEnvCalls => ?_
+  dsimp only; subst hL2; rw [hEntryAddr, hStackEq]
+  refine Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnLo := l1)
+    rfl (AtomSep.Entails.refl ctx)
+    (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx ‹SepPersistent ctx› l1
+      ProofLib.V4.L2.L2Hints.default (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
+      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch)) ?_
+  exact arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit atom pl ctx
+    ccTable cc hints l1 envCtx maxCalleeStack (fun d => stackOf d.sym)
+    hCcFn hPres hNoTls hCode hVen hAtomOk hStackLe
+    (fun desc calleeCc sig spec hmem hlk hsig hcall => by
+      obtain ⟨hflv, hweak, hres⟩ := hTarget desc hmem
+      refine ⟨hweak, ?_⟩; rw [hres]
+      exact hEnvCalls desc.sym desc.ccId calleeCc sig spec (by rw [hConvEq]; exact hlk)
+        (by rw [← hflv]; exact hsig) hcall)
+    (hDataRefs := fun d hd => by rw [hSym]; exact hDataRefs d hd)
+    (hIndStackLe := fun d hd => by rw [hInd] at hd; cases hd)
+    (hCallsInd := fun d _ _ _ _ hd => by rw [hInd] at hd; cases hd)
+    (hGotPairs := fun d hd => by rw [hGot] at hd; cases hd)
+    (hTlsDescRefs := fun d hd => by rw [hTls] at hd; cases hd)
+    (hTailTop := Or.inr (Or.inl hNoJump))
+    (hIndCalls := fun d _ _ _ hd => by rw [hIndC] at hd; cases hd)
+    (hGotRefs := fun d hd => by rw [hGotR] at hd; cases hd)
+    (hSyms := fun d hd => by rw [hSyms] at hd; cases hd)
+    (hNoTailAlloc := fun d hd => by rw [hTA] at hd; cases hd)
+    (hNoIndExt := fun d hd => by rw [hIE] at hd; cases hd)
+    (hNoTailInd := hTI)
+    (hJumpTablesExt := fun d hd => by rw [hJT] at hd; cases hd)
+
+private theorem entails_elim_pre {ctx R S G : SepProp} {P Q : Prop}
+    (h : P → Q → (ctx ∗ R ∗ S) ⊢ G) : ((ctx ∗ ⌜P⌝ ∗ R) ∗ ⌜Q⌝ ∗ S) ⊢ G := by
+  refine Entails.trans (by sep_perm : ((ctx ∗ ⌜P⌝ ∗ R) ∗ ⌜Q⌝ ∗ S) ⊢ ⌜P⌝ ∗ (⌜Q⌝ ∗ (ctx ∗ R ∗ S))) ?_
+  exact AtomSep.pure_sepConj_elim_left fun hp => AtomSep.pure_sepConj_elim_left fun hq => h hp hq
+
+private theorem ptsTo_take_drop_eq (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    {k : Nat} (hk : k ≤ bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
+    ptsTo p dq bs = (ptsTo p dq (bs.take k) ∗ ptsTo (p + BitVec.ofNat 64 k) dq (bs.drop k)) := by
+  conv_lhs => rw [← List.take_append_drop k bs]
+  rw [ptsTo_append (by rw [List.length_take_of_le hk, List.length_drop]; omega), List.length_take_of_le hk]
+
+private def sha256UpdatePre (x : BitVec 64 × Dfrac × List (BitVec 8) × BitVec 64 × ShaState) :
+    List (BitVec 64) → SepProp
+  | [x0, x1, x2, x3] =>
+    let (blkA, dqBlk, bs, stA, st) := x
+    ⌜x0 = blkA ∧ x1.toNat = bs.length ∧ 64 ≤ bs.length ∧ blkA.toNat + bs.length ≤ 2 ^ 64 ∧
+      x2 = stA ∧ 8 ≤ x3.toNat ∧ stA.toNat + 32 ≤ 2 ^ 64⌝ ∗
+    ptsTo blkA dqBlk bs ∗ ptsTo stA .full (shaStateBytes st)
+  | _ => ⌜False⌝
+
+private def sha256UpdatePost (x : BitVec 64 × Dfrac × List (BitVec 8) × BitVec 64 × ShaState)
+    (_ _ : List (BitVec 64)) : SepProp :=
+  let (blkA, dqBlk, bs, stA, st) := x
+  ptsTo blkA dqBlk bs ∗ ptsTo stA .full (shaStateBytes (sha256CompressState st (bs.take 64)))
+
+private def sha256UpdateV4Spec (ccId : CallConvId)
+    (x : BitVec 64 × Dfrac × List (BitVec 8) × BitVec 64 × ShaState) : V4CallSpec SepProp :=
+  mkV4GprSpec ccId 4 0 (sha256UpdatePre x) (sha256UpdatePost x)
+
+/-! ## 1. `libcrux_sha2::hacl::sha256_update_last` (`74` Instructions, ProofLib V5) -/
 
 /-- `AbiSpec` for `libcrux_sha2::hacl::sha256_update_last(totlen, remLen, rem, st)` (`stackNeed := 352`). -/
 @[expose] def haclSha256UpdateLastSpec (totlen remLen : Nat)
@@ -133,18 +228,13 @@ private theorem ptsTo_rep_split (p : BitVec 64) {n m : Nat} (h : n + m ≤ 2 ^ 6
       (ptsTo p .full (List.replicate n 0#8) ∗ ptsTo (p + BitVec.ofNat 64 n) .full (List.replicate m 0#8)) := by
   rw [List.replicate_add, ptsTo_append (by simp; omega), List.length_replicate]
 
-private theorem uninit128_split4 (p : BitVec 64) :
-    ptsToUninit p 128 =
-      (ptsToUninit p 32 ∗ ptsToUninit (p + 32#64) 32 ∗ ptsToUninit (p + 64#64) 32 ∗ ptsToUninit (p + 96#64) 32) :=
-  ptsToUninit_zero_eq_chunks p 32 32 [32, 32] (by decide)
-
 private theorem zero128_merge8 (p : BitVec 64) {remLen : Nat} (h : remLen ≤ 128) :
     (ptsTo p .full (leBytes128 0#128) ∗ ptsTo (p + 16#64) .full (leBytes128 0#128) ∗
      ptsTo (p + 32#64) .full (leBytes128 0#128) ∗ ptsTo (p + 48#64) .full (leBytes128 0#128) ∗
      ptsTo (p + 64#64) .full (leBytes128 0#128) ∗ ptsTo (p + 80#64) .full (leBytes128 0#128) ∗
      ptsTo (p + 96#64) .full (leBytes128 0#128) ∗ ptsTo (p + 112#64) .full (leBytes128 0#128)) =
     (ptsTo p .full (List.replicate remLen 0#8) ∗ ptsTo (p + BitVec.ofNat 64 remLen) .full (List.replicate (128 - remLen) 0#8)) := by
-  rw [show leBytes128 0#128 = List.replicate 16 0#8 by decide]
+  rw [show leBytes128 0#128 = List.replicate 16 0#8 by decide +kernel]
   have h128 : ptsTo p .full (List.replicate 128 0#8) =
       (ptsTo p .full (List.replicate remLen 0#8) ∗ ptsTo (p + BitVec.ofNat 64 remLen) .full (List.replicate (128 - remLen) 0#8)) := by
     conv_lhs => rw [show (128 : Nat) = remLen + (128 - remLen) by omega]
@@ -164,12 +254,12 @@ private theorem padTail_split (p : BitVec 64) {remLen : Nat} (h64 : remLen ≤ 6
   · rw [show 128 - remLen = 1 + ((55 - remLen) + (8 + 64)) by omega]
     iterate 3 (rw [ptsTo_rep_split _ (by omega)])
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, show remLen + 1 + (55 - remLen) = 56 by omega,
-      show (56 : Nat) + 8 = 64 by rfl, show List.replicate 8 0#8 = leBytes64 0#64 by decide,
+      show (56 : Nat) + 8 = 64 by rfl, show List.replicate 8 0#8 = leBytes64 0#64 by decide +kernel,
       show List.replicate 1 0#8 = [0#8] from rfl]
   · rw [show 128 - remLen = 1 + ((119 - remLen) + 8) by omega]
     iterate 2 (rw [ptsTo_rep_split _ (by omega)])
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, show remLen + 1 + (119 - remLen) = 120 by omega,
-      show List.replicate 8 0#8 = leBytes64 0#64 by decide, show List.replicate 1 0#8 = [0#8] from rfl,
+      show List.replicate 8 0#8 = leBytes64 0#64 by decide +kernel, show List.replicate 1 0#8 = [0#8] from rfl,
       List.replicate_zero, AtomSep.ptsTo_nil, AtomSep.sepConj_emp]
 
 private theorem padTail_merge (p a0 : BitVec 64) {totlen remLen : Nat} {rem : List (BitVec 8)}
@@ -189,201 +279,69 @@ private theorem padTail_merge (p a0 : BitVec 64) {totlen remLen : Nat} {rem : Li
     first | rw [show remLen + 1 + (55 - remLen) = 56 by omega]
           | rw [show remLen + 1 + (119 - remLen) = 120 by omega]
 
-private def memcpyCallSpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : CallSpec :=
-  .fn3 (stackNeed := 0)
-    (pre := fun x0 x1 x2 =>
-      ⌜dstBs.length = x2.toNat ∧ srcBs.length = x2.toNat ∧
-        x0.toNat + x2.toNat ≤ 2 ^ 64 ∧ x1.toNat + x2.toNat ≤ 2 ^ 64⌝ ∗
-      ptsTo x0 .full dstBs ∗ ptsTo x1 dq srcBs)
-    (post := fun x0 x1 _ r0 => ptsTo x0 .full srcBs ∗ ptsTo x1 dq srcBs ∗ ⌜r0 = x0⌝)
+private def updateLastLiveHints : Arm64AtomHints :=
+  markDeadHints [0xe0, 0xf8, 0x114] [0, 1] sha2HaclSha256UpdateLast_hints
 
-private def haclSha256UpdateLastCallSpec (totlen remLen : Nat)
-    (remA : BitVec 64) (dqRem : Dfrac) (slice : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState) : CallSpec :=
-  .fn6_void (stackNeed := 352)
-    (pre := fun x0 x1 x2 x3 x4 x5 =>
-      ⌜x0.toNat = totlen ∧ remLen ≤ 64 ∧ x1.truncate 32 = BitVec.ofNat 32 remLen ∧
-        x2 = remA ∧ x3.toNat = slice.length ∧ remLen ≤ slice.length ∧
-        remA.toNat + slice.length ≤ 2 ^ 64 ∧
-        x4 = stA ∧ 8 ≤ x5.toNat ∧ stA.toNat + 32 ≤ 2 ^ 64⌝ ∗
-      ptsTo remA dqRem slice ∗ ptsTo stA .full (shaStateBytes st))
-    (post := fun _ _ _ _ _ _ =>
-      ptsTo remA dqRem slice ∗
-      ptsTo stA .full (shaStateBytes
-        (haclUpdateLastState sha256CompressState totlen (slice.take remLen) st)))
+private def updateLastLiveL1 : V4Fn :=
+  markDeadFn [0xe0, 0xf8, 0x114] sha2HaclSha256UpdateLast_hints sha2HaclSha256UpdateLast_l1
 
-private theorem updateLast_liveCallOffsets :
-    haclSha256UpdateLastMachCFG.liveCallOffsets = [0x60, 0xa4, 0xc4] := by decide
+private def updateLastLiveL2 : V4Fn :=
+  ProofLib.V4.L2.raiseFn .erased updateLastLiveL1 ProofLib.V4.L2.L2Hints.default
 
-private theorem updateLast_chkShape :
-    VDec.V2.checkFnCallSpecShape haclSha256UpdateLastMachCFG haclSha256UpdateLastHints haclSha256UpdateLastIR
-      (CallSig.c 6 0).argLocs (CallSig.c 6 0).retLocs = true := by
-  dsimp only [CallSig.c]; decide
+private theorem updateLastLive_atom_ok :
+    checkArm64Atom rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom
+      sha2HaclSha256UpdateLast_ccTable updateLastLiveHints updateLastLiveL1 = true := by decide +kernel
 
-local macro "call_sha256_upd " onExit:ident "," hcode:ident "," hctx:ident "," blkA:term "," dq:term "," bs:term "," stA:term "," st:term
-    " with " "[" hb:ident hs:ident "]" " by " p:tacticSeq : tactic =>
-  `(tactic| (
-    iDestruct (haclSha256Update_fnSpecAt (onExit := $onExit:ident) $blkA $dq $bs $stA $st $hcode) with [#$hctx:ident] as hc
-    wp_call (haclSha256UpdateCallSpec $blkA $dq $bs $stA $st)
-    dsimp only [haclSha256UpdateCallSpec, CallSpec.fn4_void, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL [$hb:ident $hs:ident]
-    · iSplit
-      · ($p:tacticSeq)
-      · iFrame
-    iIntros [$hb:ident $hs:ident]))
+private theorem updateLastLive_noTls : fnUsesTlsBase updateLastLiveL1 = false := by decide +kernel
 
-local macro "reclaim_buf128_ret " ab:ident h0:ident h1:ident hmerge:ident hlens:ident : tactic =>
-  `(tactic| (
-    iCombine $h0 $h1 as hbuf128
-    rw [$hmerge:term]
-    iMod (ptsTo_uninit_of_full ($ab 0) _) with [hbuf128] as hab_u
-    rw [List.length_append, ($hlens).1, ($hlens).2.1,
-        show (64 + 64 : Nat) = 128 from rfl, ← uninit128_split4 ($ab 0)]
-    wp_ret))
+private theorem updateLastLive_venChk :
+    liveCallRelocsIn rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom
+      updateLastLiveHints [0x60, 0xa4, 0xc4] = true := by decide +kernel
 
-private theorem updateLast_fnSpecAt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (totlen remLen : Nat) (remA : BitVec 64) (dqRem : Dfrac) (slice : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState)
-    (hcode_last : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom pl)
-    (hcode_upd : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom pl)
-    (hmemcpy_code : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
-    (hsym_memcpy : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
-    (hven_mc : pl.veneerAt rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom.id 0x60 = none)
-    (hven_u1 : pl.veneerAt rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom.id 0xa4 = none)
-    (hven_u2 : pl.veneerAt rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom.id 0xc4 = none) :
-    ctx ⊢ FnSpecAt onExit
-      (pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom.id)
-      (haclSha256UpdateLastCallSpec totlen remLen remA dqRem slice stA st) := by
-  refine liftFn_sound_liveVen rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom
-    haclSha256UpdateLastMachCFG haclSha256UpdateLastHints haclSha256UpdateLastIR
-    (haclSha256UpdateLastCallSpec totlen remLen remA dqRem slice stA st) 160
-    hcode_last
-    (fun off hoff => by
-      rw [updateLast_liveCallOffsets] at hoff
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
-      rcases hoff with rfl | rfl | rfl <;> assumption)
-    haclSha256UpdateLast_decompiled ?_
-    (hstack := by dsimp only [haclSha256UpdateLastCallSpec, CallSpec.fn6_void]; rfl)
-    (hchkShape := updateLast_chkShape)
-    (hargsBool := by dsimp only [haclSha256UpdateLastCallSpec, CallSpec.fn6_void, CallSig.c]; decide)
-  dsimp only [haclSha256UpdateLastCallSpec]
-  v2_start as [#hctx [[%hp [hrem hst]] hab0]]
-  rcases hp with ⟨hx0_tot, hrem64, hx1_w, hx2, hx3_len, hrem_le, hbnd_rem, hx4, hx5_ge8, hbnd_st⟩
-  subst hx2 hx4
-  have hbnd_ab : (allocaBase 0).toNat + 128 ≤ 2 ^ 64 := le_trans (hab 0 128 rfl).2 (by unfold USER_VA_LIMIT; omega)
-  have hzext_rem : (a1.truncate 32).zeroExtend 64 = BitVec.ofNat 64 remLen := by
-    rw [hx1_w]; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), BitVec.toNat_ofNat]; omega
-  rw [uninit128_split4 (allocaBase 0)]
-  iDestruct hab0 as [hu0 [hu32 [hu64 hu96]]]
-  wp_steps
-  wp_branch hb_hs129
-  · exfalso; rw [AtomSep.conditionHolds_CS_subPState, hx1_w, decide_eq_true_eq, BitVec.le_def] at hb_hs129
-    simp only [BitVec.toNat_ofNat] at hb_hs129; omega
-  wp_steps; wp_branch hb_lo
-  · exfalso; rw [AtomSep.conditionHolds_CC_subPState, hzext_rem, decide_eq_true_eq, BitVec.lt_def] at hb_lo
-    simp only [BitVec.toNat_ofNat, hx3_len] at hb_lo; omega
-  let rem := slice.take remLen
-  have hrem_len : rem.length = remLen := List.length_take_of_le hrem_le
-  rw [ptsTo_take_drop_eq a2 dqRem slice hrem_le (by omega)]
-  iDestruct hrem as [hrem0 hrem_drop]
-  iApply (cut_hyp (Entails.of_eq (zero128_merge8 (allocaBase 0) (remLen := remLen) (by omega))))
-  iSplitR [hrem0 hrem_drop hst]
-  · simp only [Nat.reduceAdd]; iFrame!
-  iIntros [hbuf_rem hbuf_tail]
-  have hmc_fn : ctx ⊢ FnSpecAt onExit (pl.symAddr "memcpy")
-      (memcpyCallSpec dqRem (List.replicate remLen 0#8) rem) :=
-    fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-      (fun _ => by dsimp only [memcpyCallSpec, CallSpec.fn3, memcpySpec]; exact Entails.rfl)
-      (fun _ _ _ => by dsimp only [memcpyCallSpec, CallSpec.fn3, memcpySpec]; exact Entails.rfl)
-      (AbiCallOk.mono_ctx hmemcpy_code (memcpy_sym_ok dqRem (List.replicate remLen 0#8) rem hsym_memcpy))
-  iDestruct (hmc_fn) with [#hctx] as #hmc
-  wp_steps
-  wp_call (memcpyCallSpec dqRem (List.replicate remLen 0#8) rem)
-  dsimp only [memcpyCallSpec, CallSpec.fn3, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
-  iSplitL [hbuf_rem hrem0]
-  · iSplit
-    · rw [hzext_rem, List.length_replicate, hrem_len, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      exact ⟨rfl, rfl, by omega, by omega⟩
-    · iFrame
-  iIntros %x [hbuf_rem [hrem0 %hr0]]
-  wp_steps; wp_branch hb_eq128
-  · exfalso; rw [AtomSep.conditionHolds_EQ_subPState, hx1_w] at hb_eq128
-    have htn := congrArg BitVec.toNat (beq_iff_eq.mp hb_eq128); simp only [BitVec.toNat_ofNat] at htn; omega
-  wp_steps
-  have htrunc_rem : (BitVec.ofNat 64 remLen).truncate 32 = BitVec.ofNat 32 remLen := by
-    apply BitVec.eq_of_toNat_eq; simp
-  have haddr_len : (allocaBase 0 +
-      if ConditionHolds .CC (AtomSep.addPState ((BitVec.ofNat 64 remLen).truncate 32 - 56#32) 65#32) = true
-      then (120#32 : BitVec 32).zeroExtend 64 else (56#32 : BitVec 32).zeroExtend 64) =
-      allocaBase 0 + BitVec.ofNat 64 (if remLen < 56 then 56 else 120) := by
-    have hcs : ConditionHolds .CS (AtomSep.addPState ((BitVec.ofNat 64 remLen).truncate 32 - 56#32) 65#32) =
-        decide (remLen < 56) := by
-      rw [AtomSep.conditionHolds_CS_addPState, htrunc_rem]
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
-      by_cases h56 : remLen < 56 <;> simp [h56] <;> omega
-    rw [show ConditionHolds .CC _ = !ConditionHolds .CS _ from rfl, hcs]
-    by_cases h56 : remLen < 56 <;> simp [h56]
-  rw [hzext_rem, padTail_split (allocaBase 0) hrem64]
-  iDestruct hbuf_tail as [hb80 [hzeros [hlen64 htail64]]]
-  wp_steps; rw [haddr_len]; wp_steps
-  let pad := haclPadTail totlen rem
-  let blk0 := pad.take 64
-  let blk1 := if remLen < 56 then List.replicate 64 0#8 else pad.drop 64
-  have hblk_lens : blk0.length = 64 ∧ blk1.length = 64 ∧
-      (ptsTo (allocaBase 0) .full pad ∗
-        ptsTo (allocaBase 0 + 64#64) .full (List.replicate (if remLen < 56 then 64 else 0) 0#8)) =
-      (ptsTo (allocaBase 0) .full blk0 ∗ ptsTo (allocaBase 0 + 64#64) .full blk1) := by
-    by_cases h56 : remLen < 56
-    · have hp : pad.length = 64 := haclPadTail_length_lt56 totlen (by rw [hrem_len]; exact h56)
-      simp only [blk0, blk1, h56, ↓reduceIte, List.take_of_length_le (le_of_eq hp),
-        List.length_replicate, hp, and_self]
-    · have hp : pad.length = 128 := haclPadTail_length_ge56 totlen (by rw [hrem_len]; omega) (by rw [hrem_len]; exact hrem64)
-      simp only [blk0, blk1, h56, ↓reduceIte, List.length_take_of_le (by omega : 64 ≤ pad.length),
-        List.length_drop, hp, List.replicate_zero, AtomSep.ptsTo_nil, AtomSep.sepConj_emp, true_and]
-      exact ptsTo_take_drop_eq (allocaBase 0) .full pad (by omega) (by omega)
-  iApply (cut_hyp (Entails.of_eq (by
-    rw [padTail_merge (allocaBase 0) a0 hx0_tot hrem_len hrem64, ← hblk_lens.2.2] :
-      (ptsTo (allocaBase 0) .full rem ∗ ptsTo (allocaBase 0 + BitVec.ofNat 64 remLen) .full [0x80#8] ∗
-       ptsTo (allocaBase 0 + BitVec.ofNat 64 (remLen + 1)) .full (List.replicate ((if remLen < 56 then 56 else 120) - 1 - remLen) 0#8) ∗
-       ptsTo (allocaBase 0 + BitVec.ofNat 64 (if remLen < 56 then 56 else 120)) .full (leBytes64 (rev64 (a0 <<< 3)))) ∗
-       ptsTo (allocaBase 0 + 64#64) .full (List.replicate (if remLen < 56 then 64 else 0) 0#8) =
-      (ptsTo (allocaBase 0) .full blk0 ∗ ptsTo (allocaBase 0 + 64#64) .full blk1))))
-  iSplitR [hrem0 hrem_drop hst]
-  · iFrame!
-  iIntros [hblk0 hblk1]
-  call_sha256_upd onExit, hcode_upd, hctx, (allocaBase 0), .full, blk0, a4, st with [hblk0 hst] by
-    exact ⟨rfl, by rw [hblk_lens.1]; rfl, by omega, by omega, rfl, hx5_ge8, hbnd_st⟩
-  have hmerge128 : (ptsTo (allocaBase 0) .full blk0 ∗ ptsTo (allocaBase 0 + 64#64) .full blk1) =
-      ptsTo (allocaBase 0) .full (blk0 ++ blk1) := by
-    have h := ptsTo_append (addr := allocaBase 0) (dq := .full) (bs1 := blk0) (bs2 := blk1)
-      (by rw [hblk_lens.1, hblk_lens.2.1]; omega)
-    rw [hblk_lens.1] at h; exact h.symm
-  wp_steps; wp_branch hb_hs2
-  · have h56 : remLen < 56 := by
-      rw [AtomSep.conditionHolds_CS_addPState, htrunc_rem, decide_eq_true_eq] at hb_hs2
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at hb_hs2; omega
-    rw [show sha256CompressState st (blk0.take 64) = haclUpdateLastState sha256CompressState totlen rem st by
-      have hp := haclPadTail_length_lt56 totlen (by rw [hrem_len]; exact h56)
-      rw [List.take_of_length_le (le_of_eq hblk_lens.1)]; dsimp only [blk0, pad, haclUpdateLastState]
-      rw [hrem_len, List.take_of_length_le (le_of_eq hp)]; simp only [h56, ↓reduceIte]]
-    wp_steps; reclaim_buf128_ret allocaBase hblk0 hblk1 hmerge128 hblk_lens
-  · have hge56 : 56 ≤ remLen := by
-      rw [AtomSep.conditionHolds_CS_addPState, htrunc_rem, decide_eq_false_iff_not] at hb_hs2
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at hb_hs2; omega
-    wp_steps
-    call_sha256_upd onExit, hcode_upd, hctx, (allocaBase 0 + 64#64), .full, blk1, a4, (sha256CompressState st (blk0.take 64))
-      with [hblk1 hst] by
-        have hbnd64 : (allocaBase 0 + 64#64).toNat + blk1.length ≤ 2 ^ 64 := by
-          rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl, hblk_lens.2.1,
-              Nat.mod_eq_of_lt (by omega)]; omega
-        exact ⟨rfl, by rw [hblk_lens.2.1]; rfl, by omega, hbnd64, rfl, hx5_ge8, hbnd_st⟩
-    rw [show sha256CompressState (sha256CompressState st (blk0.take 64)) (blk1.take 64) =
-        haclUpdateLastState sha256CompressState totlen rem st by
-      rw [List.take_of_length_le (le_of_eq hblk_lens.1), List.take_of_length_le (le_of_eq hblk_lens.2.1)]
-      dsimp only [blk0, blk1, pad, haclUpdateLastState]; rw [hrem_len]; simp only [show ¬(remLen < 56) by omega, ↓reduceIte]]
-    wp_steps; wp_jump; wp_steps; reclaim_buf128_ret allocaBase hblk0 hblk1 hmerge128 hblk_lens
+private theorem updateLastLive_callees_eq :
+    updateLastLiveHints.callees =
+      [{ sym := 0, target := .sym "memcpy" false, addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv },
+       { sym := 1, target := .atom rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtomId 0, addend := 0, ccId := 2, stackNeed := 0, flavor := .sysv }] := by
+  decide +kernel
+
+private def updateLastSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr "memcpy"
+  | 1 => pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtomId
+  | 99 => pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom.id
+  | _ => 0#64
+
+private def updateLastStackOf : SymId → Nat | 0 => 0 | 1 => 160 | 99 => 352 | _ => 0
+
+private def memcpyPre (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : List (BitVec 64) → SepProp
+  | [x0, x1, x2] =>
+    ⌜dstBs.length = x2.toNat ∧ srcBs.length = x2.toNat ∧
+      x0.toNat + x2.toNat ≤ 2 ^ 64 ∧ x1.toNat + x2.toNat ≤ 2 ^ 64⌝ ∗
+    ptsTo x0 .full dstBs ∗ ptsTo x1 dq srcBs
+  | _ => ⌜False⌝
+
+private def memcpyPost (dq : Dfrac) (srcBs : List (BitVec 8)) : List (BitVec 64) → List (BitVec 64) → SepProp
+  | [x0, x1, _], [r0] => ptsTo x0 .full srcBs ∗ ptsTo x1 dq srcBs ∗ ⌜r0 = x0⌝
+  | _, _ => ⌜False⌝
+
+private def updateLastExt (pl : LinkPlacement) (dqRem : Dfrac) (remLen : Nat) (rem : List (BitVec 8)) : Arm64EnvCtx :=
+  ((Arm64EnvCtx.empty (updateLastSymAddr pl) sha2HaclSha256UpdateLast_ccTable)
+    |>.withCall 0 1 (mkV4GprSpec 1 3 1 (memcpyPre dqRem (List.replicate remLen 0#8) rem) (memcpyPost dqRem rem)))
+    |>.withCallFam 1 2 (sha256UpdateV4Spec 2)
+
+private def updateLastPre (totlen remLen : Nat) (remA : BitVec 64) (dqRem : Dfrac)
+    (slice : List (BitVec 8)) (stA : BitVec 64) (st : ShaState) : List (BitVec 64) → SepProp
+  | [x0, x1, x2, x3, x4, x5] =>
+    ⌜x0.toNat = totlen ∧ remLen ≤ 64 ∧ x1.truncate 32 = BitVec.ofNat 32 remLen ∧
+      x2 = remA ∧ x3.toNat = slice.length ∧ remLen ≤ slice.length ∧
+      remA.toNat + slice.length ≤ 2 ^ 64 ∧
+      x4 = stA ∧ 8 ≤ x5.toNat ∧ stA.toNat + 32 ≤ 2 ^ 64⌝ ∗
+    ptsTo remA dqRem slice ∗ ptsTo stA .full (shaStateBytes st)
+  | _ => ⌜False⌝
+
+private def updateLastPost (totlen remLen : Nat) (remA : BitVec 64) (dqRem : Dfrac)
+    (slice : List (BitVec 8)) (stA : BitVec 64) (st : ShaState) (_ _ : List (BitVec 64)) : SepProp :=
+  ptsTo remA dqRem slice ∗
+  ptsTo stA .full (shaStateBytes (haclUpdateLastState sha256CompressState totlen (slice.take remLen) st))
 
 section UpdateLastOk
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -397,13 +355,149 @@ theorem hacl_sha256_update_last_sym_ok
     AbiCallOk onExit (pl.symAddr haclSha256UpdateLastSym) ctx
       (haclSha256UpdateLastSpec totlen remLen remA dqRem slice stA st) := by
   rw [hpl.sym_sha256_update_last]
-  exact abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _)
-    (fun _ => by dsimp only [haclSha256UpdateLastSpec, haclSha256UpdateLastCallSpec, CallSpec.fn6_void]; exact Entails.rfl)
-    (fun _ _ _ => Entails.rfl)
-    (updateLast_fnSpecAt totlen remLen remA dqRem slice stA st
-      (Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel))
-      (Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel))
-      hmemcpy_code hsym_memcpy hpl.ven_last_memcpy hpl.ven_last_update1 hpl.ven_last_update2)
+  have hcode_last : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom pl :=
+    Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel)
+  have hcode_upd : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom pl :=
+    Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel)
+  have hven_last := atomLiveVeneers_of_offsets (ctx := ctx) (pl := pl) _ _ [0x60, 0xa4, 0xc4]
+    updateLastLive_venChk (fun off hoff => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+      rcases hoff with rfl | rfl | rfl
+      · exact hpl.ven_last_memcpy
+      · exact hpl.ven_last_update1
+      · exact hpl.ven_last_update2)
+  let rem := slice.take remLen
+  have hExtSound : Arm64ExtSound onExit ctx (updateLastExt pl dqRem remLen rem) updateLastStackOf .sysv := by
+    unfold updateLastExt sha256UpdateV4Spec
+    refine arm64ExtSound_withCallFam_abiCallOk_gpr
+      (abiSpec := fun ⟨blkA, dqBlk, bs, stA', st'⟩ => haclSha256UpdateSpec blkA dqBlk bs stA' st')
+      (arm64ExtSound_withCall_abiCallOk_gpr
+        (arm64ExtSound_empty (updateLastSymAddr pl) sha2HaclSha256UpdateLast_ccTable updateLastStackOf)
+        (by change sha2HaclSha256UpdateLast_ccTable.lookup 1 = _; decide +kernel) (Nat.le_refl _)
+        (fun rb => by dsimp only [memcpyPre, aapcs64GprVals, memcpySpec]; exact Entails.rfl)
+        (fun rb rb' => by dsimp only [memcpyPost, aapcs64GprVals, memcpySpec]; exact Entails.rfl)
+        (AbiCallOk.mono_ctx hmemcpy_code (memcpy_sym_ok dqRem (List.replicate remLen 0#8) rem hsym_memcpy)))
+      (by change sha2HaclSha256UpdateLast_ccTable.lookup 2 = _; decide +kernel) (fun _ => Nat.le_refl _)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ rb => by
+        dsimp only [sha256UpdatePre, aapcs64GprVals, haclSha256UpdateSpec]; exact Entails.rfl)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ rb rb' => by
+        dsimp only [sha256UpdatePost, aapcs64GprVals, haclSha256UpdateSpec]; exact Entails.rfl)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ => hacl_sha256_update_atom_ok blkA dqBlk bs stA' st' hcode_upd)
+  have hLinked := linkSingleLiveFn (entrySym := 99) (maxCalleeStack := 160)
+    (l1 := updateLastLiveL1) (l2 := updateLastLiveL2) (hints := updateLastLiveHints)
+    hExtSound rfl rfl rfl rfl (by change sha2HaclSha256UpdateLast_ccTable.lookup 0 = _; decide +kernel) rfl (fun _ h => h)
+    updateLastLive_noTls hcode_last hven_last updateLastLive_atom_ok
+    (fun d hd => by rw [updateLastLive_callees_eq] at hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+                    rcases hd with rfl | rfl <;> decide +kernel)
+    (fun d hd => by rw [updateLastLive_callees_eq] at hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+                    rcases hd with rfl | rfl <;>
+                      simp [updateLastExt, Arm64EnvCtx.empty, updateLastSymAddr,
+                            AtomSep.ObjLink.LinkPlacement.resolveTarget,
+                            AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget])
+  change AbiCallOk onExit ((updateLastExt pl dqRem remLen rem).symAddr 99) ctx _
+  refine abiCallOk_of_wpProgCall_gpr hLinked (sym := 99) (ccId := 0) (nArgs := 6) (nRets := 0) (tp := 0#64)
+    (by change sha2HaclSha256UpdateLast_ccTable.lookup 0 = _; decide +kernel) (Nat.le_refl _)
+    (updateLastPre totlen remLen remA dqRem slice stA st)
+    (updateLastPost totlen remLen remA dqRem slice stA st)
+    (fun rb => by dsimp only [haclSha256UpdateLastSpec, updateLastPre, aapcs64GprVals]; exact Entails.rfl)
+    (fun rb rb' => by dsimp only [haclSha256UpdateLastSpec, updateLastPost, aapcs64GprVals]; exact Entails.rfl)
+    (fun xs hlen => ?_)
+  match xs with
+  | [a0, a1, a2, a3, a4, a5] =>
+    dsimp only [updateLastPre, updateLastPost, List.map]
+    prog_inline; intro ab _
+    prog_alloca_split (ab 0) into [16, 16, 16, 16, 16, 16, 16, 16]
+    refine entails_elim_pre fun hp hbnd_ab => ?_
+    rcases hp with ⟨hx0_tot, hrem64, hx1_w, hx2, hx3_len, hrem_le, hbnd_rem, hx4, hx5_ge8, hbnd_st⟩
+    subst hx2 hx4
+    dsimp only [AllocaSlot.size] at hbnd_ab
+    have hzext_rem : (a1.truncate 32).zeroExtend 64 = BitVec.ofNat 64 remLen := by rw [hx1_w]; bv_omega
+    prog_enter; prog_steps_block; prog_branch_false
+    rw [hzext_rem]; prog_enter; prog_steps_block; prog_branch_false
+    have hrem_len : rem.length = remLen := List.length_take_of_le hrem_le
+    refine Entails.trans (by
+      rw [ptsTo_take_drop_eq a2 dqRem slice hrem_le (by omega),
+          show Val.encodeLE MemW.w128 (Val.v128 0#128) = leBytes128 0#128 from rfl,
+          ← zero128_merge8 (ab 0) (remLen := remLen) (by omega)]
+      sep_perm :
+        _ ⊢ ctx ∗ (ptsTo (ab 0) .full (List.replicate remLen 0#8) ∗
+            ptsTo (ab 0 + BitVec.ofNat 64 remLen) .full (List.replicate (128 - remLen) 0#8)) ∗
+            ptsTo a2 dqRem rem ∗ ptsTo (a2 + BitVec.ofNat 64 remLen) dqRem (slice.drop remLen) ∗
+            ptsTo a4 .full (shaStateBytes st)) ?_
+    prog_enter; prog_steps_block; rw [hzext_rem]
+    have hmc : (updateLastExt pl dqRem remLen rem).calls 0 1
+        (mkV4GprSpec 1 3 1 (memcpyPre dqRem (List.replicate remLen 0#8) rem) (memcpyPost dqRem rem)) :=
+      Arm64EnvCtx.withCallFam_prev (Arm64EnvCtx.withCall_self _ _ _ _)
+    prog_ext_call! hmc => r0
+    · refine ⟨by rw [List.length_replicate]; bv_omega, by rw [hrem_len]; bv_omega, by bv_omega, by bv_omega⟩
+    prog_steps_block; prog_branch_false
+    rw [padTail_split (ab 0) hrem64]
+    prog_enter; prog_steps_block
+    have haddU_56 : evalOvfPred OvfPred.addU W.w32
+        (BitVec.truncate 32 (BitVec.ofNat 64 remLen) - 56#32) 65#32 = decide (remLen < 56) := by
+      dsimp only [evalOvfPred, W.bits]
+      simp only [BitVec.truncate, BitVec.toNat_sub, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      by_cases h56 : remLen < 56 <;> simp [h56] <;> omega
+    rw [show (if (!evalOvfPred OvfPred.addU W.w32 (BitVec.truncate 32 (BitVec.ofNat 64 remLen) - 56#32) 65#32) = true
+        then 120#64 else 56#64) = BitVec.ofNat 64 (if remLen < 56 then 56 else 120) by
+      rw [haddU_56]; by_cases h56 : remLen < 56 <;> simp [h56]]
+    prog_steps_block
+    let pad := haclPadTail totlen rem
+    let blk0 := pad.take 64
+    let blk1 := if remLen < 56 then List.replicate 64 0#8 else pad.drop 64
+    have hblk_lens : blk0.length = 64 ∧ blk1.length = 64 ∧
+        (ptsTo (ab 0) .full pad ∗
+          ptsTo (ab 0 + 64#64) .full (List.replicate (if remLen < 56 then 64 else 0) 0#8)) =
+        (ptsTo (ab 0) .full blk0 ∗ ptsTo (ab 0 + 64#64) .full blk1) := by
+      by_cases h56 : remLen < 56
+      · have hp : pad.length = 64 := haclPadTail_length_lt56 totlen (by rw [hrem_len]; exact h56)
+        simp only [blk0, blk1, h56, ↓reduceIte, List.take_of_length_le (le_of_eq hp), List.length_replicate, hp, and_self]
+      · have hp : pad.length = 128 := haclPadTail_length_ge56 totlen (by rw [hrem_len]; omega) (by rw [hrem_len]; exact hrem64)
+        simp only [blk0, blk1, h56, ↓reduceIte, List.length_take_of_le (by omega : 64 ≤ pad.length),
+          List.length_drop, hp, List.replicate_zero, AtomSep.ptsTo_nil, AtomSep.sepConj_emp, true_and]
+        exact ptsTo_take_drop_eq (ab 0) .full pad (by omega) (by omega)
+    refine Entails.trans (by
+      rw [show Val.encodeLE MemW.w64 (Val.int W.w64 (bvBswap W.w64 (a0 <<< 3))) = leBytes64 (rev64 (a0 <<< 3)) from rfl,
+          show Val.encodeLE MemW.w8 (Val.int W.w8 128#8) = [0x80#8] from rfl,
+          ← hblk_lens.2.2, ← padTail_merge (ab 0) a0 hx0_tot hrem_len hrem64]
+      sep_perm :
+        _ ⊢ ctx ∗ (ptsTo (ab 0) .full blk0 ∗ ptsTo (ab 0 + 64#64) .full blk1) ∗
+            ptsTo a2 dqRem rem ∗ ptsTo (a2 + BitVec.ofNat 64 remLen) dqRem (slice.drop remLen) ∗
+            ptsTo a4 .full (shaStateBytes st)) ?_
+    prog_ext_call! (Arm64EnvCtx.withCallFam_self _ _ _ _ (ab 0, Dfrac.full, blk0, a4, st)) => _
+    · exact ⟨rfl, by rw [hblk_lens.1]; rfl, by omega, by omega, rfl, hx5_ge8, hbnd_st⟩
+    have hmerge128 : (ptsTo (ab 0) .full blk0 ∗ ptsTo (ab 0 + 64#64) .full blk1) = ptsTo (ab 0) .full (blk0 ++ blk1) := by
+      have h := ptsTo_append (addr := ab 0) (dq := .full) (bs1 := blk0) (bs2 := blk1)
+        (by rw [hblk_lens.1, hblk_lens.2.1]; omega)
+      rw [hblk_lens.1] at h; exact h.symm
+    have hslice_merge : (ptsTo a2 dqRem rem ∗ ptsTo (a2 + BitVec.ofNat 64 remLen) dqRem (slice.drop remLen)) =
+        ptsTo a2 dqRem slice := (ptsTo_take_drop_eq a2 dqRem slice hrem_le (by omega)).symm
+    have hlen128 : (blk0 ++ blk1).length = 128 := by rw [List.length_append, hblk_lens.1, hblk_lens.2.1]
+    prog_steps_block
+    by_cases h56 : remLen < 56
+    · prog_branch_true
+      rw [show sha256CompressState st (blk0.take 64) = haclUpdateLastState sha256CompressState totlen rem st by
+        have hp := haclPadTail_length_lt56 totlen (by rw [hrem_len]; exact h56)
+        rw [List.take_of_length_le (le_of_eq hblk_lens.1)]; dsimp only [blk0, pad, haclUpdateLastState]
+        rw [hrem_len, List.take_of_length_le (le_of_eq hp)]; simp only [h56, ↓reduceIte]]
+      prog_enter; prog_steps_block
+      refine Entails.trans (by rw [← hmerge128, ← hslice_merge]; sep_perm :
+        _ ⊢ ptsTo (ab 0) .full (blk0 ++ blk1) ∗ ptsTo a2 dqRem slice ∗
+            ptsTo a4 .full (shaStateBytes (haclUpdateLastState sha256CompressState totlen rem st))) ?_
+      prog_reclaim
+    · prog_branch_false; prog_enter; prog_steps_block
+      prog_ext_call! (Arm64EnvCtx.withCallFam_self _ _ _ _
+        (ab 0 + 64#64, Dfrac.full, blk1, a4, sha256CompressState st (blk0.take 64))) => _
+      · exact ⟨rfl, by rw [hblk_lens.2.1]; rfl, by omega, by bv_omega, rfl, hx5_ge8, hbnd_st⟩
+      rw [show sha256CompressState (sha256CompressState st (blk0.take 64)) (blk1.take 64) =
+          haclUpdateLastState sha256CompressState totlen rem st by
+        rw [List.take_of_length_le (le_of_eq hblk_lens.1), List.take_of_length_le (le_of_eq hblk_lens.2.1)]
+        dsimp only [blk0, blk1, pad, haclUpdateLastState]; rw [hrem_len]; simp only [h56, ↓reduceIte]]
+      prog_steps_block
+      refine Entails.trans (by rw [← hmerge128, ← hslice_merge]; sep_perm :
+        _ ⊢ ptsTo (ab 0) .full (blk0 ++ blk1) ∗ ptsTo a2 dqRem slice ∗
+            ptsTo a4 .full (shaStateBytes (haclUpdateLastState sha256CompressState totlen rem st))) ?_
+      prog_reclaim
 
 theorem hacl_sha256_update_last_in_runtime_ctx
     (hpl : HaclSha256Placement pl) (hrpl : RuntimePlacement pl)
@@ -415,7 +509,7 @@ theorem hacl_sha256_update_last_in_runtime_ctx
 
 end UpdateLastOk
 
-/-! ## 2. `libcrux_sha2::hacl::hash_256` (`76` Instructions, VDec V2) -/
+/-! ## 2. `libcrux_sha2::hacl::hash_256` (`76` Instructions, ProofLib V5) -/
 
 @[expose] def haclHash256UninitSpec (dstA msgA : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8)) : AbiSpec where
   stackNeed := 480
@@ -439,36 +533,21 @@ end UpdateLastOk
 
 private theorem sha2_cst16_iv_eq :
     leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offe0Atom.bytes 0) ++
-      leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0) = shaStateBytes sha256IV := by decide
+      leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0) = shaStateBytes sha256IV := by
+  decide +kernel
 
-private theorem and32_mask_c0 {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n &&& 0xffffffc0#32).zeroExtend 64 = BitVec.ofNat 64 (64 * (n / 64)) := by
-  have hsh : ∀ w : BitVec 32, w &&& 0xffffffc0#32 = (w >>> 6) <<< 6 := fun w => by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, hi, decide_true, Bool.true_and]
-    interval_cases i <;> simp
-  rw [hsh]; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), BitVec.toNat_shiftLeft,
-    BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.reducePow]; omega
+private theorem arm64RawTable_1408 : arm64RawTable 1408 = some (.pureDet, .ditSafe, [.v128]) := by
+  decide +kernel
 
-private theorem and32_mask_3f {n : Nat} :
-    BitVec.ofNat 32 n &&& 0x3f#32 = BitVec.ofNat 32 (n - 64 * (n / 64)) := by
-  have hsh : ∀ w : BitVec 32, w &&& 0x3f#32 = (w <<< 26) >>> 26 := fun w => by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft]; interval_cases i <;> simp
-  rw [hsh]; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.reducePow]; omega
-
-private theorem evalSimdTwoRegMiscVal_rev32_16b (v : BitVec 128) :
-    VDec.IR.evalSimdTwoRegMiscVal true true 0#2 0#5 v 0#128 = simdRev32_128 v := by
+private theorem arm64RawSimdEval_rev32_16b (v : BitVec 128) :
+    arm64RawSimdEval 1408 [.v128 v] = some [.v128 (simdRev32_128 v)] := by
   have hw (w : BitVec 32) :
       (Id.run do
         let mut acc : BitVec 32 := 0#32
-        let m32 : BitVec 64 := (1#64 <<< (8 <<< 0)) - 1#64
-        for i in [0 : 32 / (8 <<< 0)] do
-          let elem := (w >>> (i * (8 <<< 0))) &&& (m32.truncate 32)
-          acc := acc ||| (elem <<< ((32 / (8 <<< 0) - 1 - i) * (8 <<< 0)))
+        let m32 : BitVec 64 := (1#64 <<< (8 <<< (0#2 : BitVec 2).toNat)) - 1#64
+        for i in [0 : 32 / (8 <<< (0#2 : BitVec 2).toNat)] do
+          let elem := (w >>> (i * (8 <<< (0#2 : BitVec 2).toNat))) &&& (m32.truncate 32)
+          acc := acc ||| (elem <<< ((32 / (8 <<< (0#2 : BitVec 2).toNat) - 1 - i) * (8 <<< (0#2 : BitVec 2).toNat)))
         return acc) = simdRev32Word w := by
     change (bind (forIn [0:4] 0#32 fun i __s =>
       pure (ForInStep.yield (__s ||| ((w >>> (i * 8)) &&& 0xff#32) <<< ((4 - 1 - i) * 8))))
@@ -479,110 +558,149 @@ private theorem evalSimdTwoRegMiscVal_rev32_16b (v : BitVec 128) :
       (pure (ForInStep.yield (__s ||| ((w >>> (i * 8)) &&& 0xff#32) <<< ((4 - 1 - i) * 8))) : Id _))) pure).run = _
     simp only [List.forIn_cons, List.forIn_nil, Id.run, bind, pure, Nat.zero_mul, Nat.reduceMul, Nat.reduceSub]
     rfl
-  unfold VDec.IR.evalSimdTwoRegMiscVal; dsimp only
-  simp only [show (!true && 0#5 == 0#5 && 0#2 != 3#2) = false from rfl,
-    show (0#2 : BitVec 2).toNat = 0 from rfl,
-    show (true && 0#5 == 0#5 && decide (0 < 2)) = true from rfl,
-    Bool.false_eq_true, ↓reduceIte]
+  unfold arm64RawSimdEval
+  simp only [show SimdRawKey.ofRawId? 1408 = some (.twoRegMisc true true 0#2 0#5) by decide +kernel,
+    show simdTwoRegMiscValid true true 0#2 0#5 = true by decide +kernel,
+    show simdTwoRegMiscReadsRd true 0#5 = false by decide +kernel, ↓reduceIte, Bool.false_eq_true]
+  unfold evalSimdTwoRegMiscVal
+  simp only [show (!true && 0#5 == 0#5 && 0#2 != 3#2) = false by decide +kernel,
+    show (true && 0#5 == 0#5 && decide ((0#2 : BitVec 2).toNat < 2)) = true by decide +kernel,
+    Bool.false_eq_true, ↓reduceIte, Option.map_some, Option.some.injEq, List.cons.injEq, Val.v128.injEq, and_true]
   rw [hw, hw, hw, hw]; rfl
 
-private abbrev haclHash256UninitCallSpec (dstA msgA : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8)) : CallSpec :=
-  .fn5_void (stackNeed := 480)
-    (pre := fun x0 x1 x2 x3 x4 =>
-      ⌜x0 = dstA ∧ 32 ≤ x1.toNat ∧ dstA.toNat + 32 ≤ 2 ^ 64 ∧ x2 = msgA ∧ x3.toNat = msg.length ∧
-        msg.length < 2 ^ 32 ∧ msgA.toNat + msg.length ≤ 2 ^ 64 ∧ x4.truncate 32 = BitVec.ofNat 32 msg.length⌝ ∗
-      ptsToUninit dstA 32 ∗ ptsTo msgA dqMsg msg)
-    (post := fun _ _ _ _ _ => ptsTo dstA .full (sha256With sha256CompressState msg) ∗ ptsTo msgA dqMsg msg)
+private theorem and32_mask_c0 {n : Nat} (hn : n < 2 ^ 32) :
+    (BitVec.ofNat 32 n &&& 0xffffffc0#32).zeroExtend 64 = BitVec.ofNat 64 (64 * (n / 64)) := by
+  have hsh : ∀ w : BitVec 32, w &&& 0xffffffc0#32 = (w >>> 6) <<< 6 := fun w => by bv_solve
+  rw [hsh]; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), BitVec.toNat_shiftLeft,
+    BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.reducePow]; omega
 
-private abbrev hash256Cfg (pl : LinkPlacement) : VDec.V2.CallCfg :=
-  VDec.V2.CallCfg.ofFn pl haclHash256MachCFG haclHash256Hints 352 .sysv
-
-private theorem hash256_liveCallOffsets : haclHash256MachCFG.liveCallOffsets = [0x74, 0xac] := by decide
-
-private theorem hash256_chkShape :
-    VDec.V2.checkFnCallSpecShape haclHash256MachCFG haclHash256Hints haclHash256IR
-      (CallSig.c 5 0).argLocs (CallSig.c 5 0).retLocs = true := by
-  dsimp only [CallSig.c]; decide
-
-private theorem hash256_v2_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    {ab : VDec.IR.AllocaId → BitVec 64} {dqMsg : Dfrac} {v21 v23 v22 v19 v20 : BitVec 64}
-    {post tailPost : List VDec.IR.Val → SepProp}
-    (hcode_upd : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom pl)
-    (hbnd_ab : (ab 0).toNat + 32 ≤ 2 ^ 64) (rem : Nat) :
-    ∀ (curA curLen : BitVec 64) (curBs : List (BitVec 8)) (curSt : ShaState),
-      rem + 1 < 2 ^ 32 → 64 * (rem + 1) ≤ curBs.length → curBs.length + 64 < 2 ^ 64 →
-      curA.toNat + curBs.length ≤ 2 ^ 64 → curLen.toNat = curBs.length →
-      (ctx ∗ ptsTo curA dqMsg curBs ∗ ptsTo (ab 0) .full (shaStateBytes curSt) ∗
-        (ptsTo curA dqMsg curBs ∗
-         ptsTo (ab 0) .full (shaStateBytes ((chunks64 (curBs.take (64 * (rem + 1)))).foldl sha256CompressState curSt)) -∗
-         VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR ab post 4
-           [.i64 v21, .i64 v23, .i64 v22, .i64 v19, .i64 v20] tailPost)) ⊢
-      VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR ab post 2
-        [.i64 (BitVec.ofNat 64 ((curBs.length + 64) / 64)), .i64 curA, .i64 curLen,
-         .i64 (BitVec.ofNat 64 (rem + 1)), .i64 v21, .i64 v23, .i64 v22, .i64 v19, .i64 v20] tailPost := by
-  have hstep : ∀ (rem : Nat) (curA curLen : BitVec 64) (curBs : List (BitVec 8)) (curSt : ShaState),
-      64 ≤ curBs.length → curBs.length + 64 < 2 ^ 64 → curA.toNat + curBs.length ≤ 2 ^ 64 → curLen.toNat = curBs.length →
-      (ctx ∗ ptsTo curA dqMsg curBs ∗ ptsTo (ab 0) .full (shaStateBytes curSt) ∗
-        (ptsTo curA dqMsg curBs ∗ ptsTo (ab 0) .full (shaStateBytes (sha256CompressState curSt (curBs.take 64))) -∗
-          if (BitVec.ofNat 64 (rem + 1) - 1#64 != 0#64) = true then
-            VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR ab post 2
-              [.i64 (BitVec.ofNat 64 ((curBs.length + 64) / 64) - 1#64), .i64 (curA + 64#64), .i64 (curLen - 64#64),
-               .i64 (BitVec.ofNat 64 (rem + 1) - 1#64), .i64 v21, .i64 v23, .i64 v22, .i64 v19, .i64 v20] tailPost
-          else
-            VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR ab post 4
-              [.i64 v21, .i64 v23, .i64 v22, .i64 v19, .i64 v20] tailPost)) ⊢
-      VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR ab post 2
-        [.i64 (BitVec.ofNat 64 ((curBs.length + 64) / 64)), .i64 curA, .i64 curLen,
-         .i64 (BitVec.ofNat 64 (rem + 1)), .i64 v21, .i64 v23, .i64 v22, .i64 v19, .i64 v20] tailPost := by
-    intro rem curA curLen curBs curSt hbs_ge hbs_max hbnd_cur hlen
-    iStart as [#hctx [hcur [hst hcont]]]
-    wp_steps; wp_branch hcap
-    · exfalso; rw [pos_div64_beq_zero_false hbs_ge hbs_max] at hcap; exact Bool.false_ne_true hcap
-    wp_steps
-    call_sha256_upd onExit, hcode_upd, hctx, curA, dqMsg, curBs, (ab 0), curSt with [hcur hst] by
-      exact ⟨rfl, hlen, hbs_ge, hbnd_cur, rfl, by decide, hbnd_ab⟩
-    wp_steps; wp_branch hloop
-    · simp only [hloop, ↓reduceIte]; iApply hcont; iFrame
-    · simp only [hloop, Bool.false_eq_true, ↓reduceIte]; iApply hcont; iFrame
-  induction rem with
-  | zero =>
-    intro curA curLen curBs curSt _ hbs_ge hbs_max hbnd_cur hlen
-    iStart as [#hctx [hcur [hst hcont]]]
-    iApply (hstep 0 curA curLen curBs curSt (by omega) hbs_max hbnd_cur hlen)
-    iFrame; iIntros [hcur hst]
-    simp only [show (BitVec.ofNat 64 (0 + 1) - 1#64 != 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte]
-    rw [chunks64_exact_one (curBs.take 64) (List.length_take_of_le (by omega)), List.foldl_cons, List.foldl_nil]
-    iApply hcont; iFrame
-  | succ rem' ih =>
-    intro curA curLen curBs curSt hrem32 hbs_ge hbs_max hbnd_cur hlen
-    iStart as [#hctx [hcur [hst hcont]]]
-    iApply (hstep (rem' + 1) curA curLen curBs curSt (by omega) hbs_max hbnd_cur hlen)
-    iFrame; iIntros [hcur hst]
-    have hne : (BitVec.ofNat 64 (rem' + 1 + 1) - 1#64 != 0#64) = true := by
-      rw [bne_iff_ne]; intro heq
-      have htn := congrArg BitVec.toNat heq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at htn; omega
-    simp only [hne, ↓reduceIte]
-    have hsplit := ptsTo_take_drop_eq curA dqMsg curBs (k := 64) (by omega) (by omega)
-    rw [show BitVec.ofNat 64 (rem' + 1 + 1) - 1#64 = BitVec.ofNat 64 (rem' + 1) by bv_omega,
-        show BitVec.ofNat 64 ((curBs.length + 64) / 64) - 1#64 =
-          BitVec.ofNat 64 (((curBs.drop 64).length + 64) / 64) by
-          rw [List.length_drop]; apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega]
-    rw [hsplit]; iDestruct hcur as [hblk0 hrest]
-    iApply (ih (curA + 64#64) (curLen - 64#64) (curBs.drop 64) (sha256CompressState curSt (curBs.take 64))
-      (by omega) (by rw [List.length_drop]; omega) (by rw [List.length_drop]; omega)
-      (by rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl, List.length_drop, Nat.mod_eq_of_lt (by omega)]; omega)
-      (by rw [List.length_drop, BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 64 ≤ curLen.toNat; omega), hlen]; rfl))
-    iFrame; iIntros [hrest' hst']; dsimp only [hash256Cfg, VDec.V2.CallCfg.ofFn]
-    iApply hcont; rw [chunks64_take_succ_blocks curBs (rem' + 1) hbs_ge, List.foldl_cons]; iFrame!
+private theorem and32_mask_3f {n : Nat} :
+    BitVec.ofNat 32 n &&& 0x3f#32 = BitVec.ofNat 32 (n - 64 * (n / 64)) := by
+  have hsh : ∀ w : BitVec 32, w &&& 0x3f#32 = (w <<< 26) >>> 26 := fun w => by bv_solve
+  rw [hsh]; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
+    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.reducePow]; omega
 
 private theorem roData_sha2_cst16 {ctx : SepProp} {pl : LinkPlacement}
     (atom : AtomSep.ObjLink.ObjDataAtom) (hload : ctx ⊢ AtomSep.ObjLink.RODataAtomLoaded atom pl)
-    (hrel : atom.relocs = [] := by rfl) (hsz : atom.bytes.length = atom.size := by decide)
-    (heq : leBytes128 (word128OfBytesLE atom.bytes 0) = atom.bytes := by decide) :
+    (hrel : atom.relocs = [] := by rfl) (hsz : atom.bytes.length = atom.size := by decide +kernel)
+    (heq : leBytes128 (word128OfBytesLE atom.bytes 0) = atom.bytes := by decide +kernel) :
     ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded (leBytes128 (word128OfBytesLE atom.bytes 0)) := by
   rw [heq]; exact Entails.trans hload (roDataAtomLoaded_noRelocs hrel hsz)
+
+private def hash256LiveHints : Arm64AtomHints :=
+  markDeadHints [0xe8, 0x100, 0x118] [2, 3] sha2HaclHash256_hints
+
+private def hash256LiveL1 : V4Fn :=
+  markDeadFn [0xe8, 0x100, 0x118] sha2HaclHash256_hints sha2HaclHash256_l1
+
+private def hash256LiveL2 : V4Fn :=
+  ProofLib.V4.L2.raiseFn .erased hash256LiveL1 ProofLib.V4.L2.L2Hints.default
+
+private theorem hash256Live_atom_ok :
+    checkArm64Atom rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256Atom
+      sha2HaclHash256_ccTable hash256LiveHints hash256LiveL1 = true := by decide +kernel
+
+private theorem hash256Live_noTls : fnUsesTlsBase hash256LiveL1 = false := by decide +kernel
+
+private theorem hash256Live_venChk :
+    liveCallRelocsIn rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256Atom
+      hash256LiveHints [0x74, 0xac] = true := by decide +kernel
+
+private theorem hash256Live_callees_eq :
+    hash256LiveHints.callees =
+      [{ sym := 2, target := .atom rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtomId 0, addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv },
+       { sym := 3, target := .sym "_RNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_last" false, addend := 0, ccId := 2, stackNeed := 0, flavor := .sysv }] := by
+  decide +kernel
+
+private theorem hash256Live_dataRefs_eq :
+    hash256LiveHints.dataRefs =
+      [{ sym := 0, target := .atom libcrux_sha2_cst16_offe0Atom.id 0, addend := 0, symAddend := 0 },
+       { sym := 1, target := .atom libcrux_sha2_cst16_offf0Atom.id 0, addend := 0, symAddend := 0 }] := by
+  decide +kernel
+
+private def hash256SymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr libcrux_sha2_cst16_offe0Atom.id
+  | 1 => pl.atomAddr libcrux_sha2_cst16_offf0Atom.id
+  | 2 => pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtomId
+  | 3 => pl.symAddr haclSha256UpdateLastSym
+  | 99 => pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256Atom.id
+  | _ => 0#64
+
+private def hash256StackOf : SymId → Nat | 2 => 160 | 3 => 352 | 99 => 480 | _ => 0
+
+private def hash256Ext (pl : LinkPlacement) (totlen remLen : Nat) (remA : BitVec 64)
+    (dqRem : Dfrac) (slice : List (BitVec 8)) (stMid : ShaState) : Arm64EnvCtx :=
+  ((Arm64EnvCtx.empty (hash256SymAddr pl) sha2HaclHash256_ccTable)
+    |>.withCallFam 3 2 (fun stA : BitVec 64 =>
+      mkV4GprSpec 2 6 0
+        (updateLastPre totlen remLen remA dqRem slice stA stMid)
+        (updateLastPost totlen remLen remA dqRem slice stA stMid)))
+    |>.withCallFam 2 1 (sha256UpdateV4Spec 1)
+
+private def hash256Prog : MidProg :=
+  MidProg.empty.add 99
+    { fn := hash256LiveL2, cc := 0, abPred := FrameChunksAbLayout hash256LiveHints.frameSize hash256LiveHints.chunks }
+
+private def hash256UninitPre (dstA msgA : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8)) :
+    List (BitVec 64) → SepProp
+  | [x0, x1, x2, x3, x4] =>
+    ⌜x0 = dstA ∧ 32 ≤ x1.toNat ∧ dstA.toNat + 32 ≤ 2 ^ 64 ∧ x2 = msgA ∧ x3.toNat = msg.length ∧
+      msg.length < 2 ^ 32 ∧ msgA.toNat + msg.length ≤ 2 ^ 64 ∧ x4.truncate 32 = BitVec.ofNat 32 msg.length⌝ ∗
+    ptsToUninit dstA 32 ∗ ptsTo msgA dqMsg msg
+  | _ => ⌜False⌝
+
+private def hash256UninitPost (dstA msgA : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
+    (_ _ : List (BitVec 64)) : SepProp :=
+  ptsTo dstA .full (sha256With sha256CompressState msg) ∗ ptsTo msgA dqMsg msg
+
+private theorem hash256_v5_loop {onExit : ProcessOutcome → Prop} {ext : Arm64EnvCtx}
+    {ab : AllocaId → BitVec 64} {dqMsg : Dfrac} {v19 v20 v21 v22 v23 : BitVec 64}
+    {post tailPost : List Val → SepProp}
+    (hupd : ∀ x, ext.calls 2 1 (sha256UpdateV4Spec 1 x))
+    (hbnd_ab : (ab 0).toNat + 32 ≤ 2 ^ 64) (rem : Nat) :
+    ∀ (R : SepProp) (curA curLen : BitVec 64) (curBs : List (BitVec 8)) (curSt : ShaState),
+      rem + 1 < 2 ^ 32 → 64 * (rem + 1) ≤ curBs.length → curBs.length + 64 < 2 ^ 64 →
+      curA.toNat + curBs.length ≤ 2 ^ 64 → curLen.toNat = curBs.length →
+      ((R ∗ ptsTo curA dqMsg curBs ∗
+        ptsTo (ab 0) .full (shaStateBytes ((chunks64 (curBs.take (64 * (rem + 1)))).foldl sha256CompressState curSt))) ⊢
+        wpBlockTerm (progArch arm64V4Arch .erased hash256Prog ext { tlsBase := 0#64 } (fun o _ => onExit o))
+          .erased ext { tlsBase := 0#64 } hash256LiveL2 ab post tailPost (fun o _ => onExit o) 4
+          [.int .w64 v19, .int .w64 v20, .int .w64 v21, .int .w64 v22, .int .w64 v23]) →
+      (R ∗ ptsTo curA dqMsg curBs ∗ ptsTo (ab 0) .full (shaStateBytes curSt)) ⊢
+      wpBlockTerm (progArch arm64V4Arch .erased hash256Prog ext { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased ext { tlsBase := 0#64 } hash256LiveL2 ab post tailPost (fun o _ => onExit o) 2
+        [.int .w64 v19, .int .w64 v20, .int .w64 v21, .int .w64 v22, .int .w64 v23,
+         .int .w64 (BitVec.ofNat 64 (rem + 1)), .int .w64 curA, .int .w64 curLen,
+         .int .w64 (BitVec.ofNat 64 ((curBs.length + 64) / 64))] := by
+  induction rem with
+  | zero =>
+    intro R curA curLen curBs curSt _ hbs_ge hbs_max hbnd_cur hlen hCont
+    prog_enter; prog_steps_block; rw [pos_div64_beq_zero_false (by omega) hbs_max]; prog_branch_false
+    prog_enter; prog_steps_block; prog_ext_call! (hupd (curA, dqMsg, curBs, ab 0, curSt)) => _; prog_steps_block
+    rw [chunks64_exact_one (curBs.take 64) (List.length_take_of_le (by omega)), List.foldl_cons, List.foldl_nil] at hCont
+    exact Entails.trans (by sep_perm) hCont
+  | succ rem' ih =>
+    intro R curA curLen curBs curSt hrem32 hbs_ge hbs_max hbnd_cur hlen hCont
+    prog_enter; prog_steps_block; rw [pos_div64_beq_zero_false (by omega) hbs_max]; prog_branch_false
+    prog_enter; prog_steps_block; prog_ext_call! (hupd (curA, dqMsg, curBs, ab 0, curSt)) => _
+    · exact ⟨rfl, hlen, by omega, hbnd_cur, rfl, by decide, hbnd_ab⟩
+    prog_steps_block; prog_branch_true
+    rw [show BitVec.ofNat 64 (rem' + 1 + 1) - 1#64 = BitVec.ofNat 64 (rem' + 1) by bv_omega,
+        show BitVec.ofNat 64 ((curBs.length + 64) / 64) - 1#64 =
+          BitVec.ofNat 64 (((curBs.drop 64).length + 64) / 64) by
+          rw [List.length_drop]; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega]
+    have hsplit := ptsTo_take_drop_eq curA dqMsg curBs (k := 64) (by omega) (by omega)
+    refine Entails.trans (by rw [hsplit]; sep_perm :
+      _ ⊢ (R ∗ ptsTo curA dqMsg (curBs.take 64)) ∗ ptsTo (curA + 64#64) dqMsg (curBs.drop 64) ∗
+          ptsTo (ab 0) .full (shaStateBytes (sha256CompressState curSt (curBs.take 64)))) ?_
+    refine ih (R ∗ ptsTo curA dqMsg (curBs.take 64)) (curA + 64#64) (curLen - 64#64)
+      (curBs.drop 64) (sha256CompressState curSt (curBs.take 64))
+      (by omega) (by rw [List.length_drop]; omega) (by rw [List.length_drop]; omega)
+      (by rw [List.length_drop]; bv_omega) (by rw [List.length_drop]; bv_omega) ?_
+    rw [chunks64_take_succ_blocks curBs (rem' + 1) hbs_ge, List.foldl_cons] at hCont
+    exact Entails.trans (by rw [hsplit]; sep_perm) hCont
 
 section Hash256Ok
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -597,152 +715,180 @@ theorem hacl_hash_256_uninit_sym_ok (dstA msgA : BitVec 64) (dqMsg : Dfrac) (msg
     Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel)
   have hcode_upd : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom pl :=
     Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel)
-  have hcode_last : ctx ⊢ CodeAtomLoaded rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_lastAtom pl :=
-    Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel)
   have hro_e0 := roData_sha2_cst16 libcrux_sha2_cst16_offe0Atom
     (Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel))
   have hro_f0 := roData_sha2_cst16 libcrux_sha2_cst16_offf0Atom
     (Entails.trans hhacl (by unfold HaclSha256LoadedCtx; sep_cancel))
-  have hfn : ctx ⊢ FnSpecAt onExit
-      (pl.atomAddr rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256Atom.id)
-      (haclHash256UninitCallSpec dstA msgA dqMsg msg) := by
-    refine liftFn_sound_liveVen rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256Atom
-      haclHash256MachCFG haclHash256Hints haclHash256IR
-      (haclHash256UninitCallSpec dstA msgA dqMsg msg) 352 hcode_h
-      (fun off hoff => by
-        rw [hash256_liveCallOffsets] at hoff
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
-        rcases hoff with rfl | rfl
-        · exact hpl.ven_hash256_update
-        · exact hpl.ven_hash256_last)
-      haclHash256_decompiled ?_ (hstack := rfl) (hchkShape := hash256_chkShape)
-      (hargsBool := by dsimp only [haclHash256UninitCallSpec, CallSpec.fn5_void, CallSig.c]; decide)
-    v2_start as [#hctx [[%hp [hdst hmsg]] hab0]]
+  have hven_h := atomLiveVeneers_of_offsets (ctx := ctx) (pl := pl) _ _ [0x74, 0xac]
+    hash256Live_venChk (fun off hoff => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+      rcases hoff with rfl | rfl
+      · exact hpl.ven_hash256_update
+      · exact hpl.ven_hash256_last)
+  let nbytes := 64 * (msg.length / 64)
+  let remLen := msg.length - nbytes
+  let st_mid := (chunks64 (msg.take nbytes)).foldl sha256CompressState sha256IV
+  let ext := hash256Ext pl msg.length remLen (msgA + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) st_mid
+  have hExtSound : Arm64ExtSound onExit ctx ext hash256StackOf .sysv := by
+    dsimp only [ext, hash256Ext, sha256UpdateV4Spec]
+    refine arm64ExtSound_withCallFam_abiCallOk_gpr
+      (abiSpec := fun ⟨blkA, dqBlk, bs, stA', st'⟩ => haclSha256UpdateSpec blkA dqBlk bs stA' st')
+      (arm64ExtSound_withCallFam_abiCallOk_gpr
+        (abiSpec := fun stA' : BitVec 64 =>
+          haclSha256UpdateLastSpec msg.length remLen (msgA + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) stA' st_mid)
+        (arm64ExtSound_empty (hash256SymAddr pl) sha2HaclHash256_ccTable hash256StackOf)
+        (by change sha2HaclHash256_ccTable.lookup 2 = _; decide +kernel) (fun _ => Nat.le_refl _)
+        (fun stA' rb => by dsimp only [updateLastPre, aapcs64GprVals, haclSha256UpdateLastSpec]; exact Entails.rfl)
+        (fun stA' rb rb' => by dsimp only [updateLastPost, aapcs64GprVals, haclSha256UpdateLastSpec]; exact Entails.rfl)
+        (fun stA' => hacl_sha256_update_last_sym_ok msg.length remLen (msgA + BitVec.ofNat 64 nbytes)
+          dqMsg (msg.drop nbytes) stA' st_mid hpl hhacl hmemcpy_code hsym_memcpy))
+      (by change sha2HaclHash256_ccTable.lookup 1 = _; decide +kernel) (fun _ => Nat.le_refl _)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ rb => by
+        dsimp only [sha256UpdatePre, aapcs64GprVals, haclSha256UpdateSpec]; exact Entails.rfl)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ rb rb' => by
+        dsimp only [sha256UpdatePost, aapcs64GprVals, haclSha256UpdateSpec]; exact Entails.rfl)
+      (fun ⟨blkA, dqBlk, bs, stA', st'⟩ => hacl_sha256_update_atom_ok blkA dqBlk bs stA' st' hcode_upd)
+  have hLinked : Arm64ProgLinked onExit ctx hash256Prog ext hash256StackOf .sysv :=
+    linkSingleLiveFn (entrySym := 99) (maxCalleeStack := 352)
+      (l1 := hash256LiveL1) (l2 := hash256LiveL2) (hints := hash256LiveHints)
+      hExtSound rfl rfl rfl rfl (by change sha2HaclHash256_ccTable.lookup 0 = _; decide +kernel) rfl (fun _ h => h)
+      hash256Live_noTls hcode_h hven_h hash256Live_atom_ok
+      (fun d hd => by rw [hash256Live_callees_eq] at hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+                      rcases hd with rfl | rfl <;> decide +kernel)
+      (fun d hd => by rw [hash256Live_callees_eq] at hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+                      rcases hd with rfl | rfl <;>
+                        simp [ext, hash256Ext, Arm64EnvCtx.empty, hash256SymAddr, haclSha256UpdateLastSym,
+                              AtomSep.ObjLink.LinkPlacement.resolveTarget,
+                              AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget])
+      (hDataRefs := fun d hd => by
+        rw [hash256Live_dataRefs_eq] at hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+        rcases hd with rfl | rfl <;>
+          simp [ext, hash256Ext, Arm64EnvCtx.empty, hash256SymAddr, AtomSep.ObjLink.LinkPlacement.resolveTarget])
+  change AbiCallOk onExit (ext.symAddr 99) ctx _
+  refine abiCallOk_of_wpProgCall_gpr hLinked (sym := 99) (ccId := 0) (nArgs := 5) (nRets := 0) (tp := 0#64)
+    (by change sha2HaclHash256_ccTable.lookup 0 = _; decide +kernel) (Nat.le_refl _)
+    (hash256UninitPre dstA msgA dqMsg msg) (hash256UninitPost dstA msgA dqMsg msg)
+    (fun rb => by dsimp only [haclHash256UninitSpec, hash256UninitPre, aapcs64GprVals]; exact Entails.rfl)
+    (fun rb rb' => by dsimp only [haclHash256UninitSpec, hash256UninitPost, aapcs64GprVals]; exact Entails.rfl)
+    (fun xs hlen => ?_)
+  match xs with
+  | [a0, a1, a2, a3, a4] =>
+    dsimp only [hash256UninitPre, hash256UninitPost, List.map]
+    prog_inline; intro ab _
+    prog_alloca_split (ab 0) into [16, 16]
+    refine entails_elim_pre fun hp hbnd_ab => ?_
     rcases hp with ⟨hx0_dst, hx1_ge32, hbnd_dst, hx2_msg, hx3_len, hmsg32, hbnd_msg, hx4_w⟩
-    subst hx0_dst hx2_msg
-    have hmsg_max : msg.length + 64 < 2 ^ 64 := by omega
-    have hbnd_ab : (allocaBase 0).toNat + 32 ≤ 2 ^ 64 := le_trans (hab 0 32 rfl).2 (by decide)
-    iDestruct (hro_e0) with [#hctx] as #he0
-    iDestruct (hro_f0) with [#hctx] as #hf0
-    wp_steps
-    rw [show haclHash256MachCFG.symSigs[2]? = some (.atom libcrux_sha2_cst16_offe0Atom.id 0, 0, 0) from rfl]
-    dsimp only; rw [BitVec.add_zero]; wp_steps
-    rw [show haclHash256MachCFG.symSigs[3]? = some (.atom libcrux_sha2_cst16_offf0Atom.id 0, 0, 0) from rfl]
-    dsimp only; rw [BitVec.add_zero]; wp_steps
-    rw [AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128]
+    subst hx0_dst hx2_msg; dsimp only [AllocaSlot.size] at hbnd_ab
+    have hro : ctx ⊢ ctx ∗
+        ptsTo (pl.atomAddr libcrux_sha2_cst16_offe0Atom.id) .discarded (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offe0Atom.bytes 0)) ∗
+        ptsTo (pl.atomAddr libcrux_sha2_cst16_offf0Atom.id) .discarded (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0)) :=
+      Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (AtomSep.sepConj_mono_right _ (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hro_e0 hro_f0)))
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hro) ?_
+    prog_enter; prog_steps_block
     have hst_iv :
-        (ptsTo (allocaBase 0) .full (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offe0Atom.bytes 0)) ∗
-         ptsTo (allocaBase 0 + 16#64) .full (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0))) =
-        ptsTo (allocaBase 0) .full (shaStateBytes sha256IV) := by
+        (ptsTo (ab 0) .full (Val.encodeLE MemW.w128 (Val.v128 (word128OfBytesLE libcrux_sha2_cst16_offe0Atom.bytes 0))) ∗
+         ptsTo (ab 0 + 16#64) .full (Val.encodeLE MemW.w128 (Val.v128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0)))) =
+        ptsTo (ab 0) .full (shaStateBytes sha256IV) := by
+      change (ptsTo (ab 0) .full (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offe0Atom.bytes 0)) ∗
+              ptsTo (ab 0 + 16#64) .full (leBytes128 (word128OfBytesLE libcrux_sha2_cst16_offf0Atom.bytes 0))) = _
       rw [← sha2_cst16_iv_eq, ptsTo_append (by simp [AtomSep.Pure.leBytes128_length]), AtomSep.Pure.leBytes128_length]
-    iApply (cut_hyp (Entails.of_eq hst_iv)); iSplitR [hdst hmsg]; · iFrame!
-    iIntros hst
-    let nbytes := 64 * (msg.length / 64)
-    let st_mid := (chunks64 (msg.take nbytes)).foldl sha256CompressState sha256IV
+    refine Entails.trans (by rw [← hst_iv]; sep_cancel :
+      _ ⊢ ptsToUninit a0 32 ∗ ptsTo a2 dqMsg msg ∗ ptsTo (ab 0) .full (shaStateBytes sha256IV)) ?_
+    have hmsg_max : msg.length + 64 < 2 ^ 64 := by omega
     have hjoin :
-        (ctx ∗ ptsToUninit a0 32 ∗ ptsTo a2 dqMsg msg ∗ ptsTo (allocaBase 0) .full (shaStateBytes st_mid)) ⊢
-        VDec.V2.wpBlock onExit (hash256Cfg pl) haclHash256IR allocaBase
-          (fun _ => (ptsTo a0 .full (sha256With sha256CompressState msg) ∗ ptsTo a2 dqMsg msg) ∗
-            ptsToUninit (allocaBase 0) 32 ∗ emp)
-          4 [.i64 ((a4.truncate 32).zeroExtend 64), .i64 a3, .i64 a2, .i64 a1, .i64 a0]
-          (fun _ => ptsTo a0 .full (sha256With sha256CompressState msg) ∗ ptsTo a2 dqMsg msg) := by
-      iStart as [#hctx' [hdst' [hmsg' hst']]]
-      wp_steps
-      have hnb_eq : (((a4.truncate 32).zeroExtend 64).truncate 32 &&& 0xffffffc0#32).zeroExtend 64 =
-          BitVec.ofNat 64 nbytes := by
-        simp only [BitVec.truncate, BitVec.zeroExtend, setWidth32_64]
-        change (a4.truncate 32 &&& 0xffffffc0#32).zeroExtend 64 = _; rw [hx4_w]; exact and32_mask_c0 hmsg32
+        (ptsToUninit a0 32 ∗ ptsTo a2 dqMsg msg ∗ ptsTo (ab 0) .full (shaStateBytes st_mid)) ⊢
+        wpBlockTerm (progArch arm64V4Arch .erased hash256Prog ext { tlsBase := 0#64 } (fun o _ => onExit o))
+          .erased ext { tlsBase := 0#64 } hash256LiveL2 ab
+          (fun rets => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep hash256LiveL2.allocas ab ∗
+            matchGprList 0 rets (hash256UninitPost a0 a2 dqMsg msg [a0, a1, a2, a3, a4])))
+          (fun rets => |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep hash256LiveL2.allocas ab ∗
+            matchGprList 0 rets (hash256UninitPost a0 a2 dqMsg msg [a0, a1, a2, a3, a4])))
+          (fun o _ => onExit o) 4
+          [.int .w64 a1, .int .w64 a0, .int .w64 ((a4.truncate 32).zeroExtend 64), .int .w64 a2, .int .w64 a3] := by
       have hnbytes_le : nbytes ≤ msg.length := Nat.mul_div_le msg.length 64
-      wp_branch hb_lo
-      · exfalso; rw [AtomSep.conditionHolds_CC_subPState, hnb_eq, decide_eq_true_eq, BitVec.lt_def] at hb_lo
-        simp only [BitVec.toNat_ofNat, hx3_len] at hb_lo; omega
-      let remLen := msg.length - nbytes
-      have hrem64 : remLen ≤ 64 := by
-        have := Nat.lt_div_mul_add (a := msg.length) (b := 64) (by decide); omega
-      rw [ptsTo_take_drop_eq a2 dqMsg msg hnbytes_le (by omega)]
-      iDestruct hmsg' as [hmsg_hi hmsg_lo]
+      have hrem64 : remLen ≤ 64 := by have := Nat.lt_div_mul_add (a := msg.length) (b := 64) (by decide); omega
       have hx0_arg : (a4.truncate 32).zeroExtend 64 = BitVec.ofNat 64 msg.length := by
         rw [hx4_w]; apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64), BitVec.toNat_ofNat]; omega
-      have hnb_tn : (BitVec.ofNat 64 nbytes).toNat = nbytes := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hlast_fn : ctx ⊢ FnSpecAt onExit (pl.symAddr haclSha256UpdateLastSym)
-          (haclSha256UpdateLastCallSpec msg.length remLen (a2 + BitVec.ofNat 64 nbytes) dqMsg
-            (msg.drop nbytes) (allocaBase 0) st_mid) := by
-        rw [hpl.sym_sha256_update_last]
-        exact updateLast_fnSpecAt msg.length remLen (a2 + BitVec.ofNat 64 nbytes) dqMsg
-          (msg.drop nbytes) (allocaBase 0) st_mid hcode_last hcode_upd hmemcpy_code hsym_memcpy
-          hpl.ven_last_memcpy hpl.ven_last_update1 hpl.ven_last_update2
-      iDestruct (hlast_fn) with [#hctx'] as #hlast
-      dsimp only [haclSha256UpdateLastSym]
-      wp_steps; rw [hnb_eq]
-      wp_call (haclSha256UpdateLastCallSpec msg.length remLen (a2 + BitVec.ofNat 64 nbytes) dqMsg
-        (msg.drop nbytes) (allocaBase 0) st_mid)
-      dsimp only [haclSha256UpdateLastCallSpec, CallSpec.fn6_void, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
-      iSplitL [hmsg_lo hst']
-      · iSplit
-        · refine ⟨by
-              simp only [BitVec.truncate, BitVec.zeroExtend, setWidth32_64]
-              change ((a4.truncate 32).zeroExtend 64).toNat = msg.length
-              rw [hx0_arg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
-            hrem64, by
-              simp only [BitVec.truncate, BitVec.zeroExtend, setWidth32_64]
-              change (a4.truncate 32 &&& 0x3f#32) = BitVec.ofNat 32 remLen; rw [hx4_w]; exact and32_mask_3f,
-            rfl, by rw [List.length_drop, BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hnb_tn]; omega), hx3_len, hnb_tn],
-            by rw [List.length_drop], ?_, rfl, by decide, hbnd_ab⟩
-          have hm := Nat.mod_le (a2.toNat + nbytes) (2 ^ 64); rw [BitVec.toNat_add, hnb_tn, List.length_drop]; omega
-        · iFrame
-      iIntros [hmsg_lo hst']
+      prog_enter; prog_steps_block
+      rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 a4 &&& 4294967232#32) = BitVec.ofNat 64 nbytes by
+        rw [hx4_w]; exact and32_mask_c0 hmsg32]
+      prog_branch_false
+      have hmsg_split := ptsTo_take_drop_eq a2 dqMsg msg hnbytes_le (by omega)
+      refine Entails.trans (by rw [hmsg_split]; sep_perm :
+        _ ⊢ ptsToUninit a0 32 ∗ ptsTo a2 dqMsg (msg.take nbytes) ∗
+            ptsTo (a2 + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) ∗ ptsTo (ab 0) .full (shaStateBytes st_mid)) ?_
+      prog_enter; prog_steps_block
+      have hlast : ext.calls 3 2 (mkV4GprSpec 2 6 0
+          (updateLastPre msg.length remLen (a2 + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) (ab 0) st_mid)
+          (updateLastPost msg.length remLen (a2 + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) (ab 0) st_mid)) :=
+        Arm64EnvCtx.withCallFam_prev (Arm64EnvCtx.withCallFam_self _ _ _ _ (ab 0))
+      prog_ext_call! hlast => _
+      · refine ⟨by simp only [BitVec.truncate, BitVec.zeroExtend]
+                   change ((a4.truncate 32).zeroExtend 64).toNat = msg.length
+                   rw [hx0_arg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
+                hrem64, by simp only [BitVec.truncate, BitVec.zeroExtend, setWidth32_64]
+                           change (a4.truncate 32 &&& 0x3f#32) = BitVec.ofNat 32 remLen; rw [hx4_w]; exact and32_mask_3f,
+                rfl, by rw [List.length_drop]; bv_omega, by rw [List.length_drop],
+                by rw [List.length_drop]; bv_omega, rfl, by decide, hbnd_ab⟩
       rw [List.take_of_length_le (by rw [List.length_drop] : (msg.drop nbytes).length ≤ remLen)]
       let st_last := haclUpdateLastState sha256CompressState msg.length (msg.drop nbytes) st_mid
-      wp_steps; wp_branch hb_ls
-      · exfalso; rw [AtomSep.conditionHolds_LS_subPState, decide_eq_true_eq, BitVec.le_def] at hb_ls
-        simp only [BitVec.toNat_ofNat] at hb_ls; omega
-      have hst_chunks : ptsTo (allocaBase 0) .full (shaStateBytes st_last) =
-          (ptsTo (allocaBase 0) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 0)) ∗
-           ptsTo (allocaBase 0 + 16#64) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 16))) := by
+      prog_steps_block; prog_branch_false
+      have hst_chunks : ptsTo (ab 0) .full (shaStateBytes st_last) =
+          (ptsTo (ab 0) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 0)) ∗
+           ptsTo (ab 0 + 16#64) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 16))) := by
         conv_lhs => rw [bytes32_chunks2 (shaStateBytes st_last) (length_shaStateBytes st_last)]
         rw [ptsTo_append (by simp [AtomSep.Pure.leBytes128_length]), AtomSep.Pure.leBytes128_length]
-      rw [hst_chunks]; iDestruct hst' as [hst0 hst1]
-      wp_steps
-      rw [AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128]
+      have hdst_split : ptsToUninit a0 32 = (ptsToUninit a0 16 ∗ ptsToUninit (a0 + 16#64) 16) := by
+        simpa using (ProofLib.Core.V5.ptsToUninit_split_at (L := AtomSep.IPM.instIpmLogicAtomSep) a0 16 16 (by decide))
+      refine Entails.trans (by rw [hst_chunks, hdst_split]; sep_perm :
+        _ ⊢ ptsToUninit a0 16 ∗ ptsToUninit (a0 + 16#64) 16 ∗
+            ptsTo a2 dqMsg (msg.take nbytes) ∗ ptsTo (a2 + BitVec.ofNat 64 nbytes) dqMsg (msg.drop nbytes) ∗
+            ptsTo (ab 0) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 0)) ∗
+            ptsTo (ab 0 + 16#64) .full (leBytes128 (word128OfBytesLE (shaStateBytes st_last) 16))) ?_
+      prog_enter; prog_steps_block
       have hdst_eq :
-          (ptsTo a0 .full (leBytes128 (VDec.IR.evalSimdTwoRegMiscVal true true 0#2 0#5
-              (word128OfBytesLE (shaStateBytes st_last) 0) 0#128)) ∗
-           ptsTo (a0 + 16#64) .full (leBytes128 (VDec.IR.evalSimdTwoRegMiscVal true true 0#2 0#5
-              (word128OfBytesLE (shaStateBytes st_last) 16) 0#128))) =
+          (ptsTo a0 .full (leBytes128 (simdRev32_128 (word128OfBytesLE (shaStateBytes st_last) 0))) ∗
+           ptsTo (a0 + 16#64) .full (leBytes128 (simdRev32_128 (word128OfBytesLE (shaStateBytes st_last) 16)))) =
           ptsTo a0 .full (sha256With sha256CompressState msg) := by
-        rw [evalSimdTwoRegMiscVal_rev32_16b, evalSimdTwoRegMiscVal_rev32_16b,
-            ← haclHash256Pure_eq_sha256With sha256CompressState msg, ← shaStateBytes_rev32_pair_eq st_last,
+        rw [← haclHash256Pure_eq_sha256With sha256CompressState msg, ← shaStateBytes_rev32_pair_eq st_last,
             ptsTo_append (by simp [AtomSep.Pure.leBytes128_length]), AtomSep.Pure.leBytes128_length]
-      iApply (cut_hyp (Entails.of_eq hdst_eq)); iSplitR [hmsg_hi hmsg_lo hst0 hst1]; · iFrame!
-      iIntros hdst_out
-      iCombine hst0 hst1 as hst_all; rw [← hst_chunks]
-      iMod (ptsTo_uninit_of_full (allocaBase 0) (shaStateBytes st_last)) with [hst_all] as hab_u
-      rw [length_shaStateBytes st_last]; wp_ret
-    wp_branch hb_cbz
-    · have hdiv0 : msg.length / 64 = 0 := by
-        have hz := lsr6_zext32_of_lt32 hmsg32 hx4_w; rw [beq_iff_eq.mp hb_cbz] at hz
+      have hlen32 : (shaStateBytes st_last).length = 32 := length_shaStateBytes st_last
+      refine wpOps_isaRaw_arm64_simd_eval1 (by decide) (by decide) arm64RawTable_1408 rfl (arm64RawSimdEval_rev32_16b _) ?_
+      refine wpOps_isaRaw_arm64_simd_eval1 (by decide) (by decide) arm64RawTable_1408 rfl (arm64RawSimdEval_rev32_16b _) ?_
+      prog_steps_block
+      refine Entails.trans (by
+        simp only [show ∀ v, Val.encodeLE MemW.w128 (Val.v128 v) = leBytes128 v from fun _ => rfl]
+        rw [← hdst_eq, ← hst_chunks, hmsg_split]; sep_perm :
+        _ ⊢ ptsTo (ab 0) .full (shaStateBytes st_last) ∗
+            ptsTo a0 .full (sha256With sha256CompressState msg) ∗ ptsTo a2 dqMsg msg) ?_
+      prog_reclaim
+    cases hcbz : (BitVec.truncate 32 a4 >>> 6 == 0#32)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hge64 : 64 ≤ msg.length := by
+        by_contra hlt; have hz := lsr6_zext32_of_lt32 hmsg32 hx4_w; rw [Nat.div_eq_of_lt (by omega)] at hz
+        have heq : BitVec.truncate 32 a4 >>> 6 = 0#32 :=
+          (setWidth32_64 _).symm.trans (congrArg (BitVec.setWidth 32) hz)
+        rw [beq_iff_eq.mpr heq] at hcbz; cases hcbz
+      prog_enter; prog_steps_block
+      rw [add64_lsr6_eq hx3_len hmsg_max, lsr6_zext32_of_lt32 hmsg32 hx4_w,
+          show msg.length / 64 = (msg.length / 64 - 1) + 1 by omega]
+      refine hash256_v5_loop (dqMsg := dqMsg)
+        (fun x => Arm64EnvCtx.withCallFam_self _ _ _ _ x) hbnd_ab (msg.length / 64 - 1)
+        (ptsToUninit a0 32) a2 a3 msg sha256IV
+        (by omega) (by have := Nat.mul_div_le msg.length 64; omega) hmsg_max hbnd_msg hx3_len ?_
+      rw [show (chunks64 (msg.take (64 * (msg.length / 64 - 1 + 1)))).foldl sha256CompressState sha256IV = st_mid by
+        dsimp only [st_mid, nbytes]; rw [show msg.length / 64 - 1 + 1 = msg.length / 64 by omega]]
+      exact hjoin
+    · simp only [↓reduceIte]
+      have hdiv0 : msg.length / 64 = 0 := by
+        have hz := lsr6_zext32_of_lt32 hmsg32 hx4_w; rw [beq_iff_eq.mp hcbz] at hz
         have htn := congrArg BitVec.toNat hz; simp only [BitVec.setWidth_zero, BitVec.toNat_ofNat] at htn; omega
       rw [show sha256IV = st_mid by
         dsimp only [st_mid, nbytes]; rw [hdiv0, Nat.mul_zero, List.take_zero,
           chunks64_of_length_lt (by decide), List.foldl_nil]]
-      iApply (hjoin); iFrame!
-    · have hge64 : 64 ≤ msg.length := by
-        by_contra hlt; have hz := lsr6_zext32_of_lt32 hmsg32 hx4_w; rw [Nat.div_eq_of_lt (by omega)] at hz
-        exact (beq_eq_false_iff_ne.mp hb_cbz) ((setWidth32_64 _).symm.trans (congrArg (BitVec.setWidth 32) hz))
-      wp_steps; wp_jump
-      rw [add64_lsr6_eq hx3_len hmsg_max, lsr6_zext32_of_lt32 hmsg32 hx4_w,
-          show msg.length / 64 = (msg.length / 64 - 1) + 1 by omega]
-      iApply (hash256_v2_loop (dqMsg := dqMsg) hcode_upd hbnd_ab (msg.length / 64 - 1) a2 a3 msg sha256IV
-        (by omega) (by have := Nat.mul_div_le msg.length 64; omega) hmsg_max hbnd_msg hx3_len)
-      iFrame; iIntros [hmsg' hst']
-      rw [show (chunks64 (msg.take (64 * (msg.length / 64 - 1 + 1)))).foldl sha256CompressState sha256IV = st_mid by
-        dsimp only [st_mid, nbytes]; rw [show msg.length / 64 - 1 + 1 = msg.length / 64 by omega]]
-      iApply (hjoin); iFrame!
-  exact abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _)
-    (fun _ => by dsimp only [haclHash256UninitSpec, haclHash256UninitCallSpec, CallSpec.fn5_void]; exact Entails.rfl)
-    (fun _ _ _ => Entails.rfl) hfn
+      exact hjoin
 
 theorem hacl_hash_256_sym_ok (dstA : BitVec 64) (dst : List (BitVec 8))
     (msgA : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))

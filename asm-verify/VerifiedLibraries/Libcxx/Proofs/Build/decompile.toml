@@ -1,0 +1,1402 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`) decompilation configuration for `VerifiedLibraries/Libcxx`.
+
+base_dir = "../.."
+atoms = "Generated/LibcxxAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+noreturn_syms = [
+  "_ZNSt3__122__libcpp_verbose_abortEPKcz",
+  "_ZNSt3__120__throw_length_errorB9nqn220108EPKc",
+  "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc",
+  "_ZNSt3__122__throw_overflow_errorB9nqn220108EPKc",
+  "_ZNSt3__16vectorIhNS_9allocatorIhEEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__16vectorI4Pod8NS_9allocatorIS0_EEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__16vectorI5Pod16NS_9allocatorIS0_EEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__16vectorI5Pod32NS_9allocatorIS0_EEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__16vectorINS_4pairI5Pod16S2_EENS_9allocatorIS3_EEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__16vectorI5Pod40NS_9allocatorIS0_EEE20__throw_length_errorB9nqn220108Ev",
+  "_ZNSt3__125__throw_bad_function_callB9nqn220108Ev",
+  "_ZSt28__throw_bad_array_new_lengthB9nqn220108v",
+  "_Unwind_Resume",
+  "__clang_call_terminate",
+  "abort",
+]
+
+# ---- RbTree (2 canonical atoms from Proofs/V4/RbTreeAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/V4/RbTreeAtoms.lean"
+atom = "treeBalanceAfterInsertCanonAtom"
+fn_name = "treeBalanceAfterInsert"
+out = "TreeBalanceAfterInsertDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/V4/RbTreeAtoms.lean"
+atom = "treeRemoveCanonAtom"
+fn_name = "treeRemove"
+out = "TreeRemoveDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+# ---- Sort / Find<uint16_t*> (6 canonical atoms from Proofs/Runtime/Sort/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdFindVecU16CanonAtom"
+fn_name = "stdFindVecU16"
+out = "StdFindVecU16Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdSortU16CanonAtom"
+fn_name = "stdSortU16"
+out = "StdSortU16Decomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__111__introsortINS_17_ClassicAlgPolicyENS_6ranges4lessEPtLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb = [5, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdInsertionSortU16CanonAtom"
+fn_name = "stdInsertionSortU16"
+out = "StdInsertionSortU16Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdBitsetPartitionU16CanonAtom"
+fn_name = "stdBitsetPartitionU16"
+out = "StdBitsetPartitionU16Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0", "x1"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdPartialSortU16CanonAtom"
+fn_name = "stdPartialSortU16"
+out = "StdPartialSortU16Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Atoms.lean"
+atom = "stdIntrosortU16CanonAtom"
+fn_name = "stdIntrosortU16"
+out = "StdIntrosortU16Decomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+shards = 4
+call_sigs = { _ZNSt3__118__bitset_partitionB9nqn220108INS_17_ClassicAlgPolicyEPtNS_6ranges4lessEEENS_4pairIT0_bEES6_S6_T1_ = [2, 2], _ZNSt3__127__insertion_sort_incompleteB9nqn220108INS_17_ClassicAlgPolicyENS_6ranges4lessEPtEEbT1_S5_T0_ = [2, 1], _ZNSt3__111__introsortINS_17_ClassicAlgPolicyENS_6ranges4lessEPtLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb = [5, 0], _ZNSt3__119__partial_sort_implB9nqn220108INS_17_ClassicAlgPolicyERNS_6ranges4lessEPtS5_EET1_S6_S6_T2_OT0_ = [3, 1] }
+
+# ---- SharedCount / Align (12 atoms) ----
+
+[[fn]]
+atom = "std_1_shared_count_shared_countAtom"
+fn_name = "sharedCountDtorD2"
+out = "SharedCountDtorD2Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "memory_std_1_shared_count_shared_countAtom"
+fn_name = "sharedCountDtorD0"
+out = "SharedCountDtorD0Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_shared_weak_countAtom"
+fn_name = "sharedWeakCountDtorD0"
+out = "SharedWeakCountDtorD0Decomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atom = "std_1_shared_count_add_sharedAtom"
+fn_name = "sharedCountAddShared"
+out = "SharedCountAddSharedDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_add_sharedAtom"
+fn_name = "sharedWeakCountAddShared"
+out = "SharedWeakCountAddSharedDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_add_weakAtom"
+fn_name = "sharedWeakCountAddWeak"
+out = "SharedWeakCountAddWeakDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "std_1_shared_weak_count_get_deleterAtom"
+fn_name = "sharedWeakCountGetDeleter"
+out = "SharedWeakCountGetDeleterDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_lockAtom"
+fn_name = "sharedWeakCountLock"
+out = "SharedWeakCountLockDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_alignAtom"
+fn_name = "stdAlign"
+out = "StdAlignDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_release_weakAtom"
+fn_name = "sharedWeakCountReleaseWeak"
+out = "SharedWeakCountReleaseWeakDecomp.lean"
+args = ["x0"]
+ret = []
+indirect_sigs = ["tail:28:1"]
+
+[[fn]]
+atom = "std_1_shared_count_release_sharedAtom"
+fn_name = "sharedCountReleaseShared"
+out = "SharedCountReleaseSharedDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+indirect_sigs = ["36:1:0"]
+
+[[fn]]
+atom = "std_1_shared_weak_count_release_sharedAtom"
+fn_name = "sharedWeakCountReleaseShared"
+out = "SharedWeakCountReleaseSharedDecomp.lean"
+args = ["x0"]
+ret = []
+indirect_sigs = ["40:1:0", "tail:92:1"]
+
+# ---- StringCore (6 non-throw atoms via vdec; 7 noreturn-bl throw helpers via synth below) ----
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_stringAtom"
+fn_name = "stringDtor"
+out = "StringDtorDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZdlPvm = [2, 0] }
+
+[[fn]]
+atom = "std_1_basic_string_operatorAtom"
+fn_name = "stringAssignChar"
+out = "StringAssignCharDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_basic_string_atAtom"
+fn_name = "stringAt"
+out = "StringAtDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [48]
+
+[[fn]]
+atom = "string_std_1_basic_string_atAtom"
+fn_name = "stringAtConst"
+out = "StringAtConstDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [48]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_s12Atom"
+fn_name = "stringAssignPtrLen"
+out = "StringAssignPtrLenDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm = [3, 1] }
+
+[[fn]]
+atom = "std_1_basic_string_resizeAtom"
+fn_name = "stringResize"
+out = "StringResizeDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc = [3, 0] }
+
+# ---- StringCtor (6 atoms) ----
+
+[[fn]]
+atom = "std_1_basic_string_init_copy_ctor_externalAtom"
+fn_name = "initCopyCtorExt"
+out = "InitCopyCtorExtDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 0] }
+v4_dead_offsets = [120]
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_string_s46Atom"
+fn_name = "copyCtor"
+out = "CopyCtorDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE25__init_copy_ctor_externalEPKcm = [3, 0] }
+
+[[fn]]
+atom = "string_std_1_basic_string_basic_string_s48Atom"
+fn_name = "copyCtorAlt"
+out = "CopyCtorAltDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE25__init_copy_ctor_externalEPKcm = [3, 0] }
+
+[[fn]]
+atom = "string_std_1_basic_string_init_s3Atom"
+fn_name = "initPtrLen"
+out = "InitPtrLenDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 0] }
+v4_dead_offsets = [136]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_s49Atom"
+fn_name = "assignCstr"
+out = "AssignCstrDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKc = [2, 1] }
+
+[[fn]]
+atom = "std_1_basic_string_assign_externalAtom"
+fn_name = "assignExternal"
+out = "AssignExternalDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { strlen = [1, 1], _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm = [3, 1] }
+v4_callee_stacks = ["_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE17__assign_externalEPKcm:32"]
+
+# ---- StringAppendFill / AssignExt / Grow / PushBack / ReserveAppend (6 atoms) ----
+
+[[fn]]
+atom = "std_1_basic_string_appendAtom"
+fn_name = "stringAppendFill"
+out = "StringAppendFillDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0], memset = [3, 1] }
+v4_dead_offsets = [344]
+
+[[fn]]
+atom = "string_std_1_basic_string_assign_externalAtom"
+fn_name = "stringAssignExt"
+out = "StringAssignExtDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0], memmove = [3, 1] }
+v4_dead_offsets = [288]
+
+[[fn]]
+atom = "std_1_basic_string_grow_by_and_replaceAtom"
+fn_name = "stringGrow"
+out = "StringGrowDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [328]
+
+[[fn]]
+atom = "std_1_basic_string_push_backAtom"
+fn_name = "pushBack"
+out = "PushBackDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [300]
+
+[[fn]]
+atom = "std_1_basic_string_reserveAtom"
+fn_name = "reserve"
+out = "ReserveDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [184]
+
+[[fn]]
+atom = "string_std_1_basic_string_append_s15Atom"
+fn_name = "append"
+out = "AppendDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc = [8, 0], memmove = [3, 1] }
+
+# ---- StdExcept (4 atoms: what, logic_error::what, ~exception, runtime_error copy ctor) ----
+
+[[fn]]
+atom = "std_runtime_error_whatAtom"
+fn_name = "runtimeErrorWhat"
+out = "RuntimeErrorWhatDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_logic_error_whatAtom"
+fn_name = "logicErrorWhat"
+out = "LogicErrorWhatDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_bad_typeid_bad_typeidAtom"
+fn_name = "exceptionDtor"
+out = "ExceptionDtorDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atom = "stdexcept_std_runtime_error_runtime_error_s7Atom"
+fn_name = "runtimeErrorCopyCtor"
+out = "RuntimeErrorCopyCtorDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+[[fn]]
+atom = "stdexcept_std_runtime_error_runtime_errorAtom"
+fn_name = "runtimeErrorCtor"
+out = "RuntimeErrorCtorDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { strlen = [1, 1], _Znwm = [1, 1], memcpy = [3, 1] }
+
+[[fn]]
+atom = "std_range_error_range_errorAtom"
+fn_name = "runtimeErrorDtor"
+out = "RuntimeErrorDtorDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZNSt9exceptionD2Ev = [1, 0], _ZdlPv = [1, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/StdExceptEhAtoms.lean"
+atom = "runtimeErrorCtorEhCanonAtom"
+fn_name = "runtimeErrorCtorEh"
+out = "RuntimeErrorCtorEhDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { strlen = [1, 1], _Znwm = [1, 1], memcpy = [3, 1], _ZNSt9exceptionD2Ev = [1, 0], _Unwind_Resume = [1, 0] }
+v4_dead_offsets = [104]
+
+[[fn]]
+atoms = "Proofs/Runtime/StdExceptEhAtoms.lean"
+atom = "runtimeErrorDtorEhCanonAtom"
+fn_name = "runtimeErrorDtorEh"
+out = "RuntimeErrorDtorEhDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZNSt9exceptionD2Ev = [1, 0], _ZdlPv = [1, 0] }
+
+# ---- StringErase & StringGrowBy (3 atoms from string.cpp) ----
+
+[[fn]]
+atom = "std_1_basic_string_erase_external_with_moveAtom"
+fn_name = "stringEraseExtMove"
+out = "StringEraseExtMoveDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { memmove = [3, 1] }
+
+[[fn]]
+atom = "std_1_basic_string_eraseAtom"
+fn_name = "stringErase"
+out = "StringEraseDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE26__erase_external_with_moveEmm = [3, 0] }
+v4_dead_offsets = [108]
+
+[[fn]]
+atom = "std_1_basic_string_grow_byAtom"
+fn_name = "stringGrowBy"
+out = "StringGrowByDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [288]
+
+# ---- Hash / __next_prime (1 canonical atom from Proofs/Runtime/Hash/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/Atoms.lean"
+atom = "nextPrimeCanonAtom"
+fn_name = "nextPrime"
+out = "NextPrimeDecomp.lean"
+args = ["x0"]
+ret = ["x0"]
+shards = 4
+call_sigs = { _ZNSt3__122__throw_overflow_errorB9nqn220108EPKc = [1, 0] }
+v4_dead_offsets = [1804]
+
+# ---- ToString (3 atoms: __base_10_u32, to_string(int), to_string(unsigned long)) ----
+
+[[fn]]
+atom = "std_1_itoa_base_10_u32Atom"
+fn_name = "base10U32"
+out = "Base10U32Decomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+
+[[fn]]
+atom = "std_1_to_stringAtom"
+fn_name = "toStringInt"
+out = "ToStringIntDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [68, 172, 256]
+
+[[fn]]
+atom = "string_std_1_to_string_s137Atom"
+fn_name = "toStringSize"
+out = "ToStringSizeDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [332, 416]
+
+# ---- StringInsertAppend (3 atoms: append(cstr), insert(pos, ptr, len), insert(pos, cstr)) ----
+
+[[fn]]
+atom = "string_std_1_basic_string_appendAtom"
+fn_name = "stringAppendCstr"
+out = "StringAppendCstrDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { strlen = [1, 1], _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc = [8, 0], memmove = [3, 1] }
+
+[[fn]]
+atom = "string_std_1_basic_string_insertAtom"
+fn_name = "stringInsertPtrLen"
+out = "StringInsertPtrLenDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc = [8, 0], memmove = [3, 1] }
+v4_dead_offsets = [272]
+
+[[fn]]
+atom = "std_1_basic_string_insertAtom"
+fn_name = "stringInsertCstr"
+out = "StringInsertCstrDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { strlen = [1, 1], _ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm = [4, 1] }
+v4_callee_stacks = ["_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm:48"]
+
+# ---- ToStringExtra (2 new decompiles: to_string(unsigned int), to_string(long long)) ----
+
+[[fn]]
+atom = "string_std_1_to_string_s136Atom"
+fn_name = "toStringUint"
+out = "ToStringUintDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [72, 156]
+
+[[fn]]
+atom = "string_std_1_to_string_s135Atom"
+fn_name = "toStringLongLong"
+out = "ToStringLongLongDecomp.lean"
+args = ["x0", "x8"]
+ret = []
+call_sigs = { _ZNSt3__16__itoa13__base_10_u32B9nqn220108EPcj = [2, 1], memcpy = [3, 1] }
+v4_dead_offsets = [416, 500]
+
+# ---- Vector (6 canonical atoms from Proofs/Runtime/Vector/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecU8EmplaceBackCanonAtom"
+fn_name = "vecU8EmplaceBack"
+out = "VecU8EmplaceBackDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [200]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecU8EmplaceBackEhCanonAtom"
+fn_name = "vecU8EmplaceBackEh"
+out = "VecU8EmplaceBackEhDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [200]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecU8InsertWithSizeCanonAtom"
+fn_name = "vecU8InsertWithSize"
+out = "VecU8InsertWithSizeDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [508]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecU8InsertWithSizeEhCanonAtom"
+fn_name = "vecU8InsertWithSizeEh"
+out = "VecU8InsertWithSizeEhDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [508]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod16EmplaceBackCanonAtom"
+fn_name = "vecPod16EmplaceBack"
+out = "VecPod16EmplaceBackDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [212, 216]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod32EmplaceBackCanonAtom"
+fn_name = "vecPod32EmplaceBack"
+out = "VecPod32EmplaceBackDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [212, 216]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod32PairEmplaceBackSlowCanonAtom"
+fn_name = "vecPod32PairEmplaceBackSlow"
+out = "VecPod32PairEmplaceBackSlowDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [228, 232]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod32PairEmplaceBackCanonAtom"
+fn_name = "vecPod32PairEmplaceBack"
+out = "VecPod32PairEmplaceBackDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { _ZZNSt3__16vectorINS_4pairI5Pod16S2_EENS_9allocatorIS3_EEE12emplace_backIJRS2_S6_EEERS3_DpOT_ENKUlvE0_clEv = [1, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod40EmplaceBackCanonAtom"
+fn_name = "vecPod40EmplaceBack"
+out = "VecPod40EmplaceBackDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [248, 252]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod40EmplaceBackEhCanonAtom"
+fn_name = "vecPod40EmplaceBackEh"
+out = "VecPod40EmplaceBackEhDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [248, 252]
+
+# ---- RbTree byte-slice insertion (4 canonical atoms from Proofs/Runtime/RbTree/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/RbTree/Atoms.lean"
+atom = "rbTryKeyExtract48CanonAtom"
+fn_name = "rbTryKeyExtract48"
+out = "RbTryKeyExtract48Decomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0", "x1"]
+call_sigs = { _Znwm = [1, 1], _ZNSt3__127__tree_balance_after_insertB9nqn220108IPNS_16__tree_node_baseIPvEEEEvT_S5_ = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/RbTree/Atoms.lean"
+atom = "rbTryKeyExtract72ZeroCanonAtom"
+fn_name = "rbTryKeyExtract72Zero"
+out = "RbTryKeyExtract72ZeroDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0", "x1"]
+call_sigs = { _Znwm = [1, 1], _ZNSt3__127__tree_balance_after_insertB9nqn220108IPNS_16__tree_node_baseIPvEEEEvT_S5_ = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/RbTree/Atoms.lean"
+atom = "rbTryKeyExtract88Pod40CanonAtom"
+fn_name = "rbTryKeyExtract88Pod40"
+out = "RbTryKeyExtract88Pod40Decomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0", "x1"]
+call_sigs = { _Znwm = [1, 1], _ZNSt3__127__tree_balance_after_insertB9nqn220108IPNS_16__tree_node_baseIPvEEEEvT_S5_ = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/RbTree/Atoms.lean"
+atom = "rbInsertRange48CanonAtom"
+fn_name = "rbInsertRange48"
+out = "RbInsertRange48Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { malloc = [1, 1], _ZNSt3__127__tree_balance_after_insertB9nqn220108IPNS_16__tree_node_baseIPvEEEEvT_S5_ = [2, 0] }
+v4_dead_offsets = [544]
+
+# ---- StringCore throw/abort helpers (7 trailing-noreturn-bl atoms via v4_mode = "synth") ----
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_throw_bad_allocAtom"
+fn_name = "throwBadAlloc"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "new_helpers:3" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_throw_length_errorAtom"
+fn_name = "throwLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [24]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:169" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_throw_out_of_rangeAtom"
+fn_name = "throwOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 1
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [24]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__122__libcpp_verbose_abortEPKcz" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:170" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_common_true_throw_length_errorAtom"
+fn_name = "commonThrowLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_length_errorB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_common_true_throw_out_of_rangeAtom"
+fn_name = "commonThrowOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_throw_length_errorAtom"
+fn_name = "strThrowLengthError"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_length_errorB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+[[fn]]
+v4_mode = "synth"
+v4_l2 = false
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_cc_table = "libcxxCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "lcxxCc0_0" },
+  { id = 1, gpr_args = 1, gpr_rets = 0, lean_expr = "lcxxCc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 0, lean_expr = "lcxxCc2_0" },
+]
+extra_imports = ["VerifiedLibraries.Libcxx.Proofs.CcTable"]
+open = ["VerifiedLibraries.Libcxx"]
+atom = "std_1_basic_string_throw_out_of_rangeAtom"
+fn_name = "strThrowOutOfRange"
+out = "StringCoreV4.lean"
+namespace = "VerifiedLibraries.Libcxx"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [20]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 0, target_kind = "sym", sym = "_ZNSt3__120__throw_out_of_rangeB9nqn220108EPKc", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "atom", target_name = "string:164" },
+]
+
+# ---- Hash / __hash_memory & __hash_table (7 canonical atoms from Proofs/Runtime/Hash/HashAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "murmurCityHash64CanonAtom"
+fn_name = "murmurCityHash64"
+out = "MurmurCityHash64Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 3
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashMemoryNoExcCanonAtom"
+fn_name = "hashMemoryNoExc"
+out = "HashMemoryNoExcDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNKSt3__121__murmur2_or_cityhashImLm64EEclB9nqn220108EPKvm = [3, 1] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashMemoryExcCanonAtom"
+fn_name = "hashMemoryExc"
+out = "HashMemoryExcDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNKSt3__121__murmur2_or_cityhashImLm64EEclB9nqe220108EPKvm = [3, 1] }
+v4_dead_offsets = [40]
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashTableFindCanonAtom"
+fn_name = "hashTableFind"
+out = "HashTableFindDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__113__hash_memoryEPKvm = [2, 1], bcmp = [3, 1] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashTableFindConstCanonAtom"
+fn_name = "hashTableFindConst"
+out = "HashTableFindConstDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__113__hash_memoryEPKvm = [2, 1], bcmp = [3, 1] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashTableDoRehashUniqueCanonAtom"
+fn_name = "hashTableDoRehashUnique"
+out = "HashTableDoRehashUniqueDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], memset = [3, 1] }
+v4_dead_offsets = [316]
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/HashAtoms.lean"
+atom = "hashTableDoRehashMultiCanonAtom"
+fn_name = "hashTableDoRehashMulti"
+out = "HashTableDoRehashMultiDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], memset = [3, 1], bcmp = [3, 1] }
+v4_dead_offsets = [372]
+
+# ---- Sort<Pod16*> indirect function-pointer comparator (8 canonical atoms from Proofs/Runtime/Sort/Pod16IndAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdSort4Pod16IndCanonAtom"
+fn_name = "stdSort4Pod16Ind"
+out = "StdSort4Pod16IndDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdSort5Pod16IndCanonAtom"
+fn_name = "stdSort5Pod16Ind"
+out = "StdSort5Pod16IndDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5"]
+ret = []
+call_sigs = { __libcxx_pod16_ind_sort4 = [5, 0] }
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdPartLeftPod16IndCanonAtom"
+fn_name = "stdPartLeftPod16Ind"
+out = "StdPartLeftPod16IndDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdPartRightPod16IndCanonAtom"
+fn_name = "stdPartRightPod16Ind"
+out = "StdPartRightPod16IndDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0", "x1"]
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdSiftDownPod16IndCanonAtom"
+fn_name = "stdSiftDownPod16Ind"
+out = "StdSiftDownPod16IndDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdSortHeapPod16IndCanonAtom"
+fn_name = "stdSortHeapPod16Ind"
+out = "StdSortHeapPod16IndDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdInsSortIncPod16IndCanonAtom"
+fn_name = "stdInsSortIncPod16Ind"
+out = "StdInsSortIncPod16IndDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+call_sigs = { __libcxx_pod16_ind_sort4 = [5, 0], __libcxx_pod16_ind_sort5 = [6, 0] }
+indirect_sigs = ["default:4:1"]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16IndAtoms.lean"
+atom = "stdIntrosortPod16IndCanonAtom"
+fn_name = "stdIntrosortPod16Ind"
+out = "StdIntrosortPod16IndDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+shards = 4
+call_sigs = { __libcxx_pod16_ind_introsort = [5, 0], __libcxx_pod16_ind_part_right = [3, 2], __libcxx_pod16_ind_part_left = [3, 1], __libcxx_pod16_ind_ins_sort_inc = [3, 1], __libcxx_pod16_ind_sort4 = [5, 0], __libcxx_pod16_ind_sort5 = [6, 0], __libcxx_pod16_ind_sift_down = [4, 0], __libcxx_pod16_ind_sort_heap = [3, 0] }
+indirect_sigs = ["default:4:1"]
+
+# ---- Sort<Slice16*> inlined lexicographical comparator (9 canonical atoms from Proofs/Runtime/Sort/Pod16LexAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdSort3Pod16LexCanonAtom"
+fn_name = "stdSort3Pod16Lex"
+out = "StdSort3Pod16LexDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdSort4Pod16LexCanonAtom"
+fn_name = "stdSort4Pod16Lex"
+out = "StdSort4Pod16LexDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+call_sigs = { __libcxx_pod16_lex_sort3 = [4, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdSort5Pod16LexCanonAtom"
+fn_name = "stdSort5Pod16Lex"
+out = "StdSort5Pod16LexDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5"]
+ret = []
+call_sigs = { __libcxx_pod16_lex_sort4 = [5, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdPartLeftPod16LexCanonAtom"
+fn_name = "stdPartLeftPod16Lex"
+out = "StdPartLeftPod16LexDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdPartRightPod16LexCanonAtom"
+fn_name = "stdPartRightPod16Lex"
+out = "StdPartRightPod16LexDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0", "x1"]
+shards = 2
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdSiftDownPod16LexCanonAtom"
+fn_name = "stdSiftDownPod16Lex"
+out = "StdSiftDownPod16LexDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdInsSortIncPod16LexCanonAtom"
+fn_name = "stdInsSortIncPod16Lex"
+out = "StdInsSortIncPod16LexDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+call_sigs = { __libcxx_pod16_lex_sort3 = [4, 0], __libcxx_pod16_lex_sort4 = [5, 0], __libcxx_pod16_lex_sort5 = [6, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/Pod16LexAtoms.lean"
+atom = "stdIntrosortPod16LexCanonAtom"
+fn_name = "stdIntrosortPod16Lex"
+out = "StdIntrosortPod16LexDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+shards = 4
+call_sigs = { __libcxx_pod16_lex_introsort = [5, 0], __libcxx_pod16_lex_sort3 = [4, 0], __libcxx_pod16_lex_sort4 = [5, 0], __libcxx_pod16_lex_sort5 = [6, 0], __libcxx_pod16_lex_part_left = [3, 1], __libcxx_pod16_lex_part_right = [3, 2], __libcxx_pod16_lex_ins_sort_inc = [3, 1], __libcxx_pod16_lex_sift_down = [4, 0], __libcxx_pod16_lex_pop_heap = [4, 0] }
+
+# ---- Hash / __hash_table insertion (3 canonical atoms from Proofs/Runtime/Hash/InsertDtorAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/InsertDtorAtoms.lean"
+atom = "hashTableEmplaceUniqueSetSvCanonAtom"
+fn_name = "hashTableEmplaceUniqueSetSv"
+out = "HashTableEmplaceUniqueSetSvDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0", "x1"]
+shards = 2
+v4_dead_offsets = [476]
+call_sigs = { _ZNSt3__113__hash_memoryEPKvm = [2, 1], _Znwm = [1, 1], bcmp = [3, 1], _ZNSt3__112__next_primeEm = [1, 1], _ZNSt3__112__hash_tableINS_17basic_string_viewIcNS_11char_traitsIcEEEENS_4hashIS4_EENS_8equal_toIS4_EENS_9allocatorIS4_EEE11__do_rehashILb1EEEvm = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/InsertDtorAtoms.lean"
+atom = "hashTableNodeInsertMultiCanonAtom"
+fn_name = "hashTableNodeInsertMulti"
+out = "HashTableNodeInsertMultiDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _ZNSt3__113__hash_memoryEPKvm = [2, 1], _ZNSt3__112__hash_tableINS_17basic_string_viewIcNS_11char_traitsIcEEEENS_4hashIS4_EENS_8equal_toIS4_EENS_9allocatorIS4_EEE27__node_insert_multi_prepareEmRS4_ = [3, 1] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Hash/InsertDtorAtoms.lean"
+atom = "hashTableNodeInsertMultiPrepareCanonAtom"
+fn_name = "hashTableNodeInsertMultiPrepare"
+out = "HashTableNodeInsertMultiPrepareDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+v4_dead_offsets = [264]
+call_sigs = { _ZNSt3__112__next_primeEm = [1, 1], _ZNSt3__112__hash_tableINS_17basic_string_viewIcNS_11char_traitsIcEEEENS_4hashIS4_EENS_8equal_toIS4_EENS_9allocatorIS4_EEE11__do_rehashILb0EEEvm = [2, 0], bcmp = [3, 1] }
+
+# ---- StableSort<Movable64Sp3> (5 canonical atoms from Proofs/Runtime/Sort/StableSortAtoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/StableSortAtoms.lean"
+atom = "stdIterSwapMov64Sp3CanonAtom"
+fn_name = "stdIterSwapMov64Sp3"
+out = "StdIterSwapMov64Sp3Decomp.lean"
+args = ["x0", "x1"]
+ret = []
+v4_dead_offsets = [0x60, 0xac, 0xf0, 0x134, 0x174, 0x1b0]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/StableSortAtoms.lean"
+atom = "stdDestructNMov64Sp3CanonAtom"
+fn_name = "stdDestructNMov64Sp3"
+out = "StdDestructNMov64Sp3Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [0x4c, 0x6c, 0xc8]
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/StableSortAtoms.lean"
+atom = "stdInplaceMergeMov64Sp3CanonAtom"
+fn_name = "stdInplaceMergeMov64Sp3"
+out = "StdInplaceMergeMov64Sp3Decomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = []
+shards = 2
+v4_dead_offsets = [0x404, 0x450, 0x494, 0x4cc, 0x518, 0x55c, 0x668, 0x6b4, 0x6f8, 0x748, 0x794, 0x7d8, 0x838, 0x884, 0x8c8, 0x950, 0x99c, 0x9e0]
+call_sigs = { __libcxx_mov64_sp3_cmp = [2, 1], __libcxx_mov64_sp3_iter_swap = [2, 0], __libcxx_mov64_sp3_destruct_n = [1, 0], __libcxx_mov64_sp3_inplace_merge = [7, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/StableSortAtoms.lean"
+atom = "stdStableSortMoveMov64Sp3CanonAtom"
+fn_name = "stdStableSortMoveMov64Sp3"
+out = "StdStableSortMoveMov64Sp3Decomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+shards = 2
+v4_dead_offsets = [0x2e0, 0x32c, 0x370, 0x3c0, 0x40c, 0x450]
+call_sigs = { __libcxx_mov64_sp3_cmp = [2, 1], __libcxx_mov64_sp3_stable_sort = [5, 0], __libcxx_mov64_sp3_destruct_n = [1, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Sort/StableSortAtoms.lean"
+atom = "stdStableSortMov64Sp3CanonAtom"
+fn_name = "stdStableSortMov64Sp3"
+out = "StdStableSortMov64Sp3Decomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+shards = 2
+v4_tail_alloc_callees = true
+v4_dead_offsets = [0x10c, 0x4bc, 0x508, 0x54c, 0x59c, 0x5e8, 0x62c, 0x69c, 0x6e8, 0x72c, 0x7a0, 0x7ec, 0x830]
+call_sigs = { __libcxx_mov64_sp3_cmp = [2, 1], __libcxx_mov64_sp3_iter_swap = [2, 0], __libcxx_mov64_sp3_inplace_merge = [7, 0], __libcxx_mov64_sp3_stable_sort_move = [4, 0], __libcxx_mov64_sp3_destruct_n = [1, 0], __libcxx_mov64_sp3_stable_sort = [5, 0] }
+
+# ---- Deque / __split_buffer<T*> (9 canonical atoms from Proofs/Runtime/Deque/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "splitBufPtrEmplaceBackCanonAtom"
+fn_name = "splitBufPtrEmplaceBack"
+out = "SplitBufPtrEmplaceBackDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+v4_dead_offsets = [272]
+call_sigs = { memmove = [3, 1], _Znwm = [1, 1], _ZdlPvm = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "splitBufPtrEmplaceFrontCanonAtom"
+fn_name = "splitBufPtrEmplaceFront"
+out = "SplitBufPtrEmplaceFrontDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+v4_dead_offsets = [272]
+call_sigs = { memmove = [3, 1], _Znwm = [1, 1], _ZdlPvm = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap512x4096CanonAtom"
+fn_name = "dequeAddBackCap512x4096"
+out = "DequeAddBackCap512x4096Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap256x4096CanonAtom"
+fn_name = "dequeAddBackCap256x4096"
+out = "DequeAddBackCap256x4096Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap170x4080CanonAtom"
+fn_name = "dequeAddBackCap170x4080"
+out = "DequeAddBackCap170x4080Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap128x4096CanonAtom"
+fn_name = "dequeAddBackCap128x4096"
+out = "DequeAddBackCap128x4096Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap102x4080CanonAtom"
+fn_name = "dequeAddBackCap102x4080"
+out = "DequeAddBackCap102x4080Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap85x4080CanonAtom"
+fn_name = "dequeAddBackCap85x4080"
+out = "DequeAddBackCap85x4080Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/Deque/Atoms.lean"
+atom = "dequeAddBackCap64x4096CanonAtom"
+fn_name = "dequeAddBackCap64x4096"
+out = "DequeAddBackCap64x4096Decomp.lean"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [208, 216, 420, 476]
+call_sigs = { _Znwm = [1, 1], _ZdlPvm = [2, 0], __libcxx_deque_split_buf_emplace_back_lval = [2, 0], __libcxx_deque_split_buf_emplace_back_rval = [2, 0], __libcxx_deque_split_buf_emplace_front_lval = [2, 0], __libcxx_deque_split_buf_emplace_front_rval = [2, 0] }
+
+# ---- Vector Pod8 & Pod16Insert (4 canonical atoms from Proofs/Runtime/Vector/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod8EmplaceBackCanonAtom"
+fn_name = "vecPod8EmplaceBack"
+out = "VecPod8EmplaceBackDecomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [208, 212]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod8AssignWithSizeCanonAtom"
+fn_name = "vecPod8AssignWithSize"
+out = "VecPod8AssignWithSizeDecomp.lean"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], memmove = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [320]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod8ReserveCanonAtom"
+fn_name = "vecPod8Reserve"
+out = "VecPod8ReserveDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { _Znwm = [1, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [168]
+
+[[fn]]
+atoms = "Proofs/Runtime/Vector/Atoms.lean"
+atom = "vecPod16InsertWithSizeCanonAtom"
+fn_name = "vecPod16InsertWithSize"
+out = "VecPod16InsertWithSizeDecomp.lean"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], memmove = [3, 1], memcpy = [3, 1], _ZdlPvm = [2, 0] }
+v4_dead_offsets = [532, 536]
+
+# ---- StdFunc (10 canonical atoms from Proofs/Runtime/StdFunc/Atoms.lean) ----
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncFnptrCloneInplaceCanonAtom"
+fn_name = "stdFuncFnptrCloneInplace"
+out = "StdFuncFnptrCloneInplaceDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncDestroyNoopCanonAtom"
+fn_name = "stdFuncDestroyNoop"
+out = "StdFuncDestroyNoopDecomp.lean"
+args = []
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncFnptrDtorD0CanonAtom"
+fn_name = "stdFuncFnptrDtorD0"
+out = "StdFuncFnptrDtorD0Decomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZdlPvm = [2, 0] }
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncFnptrCall2x8CanonAtom"
+fn_name = "stdFuncFnptrCall2x8"
+out = "StdFuncFnptrCall2x8Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncDestroyDeallocateCanonAtom"
+fn_name = "stdFuncDestroyDeallocate"
+out = "StdFuncDestroyDeallocateDecomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncValueFuncSwapCanonAtom"
+fn_name = "stdFuncValueFuncSwap"
+out = "StdFuncValueFuncSwapDecomp.lean"
+args = ["x0", "x1"]
+ret = []
+indirect_sigs = ["84:2:0", "100:1:0", "136:2:0", "152:1:0", "188:2:0", "204:1:0", "228:2:0", "244:1:0", "272:2:0", "288:1:0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncNestedDtorD2CanonAtom"
+fn_name = "stdFuncNestedDtorD2"
+out = "StdFuncNestedDtorD2Decomp.lean"
+args = ["x0"]
+ret = []
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncNestedDtorD0CanonAtom"
+fn_name = "stdFuncNestedDtorD0"
+out = "StdFuncNestedDtorD0Decomp.lean"
+args = ["x0"]
+ret = []
+call_sigs = { _ZdlPvm = [2, 0] }
+indirect_sigs = ["68:1:0"]
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncNestedCall2x8CanonAtom"
+fn_name = "stdFuncNestedCall2x8"
+out = "StdFuncNestedCall2x8Decomp.lean"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+v4_dead_offsets = [64]
+
+[[fn]]
+atoms = "Proofs/Runtime/StdFunc/Atoms.lean"
+atom = "stdFuncAssignHeap96NestedCanonAtom"
+fn_name = "stdFuncAssignHeap96Nested"
+out = "StdFuncAssignHeap96NestedDecomp.lean"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { _Znwm = [1, 1], _ZNSt3__110__function12__value_funcIFj5Pod8aS2_EE4swapB9nqn220108ERS4_ = [2, 0] }
+indirect_sigs = ["100:2:0", "196:2:0", "264:1:0", "304:1:0"]

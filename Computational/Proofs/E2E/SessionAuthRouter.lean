@@ -82,7 +82,7 @@ variable {σL σR : Type}
 runs `implL` on its left state. -/
 @[expose] def hybSessCore (implL : QueryImpl spec (StateT σL ProbComp))
     (implR : QueryImpl spec (StateT σR ProbComp)) (j : ℕ) :
-    QueryImpl (multiSessSpec spec) (StateT ((ℕ → σL) × (ℕ → σR)) ProbComp) := fun t =>
+    QueryImpl (multiSessSpec spec) (StateT ((ℕ → σL) × (ℕ → σR)) ProbComp) := QueryImpl.mk fun t =>
   if t.1 < j then
     StateT.mk fun s => (fun r => (r.1, (s.1, Function.update s.2 t.1 r.2))) <$>
       (implR t.2).run (s.2 t.1)
@@ -112,7 +112,8 @@ oracle; session `s < k` runs `implR` and session `s > k` runs `implL`, on intern
 @[expose] def sessRedImpl (implL : QueryImpl spec (StateT σL ProbComp))
     (implR : QueryImpl spec (StateT σR ProbComp)) (k : ℕ) :
     QueryImpl (unifSpec + multiSessSpec spec)
-      (StateT ((ℕ → σL) × (ℕ → σR)) (OracleComp (unifSpec + spec)))
+      (StateT ((ℕ → σL) × (ℕ → σR)) (OracleComp (unifSpec + spec))) where
+  toFun
   | .inl n => StateT.lift (liftM (OracleSpec.query (spec := unifSpec + spec) (.inl n)))
   | .inr t =>
     if t.1 = k then
@@ -123,6 +124,23 @@ oracle; session `s < k` runs `implR` and session `s > k` runs `implL`, on intern
     else
       StateT.mk fun s => liftM ((fun r => (r.1, (Function.update s.1 t.1 r.2, s.2))) <$>
         (implL t.2).run (s.1 t.1))
+
+private theorem sessRedImpl_inl (implL : QueryImpl spec (StateT σL ProbComp))
+    (implR : QueryImpl spec (StateT σR ProbComp)) (k n : ℕ) :
+    sessRedImpl implL implR k (.inl n) =
+      StateT.lift (liftM (OracleSpec.query (spec := unifSpec + spec) (.inl n))) := rfl
+
+private theorem sessRedImpl_inr (implL : QueryImpl spec (StateT σL ProbComp))
+    (implR : QueryImpl spec (StateT σR ProbComp)) (k : ℕ) (t : (_ : ℕ) × ι) :
+    sessRedImpl implL implR k (.inr t) =
+      if t.1 = k then
+        StateT.lift (liftM (OracleSpec.query (spec := unifSpec + spec) (.inr t.2)))
+      else if t.1 < k then
+        StateT.mk fun s => liftM ((fun r => (r.1, (s.1, Function.update s.2 t.1 r.2))) <$>
+          (implR t.2).run (s.2 t.1))
+      else
+        StateT.mk fun s => liftM ((fun r => (r.1, (Function.update s.1 t.1 r.2, s.2))) <$>
+          (implL t.2).run (s.1 t.1)) := rfl
 
 /-- The single-session adversary for session `k`: run the multi-session adversary `M`, forward
 session `k`, and simulate all other sessions from the initial states `sL`, `sR`. -/
@@ -148,16 +166,15 @@ theorem sessRed_step_left (implL : QueryImpl spec (StateT σL ProbComp))
       id_map, StateT.run_bind, map_bind]
     rcases t with n | ⟨s, t⟩
     · -- coins
-      simp only [add_apply_inl, sessRedImpl, StateT.run_lift, bind_pure_comp, simulateQ_map,
+      simp only [add_apply_inl, sessRedImpl_inl, StateT.run_lift, bind_pure_comp, simulateQ_map,
         simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, fwd_inl,
-        QueryImpl.ofLift_eq_id', PFunctor.Handler.liftTarget_apply, PFunctor.selfMonomial_B,
-        QueryImpl.id'_apply, id_map, StateT.run_map, StateT.run_monadLift, monadLift_self,
-        Functor.map_map, bind_map_left, hybSess_inl]
+        QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply, id_map, StateT.run_map,
+        StateT.run_monadLift, monadLift_self, Functor.map_map, bind_map_left, hybSess_inl]
       exact bind_congr fun u => ih u sL sR sx
     · by_cases heq : s = k
       · -- the forwarded session
         subst heq
-        simp only [add_apply_inr, sigma_apply, sessRedImpl, ↓reduceIte, StateT.run_lift,
+        simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, ↓reduceIte, StateT.run_lift,
           bind_pure_comp, simulateQ_map, simulateQ_query, OracleQuery.input_query,
           OracleQuery.cont_query, fwd_inr, id_map, StateT.run_map, bind_map_left, hybSess_inr,
           hybSessCore, lt_self_iff_false, StateT.run_mk, Function.update_idem,
@@ -165,12 +182,12 @@ theorem sessRed_step_left (implL : QueryImpl spec (StateT σL ProbComp))
         exact bind_congr fun a => ih a.1 sL sR a.2
       · by_cases hlt : s < k
         · -- a session already moved to `implR`
-          simp only [add_apply_inr, sigma_apply, sessRedImpl, heq, ↓reduceIte, hlt, liftM_map,
+          simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, heq, ↓reduceIte, hlt, liftM_map,
             StateT.run_mk, simulateQ_map, StateT.run_map, fwd_liftM_run, Functor.map_map,
             bind_map_left, hybSess_inr, hybSessCore]
           exact bind_congr fun a => ih a.1 sL (Function.update sR s a.2) sx
         · -- a session still on `implL`
-          simp only [add_apply_inr, sigma_apply, sessRedImpl, heq, ↓reduceIte, hlt, liftM_map,
+          simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, heq, ↓reduceIte, hlt, liftM_map,
             StateT.run_mk, simulateQ_map, StateT.run_map, fwd_liftM_run, Functor.map_map,
             bind_map_left, hybSess_inr, hybSessCore, ne_eq, not_false_eq_true,
             Function.update_of_ne]
@@ -194,16 +211,15 @@ theorem sessRed_step_right (implL : QueryImpl spec (StateT σL ProbComp))
       id_map, StateT.run_bind, map_bind]
     rcases t with n | ⟨s, t⟩
     · -- coins
-      simp only [add_apply_inl, sessRedImpl, StateT.run_lift, bind_pure_comp, simulateQ_map,
+      simp only [add_apply_inl, sessRedImpl_inl, StateT.run_lift, bind_pure_comp, simulateQ_map,
         simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, fwd_inl,
-        QueryImpl.ofLift_eq_id', PFunctor.Handler.liftTarget_apply, PFunctor.selfMonomial_B,
-        QueryImpl.id'_apply, id_map, StateT.run_map, StateT.run_monadLift, monadLift_self,
-        Functor.map_map, bind_map_left, hybSess_inl]
+        QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply, id_map, StateT.run_map,
+        StateT.run_monadLift, monadLift_self, Functor.map_map, bind_map_left, hybSess_inl]
       exact bind_congr fun u => ih u sL sR sx
     · by_cases heq : s = k
       · -- the forwarded session
         subst heq
-        simp only [add_apply_inr, sigma_apply, sessRedImpl, ↓reduceIte, StateT.run_lift,
+        simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, ↓reduceIte, StateT.run_lift,
           bind_pure_comp, simulateQ_map, simulateQ_query, OracleQuery.input_query,
           OracleQuery.cont_query, fwd_inr, id_map, StateT.run_map, bind_map_left, hybSess_inr,
           hybSessCore, lt_add_iff_pos_right, Order.lt_one_iff, StateT.run_mk,
@@ -212,7 +228,7 @@ theorem sessRed_step_right (implL : QueryImpl spec (StateT σL ProbComp))
       · by_cases hlt : s < k
         · -- a session already moved to `implR`
           have hlt1 : s < k + 1 := by omega
-          simp only [add_apply_inr, sigma_apply, sessRedImpl, heq, ↓reduceIte, hlt, liftM_map,
+          simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, heq, ↓reduceIte, hlt, liftM_map,
             StateT.run_mk, simulateQ_map, StateT.run_map, fwd_liftM_run, Functor.map_map,
             bind_map_left, hybSess_inr, hybSessCore, hlt1, ne_eq, not_false_eq_true,
             Function.update_of_ne]
@@ -221,7 +237,7 @@ theorem sessRed_step_right (implL : QueryImpl spec (StateT σL ProbComp))
           exact ih a.1 sL (Function.update sR s a.2) sx
         · -- a session still on `implL`
           have hlt1 : ¬ s < k + 1 := by omega
-          simp only [add_apply_inr, sigma_apply, sessRedImpl, heq, ↓reduceIte, hlt, liftM_map,
+          simp only [add_apply_inr, sigma_apply, sessRedImpl_inr, heq, ↓reduceIte, hlt, liftM_map,
             StateT.run_mk, simulateQ_map, StateT.run_map, fwd_liftM_run, Functor.map_map,
             bind_map_left, hybSess_inr, hybSessCore, hlt1]
           exact bind_congr fun a => ih a.1 (Function.update sL s a.2) sR sx
@@ -258,7 +274,7 @@ variable {σ σL σR : Type}
 
 /-- Session part of "every session runs its own copy of `impl`". -/
 @[expose] def sessLiftCore (impl : QueryImpl spec (StateT σ ProbComp)) :
-    QueryImpl (multiSessSpec spec) (StateT (ℕ → σ) ProbComp) := fun t =>
+    QueryImpl (multiSessSpec spec) (StateT (ℕ → σ) ProbComp) := QueryImpl.mk fun t =>
   StateT.mk fun s => (fun r => (r.1, Function.update s t.1 r.2)) <$> (impl t.2).run (s t.1)
 
 /-- Every session runs its own copy of `impl`, with uniform coins passed through. -/
@@ -289,7 +305,7 @@ theorem hybSess_zero (implL : QueryImpl spec (StateT σL ProbComp))
         QueryImpl.ofLift_apply, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind]
       exact bind_congr fun u => ih u sL sR
     · have hcond : ¬ t.1 < 0 := Nat.not_lt_zero _
-      simp only [hybSess_inr, hybSessCore, sessLift_inr, sessLiftCore, hcond, ↓reduceIte,
+      simp only [hybSess_inr, hybSessCore, sessLift_inr, sessLiftCore, QueryImpl.mk_apply, hcond, ↓reduceIte,
         StateT.run_mk, bind_map_left]
       congr 1; ext z
       exact ih z.1 (Function.update sL t.1 z.2) sR
@@ -324,7 +340,7 @@ theorem hybSess_eq_sessLift_of_offRange (implL : QueryImpl spec (StateT σL Prob
     · have hcond : t.1 < q := by
         simp only [sessOffRange, decide_eq_true_eq, not_le] at hnp
         exact hnp
-      simp only [hybSess_inr, hybSessCore, sessLift_inr, sessLiftCore, hcond, ↓reduceIte,
+      simp only [hybSess_inr, hybSessCore, sessLift_inr, sessLiftCore, QueryImpl.mk_apply, hcond, ↓reduceIte,
         StateT.run_mk, bind_map_left]
       congr 1; ext z
       exact ih z.1 (hcont z.1) sL (Function.update sR t.1 z.2)

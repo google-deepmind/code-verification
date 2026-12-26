@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Object.StaticTypes
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base -- proof-setup: allow-public-import

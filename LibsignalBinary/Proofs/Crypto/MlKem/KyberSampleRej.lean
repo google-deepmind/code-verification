@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej4 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step

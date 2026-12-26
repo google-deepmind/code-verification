@@ -403,45 +403,35 @@ private theorem none_mem_admissibleLastLeakGuesses (Δ t : ℕ) :
   unfold admissibleLastLeakGuesses
   simp
 
-/-- Projects `SessMixMapsInPreds` over `dslMaps q (v1SessionRedsHaltedClamped … 0 qep q)` into
-`SessHndlMultiWireRedsInClasses` over `v1SessionRedsHaltedRaw` at the clamped epoch count
-`min qep (q + 4)` for the native Word-RAM classes `sessHndlMPrimAdvClasses`. -/
-theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
+/-- Opaque-family core of `sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped` so the
+17 `convert` proofs never unfold `v1SessionRedsHaltedRaw` or `v1SessionRedsHaltedClamped` in
+kernel `isDefEq`. -/
+private theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_gen
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     {ℓ : ℕ} {α : Type}
     (MP : ModelPrimBundle ℓ Pt)
+    (D : SessionCostedReductionFamily Pt ℓ)
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (qep q w T D q_mprim : ℕ)
+    (qep q w T D_mem q_mprim : ℕ)
     (oa : ProbComp α) (ida idb : α → IdentityKey) (s : α → BitVec 256)
     (A : α → SessAdv ℓ)
+    (Rcl : ∀ o, SessionCostedReductions Pt ℓ C K (ida o) (idb o) Dh encPt encT decT 0)
+    (hEqFields : ∀ o,
+      Rcl o =
+        if qep ≤ q + 4 then D C K (ida o) (idb o) Dh encPt encT decT 0 (min qep (q + 4)) q
+        else clampSessionCostedReductions (q + 4)
+          (D C K (ida o) (idb o) Dh encPt encT decT 0 (min qep (q + 4)) q))
     (hMix : SessMixMapsInPreds oa ida idb qep q s
-      (sessMPrimLeafPredsEqOn ℓ Pt MP w T D q q_mprim)
-      (fun o => dslMaps q
-        (v1SessionRedsHaltedClamped ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q))
+      (sessMPrimLeafPredsEqOn ℓ Pt MP w T D_mem q q_mprim)
+      (fun o => dslMaps q (Rcl o))
       A) :
-    SessHndlMultiWireRedsInClasses ℓ (v1SessionRedsHaltedRaw ℓ) C K Dh encPt encT decT
+    SessHndlMultiWireRedsInClasses ℓ D C K Dh encPt encT decT
       (min qep (q + 4)) q oa ida idb s A
-      (sessHndlMPrimAdvClasses ℓ Pt MP w T D q q_mprim) := by
+      (sessHndlMPrimAdvClasses ℓ Pt MP w T D_mem q q_mprim) := by
   let qep_c := min qep (q + 4)
   have hqep_c_le : qep_c ≤ qep := Nat.min_le_left _ _
-  let Rraw := fun o => v1SessionRedsHaltedRaw ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep_c q
-  let Rcl := fun o => v1SessionRedsHaltedClamped ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q
-  have hEqFields : ∀ o,
-      Rcl o =
-        if qep ≤ q + 4 then Rraw o
-        else clampSessionCostedReductions (q + 4) (Rraw o) := by
-    intro o
-    dsimp only [Rcl, Rraw, qep_c]
-    rw [v1SessionRedsHaltedClamped_eq]
-    by_cases hle : qep ≤ q + 4
-    · simp only [hle, ↓reduceIte, Nat.min_eq_left hle]
-      exact clampSessionCostedReductionFamily_of_le ℓ (v1SessionRedsHaltedRaw ℓ)
-        C K (ida o) (idb o) Dh encPt encT decT 0 hle
-    · have hgt : q + 4 < qep := Nat.lt_of_not_ge hle
-      simp only [hle, ↓reduceIte, Nat.min_eq_right hgt.le]
-      exact clampSessionCostedReductionFamily_of_gt ℓ (v1SessionRedsHaltedRaw ℓ)
-        C K (ida o) (idb o) Dh encPt encT decT 0 hgt
+  let Rraw := fun o => D C K (ida o) (idb o) Dh encPt encT decT 0 qep_c q
   have hSpk : ∀ o, (Rcl o).spk = (Rraw o).spk := fun o => by
     rw [hEqFields o]; split_ifs <;> rfl
   have hFs : ∀ o, (Rcl o).fs = (Rraw o).fs := fun o => by
@@ -461,7 +451,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
     · rfl
     · have hmin : qep_c = q + 4 := Nat.min_eq_right (Nat.le_of_not_ge hle)
       have hi' : i < (q + 4 + 1) + 1 := hmin ▸ hi
-      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]
+      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]; rfl
   have hRedPRNGAuth : ∀ o t, t ∈ Finset.Ico (healEpoch none) ((qep_c + 1) + 2) →
       (Rcl o).fig8.redPRNGAuth none t = (Rraw o).fig8.redPRNGAuth none t := fun o t ht => by
     rw [hEqFields o]
@@ -473,7 +463,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
           t ∈ Finset.Ico (healEpoch none) ((q + 4 + 1) + 2) :=
         ⟨none_mem_admissibleLastLeakGuesses _ _, ht'⟩
       simp only [clampSessionCostedReductions, clampFig8CostedReds, hcond.1, hcond.2, and_self,
-        ↓reduceIte]
+        ↓reduceIte]; rfl
   have hRedFSAuth : ∀ o stage la j t, t ∈ Finset.Ico (healEpoch none) ((qep_c + 1) + 2) →
       (Rcl o).fig8.redFSAuth stage la j none t = (Rraw o).fig8.redFSAuth stage la j none t :=
     fun o stage la j t ht => by
@@ -486,7 +476,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
             t ∈ Finset.Ico (healEpoch none) ((q + 4 + 1) + 2) :=
           ⟨none_mem_admissibleLastLeakGuesses _ _, ht'⟩
         simp only [clampSessionCostedReductions, clampFig8CostedReds, hcond.1, hcond.2, and_self,
-          ↓reduceIte]
+          ↓reduceIte]; rfl
   have hRedPRNGPriv : ∀ o i, i < (qep_c + 1) + 1 →
       (Rcl o).fig8.redPRNGPriv none i = (Rraw o).fig8.redPRNGPriv none i := fun o i hi => by
     rw [hEqFields o]
@@ -494,7 +484,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
     · rfl
     · have hmin : qep_c = q + 4 := Nat.min_eq_right (Nat.le_of_not_ge hle)
       have hi' : i < (q + 4 + 1) + 1 := hmin ▸ hi
-      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]
+      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]; rfl
   have hRedFSPriv : ∀ o i, i < (qep_c + 1) + 1 →
       (Rcl o).fig8.redFSPriv i = (Rraw o).fig8.redFSPriv i := fun o i hi => by
     rw [hEqFields o]
@@ -502,7 +492,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
     · rfl
     · have hmin : qep_c = q + 4 := Nat.min_eq_right (Nat.le_of_not_ge hle)
       have hi' : i < (q + 4 + 1) + 1 := hmin ▸ hi
-      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]
+      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]; rfl
   have hRedFSPrivCoin : ∀ o i, i < (qep_c + 1) + 1 →
       (Rcl o).fig8.redFSPrivCoin i = (Rraw o).fig8.redFSPrivCoin i := fun o i hi => by
     rw [hEqFields o]
@@ -510,7 +500,7 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
     · rfl
     · have hmin : qep_c = q + 4 := Nat.min_eq_right (Nat.le_of_not_ge hle)
       have hi' : i < (q + 4 + 1) + 1 := hmin ▸ hi
-      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]
+      simp only [clampSessionCostedReductions, clampFig8CostedReds, hi', ↓reduceIte]; rfl
   unfold SessHndlMultiWireRedsInClasses
   dsimp only [sessHndlMPrimAdvClasses, FsAuthRedsInClassesMW, FsMixRedsInClassesMW]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -618,6 +608,41 @@ theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
       ext o
       dsimp only [dslMaps, Computational.Proofs.WordRAM.Session.DslMaps.spkDslMaps]
       rw [hSpk o]
+
+/-- Projects `SessMixMapsInPreds` over `dslMaps q (v1SessionRedsHaltedClamped … 0 qep q)` into
+`SessHndlMultiWireRedsInClasses` over `v1SessionRedsHaltedRaw` at the clamped epoch count
+`min qep (q + 4)` for the native Word-RAM classes `sessHndlMPrimAdvClasses`. -/
+theorem sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_clamped
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
+    {ℓ : ℕ} {α : Type}
+    (MP : ModelPrimBundle ℓ Pt)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (qep q w T D q_mprim : ℕ)
+    (oa : ProbComp α) (ida idb : α → IdentityKey) (s : α → BitVec 256)
+    (A : α → SessAdv ℓ)
+    (hMix : SessMixMapsInPreds oa ida idb qep q s
+      (sessMPrimLeafPredsEqOn ℓ Pt MP w T D q q_mprim)
+      (fun o => dslMaps q
+        (v1SessionRedsHaltedClamped ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q))
+      A) :
+    SessHndlMultiWireRedsInClasses ℓ (v1SessionRedsHaltedRaw ℓ) C K Dh encPt encT decT
+      (min qep (q + 4)) q oa ida idb s A
+      (sessHndlMPrimAdvClasses ℓ Pt MP w T D q q_mprim) :=
+  sessHndlMultiWireRedsInClasses_of_sessMixMapsInPreds_gen MP (v1SessionRedsHaltedRaw ℓ)
+    C K Dh encPt encT decT qep q w T D q_mprim oa ida idb s A
+    (fun o => v1SessionRedsHaltedClamped ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q)
+    (fun o => by
+      rw [v1SessionRedsHaltedClamped_eq]
+      by_cases hle : qep ≤ q + 4
+      · simp only [hle, ↓reduceIte, Nat.min_eq_left hle]
+        exact clampSessionCostedReductionFamily_of_le ℓ (v1SessionRedsHaltedRaw ℓ)
+          C K (ida o) (idb o) Dh encPt encT decT 0 hle
+      · have hgt : q + 4 < qep := Nat.lt_of_not_ge hle
+        simp only [hle, ↓reduceIte, Nat.min_eq_right hgt.le]
+        exact clampSessionCostedReductionFamily_of_gt ℓ (v1SessionRedsHaltedRaw ℓ)
+          C K (ida o) (idb o) Dh encPt encT decT 0 hgt)
+    hMix
 
 /-! ## 4. Zero-DDH Forward-Secrecy Multi-Wire Single-Session Confidentiality Bound -/
 
@@ -1248,7 +1273,7 @@ theorem boolBias_gameRTrackHalted_hndl_mw_le_scalar
         fun o ho => by simp [ho], fun o => ?_, fun o => ?_⟩
       · dsimp only; split_ifs with ho
         · exact hA o ho
-        · exact trivial
+        · exact OracleComp.isQueryBoundP_pure _ _ _
       · dsimp only; split_ifs with ho
         · exact hfs o ho
         · trivial

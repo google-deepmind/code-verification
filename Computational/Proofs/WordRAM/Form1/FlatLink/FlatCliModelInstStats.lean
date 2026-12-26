@@ -72,7 +72,7 @@ import Computational.Proofs.WordRAM.Native.Layout
 import Computational.Proofs.WordRAM.Native.PqPhaseLaySer
 import Computational.Proofs.WordRAM.Native.SerI
 import Computational.Proofs.WordRAM.Native.SessQuerySer
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete Relocation-Bit Statistics (`FlatCliModelInstStats`)

@@ -126,7 +126,7 @@ open LibsignalBinary.Proofs.Cli.AddressParamDefs (
 )
 open LibsignalBinary.Proofs.Cli.MainDeps (hrmStackMax)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  CommitStoresValid commitStoresEntries totalStoresEntries
+  CommitStoresValid commitStoresEntries commitStoresTree totalStoresEntries
 )
 open LibsignalBinary.Proofs.Cli.MainRunDefs (cliRunDom cliRunEval readBundleData?)
 open LibsignalBinary.Proofs.Cli.MainBridge1 (
@@ -201,7 +201,7 @@ omits `set_unacknowledged_pre_key_message` (`pendingPreKey := none`) and
 self-session `false`, terminating ML-KEM-1024 encaps, successful chain/SPQR/serialize). -/
 @[expose] def bug02InitDom
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (_lDev : BitVec 8)
     (chIdOwn chIdPeers chSess : DirChanges)
@@ -213,24 +213,24 @@ self-session `false`, terminating ML-KEM-1024 encaps, successful chain/SPQR/seri
   bundle.kyberPreKeyPublicRaw.length = 1568 ∧
   bundle.preKeyId = none ∧
   bundle.preKeyPublic = none ∧
-  DirValidRead entries [] chIdOwn idKeyPairFileBytes ∧
-  DirValidRead entries [] chIdOwn regIdFileBytes ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree [] chIdOwn idKeyPairFileBytes ∧
+  DirValidRead tree [] chIdOwn regIdFileBytes ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
   chIdPeers.length ≤ 64 ∧
   chSess.length ≤ 64 ∧
-  evalPeerIdentity entries chIdPeers rName = some none ∧
-  (∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+  evalPeerIdentity tree.entries chIdPeers rName = some none ∧
+  (∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
     bs = []) ∧
-  evalLoadSession sops.sessDec entries chSess rName rDev = some none ∧
+  evalLoadSession sops.sessDec tree.entries chSess rName rDev = some none ∧
   pops.sigVerify bundle.identityKey.publicKey bundle.signedPreKeyPublic.serialize
     bundle.signedPreKeySig = true ∧
   pops.sigVerify bundle.identityKey.publicKey (8#8 :: bundle.kyberPreKeyPublicRaw)
     bundle.kyberPreKeySig = true ∧
   Kyber1024EncapsTerminates bundle.kyberPreKeyPublicRaw ∧
   ∃ ourIk ourIdSk localRegId sendRk sendCk pqState serBs,
-    evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk) ∧
-    evalGetLocalRegId entries chIdOwn = some localRegId ∧
+    evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk) ∧
+    evalGetLocalRegId tree.entries chIdOwn = some localRegId ∧
     isSameAccountBool ourIk lName bundle.identityKey rName = false ∧
     let baseKp := initKeyPairFromRaw32 (coinsDraw tape 32).1 (coinsDraw_fst_length tape 32)
     let tape1 := tape.drop 32
@@ -446,8 +446,8 @@ private theorem bug02_commit_and_session_fsView (serBs : List (BitVec 8))
         oneTime := [], pubDir := [],
         identityPeers := [(bytesOfString peerAddr.name, (⟨⟨certPk6⟩⟩ : IdentityKey).publicKey.serialize)],
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
-    CommitStoresValid (initFsState pi).entries stStores ∧
-    fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores }
+    CommitStoresValid (initFsState pi).tree stStores ∧
+    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores }
       (sessionFile peerAddr) = some serBs := by
   intro pi peerAddr stStores
   have hpair := validAddressPair_partyAddress
@@ -469,7 +469,7 @@ private theorem bug02_commit_and_session_fsView (serBs : List (BitVec 8))
      fun kv hkv => by
        rw [List.mem_singleton] at hkv; subst hkv
        exact ⟨validStoreKey_validCliAddr hpeer, hser_len⟩⟩
-  obtain ⟨hcv, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs (by simp) hflat hbnd
+  obtain ⟨hcv, _, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs (by simp) hflat hbnd
   refine ⟨hcv, ?_⟩
   have hflat_lhs := flatTwoTierFiles_append hflat hflat_ch
   have hp0 := normalizePath_encodeDirFor_paths hpeer 0#32
@@ -503,7 +503,7 @@ private theorem bug02_init_crypto_witness :
     let fs0 := initFsState (cliProcessInputs bug02InitInp)
     let bd := bundleDataOfFields bug02Bundle (BitVec.ofNat 8 (partyAddress .B).device)
     ∃ newSdBug newSdClean : ProtoSessionData,
-      bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.entries
+      bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.tree
         (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device)
         (bytesOfString (partyAddress .A).name) (BitVec.ofNat 8 (partyAddress .A).device)
         [] [] [] bd bug02Tape.toList ∧
@@ -686,7 +686,7 @@ private theorem bug02_init_crypto_witness :
   have hsame_false : isSameAccountBool ourIk (bytesOfString (partyAddress .A).name)
       bd.identityKey (bytesOfString (partyAddress .B).name) = false :=
     isSameAccountBool_validPair hpair .A ourIk bd.identityKey
-  have hdom_init : bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.entries
+  have hdom_init : bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.tree
       (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device)
       (bytesOfString (partyAddress .A).name) (BitVec.ofNat 8 (partyAddress .A).device)
       [] [] [] bd bug02Tape.toList := by
@@ -703,12 +703,12 @@ private theorem bug02_init_crypto_witness :
       pqState, encodeRecordStructure [] (some newSdBug),
       hst_ev.2.1, hst_ev.2.2.1, hsame_false, ?_⟩
     · intro bs hbs
-      rw [ext_dirGetOpt_nil] at hbs
+      rw [show fs0.tree.entries = fs0.entries from rfl, ext_dirGetOpt_nil] at hbs
       change LibsignalBinary.Proofs.Cli.StoresDefs.dirGetOpt _
         LibsignalBinary.Proofs.Cli.StoresDefs.sessionsDirBytes [] _ = some bs at hbs
       rw [hdget.2.2.2.2.1] at hbs
       injection hbs with h'; exact h'.symm
-    · rw [hload]; rfl
+    · rw [show fs0.tree.entries = fs0.entries from rfl, hload]; rfl
     · dsimp only
       rw [hbase_kp, hdh1, hdh2, hdh3]
       simp only [hkem_eq, hdk_eq]
@@ -789,15 +789,15 @@ private theorem bug02_init_eval_and_ne_abstract
     (bd : PreKeyBundleData)
     (peerIkBs serBug serClean : List (BitVec 8)) (expOut : Outcome)
     (ht192 : tape.length = 192)
-    (hdvr1 : DirValidRead fs0.entries [] []
+    (hdvr1 : DirValidRead fs0.tree [] []
       LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes)
     (hres : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? fs0.entries [] =
       some (bytesOfString (partyAddress .A).name, BitVec.ofNat 8 (partyAddress .A).device))
-    (hb_all : LibsignalBinary.Proofs.Cli.MainRunDefs.BundleAllValidRead fs0.entries
+    (hb_all : LibsignalBinary.Proofs.Cli.MainRunDefs.BundleAllValidRead fs0.tree
       (bytesOfString bundleDir))
     (hrd : readBundleData? fs0.entries
       (bytesOfString bundleDir) (BitVec.ofNat 8 (partyAddress .B).device) = some bd)
-    (hdom_init : bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.entries
+    (hdom_init : bug02InitDom bug02ProtocolOps cliStoresSpqrOps fs0.tree
       (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device)
       (bytesOfString (partyAddress .A).name) (BitVec.ofNat 8 (partyAddress .A).device)
       [] [] [] bd tape)
@@ -816,29 +816,29 @@ private theorem bug02_init_eval_and_ne_abstract
       .ok ([], [(bytesOfString (partyAddress .B).name, peerIkBs)],
         [(addressTextBytes (bytesOfString (partyAddress .B).name)
           (BitVec.ofNat 8 (partyAddress .B).device), serClean)]))
-    (hcomm : CommitStoresValid fs0.entries
+    (hcomm : CommitStoresValid fs0.tree
         { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
           sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
             (BitVec.ofNat 8 (partyAddress .B).device), serBug)] } ∧
       fsView
-        { entries := commitStoresEntries fs0.entries
+        { fs0 with
+          tree := commitStoresTree fs0.tree
             { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
               sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
-                (BitVec.ofNat 8 (partyAddress .B).device), serBug)] },
-          stdin := fs0.stdin, fds := fs0.fds }
+                (BitVec.ofNat 8 (partyAddress .B).device), serBug)] } }
         (sessionFile (partyAddress .B)) = some serBug)
     (hclean_fs : fsView
-        { entries := commitStoresEntries fs0.entries
+        { fs0 with
+          tree := commitStoresTree fs0.tree
             { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
               sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
-                (BitVec.ofNat 8 (partyAddress .B).device), serClean)] },
-          stdin := fs0.stdin, fds := fs0.fds }
+                (BitVec.ofNat 8 (partyAddress .B).device), serClean)] } }
         (sessionFile (partyAddress .B)) = some serClean)
     (hclean_exp : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
         0 0 (fun _ => 0) (fun _ => 0) 0)) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] = expOut)
     (hrec_ne : serBug ≠ serClean) :
     let cmd := Cmd.init (partyAddress .B) bundleDir
-    cliExecPre (cliRunDom bug02Hops) (cliRunEval bug02Hops) cmd fs0.entries tape [] ∧
+    cliExecPre (cliRunDom bug02Hops) (cliRunEval bug02Hops) cmd fs0.tree tape [] ∧
     cliExecEval (cliRunEval bug02Hops) cmd fs0 tape [] ≠ expOut := by
   intro cmd
   let stClean : StoresState :=
@@ -852,7 +852,8 @@ private theorem bug02_init_eval_and_ne_abstract
     (by
       dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
         LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunDom, bug02Hops]
-      rw [hres, hrd]; exact ⟨hdvr1, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
+      rw [show fs0.tree.entries = fs0.entries from rfl, hres, hrd]
+      exact ⟨hdvr1, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
     (by
       intro st' out hok
       dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
@@ -861,7 +862,7 @@ private theorem bug02_init_eval_and_ne_abstract
       injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcomm.1)
   have hev_clean : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
       0 0 (fun _ => 0) (fun _ => 0) 0)) cmd fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stClean }) := by
+      Outcome.exited 0 [] (fsView { fs0 with tree := commitStoresTree fs0.tree stClean }) := by
     unfold cliExecEval
     rw [show LibsignalBinary.Proofs.Cli.ExtDepsTypes.parseCliAddress
           CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse
@@ -893,7 +894,7 @@ and the resulting `cliExecEval` outcome strictly differs from `pqxdhExpectedOutc
 theorem bug02_init_exec_and_ne :
     let fs0 := initFsState (cliProcessInputs bug02InitInp)
     let cmd := Cmd.init (partyAddress .B) bundleDir
-    cliExecPre (cliRunDom bug02Hops) (cliRunEval bug02Hops) cmd fs0.entries bug02Tape.toList [] ∧
+    cliExecPre (cliRunDom bug02Hops) (cliRunEval bug02Hops) cmd fs0.tree bug02Tape.toList [] ∧
     cliExecEval (cliRunEval bug02Hops) cmd fs0 bug02Tape.toList [] ≠
       pqxdhExpectedOutcome realPEParams bug02InitInp
         (pqInitModel bug02X realPEParams bug02StA0 bug02Bundle bug02Tape) := by

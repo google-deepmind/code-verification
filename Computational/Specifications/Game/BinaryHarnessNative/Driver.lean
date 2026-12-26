@@ -67,7 +67,7 @@ def bhSmDefaultWithSpqr {ℓ : ℕ} {PQC : Type} :
 
 /-- Trivial SM query handler returning `bhSmDefaultWithSpqr` (`none`) for every query. -/
 def bhNoExtWithSpqr {ℓ : ℕ} {PQC : Type} {M : Type → Type} [Monad M] :
-    QueryImpl (cliGameSmSpec ℓ PQC) M := fun q => pure (bhSmDefaultWithSpqr q)
+    QueryImpl (cliGameSmSpec ℓ PQC) M := QueryImpl.mk fun q => pure (bhSmDefaultWithSpqr q)
 
 /-- Packs a 32-byte `SignalPqxdh.Bytes` key into a 256-bit word via `HKDF.bytesToKey32`. -/
 def bhBytesWord (bs : SignalPqxdh.Bytes) : BitVec 256 := HKDF.bytesToKey32 (ofU8 bs)
@@ -380,7 +380,7 @@ def bhRunInitiate (S : SignalPqxdh.Setup) {ℓ : ℕ} (P : SignalPqxdh.Primitive
 (`secIKAsign := secIKA0`, matching libsignal's one-key identities, `DEV-PQ13`), and `.corruptIK u`
 is refused while `bhNoOpkRespPromoted ds.instMeta u` holds. -/
 def bhDrvKeyInd (S : SignalPqxdh.Setup) (ℓ : ℕ) (P : SignalPqxdh.Primitives)
-    (useRo : Bool := false) : QueryImpl (SignalPqxdh.keyIndSpec S) (BHDrvM S ℓ) := fun q =>
+    (useRo : Bool := false) : QueryImpl (SignalPqxdh.keyIndSpec S) (BHDrvM S ℓ) := QueryImpl.mk fun q =>
   match q with
   | .testSession _ | .revealDhSecrets => return .noneResp
   | .initPrin u => do

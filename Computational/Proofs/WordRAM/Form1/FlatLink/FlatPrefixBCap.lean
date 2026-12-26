@@ -61,7 +61,8 @@ private noncomputable def scriptedImpl {ι : Type} {W' : OracleSpec ι}
     (hNE : ∀ q : W'.Domain, Nonempty (W'.Range q))
     (p : (unifSpec + W').Domain → Prop) [DecidablePred p] :
     QueryImpl (unifSpec + W')
-      (StateT (List (Σ q : W'.Domain, W'.Range q) × ℕ) ProbComp)
+      (StateT (List (Σ q : W'.Domain, W'.Range q) × ℕ) ProbComp) where
+  toFun
   | .inl u => liftM (query (spec := unifSpec) u : ProbComp (Fin (u + 1)))
   | .inr q => fun ⟨scr, cnt⟩ =>
       let cnt' := cnt + if p (.inr q) then 1 else 0

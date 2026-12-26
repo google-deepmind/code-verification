@@ -29,35 +29,31 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping
 
-open List Option Bool Prod Sum
-open ReductionDsl (Sig Ty Var Env Ops Iface Expr bits)
+open Computational.Proofs.E2E.Dsl.ClampsLossless (e2ePartneredInnerBytes_lossless
+  e2ePureOps_eval_parsePreKeyWire_lossless e2ePureOps_eval_wrapPreKeyWire_lossless
+  e2ePureOps_eval_wrapWhisperWire_lossless e2eWireInnerBytes_lossless)
+open Computational.Proofs.E2E.Dsl.SmReachInv (SmListBounded dedupComp dedupComp_afterCorr_eq
+  dedupComp_contains dedupComp_filter)
+open Computational.Proofs.E2E.Dsl.TablesHonest (adapterCurveOp adapterPureOp cost_adapterPureOp
+  cost_e2ePureOp e2eCurveOp e2ePureOp)
 open CryptoGames (Party SMScheme)
 open CryptoGames.CBC (Plain)
-open CryptoGames.SM (Pos Record RecvResult GameState healedBy maxOpt inWindow noBobSendInEpoch0
-  noAliceCorrWhileAliceBelowEpoch10 partyEnc partyDec posTy posEnc posDec posSender posEpoch posIdx
-  posEq orE boolEq leN maxN minN isSomeE otherE sendsInE pGet pSet maxAccGet maxAccSet healedByE
-  maxOptE letE_eval ite_eval pair_eval some_eval orE_eval boolEq_eval leN_eval maxN_eval minN_eval
-  isSomeE_eval otherE_eval sendsInE_eval pGet_eval pSet_eval posEq_eval healedByE_eval maxOptE_eval
-  find?_map_eq any_map_eq foldr_filter_map any_beq_eq_contains)
-open CryptoGames.Ratchet.LibsignalInst (ratchetKeyAdmissible configR1OnCurve)
-open CryptoGames.LibsignalSession (Crypto PublicKey GhostState)
+open CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
+open CryptoGames.Ratchet.LibsignalInst (configR1OnCurve ratchetKeyAdmissible)
+open CryptoGames.SM (GameState Pos Record any_beq_eq_contains any_map_eq boolEq configR1
+  find?_map_eq healedByE healedByE_eval inWindow ite_eval leN letE_eval maxAccGet maxAccSet maxN
+  maxN_eval maxOptE maxOptE_eval minN minN_eval noAliceCorrWhileAliceBelowEpoch10 noBobSendInEpoch0
+  orE orE_eval otherE pGet pGet_eval pSet pSet_eval pair_eval partyDec partyEnc posDec
+  posDec_posEnc posEnc posEpoch posEq posEq_eval posIdx posSender posTy sendsInE sendsInE_eval)
+open CryptoVerification.E2E (Bytes bhPackSmResp configRefuseEarlyBobCorr noBobCorrInEpoch0
+  noBobCorrWhileAliceBelowEpoch10 wirePrekey wireWhisper)
+open CryptoVerification.E2E.Costed (B E2EPureOp GhostStT PK PlainT U32 boolToParty e2eAdapterOps
+  e2eDecodePreKeyMsg e2eExpectedPreKeyMsg e2eHdrOfPreKeyMsg e2eOps e2ePartneredInnerBytes
+  e2ePureOps e2eSig e2eWireInnerBytes hdrOfV hdrT hdrV partyToBool recvResultEnc recvResultT smRT
+  smRdec)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open CryptoVerification.E2E (Bytes wirePrekey wireWhisper noBobCorrInEpoch0
-  noBobCorrWhileAliceBelowEpoch10 configRefuseEarlyBobCorr BHE2ESmResp bhPackSmResp)
-open CryptoVerification.E2E.Costed (e2eSig B U32 PK PlainT GhostStT hdrT hdrV hdrOfV
-  recvResultT recvResultEnc recvResultDec partyToBool boolToParty smRT smRdec
-  E2EPureOp E2ECurveCheckOp e2ePureOps e2eCurveCheckOps e2eAdapterOps e2eOps
-  e2eDecodePreKeyMsg e2eHdrOfPreKeyMsg e2eExpectedPreKeyMsg e2ePartneredInnerBytes
-  e2eWireInnerBytes)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp e2eCurveOp eval_e2ePureOp cost_e2ePureOp
-  eval_e2eCurveOp cost_e2eCurveOp adapterPureOp adapterCurveOp eval_adapterPureOp
-  cost_adapterPureOp eval_adapterCurveOp cost_adapterCurveOp recvResultDec_recvResultEnc)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (e2ePureOps_eval_wrapWhisperWire_lossless
-  e2ePureOps_eval_wrapPreKeyWire_lossless e2ePureOps_eval_parsePreKeyWire_lossless
-  e2ePartneredInnerBytes_lossless e2eWireInnerBytes_lossless)
-open Computational.Proofs.E2E.Dsl.SmReachInv (dedupComp mem_dedupComp dedupComp_contains
-  dedupComp_filter dedupComp_afterCorr_eq SmListBounded)
+open ReductionDsl (Env Expr Ops Ty bits)
 
 /-! ## Wire and curve-check `Expr` wrappers -/
 
@@ -701,83 +697,85 @@ theorem cost_e2eLeakE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ)) (l : 
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eEpMgmtE Δ qep s p bad).eval ρ = (st.epMgmt Δ qep P (bad.eval ρ)).map e2eGsEnc := by
   unfold e2eEpMgmtE GameState.epMgmt
-  rw [letE_eval]
-  have h0 : (Expr.pair s (.pair p bad)).eval ρ = (e2eGsEnc st, (partyEnc P, bad.eval ρ)) := by
-    simp [Expr.eval, hs, hp]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) (.prod .bool .bool))
-    (e2eGsEnc st, (partyEnc P, bad.eval ρ)) ρ
-  rw [ite_eval]
-  have hSends : (sendsInE (.fst (.snd (Expr.v0 (O := O'))))
-      (.add (pGet (e2eGsEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O')))))
-        (.nat 1))).eval ρ₁ = P.sendsIn (st.epoch P + 1) := by
-    rw [sendsInE_eval _ _ ρ₁ P rfl]
-    congr 1
-    cases P <;> simp [ρ₁, pGet, e2eGsEpoch, e2eGsEnc, partyEnc, Expr.eval, Expr.v0]
-  rw [hSends]
+  rw [letE_eval, pair_eval, pair_eval, hs, hp, ite_eval]
+  have hepP :
+      (pGet (e2eGsEpoch (.fst (.v0 : Expr O' _ _))) (.fst (.snd .v0))).eval
+        (.cons (e2eGsEnc st, (partyEnc P, bad.eval ρ)) ρ) = st.epoch P := by
+    rw [pGet_eval _ _ _ st.epoch P rfl rfl]
+  rw [sendsInE_eval _ _ _ P rfl]
+  simp only [Expr.eval, hepP]
   by_cases h1 : P.sendsIn (st.epoch P + 1)
   · simp only [h1, ↓reduceIte]
-    rw [ite_eval]
-    have hlt1 : (Expr.lt (.nat qep) (.add (pGet (e2eGsEpoch (.fst (Expr.v0 (O := O'))))
-        (.fst (.snd (Expr.v0 (O := O'))))) (.nat 1))).eval ρ₁ =
-        decide (qep < st.epoch P + 1) := by
-      cases P <;> simp [ρ₁, pGet, e2eGsEpoch, e2eGsEnc, partyEnc, Expr.eval, Expr.v0]
-    rw [hlt1]
     by_cases h2 : qep < st.epoch P + 1
-    · simp [h2, Expr.eval]
+    · simp [h2]
     · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte, Option.map_some]
-      rw [letE_eval, ite_eval]
-      have hCond : (Expr.and (.snd (.snd (Expr.v0 (O := O'))))
-          (.not (e2eSafeChE Δ (.fst (Expr.v0 (O := O')))
-            (.fst (.snd (Expr.v0 (O := O'))))))).eval ρ₁ =
-          (bad.eval ρ && !(st.safeCh Δ P)) := by
-        have hsafe := eval_e2eSafeChE Δ (.fst (Expr.v0 (O := O')))
-          (.fst (.snd (Expr.v0 (O := O')))) ρ₁ st P rfl rfl
-        simp only [Expr.eval, hsafe]
-        rfl
-      have hLeak : (e2eLeakE (.fst (Expr.v0 (O := O')))
-          (.add (pGet (e2eGsEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O')))))
-            (.nat 1))).eval ρ₁ = e2eGsEnc (st.leak (st.epoch P + 1)) := by
-        rw [eval_e2eLeakE (.fst (Expr.v0 (O := O'))) _ ρ₁ st rfl]
-        congr 2
-        cases P <;> simp [ρ₁, pGet, e2eGsEpoch, e2eGsEnc, partyEnc, Expr.eval, Expr.v0]
-      have hBase : (Expr.fst (Expr.v0 (O := O'))).eval ρ₁ = e2eGsEnc st := rfl
-      rw [hCond, hLeak, hBase]
+      have hsafe := eval_e2eSafeChE Δ (.fst (.v0 : Expr O' _ _)) (.fst (.snd .v0))
+        (.cons (e2eGsEnc st, (partyEnc P, bad.eval ρ)) ρ) st P rfl rfl
+      have hleak := eval_e2eLeakE (.fst (.v0 : Expr O' _ _))
+        (.add (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
+        (.cons (e2eGsEnc st, (partyEnc P, bad.eval ρ)) ρ) st rfl
+      simp only [hsafe, hleak]
+      dsimp only [Expr.v0] at hepP
+      simp only [Expr.eval, hepP, Env.get, Expr.v0]
       set st₁ := if (bad.eval ρ && !(st.safeCh Δ P)) = true then st.leak (st.epoch P + 1) else st
-      have hst₁ : (if (bad.eval ρ && !(st.safeCh Δ P)) = true
-          then e2eGsEnc (st.leak (st.epoch P + 1))
-          else e2eGsEnc st) = e2eGsEnc st₁ := by
-        dsimp only [st₁]; split_ifs <;> rfl
-      rw [hst₁]
-      cases P <;>
-        simp [ρ₁, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans,
-          e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, pGet, pSet, e2eGsEnc,
-          partyEnc, Function.update, Expr.eval, Expr.v0, Expr.v1]
+      rw [(apply_ite e2eGsEnc _ _ _).symm]
+      congr 1
+      simp only [e2eGsMk, pair_eval]
+      rw [pSet_eval _ _ _ _ st₁.epoch P rfl rfl, pSet_eval _ _ _ _ st₁.idx P rfl rfl]
+      simp only [Expr.eval]
+      rw [pGet_eval _ _ _ st₁.epoch P rfl rfl]
+      rfl
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    rw [ite_eval]
-    have hlt2 : (Expr.lt (.nat qep) (pGet (e2eGsEpoch (.fst (Expr.v0 (O := O'))))
-        (.fst (.snd (Expr.v0 (O := O')))))).eval ρ₁ = decide (qep < st.epoch P) := by
-      cases P <;> simp [ρ₁, pGet, e2eGsEpoch, e2eGsEnc, partyEnc, Expr.eval, Expr.v0]
-    rw [hlt2]
-    by_cases h2 : qep < st.epoch P <;> simp [ρ₁, h2, Expr.eval, Expr.v0]
+    by_cases h2 : qep < st.epoch P
+    · simp [h2]
+    · simp [h2, Expr.eval, Expr.v0]
 
 theorem cost_e2eEpMgmtE_le {Γ : List (Ty S)} (Δ qep : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) (bad : Expr O' Γ .bool) :
     (e2eEpMgmtE Δ qep s p bad).cost ≤
       s.cost + p.cost + bad.cost + bits Δ + bits qep + 460 := by
-  let t0 : Ty S := .prod (e2eGsTy ℓ) (.prod .bool .bool)
-  have hsafe := cost_e2eSafeChE_le (ℓ := ℓ) (O' := O') Δ
-    (.fst .v0 : Expr O' (t0 :: Γ) (e2eGsTy ℓ)) (.fst (.snd .v0))
-  have hleak := cost_e2eLeakE_le (ℓ := ℓ) (O' := O')
-    (.fst .v0 : Expr O' (t0 :: Γ) (e2eGsTy ℓ))
-    (.add (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
   have hb0 : bits 0 = 1 := by decide
   have hb1 : bits 1 = 1 := by decide
   have hb2 : bits 2 = 2 := by decide
   simp only [e2eEpMgmtE, sendsInE, pGet, pSet, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
     e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-    e2eGsCorrs, Expr.cost, Expr.v0, Expr.v1, hb0, hb1, hb2] at hsafe hleak ⊢
+    e2eGsCorrs, Expr.cost, Expr.v0, Expr.v1, hb0, hb1, hb2]
+  grw [cost_e2eSafeChE_le, cost_e2eLeakE_le]
+  simp only [Expr.cost]
   omega
+
+private theorem eval_anyB_map {α : Type} {a : Ty S} {Γ : List (Ty S)}
+    (q : ℕ) (xs : Expr O' Γ (.list a)) (pred : Expr O' (a :: Γ) .bool)
+    (ρ : Env Γ) (l : List α) (f : α → a.denote) (p : α → Bool)
+    (hlen : l.length ≤ q) (hxs : xs.eval ρ = l.map f)
+    (hpred : ∀ x, pred.eval (.cons (f x) ρ) = p x) :
+    (Expr.anyB q xs pred).eval ρ = l.any p := by
+  dsimp only [Expr.eval]
+  rw [hxs, List.take_of_length_le (by simpa using hlen), any_map_eq]
+  congr 1
+  funext x
+  exact hpred x
+
+private theorem eval_foldrB_filter_ne_pos {α : Type} {a : Ty S} {Γ : List (Ty S)}
+    (q : ℕ) (xs : Expr O' Γ (.list a)) (keyE : Expr O' (a :: .list a :: Γ) posTy)
+    (targetE : Expr O' (a :: .list a :: Γ) posTy)
+    (ρ : Env Γ) (l : List α) (f : α → a.denote) (keyOf : α → Pos) (p0 : Pos)
+    (hlen : l.length ≤ q) (hxs : xs.eval ρ = l.map f)
+    (hkey : ∀ x acc, keyE.eval (.cons (f x) (.cons acc ρ)) = posEnc (keyOf x))
+    (htgt : ∀ x acc, targetE.eval (.cons (f x) (.cons acc ρ)) = posEnc p0) :
+    (Expr.foldrB q xs .nil (.ite (.not (posEq keyE targetE)) (.cons .v0 .v1) .v1)).eval ρ =
+      (l.filter (fun x => keyOf x != p0)).map f := by
+  dsimp only [Expr.eval]
+  rw [hxs, List.take_of_length_le (by simpa using hlen)]
+  clear hlen hxs
+  induction l with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [List.map_cons, List.foldr_cons, List.filter_cons, ih]
+    simp only [Expr.eval, posEq_eval, hkey, htgt, posDec_posEnc, Expr.v0, Expr.v1, Env.get, bne]
+    cases (keyOf x == p0) with
+    | false => rfl
+    | true => rfl
 
 @[expose] def e2eCompContainsE {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (pos : Expr O' Γ posTy) : Expr O' Γ .bool :=
@@ -790,20 +788,11 @@ theorem cost_e2eEpMgmtE_le {Γ : List (Ty S)} (Δ qep : ℕ) (s : Expr O' Γ (e2
     (hcomp : (dedupComp st.comp).length ≤ q)
     (hs : s.eval ρ = e2eGsEnc st) (hp : pos.eval ρ = posEnc p) :
     (e2eCompContainsE q s pos).eval ρ = st.comp.contains p := by
-  have htake : (((dedupComp st.comp).map posEnc).take q) = (dedupComp st.comp).map posEnc :=
-    List.take_of_length_le (by simpa using hcomp)
   unfold e2eCompContainsE
-  rw [letE_eval]
-  have hp0 : (Expr.pair s pos).eval ρ = (e2eGsEnc st, posEnc p) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) posTy) (e2eGsEnc st, posEnc p) ρ
-  dsimp only [Expr.eval]
-  have hg : (e2eGsComp (.fst (Expr.v0 (O := O')))).eval ρ₁ = (dedupComp st.comp).map posEnc := rfl
-  rw [hg, htake, any_map_eq, ← dedupComp_contains, ← any_beq_eq_contains]
-  congr 1
-  funext x
-  simp [ρ₁, posEq_eval, CryptoGames.SM.posDec_posEnc, Expr.eval, Expr.v0, Expr.v1]
+  rw [letE_eval, pair_eval, hs, hp,
+    eval_anyB_map q _ _ _ (dedupComp st.comp) posEnc (· == p) hcomp rfl
+      (fun x => by simp [posEq_eval, Expr.eval, Expr.v0, Expr.v1]),
+    any_beq_eq_contains, dedupComp_contains]
 
 theorem cost_e2eCompContainsE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (pos : Expr O' Γ posTy) :
@@ -824,20 +813,11 @@ theorem cost_e2eCompContainsE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e
     (hchall : st.chall.length ≤ q)
     (hs : s.eval ρ = e2eGsEnc st) (hp : pos.eval ρ = posEnc p) :
     (e2eChallContainsE q s pos).eval ρ = st.chall.contains p := by
-  have htake : ((st.chall.map posEnc).take q) = st.chall.map posEnc :=
-    List.take_of_length_le (by simpa using hchall)
   unfold e2eChallContainsE
-  rw [letE_eval]
-  have hp0 : (Expr.pair s pos).eval ρ = (e2eGsEnc st, posEnc p) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) posTy) (e2eGsEnc st, posEnc p) ρ
-  dsimp only [Expr.eval]
-  have hg : (e2eGsChall (.fst (Expr.v0 (O := O')))).eval ρ₁ = st.chall.map posEnc := rfl
-  rw [hg, htake, any_map_eq, ← any_beq_eq_contains]
-  congr 1
-  funext x
-  simp [ρ₁, posEq_eval, CryptoGames.SM.posDec_posEnc, Expr.eval, Expr.v0, Expr.v1]
+  rw [letE_eval, pair_eval, hs, hp,
+    eval_anyB_map q _ _ _ st.chall posEnc (· == p) hchall rfl
+      (fun x => by simp [posEq_eval, Expr.eval, Expr.v0, Expr.v1]),
+    any_beq_eq_contains]
 
 theorem cost_e2eChallContainsE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (pos : Expr O' Γ posTy) :
@@ -847,38 +827,44 @@ theorem cost_e2eChallContainsE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (
     Expr.v0, Expr.v1, hm34]
   omega
 
-private theorem foldrB_eval {α β : Ty S} {Γ : List (Ty S)} (n : ℕ)
-    (xs : Expr O' Γ (.list α)) (init : Expr O' Γ β) (step : Expr O' (α :: β :: Γ) β)
-    (ρ : Env Γ) :
-    (Expr.foldrB n xs init step).eval ρ =
-      ((xs.eval ρ).take n).foldr (fun x acc => step.eval (.cons x (.cons acc ρ))) (init.eval ρ) :=
-  rfl
+private theorem partyEnc_boolEq (a b : Party) :
+    (if partyEnc a = true then partyEnc b else !partyEnc b) = (a == b) := by
+  cases a with
+  | A =>
+    cases b with
+    | A => rfl
+    | B => rfl
+  | B =>
+    cases b with
+    | A => rfl
+    | B => rfl
 
-private theorem cons_eval {α : Ty S} {Γ : List (Ty S)} (h : Expr O' Γ α)
-    (t : Expr O' Γ (.list α)) (ρ : Env Γ) :
-    (Expr.cons h t).eval ρ = h.eval ρ :: t.eval ρ :=
-  rfl
+private theorem partyEnc_boolEq_other (a b : Party) :
+    (if partyEnc a = true then !partyEnc b else partyEnc b) = (a == b.other) := by
+  have h1 : (!partyEnc b) = partyEnc b.other := by
+    cases b with
+    | A => rfl
+    | B => rfl
+  have h2 : partyEnc b = !partyEnc b.other := by
+    cases b with
+    | A => rfl
+    | B => rfl
+  rw [h1, h2]
+  exact partyEnc_boolEq a b.other
 
-private theorem and_eval {Γ : List (Ty S)} (a b : Expr O' Γ .bool) (ρ : Env Γ) :
-    (Expr.and a b).eval ρ = (a.eval ρ && b.eval ρ) :=
-  rfl
-
-private theorem not_eval {Γ : List (Ty S)} (a : Expr O' Γ .bool) (ρ : Env Γ) :
-    (Expr.not a).eval ρ = !a.eval ρ :=
-  rfl
-
-@[simp] private theorem party_beq_AA : (Party.A == Party.A) = true := rfl
-@[simp] private theorem party_beq_BB : (Party.B == Party.B) = true := rfl
-@[simp] private theorem party_beq_AB : (Party.A == Party.B) = false := rfl
-@[simp] private theorem party_beq_BA : (Party.B == Party.A) = false := rfl
-
-private theorem nat_beq_eq_decide (a b : ℕ) : (a == b) = decide (a = b) := by
-  cases h : (a == b) <;> simp_all [beq_iff_eq]
+private theorem beq_eq_decide {α : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a b : α) :
+    (a == b) = decide (a = b) := by
+  by_cases h : a = b
+  · simp [h]
+  · simp [h]
 
 private theorem pos_beq_eq_decide (x y : Pos) : (x == y) = decide (x = y) := by
   rcases x with ⟨sx, ex, ix⟩
   rcases y with ⟨sy, ey, iy⟩
-  cases sx <;> cases sy <;> simp [BEq.beq]
+  cases sx
+  all_goals
+    cases sy
+    all_goals simp [BEq.beq]
 
 /-- Linear `O(q)` `SM.GameState.record s Δ P st' ⟨pos, msg, ct⟩ isChall` over `e2eGsTy ℓ`,
 maintaining both `dedupComp` on `comp` and cached compromise flags on `trans`. -/
@@ -924,20 +910,9 @@ maintaining both `dedupComp` on `comp` and cached compromise flags on `trans`. -
 private theorem contains_record_comp (safe : Bool) (p0 x : Pos) (comp : List Pos) :
     (if safe then comp else p0 :: comp).contains x =
       ((!safe && (x == p0)) || comp.contains x) := by
-  cases safe <;> simp [pos_beq_eq_decide]
-
-private theorem dedupComp_record_map (safe : Bool) (p0 : Pos) (comp : List Pos) :
-    (dedupComp (if safe then comp else p0 :: comp)).map posEnc =
-      if safe || comp.contains p0 then (dedupComp comp).map posEnc
-      else posEnc p0 :: (dedupComp comp).map posEnc := by
-  cases safe
-  · change (dedupComp (p0 :: comp)).map posEnc =
-      if comp.contains p0 then (dedupComp comp).map posEnc
-      else posEnc p0 :: (dedupComp comp).map posEnc
-    dsimp only [dedupComp]
-    rw [dedupComp_contains]
-    cases comp.contains p0 <;> rfl
-  · simp
+  cases safe with
+  | false => simp [pos_beq_eq_decide]
+  | true => simp [pos_beq_eq_decide]
 
 @[simp] theorem eval_e2eRecordE {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) (st' : Expr O' Γ GhostStT) (pos : Expr O' Γ posTy)
@@ -948,73 +923,45 @@ private theorem dedupComp_record_map (safe : Bool) (p0 : Pos) (comp : List Pos) 
     (e2eRecordE q Δ s p st' pos msg ct isChall).eval ρ =
       e2eGsEnc (st.record Δ P (st'.eval ρ) ⟨p0, msg.eval ρ, ct.eval ρ⟩ (isChall.eval ρ)) := by
   unfold e2eRecordE
-  rw [letE_eval]
-  let tTop : Ty S := .prod (e2eGsTy ℓ)
-    (.prod .bool (.prod GhostStT (.prod posTy (.prod PlainT (.prod (B 32) .bool)))))
-  set tupVal : tTop.denote := (e2eGsEnc st, (partyEnc P, (st'.eval ρ, (posEnc p0,
-    (msg.eval ρ, (ct.eval ρ, isChall.eval ρ))))))
-  have htup : (Expr.pair s (.pair p (.pair st' (.pair pos (.pair msg (.pair ct isChall)))))).eval ρ =
-      tupVal := by
-    simp [tupVal, Expr.eval, hs, hp, hpos]
-  rw [htup]; clear htup
-  set ρ₁ := Env.cons (t := tTop) tupVal ρ
-  rw [letE_eval]
-  have hsafe : (e2eSafeChE Δ (.fst (Expr.v0 (O := O'))) (.fst (.snd (Expr.v0 (O := O'))))).eval ρ₁ =
-      st.safeCh Δ P :=
-    eval_e2eSafeChE Δ (.fst .v0) (.fst (.snd .v0)) ρ₁ st P rfl rfl
-  have hinComp : (e2eCompContainsE q (.fst (Expr.v0 (O := O')))
-      (.fst (.snd (.snd (.snd (Expr.v0 (O := O'))))))).eval ρ₁ = st.comp.contains p0 :=
-    eval_e2eCompContainsE q (.fst .v0) (.fst (.snd (.snd (.snd .v0)))) ρ₁ st p0 hcomp rfl rfl
-  have hp2 : (Expr.pair (e2eSafeChE Δ (.fst (Expr.v0 (O := O'))) (.fst (.snd (Expr.v0 (O := O')))))
-      (e2eCompContainsE q (.fst (Expr.v0 (O := O')))
-        (.fst (.snd (.snd (.snd (Expr.v0 (O := O')))))))).eval ρ₁ =
-      (st.safeCh Δ P, st.comp.contains p0) := by
-    simp [Expr.eval, hsafe, hinComp]
-  rw [hp2]; clear hp2
-  set ρ₂ := Env.cons (t := .prod .bool .bool) (st.safeCh Δ P, st.comp.contains p0) ρ₁
-  have htake : ((st.trans.map (e2eRecEncWith st.comp)).take q) =
-      st.trans.map (e2eRecEncWith st.comp) :=
-    List.take_of_length_le (by simpa using htrans)
-  have hmap_tail :
-      (Expr.mapB q (e2eGsTrans (.fst (Expr.v1 (O := O'))))
-        (e2eRecMk (e2eRecPos .v0) (e2eRecMsg .v0) (e2eRecCt .v0)
-          (orE (.and (.not (.fst .v1)) (posEq (e2eRecPos .v0) (.fst (.snd (.snd (.snd .v2))))))
-            (e2eRecComp .v0)))).eval ρ₂ =
-      st.trans.map (e2eRecEncWith (if st.safeCh Δ P then st.comp else p0 :: st.comp)) := by
-    dsimp only [Expr.eval]
-    have hgs : (e2eGsTrans (.fst (Expr.v1 (O := O')))).eval ρ₂ =
-        st.trans.map (e2eRecEncWith st.comp) := rfl
-    rw [hgs, htake, List.map_map]
-    refine List.map_congr_left fun r _ => ?_
-    simp only [Function.comp_apply, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
-      orE_eval, posEq_eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, ρ₂, ρ₁, tupVal,
-      e2eRecEncWith, CryptoGames.SM.posDec_posEnc, contains_record_comp]
-  have hhead_flag :
+  rw [letE_eval, pair_eval, pair_eval, pair_eval, pair_eval, pair_eval, pair_eval, hs, hp, hpos,
+    letE_eval, pair_eval, eval_e2eSafeChE Δ _ _ _ st P rfl rfl,
+    eval_e2eCompContainsE q _ _ _ st p0 hcomp rfl rfl]
+  simp only [e2eGsMk, pair_eval]
+  rw [pSet_eval _ _ _ _ st.st P rfl rfl, pSet_eval _ _ _ _ st.idx P rfl rfl]
+  have hhead :
       ((!st.safeCh Δ P) || st.comp.contains p0) =
         (if st.safeCh Δ P then st.comp else p0 :: st.comp).contains p0 := by
-    rw [contains_record_comp]
-    have hp0_eq : (p0 == p0) = true := by
-      rw [pos_beq_eq_decide]
-      simp
-    rw [hp0_eq, Bool.and_true]
-  have hstUpd :
-      (pSet (e2eGsSt (.fst (Expr.v1 (O := O')))) (.fst (.snd (Expr.v1 (O := O'))))
-        (.fst (.snd (.snd (Expr.v1 (O := O')))))).eval ρ₂ =
-      (Function.update st.st P (st'.eval ρ) .A, Function.update st.st P (st'.eval ρ) .B) := by
-    rw [pSet_eval _ _ _ ρ₂ st.st P rfl rfl]
-    rfl
-  have hidxUpd :
-      (pSet (e2eGsIdx (.fst (Expr.v1 (O := O')))) (.fst (.snd (Expr.v1 (O := O'))))
-        (posIdx (.fst (.snd (.snd (.snd (Expr.v1 (O := O')))))))).eval ρ₂ =
-      (Function.update st.idx P p0.idx .A, Function.update st.idx P p0.idx .B) := by
-    rw [pSet_eval _ _ _ ρ₂ st.idx P rfl rfl]
-    rfl
-  simp only [e2eGsMk, pair_eval, cons_eval, hstUpd, hidxUpd, hmap_tail]
-  simp only [Expr.eval, orE_eval, e2eRecMk, ρ₂, ρ₁, tupVal, e2eGsB, e2eGsWin, e2eGsEpoch,
-    e2eGsTL, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1,
-    Env.get, e2eGsEnc, GameState.record]
-  rw [hhead_flag, ← dedupComp_record_map (st.safeCh Δ P) p0 st.comp]
-  cases isChall.eval ρ <;> rfl
+    rw [contains_record_comp, pos_beq_eq_decide]
+    simp
+  have hdedup :
+      (if (st.safeCh Δ P || st.comp.contains p0) = true
+       then (dedupComp st.comp).map posEnc
+       else posEnc p0 :: (dedupComp st.comp).map posEnc) =
+      (dedupComp (if st.safeCh Δ P then st.comp else p0 :: st.comp)).map posEnc := by
+    cases st.safeCh Δ P with
+    | true => simp
+    | false =>
+      simp only [Bool.false_or, Bool.false_eq_true, ↓reduceIte, dedupComp, dedupComp_contains]
+      cases st.comp.contains p0 with
+      | false => rfl
+      | true => rfl
+  change (_, (_, (_, (_, (_, (_, (_ :: (Expr.mapB _ _ _).eval _, _))))))) = _
+  have htail :
+      ((st.trans.map (e2eRecEncWith st.comp)).take q).map
+        (fun x =>
+          (x.1, (x.2.1, (x.2.2.1,
+            ((!st.safeCh Δ P && (posDec x.1 == p0)) || x.2.2.2))))) =
+      st.trans.map (e2eRecEncWith (if st.safeCh Δ P then st.comp else p0 :: st.comp)) := by
+    rw [List.take_of_length_le (by simpa using htrans), List.map_map]
+    refine List.map_congr_left fun r _ => ?_
+    simp only [Function.comp_apply, e2eRecEncWith, posDec_posEnc, contains_record_comp]
+  simp only [Expr.eval, orE_eval, posEq_eval, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
+    e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc,
+    e2eGsLeaks, e2eGsCorrs, posIdx, posDec_posEnc, Expr.v0, Expr.v1, Expr.v2, Env.get,
+    e2eGsEnc, GameState.record, hhead, hdedup, htail]
+  cases isChall.eval ρ with
+  | false => rfl
+  | true => rfl
 
 theorem cost_e2eRecordE_le {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) (st' : Expr O' Γ GhostStT) (pos : Expr O' Γ posTy)
@@ -1022,18 +969,14 @@ theorem cost_e2eRecordE_le {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eG
     (e2eRecordE q Δ s p st' pos msg ct isChall).cost ≤
       s.cost + p.cost + st'.cost + pos.cost + msg.cost + ct.cost + isChall.cost +
         bits Δ + 135 * q + 380 := by
-  let tTop : Ty S := .prod (e2eGsTy ℓ)
-    (.prod .bool (.prod GhostStT (.prod posTy (.prod PlainT (.prod (B 32) .bool)))))
   have hm34 : max (1 + 1 + 1) (1 + 1 + 1 + 1) = 4 := rfl
   have hm14 : max 1 (1 + 1 + 1 + 1) = 4 := rfl
-  have hsafe := cost_e2eSafeChE_le (ℓ := ℓ) (O' := O') Δ
-    (.fst .v0 : Expr O' (tTop :: Γ) (e2eGsTy ℓ)) (.fst (.snd .v0))
-  have hcomp := cost_e2eCompContainsE_le (ℓ := ℓ) (O' := O') q
-    (.fst .v0 : Expr O' (tTop :: Γ) (e2eGsTy ℓ)) (.fst (.snd (.snd (.snd .v0))))
   simp only [e2eRecordE, e2eGsMk, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
     e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp,
     e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, pSet, posEq, posSender, posEpoch, posIdx, boolEq, orE,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, hm34, hm14] at hsafe hcomp ⊢
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, hm34, hm14]
+  grw [cost_e2eSafeChE_le, cost_e2eCompContainsE_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def e2eDeleteE {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ)) (pos : Expr O' Γ posTy) :
@@ -1052,111 +995,35 @@ theorem cost_e2eRecordE_le {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eG
      e2eGsMk (e2eGsSt s0) (e2eGsB s0) (e2eGsWin s0) (e2eGsEpoch s0) (e2eGsIdx s0) (e2eGsTL s0)
        trans' chall' comp' (e2eGsMaxAcc s0) (e2eGsLeaks s0) (e2eGsCorrs s0))
 
-private theorem contains_filter_ne_of_ne (comp : List Pos) {x p0 : Pos} (hne : (x != p0) = true) :
-    (comp.filter (· != p0)).contains x = comp.contains x := by
-  simp only [List.contains_eq_mem, List.mem_filter]
-  by_cases hx : x ∈ comp
-  · simp [hx, hne]
-  · simp [hx]
-
 @[simp] theorem eval_e2eDeleteE {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (pos : Expr O' Γ posTy) (ρ : Env Γ)
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes) (p0 : Pos)
     (hbnd : SmListBounded q st)
     (hs : s.eval ρ = e2eGsEnc st) (hp : pos.eval ρ = posEnc p0) :
     (e2eDeleteE q s pos).eval ρ = e2eGsEnc (st.delete p0) := by
-  have htTrans : ((st.trans.map (e2eRecEncWith st.comp)).take q) =
-      st.trans.map (e2eRecEncWith st.comp) :=
-    List.take_of_length_le (by simpa using hbnd.trans_le)
-  have htChall : ((st.chall.map posEnc).take q) = st.chall.map posEnc :=
-    List.take_of_length_le (by simpa using hbnd.chall_le)
-  have htComp : (((dedupComp st.comp).map posEnc).take q) = (dedupComp st.comp).map posEnc :=
-    List.take_of_length_le (by simpa using hbnd.dedupComp_le)
   unfold e2eDeleteE
-  rw [letE_eval]
-  have hp0 : (Expr.pair s pos).eval ρ = (e2eGsEnc st, posEnc p0) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) posTy) (e2eGsEnc st, posEnc p0) ρ
-  have hnilT : (Expr.nil : Expr O' _ (.list (e2eRecTy ℓ))).eval ρ₁ = [] := rfl
-  have hnilP : (Expr.nil : Expr O' _ (.list posTy)).eval ρ₁ = [] := rfl
-  have hTransEq :
-      (Expr.foldrB q (e2eGsTrans (.fst (Expr.v0 (O := O')))) .nil
-        (.ite (.not (posEq (e2eRecPos .v0) (.snd .v2))) (.cons .v0 .v1) .v1)).eval ρ₁ =
-      (st.delete p0).trans.map (e2eRecEncWith (st.delete p0).comp) := by
-    rw [foldrB_eval]
-    have hg : (e2eGsTrans (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-        st.trans.map (e2eRecEncWith st.comp) := rfl
-    rw [hg, htTrans, hnilT]
-    have hf :
-        (st.trans.map (e2eRecEncWith st.comp)).foldr
-          (fun x acc =>
-            (Expr.ite (O := O') (.not (posEq (e2eRecPos .v0) (.snd .v2))) (.cons .v0 .v1) .v1).eval
-              (.cons x (.cons acc ρ₁))) [] =
-        (st.trans.map (e2eRecEncWith st.comp)).foldr
-          (fun x acc => if !(posDec x.1 == p0) then x :: acc else acc) [] := by
-      congr 1
-      funext x acc
-      simp [ρ₁, e2eRecPos, posEq_eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-    rw [hf, foldr_filter_map]
-    dsimp only [GameState.delete]
-    have hflt :
-        st.trans.filter (fun r => !(posDec (e2eRecEncWith st.comp r).1 == p0)) =
-          st.trans.filter (fun r => r.pos != p0) := by
-      refine List.filter_congr fun r _ => ?_
-      simp [e2eRecEncWith, bne]
-    rw [hflt]
+  rw [letE_eval, pair_eval, hs, hp]
+  simp only [e2eGsMk, pair_eval]
+  rw [eval_foldrB_filter_ne_pos q _ _ _ _ st.trans (e2eRecEncWith st.comp) Record.pos p0
+      hbnd.trans_le rfl (fun _ _ => rfl) (fun _ _ => rfl),
+    eval_foldrB_filter_ne_pos q _ _ _ _ st.chall posEnc (fun x => x) p0
+      hbnd.chall_le rfl (fun _ _ => rfl) (fun _ _ => rfl),
+    eval_foldrB_filter_ne_pos q _ _ _ _ (dedupComp st.comp) posEnc (fun x => x) p0
+      hbnd.dedupComp_le rfl (fun _ _ => rfl) (fun _ _ => rfl)]
+  have htrans :
+      (st.trans.filter (fun r => r.pos != p0)).map (e2eRecEncWith st.comp) =
+        (st.delete p0).trans.map (e2eRecEncWith (st.delete p0).comp) := by
     refine List.map_congr_left fun r hr => ?_
     have hne : (r.pos != p0) = true := (List.mem_filter.mp hr).2
-    dsimp only [e2eRecEncWith]
-    rw [contains_filter_ne_of_ne st.comp hne]
-  have hChallEq :
-      (Expr.foldrB q (e2eGsChall (.fst (Expr.v0 (O := O')))) .nil
-        (.ite (.not (posEq .v0 (.snd .v2))) (.cons .v0 .v1) .v1)).eval ρ₁ =
-      (st.delete p0).chall.map posEnc := by
-    rw [foldrB_eval]
-    have hg : (e2eGsChall (.fst (Expr.v0 (O := O')))).eval ρ₁ = st.chall.map posEnc := rfl
-    rw [hg, htChall, hnilP]
-    have hf :
-        (st.chall.map posEnc).foldr
-          (fun x acc =>
-            (Expr.ite (O := O') (.not (posEq .v0 (.snd .v2))) (.cons .v0 .v1) .v1).eval
-              (.cons x (.cons acc ρ₁))) [] =
-        (st.chall.map posEnc).foldr
-          (fun x acc => if !(posDec x == p0) then x :: acc else acc) [] := by
-      congr 1
-      funext x acc
-      simp [ρ₁, posEq_eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-    rw [hf, foldr_filter_map]
-    dsimp only [GameState.delete]
-    congr 1
-    refine List.filter_congr fun x _ => ?_
-    simp [bne]
-  have hCompEq :
-      (Expr.foldrB q (e2eGsComp (.fst (Expr.v0 (O := O')))) .nil
-        (.ite (.not (posEq .v0 (.snd .v2))) (.cons .v0 .v1) .v1)).eval ρ₁ =
-      (dedupComp (st.delete p0).comp).map posEnc := by
-    rw [foldrB_eval]
-    have hg : (e2eGsComp (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-        (dedupComp st.comp).map posEnc := rfl
-    rw [hg, htComp, hnilP]
-    have hf :
-        ((dedupComp st.comp).map posEnc).foldr
-          (fun x acc =>
-            (Expr.ite (O := O') (.not (posEq .v0 (.snd .v2))) (.cons .v0 .v1) .v1).eval
-              (.cons x (.cons acc ρ₁))) [] =
-        ((dedupComp st.comp).map posEnc).foldr
-          (fun x acc => if !(posDec x == p0) then x :: acc else acc) [] := by
-      congr 1
-      funext x acc
-      simp [ρ₁, posEq_eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-    rw [hf, foldr_filter_map]
-    dsimp only [GameState.delete]
-    rw [dedupComp_filter]
-    congr 1
-    refine List.filter_congr fun x _ => ?_
-    simp [bne]
-  simp only [e2eGsMk, pair_eval, hTransEq, hChallEq, hCompEq]
+    dsimp only [e2eRecEncWith, GameState.delete]
+    congr 3
+    simp [List.contains_eq_mem, List.mem_filter, hne]
+  have hcomp :
+      ((dedupComp st.comp).filter (· != p0)).map posEnc =
+        (dedupComp (st.delete p0).comp).map posEnc := by
+    rw [← dedupComp_filter]
+    rfl
+  rw [htrans, hcomp]
   rfl
 
 theorem cost_e2eDeleteE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
@@ -1194,56 +1061,41 @@ theorem cost_e2eDeleteE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) (hpos : pos.eval ρ = posEnc p0) :
     (e2eAcceptE q s p st' pos).eval ρ = e2eGsEnc (st.accept P (st'.eval ρ) p0) := by
   unfold e2eAcceptE GameState.accept
-  rw [letE_eval]
-  have hdel := eval_e2eDeleteE q s pos ρ st p0 hbnd hs hpos
-  have hp0 : (Expr.pair (e2eDeleteE q s pos) (.pair p (.pair st' pos))).eval ρ =
-      (e2eGsEnc (st.delete p0), (partyEnc P, (st'.eval ρ, posEnc p0))) := by
-    simp [Expr.eval, hdel, hp, hpos]
-  rw [hp0]; clear hp0
+  rw [letE_eval, pair_eval, pair_eval, pair_eval,
+    eval_e2eDeleteE q s pos ρ st p0 hbnd hs hpos, hp, hpos]
   set s₁ := st.delete p0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) (.prod .bool (.prod GhostStT posTy)))
-    (e2eGsEnc s₁, (partyEnc P, (st'.eval ρ, posEnc p0))) ρ
-  have hstUpd :
-      (pSet (e2eGsSt (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O'))))
-        (.fst (.snd (.snd (Expr.v0 (O := O')))))).eval ρ₁ =
-      (Function.update s₁.st P (st'.eval ρ) .A, Function.update s₁.st P (st'.eval ρ) .B) := by
-    rw [pSet_eval _ _ _ ρ₁ s₁.st P rfl rfl]
-    rfl
-  have hepUpd :
-      (pSet (e2eGsEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O'))))
-        (maxN (pGet (e2eGsEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O')))))
-          (posEpoch (.snd (.snd (.snd (Expr.v0 (O := O')))))))).eval ρ₁ =
-      (Function.update s₁.epoch P (max (s₁.epoch P) p0.epoch) .A,
-       Function.update s₁.epoch P (max (s₁.epoch P) p0.epoch) .B) := by
-    rw [pSet_eval _ _ _ ρ₁ s₁.epoch P rfl rfl, maxN_eval, pGet_eval _ _ ρ₁ s₁.epoch P rfl rfl]
-    rfl
-  have hmaUpd :
-      (maxAccSet (e2eGsMaxAcc (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O'))))
-        (posEpoch (.snd (.snd (.snd (Expr.v0 (O := O'))))))
-        (maxN (maxAccGet (e2eGsMaxAcc (.fst (Expr.v0 (O := O'))))
-          (.fst (.snd (Expr.v0 (O := O'))))
-          (posEpoch (.snd (.snd (.snd (Expr.v0 (O := O')))))))
-          (posIdx (.snd (.snd (.snd (Expr.v0 (O := O')))))))).eval ρ₁ =
+  simp only [e2eGsMk, pair_eval]
+  rw [pSet_eval _ _ _ _ s₁.st P rfl rfl, pSet_eval _ _ _ _ s₁.epoch P rfl rfl,
+    maxN_eval, pGet_eval _ _ _ s₁.epoch P rfl rfl]
+  have hma :
+      (maxAccSet (e2eGsMaxAcc (.fst (.v0 : Expr O' _ _))) (.fst (.snd .v0))
+        (posEpoch (.snd (.snd (.snd .v0))))
+        (maxN (maxAccGet (e2eGsMaxAcc (.fst .v0)) (.fst (.snd .v0))
+          (posEpoch (.snd (.snd (.snd .v0)))))
+          (posIdx (.snd (.snd (.snd .v0)))))).eval
+        (.cons (e2eGsEnc s₁, (partyEnc P, (st'.eval ρ, posEnc p0))) ρ) =
       ((fun t => if Party.A = P ∧ t = p0.epoch then max (s₁.maxAcc .A t) p0.idx else s₁.maxAcc .A t),
        (fun t => if Party.B = P ∧ t = p0.epoch then max (s₁.maxAcc .B t) p0.idx else s₁.maxAcc .B t)) := by
-    cases P <;> {
-      dsimp only [ρ₁, maxAccSet, maxAccGet, pSet, pGet, e2eGsMaxAcc, posEpoch, posIdx, maxN, leN,
+    cases P
+    all_goals
+      dsimp only [maxAccSet, maxAccGet, pSet, pGet, e2eGsMaxAcc, posEpoch, posIdx, maxN, leN,
         e2eGsEnc, posEnc, partyEnc, Expr.eval, Expr.v0, Env.get]
-      refine Prod.ext (funext fun t => ?_) (funext fun t => ?_) <;> {
-        by_cases ht : t = p0.epoch <;> simp [ht, Nat.max_def]
-      }
-    }
-  simp only [e2eGsMk, pair_eval, hstUpd, hepUpd, hmaUpd]
+      try refine Prod.ext (funext fun t => ?_) rfl
+      try refine Prod.ext rfl (funext fun t => ?_)
+      by_cases ht : t = p0.epoch
+      · simp [ht, Nat.max_def]
+      · simp [ht]
+  rw [hma]
   rfl
 
 theorem cost_e2eAcceptE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) (st' : Expr O' Γ GhostStT) (pos : Expr O' Γ posTy) :
     (e2eAcceptE q s p st' pos).cost ≤
       s.cost + p.cost + st'.cost + 2 * pos.cost + 190 * q + 650 := by
-  have hdel := cost_e2eDeleteE_le (ℓ := ℓ) (O' := O') q s pos
   simp only [e2eAcceptE, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
     e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, pSet, pGet,
-    maxAccSet, maxAccGet, maxN, leN, posEpoch, posIdx, Expr.cost, Expr.v0] at hdel ⊢
+    maxAccSet, maxAccGet, maxN, leN, posEpoch, posIdx, Expr.cost, Expr.v0]
+  grw [cost_e2eDeleteE_le]
   omega
 
 @[expose] def e2eTrivialE {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
@@ -1261,42 +1113,23 @@ theorem cost_e2eAcceptE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy
     (hbnd : SmListBounded q st)
     (hs : s.eval ρ = e2eGsEnc st) (hp : pos.eval ρ = posEnc p0) :
     (e2eTrivialE q Δ s pos).eval ρ = st.trivial Δ p0 := by
-  have htTrans : ((st.trans.map (e2eRecEncWith st.comp)).take q) =
-      st.trans.map (e2eRecEncWith st.comp) :=
-    List.take_of_length_le (by simpa using hbnd.trans_le)
   unfold e2eTrivialE GameState.trivial
-  rw [letE_eval]
-  have hp0 : (Expr.pair s pos).eval ρ = (e2eGsEnc st, posEnc p0) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) posTy) (e2eGsEnc st, posEnc p0) ρ
-  rw [orE_eval, and_eval, not_eval, not_eval]
-  have hcomp := eval_e2eCompContainsE q (.fst (Expr.v0 (O := O'))) (.snd (Expr.v0 (O := O')))
-    ρ₁ st p0 hbnd.dedupComp_le rfl rfl
-  have hheal : (healedByE (e2eGsTL (.fst (Expr.v0 (O := O')))) Δ
-      (posEpoch (.snd (Expr.v0 (O := O'))))).eval ρ₁ = healedBy st.tL Δ p0.epoch :=
-    healedByE_eval _ Δ _ ρ₁
-  have hany : (Expr.anyB q (e2eGsTrans (.fst (Expr.v0 (O := O'))))
-      (posEq (e2eRecPos .v0) (.snd .v1))).eval ρ₁ =
-      st.trans.any (fun r => r.pos == p0) := by
-    dsimp only [Expr.eval]
-    have hg : (e2eGsTrans (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-        st.trans.map (e2eRecEncWith st.comp) := rfl
-    rw [hg, htTrans, any_map_eq]
-    congr 1
-    funext r
-    simp [ρ₁, e2eRecPos, e2eRecEncWith, posEq_eval, Expr.eval, Expr.v0, Expr.v1]
-  rw [hcomp, hany, hheal]
+  rw [letE_eval, pair_eval, hs, hp, orE_eval,
+    eval_e2eCompContainsE q _ _ _ st p0 hbnd.dedupComp_le rfl rfl]
+  change (st.comp.contains p0 || (!_ && !_)) = _
+  rw [eval_anyB_map q _ _ _ st.trans (e2eRecEncWith st.comp) (fun r => r.pos == p0) hbnd.trans_le rfl
+      (fun r => by simp [e2eRecPos, e2eRecEncWith, posEq_eval, Expr.eval, Expr.v0, Expr.v1]),
+    healedByE_eval]
+  rfl
 
 theorem cost_e2eTrivialE_le {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (pos : Expr O' Γ posTy) :
     (e2eTrivialE q Δ s pos).cost ≤ s.cost + pos.cost + bits Δ + 100 * q + 100 := by
-  let t0 : Ty S := .prod (e2eGsTy ℓ) posTy
   have hm34 : max (1 + 1 + 1) (1 + 1 + 1 + 1) = 4 := rfl
-  have hcomp := cost_e2eCompContainsE_le (ℓ := ℓ) (O' := O') q
-    (.fst .v0 : Expr O' (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
   simp only [e2eTrivialE, e2eGsTrans, e2eGsTL, e2eRecPos, healedByE, leN, posEq, posSender,
-    posEpoch, posIdx, boolEq, orE, Expr.cost, Expr.v0, Expr.v1, hm34] at hcomp ⊢
+    posEpoch, posIdx, boolEq, orE, Expr.cost, Expr.v0, Expr.v1, hm34]
+  grw [cost_e2eCompContainsE_le]
+  simp only [Expr.cost]
   omega
 
 /-- Linear `O(q)` `SM.GameState.corrAllowed s P` over `e2eGsTy ℓ` using cached `e2eRecComp`. -/
@@ -1316,41 +1149,18 @@ theorem cost_e2eTrivialE_le {Γ : List (Ty S)} (q Δ : ℕ) (s : Expr O' Γ (e2e
     (hbnd : SmListBounded q st)
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eCorrAllowedE q s p).eval ρ = st.corrAllowed P := by
-  have htChall : ((st.chall.map posEnc).take q) = st.chall.map posEnc :=
-    List.take_of_length_le (by simpa using hbnd.chall_le)
-  have htTrans : ((st.trans.map (e2eRecEncWith st.comp)).take q) =
-      st.trans.map (e2eRecEncWith st.comp) :=
-    List.take_of_length_le (by simpa using hbnd.trans_le)
   unfold e2eCorrAllowedE GameState.corrAllowed
-  rw [letE_eval]
-  have hp0 : (Expr.pair s p).eval ρ = (e2eGsEnc st, partyEnc P) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) .bool) (e2eGsEnc st, partyEnc P) ρ
-  rw [and_eval, not_eval, not_eval]
-  have hc1 : (Expr.anyB q (e2eGsChall (.fst (Expr.v0 (O := O'))))
-      (boolEq (posSender .v0) (otherE (.snd .v1)))).eval ρ₁ =
-      st.chall.any (fun pos => pos.sender == P.other) := by
-    dsimp only [Expr.eval]
-    have hg : (e2eGsChall (.fst (Expr.v0 (O := O')))).eval ρ₁ = st.chall.map posEnc := rfl
-    rw [hg, htChall, any_map_eq]
-    congr 1
-    funext pos
-    rcases pos with ⟨sender, _, _⟩
-    cases sender <;> cases P <;> rfl
-  have hc2 : (Expr.anyB q (e2eGsTrans (.fst (Expr.v0 (O := O'))))
-      (.and (boolEq (posSender (e2eRecPos .v0)) (otherE (.snd .v1)))
-            (.not (e2eRecComp .v0)))).eval ρ₁ =
-      st.trans.any (fun r => r.pos.sender == P.other && !st.comp.contains r.pos) := by
-    dsimp only [Expr.eval]
-    have hg : (e2eGsTrans (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-        st.trans.map (e2eRecEncWith st.comp) := rfl
-    rw [hg, htTrans, any_map_eq]
-    congr 1
-    funext r
-    rcases r with ⟨⟨sender, _, _⟩, _, _⟩
-    cases sender <;> cases P <;> rfl
-  rw [hc1, hc2]
+  rw [letE_eval, pair_eval, hs, hp]
+  change (!_ && !_) = _
+  rw [eval_anyB_map q _ _ _ st.chall posEnc (fun pos => pos.sender == P.other) hbnd.chall_le rfl
+      (fun pos => by
+        simp [posSender, otherE, boolEq, posEnc, Expr.eval, Expr.v0, Expr.v1,
+          partyEnc_boolEq_other]),
+    eval_anyB_map q _ _ _ st.trans (e2eRecEncWith st.comp)
+      (fun r => r.pos.sender == P.other && !st.comp.contains r.pos) hbnd.trans_le rfl
+      (fun r => by
+        simp [e2eRecPos, e2eRecComp, posSender, otherE, boolEq, e2eRecEncWith, posEnc,
+          Expr.eval, Expr.v0, Expr.v1, partyEnc_boolEq_other])]
 
 theorem cost_e2eCorrAllowedE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) :
@@ -1381,49 +1191,33 @@ theorem cost_e2eCorrAllowedE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr O' Γ (e2
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eAfterCorrAllowedE s p).eval ρ = e2eGsEnc (st.afterCorr P) := by
   unfold e2eAfterCorrAllowedE
-  rw [letE_eval]
-  have hp0 : (Expr.pair s p).eval ρ = (e2eGsEnc st, partyEnc P) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) .bool) (e2eGsEnc st, partyEnc P) ρ
-  rw [letE_eval]
-  have hleak := eval_e2eLeakE (.fst (Expr.v0 (O := O')))
-    (maxN (.fst (e2eGsEpoch (.fst .v0))) (.snd (e2eGsEpoch (.fst .v0)))) ρ₁ st rfl
-  have hmax : (maxN (.fst (e2eGsEpoch (.fst (Expr.v0 (O := O')))))
-      (.snd (e2eGsEpoch (.fst .v0)))).eval ρ₁ = max (st.epoch .A) (st.epoch .B) := by
-    simp [ρ₁, maxN_eval, e2eGsEpoch, e2eGsEnc, Expr.eval, Expr.v0]
-  rw [hmax] at hleak
-  rw [hleak]
+  rw [letE_eval, pair_eval, hs, hp, letE_eval, eval_e2eLeakE _ _ _ st rfl, maxN_eval]
   have hdedup : dedupComp (st.afterCorr P).comp = dedupComp st.comp :=
     dedupComp_afterCorr_eq st P hallow
   have htrans_eq :
       (st.afterCorr P).trans.map (e2eRecEncWith (st.afterCorr P).comp) =
         st.trans.map (e2eRecEncWith st.comp) := by
-    have htr : (st.afterCorr P).trans = st.trans := rfl
-    rw [htr]
     refine List.map_congr_left fun r _ => ?_
     have hcont : (st.afterCorr P).comp.contains r.pos = st.comp.contains r.pos := by
       rw [← dedupComp_contains, hdedup, dedupComp_contains]
     dsimp only [e2eRecEncWith]
     rw [hcont]
-  cases P <;> {
-    dsimp only [ρ₁, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
-      e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, pGet, Expr.eval,
-      Expr.v0, Expr.v1, e2eGsEnc, partyEnc]
+  cases P
+  all_goals
+    dsimp only [e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans,
+      e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, pGet, Expr.eval, Expr.v0,
+      Expr.v1, e2eGsEnc, partyEnc]
     rw [hdedup, htrans_eq]
     rfl
-  }
 
 theorem cost_e2eAfterCorrAllowedE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) :
     (e2eAfterCorrAllowedE s p).cost ≤ s.cost + p.cost + 310 := by
-  let t0 : Ty S := .prod (e2eGsTy ℓ) .bool
-  have hleak := cost_e2eLeakE_le (ℓ := ℓ) (O' := O')
-    (.fst .v0 : Expr O' (t0 :: Γ) (e2eGsTy ℓ))
-    (maxN (.fst (e2eGsEpoch (.fst .v0))) (.snd (e2eGsEpoch (.fst .v0))))
   simp only [e2eAfterCorrAllowedE, maxN, leN, pGet, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
     e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-    e2eGsCorrs, Expr.cost, Expr.v0, Expr.v1] at hleak ⊢
+    e2eGsCorrs, Expr.cost, Expr.v0, Expr.v1]
+  grw [cost_e2eLeakE_le]
+  simp only [Expr.cost]
   omega
 
 @[expose] def e2eInWindowE {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
@@ -1437,13 +1231,9 @@ theorem cost_e2eAfterCorrAllowedE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eInWindowE s p).eval ρ = inWindow st P := by
   unfold e2eInWindowE inWindow
-  rw [letE_eval]
-  have hp0 : (Expr.pair s p).eval ρ = (e2eGsEnc st, partyEnc P) := by
-    simp [Expr.eval, hs, hp]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) .bool) (e2eGsEnc st, partyEnc P) ρ
+  rw [letE_eval, pair_eval, hs, hp]
   dsimp only [Expr.eval]
-  rw [sendsInE_eval _ _ ρ₁ P rfl, pGet_eval _ _ ρ₁ st.epoch P rfl rfl]
+  rw [sendsInE_eval _ _ _ P rfl, pGet_eval _ _ _ st.epoch P rfl rfl]
 
 theorem cost_e2eInWindowE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ))
     (p : Expr O' Γ .bool) :
@@ -1465,9 +1255,11 @@ theorem cost_e2eInWindowE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ))
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes) (P : Party)
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eSendOKE s p).eval ρ = (configRefuseEarlyBobCorr decT encT).sendOK st P := by
-  cases P <;> simp [e2eSendOKE, configRefuseEarlyBobCorr, configR1OnCurve,
-    CryptoGames.SM.configR1, noBobSendInEpoch0, e2eGsEpoch, e2eGsEnc, partyEnc, nat_beq_eq_decide,
-    hs, hp, Expr.eval, Expr.v0]
+  cases P
+  all_goals
+    simp [e2eSendOKE, configRefuseEarlyBobCorr, configR1OnCurve, configR1,
+      noBobSendInEpoch0, e2eGsEpoch, e2eGsEnc, partyEnc, beq_eq_decide, hs, hp, Expr.eval,
+      Expr.v0]
 
 theorem cost_e2eSendOKE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
     (e2eSendOKE s p).cost ≤ s.cost + p.cost + 20 := by
@@ -1493,10 +1285,12 @@ theorem cost_e2eSendOKE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ)) (p 
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes) (P : Party)
     (hs : s.eval ρ = e2eGsEnc st) (hp : p.eval ρ = partyEnc P) :
     (e2eCorrOKE s p).eval ρ = (configRefuseEarlyBobCorr decT encT).corrOK st P := by
-  cases P <;> simp [e2eCorrOKE, configRefuseEarlyBobCorr, configR1OnCurve,
-    CryptoGames.SM.configR1, noAliceCorrWhileAliceBelowEpoch10, noBobCorrInEpoch0,
-    noBobCorrWhileAliceBelowEpoch10, e2eGsEpoch, e2eGsEnc, partyEnc, nat_beq_eq_decide, hs, hp,
-    Expr.eval, Expr.v0]
+  cases P
+  all_goals
+    simp [e2eCorrOKE, configRefuseEarlyBobCorr, configR1OnCurve, configR1,
+      noAliceCorrWhileAliceBelowEpoch10, noBobCorrInEpoch0,
+      noBobCorrWhileAliceBelowEpoch10, e2eGsEpoch, e2eGsEnc, partyEnc, beq_eq_decide, hs, hp,
+      Expr.eval, Expr.v0]
 
 theorem cost_e2eCorrOKE_le {Γ : List (Ty S)} (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
     (e2eCorrOKE s p).cost ≤ s.cost + p.cost + 55 := by
@@ -1522,9 +1316,6 @@ local notation "OO" => e2eOps ℓ P C K decT encT
       (.and (boolEq (posSender (e2eRecPos .v0)) (.fst (.snd .v1)))
             (bytesEqE (e2eRecCt .v0) (.snd (.snd .v1)))))
 
-private theorem bytes_beq_eq_decide (x y : Bytes) : (x == y) = decide (x = y) := by
-  cases h : (x == y) <;> simp_all [beq_iff_eq]
-
 @[simp] theorem eval_e2eInTransitE {Γ : List (Ty S)} (q : ℕ) (s : Expr OO Γ (e2eGsTy ℓ))
     (qParty : Expr OO Γ .bool) (c : Expr OO Γ (B 32)) (ρ : Env Γ)
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes) (Q : Party)
@@ -1532,31 +1323,19 @@ private theorem bytes_beq_eq_decide (x y : Bytes) : (x == y) = decide (x = y) :=
     (hs : s.eval ρ = e2eGsEnc st) (hq : qParty.eval ρ = partyEnc Q) :
     (e2eInTransitE q s qParty c).eval ρ =
       (st.inTransit Q (c.eval ρ)).map (e2eRecEncWith st.comp) := by
-  have htTrans : ((st.trans.map (e2eRecEncWith st.comp)).take q) =
-      st.trans.map (e2eRecEncWith st.comp) :=
-    List.take_of_length_le (by simpa using htrans)
   unfold e2eInTransitE GameState.inTransit
-  rw [letE_eval]
-  have hp0 : (Expr.pair s (.pair qParty c)).eval ρ =
-      (e2eGsEnc st, (partyEnc Q, c.eval ρ)) := by
-    simp [Expr.eval, hs, hq]
-  rw [hp0]; clear hp0
-  set ρ₁ := Env.cons (t := .prod (e2eGsTy ℓ) (.prod .bool (B 32)))
-    (e2eGsEnc st, (partyEnc Q, c.eval ρ)) ρ
+  rw [letE_eval, pair_eval, pair_eval, hs, hq]
+  have htr :
+      (e2eGsTrans (.fst (.v0 : Expr OO _ _))).eval
+        (Env.cons (t := .prod (e2eGsTy ℓ) (.prod .bool (B 32)))
+          (e2eGsEnc st, (partyEnc Q, c.eval ρ)) ρ) =
+        st.trans.map (e2eRecEncWith st.comp) := rfl
   dsimp only [Expr.eval]
-  have hg : (e2eGsTrans (.fst (Expr.v0 (O := OO)))).eval ρ₁ =
-      st.trans.map (e2eRecEncWith st.comp) := rfl
-  rw [hg, htTrans, find?_map_eq]
+  rw [htr, List.take_of_length_le (by simpa using htrans), find?_map_eq]
   congr 2
   funext r
-  rcases r with ⟨⟨sender, _, _⟩, _, ct⟩
-  cases sender <;> cases Q
-  · change (true && (ct == (c.eval ρ : Bytes))) = (true && decide (ct = c.eval ρ))
-    simp [bytes_beq_eq_decide]
-  · rfl
-  · rfl
-  · change (true && (ct == (c.eval ρ : Bytes))) = (true && decide (ct = c.eval ρ))
-    simp [bytes_beq_eq_decide]
+  simp only [e2eRecPos, e2eRecCt, posSender, boolEq, e2eRecEncWith, posEnc, eval_bytesEqE,
+    Expr.eval, Expr.v0, Expr.v1, Env.get, partyEnc_boolEq, beq_eq_decide]
 
 theorem cost_e2eInTransitE_le {Γ : List (Ty S)} (q : ℕ) (s : Expr OO Γ (e2eGsTy ℓ))
     (qParty : Expr OO Γ .bool) (c : Expr OO Γ (B 32)) :

@@ -27,7 +27,7 @@ import Computational.Proofs.E2E.SessionAuthMultiEnd
 import Computational.Proofs.E2E.SessionAuthMultiDec
 import Computational.Proofs.E2E.SessionAuthMultiShort
 import Computational.Proofs.GameHop.Rnd
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Stage-2 Multi-Session Paper `DeliverForge` Hop-3 (`FSMultiSpec`) Bridges
@@ -474,7 +474,7 @@ theorem multiSessPubToAD_sampleT_bind {Pt : Type} (codec : SignalMessageProtoCod
   unfold multiSessPubToAD; dsimp only
   rw [StateT.run'_eq, simulateQ_bind, StateT.run_bind,
     simulateQ_sampleT_run_eq (T := unifSpec + S)
-      (fun n => (query (spec := unifSpec + S) (Sum.inl n) : OracleComp (unifSpec + S) _)) _
+      (QueryImpl.mk fun n => (query (spec := unifSpec + S) (Sum.inl n) : OracleComp (unifSpec + S) _)) _
       (fun _ _ => by simp [StateT.run_lift])]
   simp only [StateT.run'_eq, sampleT, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
   rfl

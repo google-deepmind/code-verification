@@ -155,7 +155,7 @@ def pqxdhAuthExpCoreWith (useRo checkAuth : Bool) (S : Setup) (P : Primitives)
     for both X25519 and XEdDSA (`secIKAsign := secIKA0`, `ikSignPk := ikAPk = P.x25519Base secIKA0`),
     and delegates all other queries to `pqxdhAuthImpl true true S P`. -/
 def pqxdhAuthImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get

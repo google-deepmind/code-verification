@@ -197,7 +197,7 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ} {PQC : Type} [Sample
 @[expose] def hop2Deliver (P : Params Bytes PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey)
     (decT : PublicKey → Option Pt) (s : BitVec 256) (h : Hop2Hyb Pt) :
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ))) (Hop2M Pt ℓ) :=
-  fun ⟨Q, c⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => do
     let st ← get
     if st.1.win then return none
     match st.1.inTransit Q.other c with
@@ -215,7 +215,7 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ} {PQC : Type} [Sample
 @[expose] def hop2Inject (P : Params Bytes PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey)
     (decT : PublicKey → Option Pt) (qep : ℕ) (s : BitVec 256) (h : Hop2Hyb Pt) :
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ))) (Hop2M Pt ℓ) :=
-  fun ⟨Q, c⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => do
     let st ← get
     if st.1.win || (st.1.inTransit Q.other c).isSome || !(st.1.safeInj 3) ||
         !(ratchetKeyAdmissible protoSignalCodec decT encT c) then
@@ -239,7 +239,8 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ} {PQC : Type} [Sample
 
 @[expose] def hop2Impl (P : Params Bytes PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey)
     (decT : PublicKey → Option Pt) (qep : ℕ) (s : BitVec 256) (h : Hop2Hyb Pt) :
-    QueryImpl (unifSpec + SM.spec (GhostState Bytes) (CBC.Plain ℓ) PQC Bytes) (Hop2M Pt ℓ)
+    QueryImpl (unifSpec + SM.spec (GhostState Bytes) (CBC.Plain ℓ) PQC Bytes) (Hop2M Pt ℓ) where
+  toFun
   | .inl u => StateT.lift (query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u))
   | .inr (.inl (.inl (.inl (.inl y)))) =>
     hop2Lift (SM.transmitR (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) y)
@@ -283,7 +284,7 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ} {PQC : Type} [Sample
     PRGScheme.PRGAdversary (Ratchet.RootKey × BitVec 256) := fun rc =>
   let step : Pt → Hop2Comp Pt (BitVec 256) := fun I =>
     (pure ((extractPRF P.C.F encPt).tag rc.1 I) : Hop2Comp Pt (BitVec 256))
-  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := fun I =>
+  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := QueryImpl.mk fun I =>
     (pure ((extractPRF P.C.F encPt).tag rc.1 I) : ProbComp (BitVec 256))
   let impl : QueryImpl (unifSpec + prfSpec Pt (BitVec 256)) ProbComp :=
     QueryImpl.ofLift unifSpec ProbComp + prfReal

@@ -383,7 +383,9 @@ theorem aflIsQueryBoundP_of_ramMPrimCountAt {ι₁ ι₂ : Type}
               supportAnsAt (spec := W₁ + W₂) ansB (ramStepWithin (spec := W₁ + W₂) w RAMMacros.none maxTime p c) := fun ans => by
             rw [hSW]; simp only [supportAnsAt, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, bind_map_left, mem_support_bind_iff]; exact ⟨ans, by simp, by simp [hAnsOK ans]⟩
           rw [ramExec_step w p maxTime c hLt, hSW, bind_assoc, simulateQ_bind, simulateQ_spec_query]
-          simp only [restrictAnsAt, bind_map_left]
+          have hRA : (restrictAnsAt (spec := W₁ + W₂) ansB) (.inr q) =
+              Subtype.val <$> (liftM ((unifSpec + specAnsAt (W₁ + W₂) ansB).query (.inr q)) : OracleComp _ _) := rfl
+          rw [hRA, bind_map_left]
           change IsQueryBoundP ((liftM ((unifSpec + specAnsAt (W₁ + W₂) ansB).query (.inr q)) : OracleComp _ _) >>= _) P c_rem
           rw [isQueryBoundP_query_bind_iff]
           rcases q with q1 | q2

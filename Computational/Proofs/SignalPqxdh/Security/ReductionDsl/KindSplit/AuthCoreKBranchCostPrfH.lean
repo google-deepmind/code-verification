@@ -11,10 +11,11 @@ module
 
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthAeadCpaProofs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoistCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrf
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
 /-!
 # Two-Fuel `AuthPrf` and `AuthAead` Branch Bounds for the Hoisted Arms (E8 lane A2)
@@ -22,7 +23,9 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCore
 Step-cost, `.random64`-coin, primitive-query, AST-size, and byte-literal-size bounds over
 `pqxdhOps` for the two-fuel `(K_on, K_ro)` handshake arms `authCkSendKB`, `authCkRecvKB`,
 `authMkSendPreKB`, `authMkRecvPreKB`, `cpaSendSlotKB`, and `cpaRecvKC` of `AuthCoreKArmsH`
-(the `pow8`-hoisted counterparts of `AuthCoreKBranchCostPrf`).
+(the `pow8`-hoisted counterparts of `AuthCoreKBranchCostPrf`), proved via
+`AuthCoreKBranchCost.HsBranchBounds`, shared `AuthCoreKBranchCostPrf.brPrf_*_ast` caches, and
+`auto_ast`.
 -/
 
 public section
@@ -31,578 +34,350 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrfH
 
-open _root_.ReductionDsl (Ty Var Expr Comp bits)
-open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (sampR64W compLitSize exprLitSize pqOpLitSize r64W)
-open _root_.SignalPqxdh (Setup F_X25519)
-open _root_.SignalPqxdh.LegacyCosted
-  (pqSig pqxdhOps B primIfacePrimQueryWeight samplerZeroQueryWeight
-   pqPrimIface PTag PSamp U32 drKeyT msgKeysT pqBytesOps pqU32Ops)
-open _root_.SignalPqxdh.Security.ReductionDsl (authStateTy)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (shcrStTy pauseTy)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
-  (authHybridStateFixedTy prfMkCoreTy prfMkStepPreTy
-   Ext sendQTy recvQTy PT RSF v bindV letV caseOptV caseSumV findMV anyMV consumeFirstMV
-   eLet eLet2 eCaseOpt eCaseSum eFind eAny eMap
-   litB catB bytesCons widenB takeKB bytesLen bytesBeq bytesVarint u32OfNat u32Beq
-   samplePrim queryPrim encEC encKEM boolOr boolBeq
-   bits_0 bits_1 bits_32 bits_33 bits_4096 F_X25519_length
-   authMaxMsgLen_val authMaxWireLen_val bytesBeqWM
-   cost_boolOr cost_boolBeq cost_litB cost_encEC cost_encKEM cost_bytesLen cost_bytesBeq
-   cost_u32OfNat cost_u32Beq cost_samplePrim cost_queryPrim cost_letC
-   firstMsgADE firstMsgADE_cost buildSecretsE buildSecretsE_cost sidEq sidEq_cost
-   optU32Eq optU32Eq_cost saltBytesE sameSaltKeyE sameSaltKeyE_cost kyberEq kyberCheckE kyberCheckE_cost
-   koskBundleOkHC koskBundleOkHC_cost koskBundleOkHC_queries
-   koskSenderOkC koskSenderOkC_cost koskSenderOkC_queries
-   checkBundleProvenanceExactHC checkBundleProvenanceExactHC_cost checkBundleProvenanceExactHC_queries
-   matchIdealHC matchIdealHC_cost matchIdealHC_queries
-   recvFinishTagRunC recvFinishTagRunC_cost recvFinishTagRunC_queries
-   prepareAuthHybridRecvHC prepareAuthHybridRecvHC_true_cost prepareAuthHybridRecvHC_false_cost
-   prepareAuthHybridRecvHC_true_queries prepareAuthHybridRecvHC_false_queries
-   finishAuthHybridSendHC finishAuthHybridSendHC_cost finishAuthHybridSendHC_queries
-   hkdfRoC hkdfRoC_cost rootRoC rootRoC_cost
-   findHonestHC_cost findHonestHC_queries resolveSigPkHC_cost isGameSpkHC_cost isGameOpkHC_cost
-   checkBundleSpkHonIdealHC_cost checkBundleSpkHonIdealHC_queries finishAuthSendMkHC_cost
-   findHonestC findHonestHC isAdvRegC isGameSpkHC isGameOpkHC resolveSigPkHC checkBundleSpkHonIdealHC
-   matchSentOPKC matchSentNoOPKC sendGuardE
-   sampCkPairC sampAtCkC finishAuthRecvCkC finishAuthSendMkHC finishAuthRecvMkC finishRecvUnmatchedMkPreC
-   primW primWS queries_letC
-   authHybridStateTy authSlotStateTy sessionIdTy preKeyMsgTy preparedAuthRecvTy drKeyTy
-   principalEntryTy preKeyBundleTy keys6Ty msgKeysTy authMkSaltCacheTy recvFinishTagTy
-   recvFinishResTy finishSendArgsTy
-   mkcSecb mkcIdx mkcSentChal mkcFhst mkcMk
-   parKEntry parSecrets parDhRatchet parIsUncorrSender parMatchedSess? parSameEph parHstDec parFinishTag fhstSetBase
-   peSecIKA0 peIkAPk peSecIKAsign peIkSignPk peCorrupted
-   sbSpkSk sbSpkPk sbPqspkSk sbPqspkPk oeOpkSk oeOpkPk oeConsumed
-   pkbIkB pkbSpkId pkbSpkB pkbSpkSig pkbOpkB? pkbPqspkId pkbPqspkB pkbPqspkSig
-   hdrIkAPk hdrEkAPk hdrSpkId hdrOpkId? hdrPqspkId hdrKemCt pkmHdr pkmEphAPk pkmPqRatchetMsg pkmAeadCt
-   soA0 soB0 soSb soOb soA1 soPk1 soCt soM soMatched soMarkMatched
-   snoA0 snoB0 snoSb snoA1 snoPk1 snoCt snoM snoMatched snoMarkMatched
-   roBCorr roA0 roB0 roSb roOb roA1 roPk1 roCt roM rnoBCorr rnoA0 rnoB0 rnoSb rnoA1 rnoPk1 rnoCt rnoM
-   aseSpkHonest asePqspkHonest aseEkASk aseFresh aseChallenged
-   ikrPqspkPk ikrKemCt ikrKemSs rkrPqspkPk rkrKemCt rkrKemSs
-   iasSid iasIkAPk iasPeerIkPk iasPeerSpkPk iasPeerOpkPk? iasEkAPk iasPeerPqspkPk
-   iasKemCt iasEphAPk iasSpqrSalt? iasDrKey iasRk1 iasMkSeed iasCk1_1 iasMsgKeys
-   asSecb asHasWonAuth asPrincipals asSpkBundles asOpkEntries asSessions
-   asUsedSendSessions asUsedRecvOPK asUsedRecvNoOPK asUsedKyberTriples
-   asSentOPKEvents asSentNoOPKEvents asRecvdOPKEvents asRecvdNoOPKEvents asAdvKeys asRoCache asRootRoCache
-   ahsBase ahsInitKemRecs ahsRecvKemRecs ahsIdealSessions ahsfHybrid ahsfRecvCount ahsfMkSaltCache ahsfSlots
-   assNext assSendOpk assSendNoOpk assRecv assMk emptyAuthSlotStE
-   lookupSendSlotE lookupSendSlotOrZeroE allocSendSlotE
-   lookupRecvSlotE lookupRecvSlotOrZeroE allocRecvSlotE ahsfMkSlots ahsfUpdSlots
-   natEq natLt nat2Eq nat3Eq bytes2Eq isSomeE optFst optSnd sessionSlotIndexE
-   peMk peUpd sbMk oeMk oeUpd buMk hdMk pmMk seMk iasMk soMk snoMk roMk rnoMk
-   ikrMk rkrMk stMk stUpd ahsMk ahsUpd ahsfMk ahsfUpd
-   aNone aInitPrin aPk aCorr aBundle aSendFresh aSendUnfresh aRecvHonest aRecvUnfresh aDrKey aRootKdf)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead
-  (cpaSlotSendResTy cpaSendB widenMsgW cost_widenMsgW finishCpaHC finishCpaHC_cost finishCpaHC_queries
-   spkHonIdealFromPeerHC spkHonIdealFromPeerHC_cost spkHonIdealFromPeerHC_queries
-   getDBytes defaultMsgKeysE iasAdE iasAeadCtE iasMsgPlainE iasCk1_0E
-   defaultMsgKeys_cipherKey_length defaultMsgKeys_macKey_length defaultMsgKeys_iv_length)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH
-  (authCkSendKB authCkRecvKB authMkSendPreKB authMkRecvPreKB cpaSendSlotKB cpaRecvKC)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrf
-  (brPrf_lookupSendSlotE_cost brPrf_allocSendSlotE_cost brPrf_allocRecvSlotE_cost
-   brPrf_finishAuthRecvCkC_cost_tight brPrf_finishAuthRecvMkC_cost_tight brPrf_finishRecvUnmatchedMkPreC_cost_tight
-   brPrf_recvFinishTagRunC_size brPrf_recvFinishTagRunC_r64 brPrf_recvFinishTagRunC_litSize)
+open _root_.ReductionDsl (Ty Var Expr bits bits_mono)
+open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (sampR64W compLitSize)
+open _root_.SignalPqxdh (Setup)
+open _root_.SignalPqxdh.LegacyCosted (
+  pqSig pqxdhOps pqPrimIface B primIfacePrimQueryWeight samplerZeroQueryWeight)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (
+  PT authHybridStateFixedTy prfMkCoreTy Ext sendQTy recvQTy idealShadowTy)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead (
+  cpaPayloadTy finishCpaHC finishCpaHC_cost finishCpaHC_queries)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH (
+  authCkSendKB authCkRecvKB authMkSendPreKB authMkRecvPreKB cpaSendSlotKB cpaRecvKC)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCost (
+  HsBranchBounds hsBranchBounds_of_ast)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrf (
+  Prf5Ast brPrf_recvFinishTagRunC_ast brPrf_finishAuthRecvMkC_ast
+  brPrf_finishRecvUnmatchedMkPreC_ast)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs (
+  dslCostSpec dslSizeSpec litSpec expr_cost_eq_astW comp_cost_eq_astW comp_queries_eq_astW)
+open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (astExprW astExprM)
 
 section PrfBranchBounds
 
-set_option linter.unusedSimpArgs false
-attribute [local simp] Expr.cost Comp.cost
+set_option allowUnsafeReducibility true in
+attribute [local implicit_reducible]
+  _root_.SignalPqxdh.LegacyCosted.pqChalIface
+  _root_.SignalPqxdh.LegacyCosted.pqPrimIface
+  _root_.SignalPqxdh.LegacyCosted.pqSamplers
 
-@[local simp] private theorem samplePrim_r64_eq {Γ : List PT} (s : PSamp) :
-    (samplePrim (Γ := Γ) s).queries (fun _ => 0) (sampR64W rfl) = r64W s := rfl
-@[local simp] private theorem queryPrim_r64_eq {Γ : List PT} (g : PTag) (e : Expr pqxdhOps Γ g.dom) :
-    (queryPrim g e).queries (fun _ => 0) (sampR64W rfl) = 0 := rfl
-@[local simp] private theorem v_litSize {Γ Δ : List PT} {τ : PT} [Ext Γ Δ] (x : Var Γ τ) :
-    exprLitSize (v (Δ := Δ) x) = 0 := rfl
-private theorem bits_mono_le {a b : ℕ} (h : a ≤ b) : bits a ≤ bits b := _root_.ReductionDsl.bits_mono h
-
-local macro "max_omega" : tactic => `(tactic| (
-  repeat' first
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
-  omega))
-
-set_option maxRecDepth 200000 in
-local macro "prfH_size_simp" : tactic => `(tactic| (
-  simp only [
-    authCkSendKB, authCkRecvKB, authMkSendPreKB, authMkRecvPreKB, cpaSendSlotKB, cpaRecvKC,
-    AuthCoreKArmsBaseH.authCkSendKB, AuthCoreKArmsBaseH.authCkRecvKB, AuthCoreKArmsBaseH.authMkSendPreKB,
-    AuthCoreKArmsBaseH.authMkRecvPreKB, AuthCoreKArmsBaseH.cpaSendSlotKB, AuthCoreKArmsBaseH.cpaRecvKC,
-    finishAuthRecvCkC, finishAuthSendMkHC, finishAuthRecvMkC, finishRecvUnmatchedMkPreC,
-    sampCkPairC, sampAtCkC, mkcSecb, mkcIdx, mkcSentChal, mkcFhst, mkcMk,
-    cpaSendB, finishCpaHC, spkHonIdealFromPeerHC, getDBytes, defaultMsgKeysE, iasAdE, iasAeadCtE, iasMsgPlainE, iasCk1_0E,
-    findHonestC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC, koskBundleOkHC, koskSenderOkC,
-    resolveSigPkHC, hkdfRoC, rootRoC, checkBundleProvenanceExactHC, checkBundleSpkHonIdealHC,
-    matchSentOPKC, matchSentNoOPKC, matchIdealHC,
-    parKEntry, parSecrets, parDhRatchet, parIsUncorrSender, parMatchedSess?, parSameEph, parHstDec, parFinishTag, fhstSetBase,
-    peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk, oeOpkSk, oeOpkPk, oeConsumed,
-    pkbIkB, pkbSpkId, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkId, pkbPqspkB, pkbPqspkSig,
-    hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt, pkmHdr, pkmEphAPk, pkmPqRatchetMsg, pkmAeadCt,
-    soA0, soB0, soSb, soOb, soA1, soPk1, soCt, soM, soMatched, soMarkMatched,
-    snoA0, snoB0, snoSb, snoA1, snoPk1, snoCt, snoM, snoMatched, snoMarkMatched,
-    roBCorr, roA0, roB0, roSb, roOb, roA1, roPk1, roCt, roM, rnoBCorr, rnoA0, rnoB0, rnoSb, rnoA1, rnoPk1, rnoCt, rnoM,
-    aseSpkHonest, asePqspkHonest, aseEkASk, aseFresh, aseChallenged, ikrPqspkPk, ikrKemCt, ikrKemSs, rkrPqspkPk, rkrKemCt, rkrKemSs,
-    iasSid, iasIkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasEkAPk, iasPeerPqspkPk,
-    iasKemCt, iasEphAPk, iasSpqrSalt?, iasDrKey, iasRk1, iasMkSeed, iasCk1_1, iasMsgKeys,
-    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys, asRoCache, asRootRoCache,
-    ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
-    assNext, assSendOpk, assSendNoOpk, assRecv, assMk, emptyAuthSlotStE,
-    lookupSendSlotE, lookupSendSlotOrZeroE, allocSendSlotE, lookupRecvSlotE, lookupRecvSlotOrZeroE, allocRecvSlotE, ahsfMkSlots, ahsfUpdSlots,
-    natEq, natLt, nat2Eq, nat3Eq, bytes2Eq, optU32Eq, sidEq, saltBytesE, sameSaltKeyE, kyberEq,
-    isSomeE, optFst, optSnd, firstMsgADE, buildSecretsE, kyberCheckE, sessionSlotIndexE,
-    peMk, peUpd, sbMk, oeMk, oeUpd, buMk, hdMk, pmMk, seMk, iasMk, soMk, snoMk, roMk, rnoMk,
-    ikrMk, rkrMk, stMk, stUpd, ahsMk, ahsUpd, ahsfMk, ahsfUpd,
-    aNone, aInitPrin, aPk, aCorr, aBundle, aSendFresh, aSendUnfresh, aRecvHonest, aRecvUnfresh,
-    aDrKey, aRootKdf, sendGuardE, boolOr, boolBeq, eLet2,
-    Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
-    Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
-    Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM, Comp.foldBoundedM,
-    v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
-    bindV, letV, caseOptV, caseSumV, findMV, anyMV, consumeFirstMV, eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
-    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, bytesBeqWM, bytesVarint, u32OfNat, u32Beq,
-    samplePrim, queryPrim, encEC, encKEM, Comp.size, Expr.size,
-    ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false, id_eq]))
-
-set_option maxRecDepth 200000 in
-local macro "prfH_lit_simp" : tactic => `(tactic| (
-  simp (config := { maxSteps := 1000000 }) only [
-    authCkSendKB, authCkRecvKB, authMkSendPreKB, authMkRecvPreKB, cpaSendSlotKB, cpaRecvKC,
-    AuthCoreKArmsBaseH.authCkSendKB, AuthCoreKArmsBaseH.authCkRecvKB, AuthCoreKArmsBaseH.authMkSendPreKB,
-    AuthCoreKArmsBaseH.authMkRecvPreKB, AuthCoreKArmsBaseH.cpaSendSlotKB, AuthCoreKArmsBaseH.cpaRecvKC,
-    finishAuthRecvCkC, finishAuthSendMkHC, finishAuthRecvMkC, finishRecvUnmatchedMkPreC,
-    prepareAuthHybridRecvHC, sampCkPairC, sampAtCkC, mkcSecb, mkcIdx, mkcSentChal, mkcFhst, mkcMk,
-    cpaSendB, finishCpaHC, spkHonIdealFromPeerHC, getDBytes, defaultMsgKeysE, iasAdE, iasAeadCtE, iasMsgPlainE, iasCk1_0E,
-    findHonestC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC, koskBundleOkHC, koskSenderOkC,
-    resolveSigPkHC, hkdfRoC, rootRoC, checkBundleProvenanceExactHC, checkBundleSpkHonIdealHC,
-    matchSentOPKC, matchSentNoOPKC, matchIdealHC,
-    parKEntry, parSecrets, parDhRatchet, parIsUncorrSender, parMatchedSess?, parSameEph, parHstDec, parFinishTag, fhstSetBase,
-    peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk, oeOpkSk, oeOpkPk, oeConsumed,
-    pkbIkB, pkbSpkId, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkId, pkbPqspkB, pkbPqspkSig,
-    hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt, pkmHdr, pkmEphAPk, pkmPqRatchetMsg, pkmAeadCt,
-    soA0, soB0, soSb, soOb, soA1, soPk1, soCt, soM, soMatched, soMarkMatched,
-    snoA0, snoB0, snoSb, snoA1, snoPk1, snoCt, snoM, snoMatched, snoMarkMatched,
-    roBCorr, roA0, roB0, roSb, roOb, roA1, roPk1, roCt, roM, rnoBCorr, rnoA0, rnoB0, rnoSb, rnoA1, rnoPk1, rnoCt, rnoM,
-    aseSpkHonest, asePqspkHonest, aseEkASk, aseFresh, aseChallenged, ikrPqspkPk, ikrKemCt, ikrKemSs, rkrPqspkPk, rkrKemCt, rkrKemSs,
-    iasSid, iasIkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasEkAPk, iasPeerPqspkPk,
-    iasKemCt, iasEphAPk, iasSpqrSalt?, iasDrKey, iasRk1, iasMkSeed, iasCk1_1, iasMsgKeys,
-    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents, asAdvKeys, asRoCache, asRootRoCache,
-    ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
-    assNext, assSendOpk, assSendNoOpk, assRecv, assMk, emptyAuthSlotStE,
-    lookupSendSlotE, lookupSendSlotOrZeroE, allocSendSlotE, lookupRecvSlotE, lookupRecvSlotOrZeroE, allocRecvSlotE, ahsfMkSlots, ahsfUpdSlots,
-    natEq, natLt, nat2Eq, nat3Eq, bytes2Eq, optU32Eq, sidEq, saltBytesE, sameSaltKeyE, kyberEq,
-    isSomeE, optFst, optSnd, firstMsgADE, buildSecretsE, kyberCheckE, sessionSlotIndexE,
-    peMk, peUpd, sbMk, oeMk, oeUpd, buMk, hdMk, pmMk, seMk, iasMk, soMk, snoMk, roMk, rnoMk,
-    ikrMk, rkrMk, stMk, stUpd, ahsMk, ahsUpd, ahsfMk, ahsfUpd,
-    aNone, aInitPrin, aPk, aCorr, aBundle, aSendFresh, aSendUnfresh, aRecvHonest, aRecvUnfresh,
-    aDrKey, aRootKdf, sendGuardE, boolOr, boolBeq, eLet2,
-    Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
-    Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
-    Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM, Comp.foldBoundedM,
-    v_litSize, v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
-    bindV, letV, caseOptV, caseSumV, findMV, anyMV, consumeFirstMV, eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
-    litB, catB, bytesCons, widenB, widenMsgW, takeKB, bytesLen, bytesBeq, bytesBeqWM, bytesVarint, u32OfNat, u32Beq,
-    Expr.litBytes, Expr.bytesAppend, Expr.bytesCons, Expr.bytesWiden, Expr.bytesTakeK,
-    Expr.bytesDrop, Expr.bytesLen, Expr.bytesBeq, Expr.bytesVarint, Expr.u32OfNat, Expr.u32Beq,
-    samplePrim, queryPrim, encEC, encKEM, compLitSize, exprLitSize, pqOpLitSize,
-    List.length_nil, List.length_cons, List.length_replicate, F_X25519_length,
-    defaultMsgKeys_cipherKey_length, defaultMsgKeys_macKey_length, defaultMsgKeys_iv_length,
-    Nat.add_zero, Nat.zero_add, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false, id_eq]))
-
-set_option maxRecDepth 200000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-@[local simp] private theorem prepareAuthHybridRecvHC_size (S : Setup) (K : Nat) (opk : Bool)
-    {Γ₁ Γ₂ Δ : List PT} (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy)
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] {Γsh : List (Ty pqSig)}
-    (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (prepareAuthHybridRecvHC S K opk hst x sh : Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).size =
-      (if opk then 6 else 5) * bits K + 3 * bits (min K S.N_dh) + (if opk then 869 else 807) := by
-  cases opk <;> unfold prepareAuthHybridRecvHC <;> prfH_size_simp
-  all_goals
-    try dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
-    have hb32 : bits 32 = 6 := (by decide); omega
-
-set_option maxRecDepth 200000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-@[local simp] private theorem finishAuthHybridSendHC_size (S : Setup) (K : Nat) {Γ₁ Δ : List PT}
-    (hst : Var Γ₁ authHybridStateTy) (args : Expr pqxdhOps Δ finishSendArgsTy) [Ext Γ₁ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (finishAuthHybridSendHC S K hst sh args).size = args.size + 4 * bits (min K S.N_dh) + 2 * bits K + 1138 := by
-  unfold finishAuthHybridSendHC; prfH_size_simp
-  try dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]; omega
-
-set_option maxRecDepth 200000 in
-@[local simp] private theorem prepareAuthHybridRecvHC_r64 (S : Setup) (K : Nat) (opk : Bool)
-    {Γ₁ Γ₂ Δ : List PT} (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy)
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] {Γsh : List (Ty pqSig)}
-    (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (prepareAuthHybridRecvHC S K opk hst x sh : Comp pqxdhOps pqPrimIface Δ (.opt preparedAuthRecvTy)).queries
-      (fun _ => 0) (sampR64W rfl) = 0 := by
-  cases opk <;> simp only [prepareAuthHybridRecvHC, koskSenderOkC, findHonestC, findHonestHC, isAdvRegC,
-    matchIdealHC, bindV, letV, caseOptV, findMV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
-    Comp.iteC, Comp.caseOptC, Comp.findBoundedM,
-    samplePrim_r64_eq, queryPrim_r64_eq, r64W, Comp.queries, ↓reduceIte, Bool.false_eq_true,
-    Nat.max_self, Nat.add_zero, Nat.mul_zero]
-
-set_option maxRecDepth 200000 in
-@[local simp] private theorem finishAuthHybridSendHC_r64 (S : Setup) (K : Nat) {Γ₁ Δ : List PT}
-    (hst : Var Γ₁ authHybridStateTy) (args : Expr pqxdhOps Δ finishSendArgsTy) [Ext Γ₁ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (finishAuthHybridSendHC S K hst sh args).queries (fun _ => 0) (sampR64W rfl) = 0 := by
-  simp only [finishAuthHybridSendHC, checkBundleProvenanceExactHC, checkBundleSpkHonIdealHC,
-    findHonestC, findHonestHC, bindV, letV, caseOptV, findMV, anyMV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
-    Comp.iteC, Comp.caseOptC, Comp.findBoundedM, Comp.anyBoundedM,
-    samplePrim_r64_eq, queryPrim_r64_eq, r64W, Comp.queries, Nat.max_self, Nat.add_zero, Nat.mul_zero]
-
-set_option maxRecDepth 200000 in
-@[local simp] private theorem finishAuthHybridSendHC_litSize (S : Setup) (K : Nat) {Γ₁ Δ : List PT}
-    (hst : Var Γ₁ authHybridStateTy) (args : Expr pqxdhOps Δ finishSendArgsTy) [Ext Γ₁ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (finishAuthHybridSendHC S K hst sh args) = exprLitSize args := by
-  unfold finishAuthHybridSendHC; prfH_lit_simp
-
-set_option maxRecDepth 200000 in
-local macro "prove_r64" : tactic => `(tactic| (
-  simp only [authCkSendKB, authCkRecvKB, authMkSendPreKB, authMkRecvPreKB, cpaSendSlotKB, cpaRecvKC,
-    AuthCoreKArmsBaseH.authCkSendKB, AuthCoreKArmsBaseH.authCkRecvKB, AuthCoreKArmsBaseH.authMkSendPreKB,
-    AuthCoreKArmsBaseH.authMkRecvPreKB, AuthCoreKArmsBaseH.cpaSendSlotKB, AuthCoreKArmsBaseH.cpaRecvKC,
-    finishAuthRecvCkC, finishAuthSendMkHC, finishAuthRecvMkC, finishRecvUnmatchedMkPreC,
-    brPrf_recvFinishTagRunC_r64, prepareAuthHybridRecvHC_r64, finishAuthHybridSendHC_r64,
-    sampCkPairC, sampAtCkC, cpaSendB, finishCpaHC, spkHonIdealFromPeerHC,
-    findHonestC, findHonestHC, isAdvRegC, isGameSpkHC, isGameOpkHC, koskBundleOkHC, koskSenderOkC,
-    resolveSigPkHC, hkdfRoC, rootRoC, checkBundleProvenanceExactHC, checkBundleSpkHonIdealHC,
-    matchSentOPKC, matchSentNoOPKC, matchIdealHC,
-    bindV, letV, caseOptV, caseSumV, findMV, anyMV, consumeFirstMV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, _root_.ReductionDsl.Comp.letC,
-    Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM,
-    samplePrim_r64_eq, queryPrim_r64_eq, r64W, Comp.queries,
-    ↓reduceIte, Bool.false_eq_true, id_eq, Nat.max_self, Nat.add_zero, Nat.zero_add, Nat.mul_zero]; omega))
-
-set_option maxRecDepth 200000 in
-local macro "prove_size" s:ident k:ident : tactic => `(tactic| (
-  prfH_size_simp
-  try simp (config := { maxSteps := 1000000 }) only [
-    brPrf_recvFinishTagRunC_size, prepareAuthHybridRecvHC_size, finishAuthHybridSendHC_size,
-    Comp.size, Expr.size, ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false]
-  try dsimp only [pqxdhOps, _root_.ReductionDsl.Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
-  have hb0 : bits 0 = 1 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  have hb32 : bits 32 = 6 := by decide
-  have hb64 : bits 64 = 7 := by decide
-  have hb96 : bits 96 = 7 := by decide
-  have hb128 : bits 128 = 8 := by decide
-  have hb160 : bits 160 = 8 := by decide
-  have hb192 : bits 192 = 8 := by decide
-  have hmdh : bits (min $k ($s).N_dh) ≤ bits $k := bits_mono_le (Nat.min_le_left _ _)
-  have hmsess : bits (min $k ($s).N_sess_tot) ≤ bits $k := bits_mono_le (Nat.min_le_left _ _)
-  omega))
-
-set_option maxRecDepth 200000 in
-local macro "prove_litSize" : tactic => `(tactic| (
-  prfH_lit_simp
-  try simp (config := { maxSteps := 1000000 }) only [
-    brPrf_recvFinishTagRunC_litSize, finishAuthHybridSendHC_litSize,
-    compLitSize, exprLitSize, pqOpLitSize,
-    List.length_nil, List.length_cons, List.length_replicate,
-    Nat.add_zero, Nat.zero_add]
-  omega))
-
-set_option maxRecDepth 200000 in
-local macro "prove_cost" : tactic => `(tactic| (
-  simp only [authCkSendKB, authCkRecvKB, authMkSendPreKB, authMkRecvPreKB, cpaSendSlotKB, cpaRecvKC,
-    AuthCoreKArmsBaseH.authCkSendKB, AuthCoreKArmsBaseH.authCkRecvKB, AuthCoreKArmsBaseH.authMkSendPreKB,
-    AuthCoreKArmsBaseH.authMkRecvPreKB, AuthCoreKArmsBaseH.cpaSendSlotKB, AuthCoreKArmsBaseH.cpaRecvKC,
-    sampAtCkC, sampCkPairC, koskBundleOkHC_cost, koskSenderOkC_cost, finishAuthHybridSendHC_cost,
-    finishAuthSendMkHC_cost, brPrf_finishAuthRecvCkC_cost_tight, brPrf_finishAuthRecvMkC_cost_tight,
-    brPrf_finishRecvUnmatchedMkPreC_cost_tight, recvFinishTagRunC_cost,
-    prepareAuthHybridRecvHC_true_cost, prepareAuthHybridRecvHC_false_cost,
-    finishCpaHC_cost, spkHonIdealFromPeerHC_cost, checkBundleProvenanceExactHC_cost, matchIdealHC_cost,
-    hkdfRoC_cost, rootRoC_cost, brPrf_allocSendSlotE_cost, brPrf_allocRecvSlotE_cost, brPrf_lookupSendSlotE_cost,
-    sidEq_cost, optU32Eq_cost, sameSaltKeyE_cost, kyberCheckE_cost, firstMsgADE_cost, buildSecretsE_cost,
-    resolveSigPkHC, checkBundleSpkHonIdealHC, findHonestC, findHonestHC, sendGuardE, getDBytes, optSnd,
-    iasAdE, iasAeadCtE, iasMsgPlainE, iasCk1_0E,
-    bindV, letV, caseOptV, caseSumV, findMV, anyMV, eFind, eAny, eMap, eCaseOpt,
-    natEq, natLt, nat2Eq, nat3Eq, isSomeE, mkcSecb, mkcIdx, mkcSentChal, mkcFhst, mkcMk,
-    ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots, ahsfMk, ahsfMkSlots, ahsfUpd, ahsfUpdSlots,
-    emptyAuthSlotStE, assMk, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions, ahsMk, ahsUpd,
-    asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
-    asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
-    asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, stMk, stUpd,
-    peSecIKA0, peIkAPk, peIkSignPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
-    oeOpkSk, oeOpkPk, oeConsumed, oeMk, oeUpd, rkrMk,
-    pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
-    hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt, pkmHdr, pkmEphAPk, pkmPqRatchetMsg, pkmAeadCt,
-    iasSid, iasSpqrSalt?, iasDrKey, iasRk1, iasMkSeed, iasCk1_1, iasMsgKeys, iasEphAPk,
-    parKEntry, parSecrets, parDhRatchet, parIsUncorrSender, parMatchedSess?, parSameEph, parHstDec, parFinishTag,
-    aNone, aRecvHonest, aRecvUnfresh, cost_encEC, cost_encKEM, cost_u32OfNat, cost_u32Beq,
-    cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq, cost_boolOr, cost_litB, cost_widenMsgW,
-    PSamp.cost, PSamp.ty, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v, Comp.cost, Expr.cost,
-    PNat.val_ofNat, List.length_nil, bits_0, bits_1, bits_32, bits_4096, authMaxMsgLen_val, authMaxWireLen_val,
-    ite_true, ite_false, Bool.false_eq_true, id_eq]; max_omega))
-
-local macro "prove_prim" : tactic => `(tactic| (
-  simp only [authCkSendKB, authCkRecvKB, authMkSendPreKB, authMkRecvPreKB, cpaSendSlotKB, cpaRecvKC,
-    AuthCoreKArmsBaseH.authCkSendKB, AuthCoreKArmsBaseH.authCkRecvKB, AuthCoreKArmsBaseH.authMkSendPreKB,
-    AuthCoreKArmsBaseH.authMkRecvPreKB, AuthCoreKArmsBaseH.cpaSendSlotKB, AuthCoreKArmsBaseH.cpaRecvKC,
-    sampAtCkC, sampCkPairC, finishAuthRecvCkC, finishAuthSendMkHC, finishAuthRecvMkC, finishRecvUnmatchedMkPreC,
-    koskBundleOkHC_queries, koskSenderOkC_queries, finishAuthHybridSendHC_queries,
-    prepareAuthHybridRecvHC_true_queries, prepareAuthHybridRecvHC_false_queries, recvFinishTagRunC_queries,
-    finishCpaHC_queries, spkHonIdealFromPeerHC_queries, checkBundleProvenanceExactHC_queries, matchIdealHC_queries,
-    hkdfRoC, rootRoC, resolveSigPkHC, checkBundleSpkHonIdealHC, findHonestC, findHonestHC,
-    bindV, letV, caseOptV, caseSumV, findMV, anyMV, queries_letC, samplePrim, queryPrim, primW, primWS, Comp.queries,
-    ite_true, ite_false, Bool.false_eq_true, id_eq]; max_omega))
+private theorem finishCpaHC_ast {Γ₁ Γ₂ Δ : List PT}
+    (fhst : Var Γ₁ authHybridStateFixedTy) (sh : Var Γ₂ idealShadowTy)
+    (fresh isIdeal : Expr pqxdhOps Δ .bool)
+    (p : Expr pqxdhOps Δ cpaPayloadTy) (aeadCt : Expr pqxdhOps Δ (B _root_.SignalPqxdh.authMaxWireLen))
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
+    Prf5Ast (finishCpaHC fhst sh fresh isIdeal p aeadCt)
+      (astExprW (dslCostSpec pqPrimIface) fresh + astExprW (dslCostSpec pqPrimIface) isIdeal +
+        astExprW (dslCostSpec pqPrimIface) p + astExprW (dslCostSpec pqPrimIface) aeadCt + 17478)
+      0
+      3
+      (astExprM (dslSizeSpec pqPrimIface) fresh + astExprM (dslSizeSpec pqPrimIface) isIdeal +
+        astExprM (dslSizeSpec pqPrimIface) p + astExprM (dslSizeSpec pqPrimIface) aeadCt + 1800)
+      (astExprM (litSpec pqPrimIface) fresh + astExprM (litSpec pqPrimIface) isIdeal +
+        astExprM (litSpec pqPrimIface) p + astExprM (litSpec pqPrimIface) aeadCt + 100) where
+  cost_ast := by
+    rw [← comp_cost_eq_astW, ← expr_cost_eq_astW pqPrimIface, ← expr_cost_eq_astW pqPrimIface,
+      ← expr_cost_eq_astW pqPrimIface, ← expr_cost_eq_astW pqPrimIface]
+    exact (finishCpaHC_cost fhst sh fresh isIdeal p aeadCt).le
+  r64_ast := by auto_ast
+  queries_ast := by
+    rw [← comp_queries_eq_astW]
+    exact (finishCpaHC_queries fhst sh fresh isIdeal p aeadCt).le
+  size_ast := by auto_ast
+  lit_ast := by auto_ast
 
 /-! ### Public hoisted branch bounds -/
 
-theorem authCkSendKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+section AuthCkSendKB
+variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
+  (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32)))
+  (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy)
+  [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem authCkSendKB_bounds :
+    HsBranchBounds (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh)
+      (82800 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro)
+      2 (32 + 26 * min K_on S.N_dh) (12000 + 30 * bits K_on + 10 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  exact hsBranchBounds_of_ast _
+    (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+
+theorem authCkSendKB_cost_le :
     (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).cost ≤
-      82800 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by cases opk <;> prove_cost
+      82800 + 13469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro :=
+  (authCkSendKB_bounds S K_on K_ro opk idx chalP fhst x sh).1
 
-theorem authCkSendKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> prove_r64
+theorem authCkSendKB_r64_le :
+    (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (authCkSendKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.1
 
-theorem authCkSendKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem authCkSendKB_queries_prim_le :
     (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries
-        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 32 + 26 * min K_on S.N_dh := by
-  change (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries primW primWS ≤ _; cases opk <;> prove_prim
+        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 32 + 26 * min K_on S.N_dh :=
+  (authCkSendKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-theorem authCkSendKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).size ≤ 12000 + 30 * bits K_on + 10 * bits K_ro := by
-  cases opk <;> prove_size S K_on
+theorem authCkSendKB_size_le :
+    (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).size ≤ 12000 + 30 * bits K_on + 10 * bits K_ro :=
+  (authCkSendKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem authCkSendKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 4000 := by cases opk <;> prove_litSize
+theorem authCkSendKB_litSize_le :
+    compLitSize (authCkSendKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 4000 :=
+  (authCkSendKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.2.2
 
-theorem authCkRecvKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+end AuthCkSendKB
+
+section AuthCkRecvKB
+variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
+  (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32)))
+  (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ recvQTy)
+  [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem authCkRecvKB_bounds :
+    HsBranchBounds (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh)
+      (67200 + 13469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro)
+      2 (20 + 26 * min K_on S.N_dh) (20000 + 64 * bits K_on + 10 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  exact hsBranchBounds_of_ast _
+    (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+
+theorem authCkRecvKB_cost_le :
     (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).cost ≤
-      67200 + 13469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro := by cases opk <;> prove_cost
+      67200 + 13469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro :=
+  (authCkRecvKB_bounds S K_on K_ro opk idx chalP fhst x sh).1
 
-theorem authCkRecvKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> prove_r64
+theorem authCkRecvKB_r64_le :
+    (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (authCkRecvKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.1
 
-theorem authCkRecvKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem authCkRecvKB_queries_prim_le :
     (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries
-        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 20 + 26 * min K_on S.N_dh := by
-  change (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).queries primW primWS ≤ _; cases opk <;> prove_prim
+        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 20 + 26 * min K_on S.N_dh :=
+  (authCkRecvKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 800000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-theorem authCkRecvKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).size ≤ 20000 + 64 * bits K_on + 10 * bits K_ro := by
-  cases opk <;> prove_size S K_on
+theorem authCkRecvKB_size_le :
+    (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh).size ≤ 20000 + 64 * bits K_on + 10 * bits K_ro :=
+  (authCkRecvKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem authCkRecvKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32))) (fhst : Var Γ₃ authHybridStateFixedTy)
-    (x : Var Γ₄ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 4000 := by cases opk <;> prove_litSize
+theorem authCkRecvKB_litSize_le :
+    compLitSize (authCkRecvKB S K_on K_ro opk (Δ := Δ) idx chalP fhst x sh) ≤ 4000 :=
+  (authCkRecvKB_bounds S K_on K_ro opk idx chalP fhst x sh).2.2.2.2
 
-theorem authMkSendPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+end AuthCkRecvKB
+
+section AuthMkSendPreKB
+variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
+  (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem authMkSendPreKB_bounds :
+    HsBranchBounds (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh)
+      (82800 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro)
+      2 (32 + 26 * min K_on S.N_dh) (12000 + 50 * bits K_on + 10 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  refine hsBranchBounds_of_ast _ ?_ (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  cases opk
+  all_goals auto_ast
+
+theorem authMkSendPreKB_cost_le :
     (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).cost ≤
-      82800 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro := by cases opk <;> prove_cost
+      82800 + 9469 * K_on + 16000 * min K_on S.N_dh + 531 * K_ro :=
+  (authMkSendPreKB_bounds S K_on K_ro opk core x sh).1
 
-theorem authMkSendPreKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> prove_r64
+theorem authMkSendPreKB_r64_le :
+    (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (authMkSendPreKB_bounds S K_on K_ro opk core x sh).2.1
 
-theorem authMkSendPreKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem authMkSendPreKB_queries_prim_le :
     (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries
-        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 32 + 26 * min K_on S.N_dh := by
-  change (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries primW primWS ≤ _; cases opk <;> prove_prim
+        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 32 + 26 * min K_on S.N_dh :=
+  (authMkSendPreKB_bounds S K_on K_ro opk core x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 800000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-theorem authMkSendPreKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).size ≤ 12000 + 50 * bits K_on + 10 * bits K_ro := by
-  cases opk <;> prove_size S K_on
+theorem authMkSendPreKB_size_le :
+    (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh).size ≤ 12000 + 50 * bits K_on + 10 * bits K_ro :=
+  (authMkSendPreKB_bounds S K_on K_ro opk core x sh).2.2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem authMkSendPreKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 4000 := by cases opk <;> prove_litSize
+theorem authMkSendPreKB_litSize_le :
+    compLitSize (authMkSendPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 4000 :=
+  (authMkSendPreKB_bounds S K_on K_ro opk core x sh).2.2.2.2
 
-theorem authMkRecvPreKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+end AuthMkSendPreKB
+
+section AuthMkRecvPreKB
+variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
+  (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem authMkRecvPreKB_bounds :
+    HsBranchBounds (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh)
+      (67400 + 9469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro)
+      2 (20 + 26 * min K_on S.N_dh) (38600 + 96 * bits K_on + 2 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  have _ := fun {Γt Δ'} (t : Var Γt _) r [Ext Γt Δ'] =>
+    (brPrf_recvFinishTagRunC_ast S K_on (Δ := Δ') t r).cost_ast
+  have _ := fun {Γt Δ'} (t : Var Γt _) r [Ext Γt Δ'] =>
+    (brPrf_recvFinishTagRunC_ast S K_on (Δ := Δ') t r).r64_ast
+  have _ := fun {Γt Δ'} (t : Var Γt _) r [Ext Γt Δ'] =>
+    (brPrf_recvFinishTagRunC_ast S K_on (Δ := Δ') t r).queries_ast
+  have _ := fun {Γt Δ'} (t : Var Γt _) r [Ext Γt Δ'] =>
+    (brPrf_recvFinishTagRunC_ast S K_on (Δ := Δ') t r).size_ast
+  have _ := fun {Γt Δ'} (t : Var Γt _) r [Ext Γt Δ'] =>
+    (brPrf_recvFinishTagRunC_ast S K_on (Δ := Δ') t r).lit_ast
+  have _ := fun {Γm Γp Δ'} (m : Var Γm _) (p : Var Γp _) d r1 c1 rc ca mk [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishAuthRecvMkC_ast S K_on (Δ := Δ') m p d r1 c1 rc ca mk).cost_ast
+  have _ := fun {Γm Γp Δ'} (m : Var Γm _) (p : Var Γp _) d r1 c1 rc ca mk [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishAuthRecvMkC_ast S K_on (Δ := Δ') m p d r1 c1 rc ca mk).r64_ast
+  have _ := fun {Γm Γp Δ'} (m : Var Γm _) (p : Var Γp _) d r1 c1 rc ca mk [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishAuthRecvMkC_ast S K_on (Δ := Δ') m p d r1 c1 rc ca mk).queries_ast
+  have _ := fun {Γm Γp Δ'} (m : Var Γm _) (p : Var Γp _) d r1 c1 rc ca mk [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishAuthRecvMkC_ast S K_on (Δ := Δ') m p d r1 c1 rc ca mk).size_ast
+  have _ := fun {Γm Γp Δ'} (m : Var Γm _) (p : Var Γp _) d r1 c1 rc ca mk [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishAuthRecvMkC_ast S K_on (Δ := Δ') m p d r1 c1 rc ca mk).lit_ast
+  have _ := fun {Γc Γm Γp Δ'} (co : Var Γc _) (m : Var Γm _) (p : Var Γp _) d r1 s? rs rc
+      [Ext Γc Δ'] [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishRecvUnmatchedMkPreC_ast S K_on (Δ := Δ') co m p d r1 s? rs rc).cost_ast
+  have _ := fun {Γc Γm Γp Δ'} (co : Var Γc _) (m : Var Γm _) (p : Var Γp _) d r1 s? rs rc
+      [Ext Γc Δ'] [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishRecvUnmatchedMkPreC_ast S K_on (Δ := Δ') co m p d r1 s? rs rc).r64_ast
+  have _ := fun {Γc Γm Γp Δ'} (co : Var Γc _) (m : Var Γm _) (p : Var Γp _) d r1 s? rs rc
+      [Ext Γc Δ'] [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishRecvUnmatchedMkPreC_ast S K_on (Δ := Δ') co m p d r1 s? rs rc).queries_ast
+  have _ := fun {Γc Γm Γp Δ'} (co : Var Γc _) (m : Var Γm _) (p : Var Γp _) d r1 s? rs rc
+      [Ext Γc Δ'] [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishRecvUnmatchedMkPreC_ast S K_on (Δ := Δ') co m p d r1 s? rs rc).size_ast
+  have _ := fun {Γc Γm Γp Δ'} (co : Var Γc _) (m : Var Γm _) (p : Var Γp _) d r1 s? rs rc
+      [Ext Γc Δ'] [Ext Γm Δ'] [Ext Γp Δ'] =>
+    (brPrf_finishRecvUnmatchedMkPreC_ast S K_on (Δ := Δ') co m p d r1 s? rs rc).lit_ast
+  exact hsBranchBounds_of_ast _
+    (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+
+theorem authMkRecvPreKB_cost_le :
     (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).cost ≤
-      67400 + 9469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro := by cases opk <;> prove_cost
+      67400 + 9469 * K_on + 28000 * min K_on S.N_dh + 531 * K_ro :=
+  (authMkRecvPreKB_bounds S K_on K_ro opk core x sh).1
 
-theorem authMkRecvPreKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> prove_r64
+theorem authMkRecvPreKB_r64_le :
+    (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (authMkRecvPreKB_bounds S K_on K_ro opk core x sh).2.1
 
-theorem authMkRecvPreKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem authMkRecvPreKB_queries_prim_le :
     (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries
-        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 20 + 26 * min K_on S.N_dh := by
-  change (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).queries primW primWS ≤ _; cases opk <;> prove_prim
+        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 20 + 26 * min K_on S.N_dh :=
+  (authMkRecvPreKB_bounds S K_on K_ro opk core x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 800000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
 /-- Tighter `K_ro` coefficient than `authMkRecvPreKB_size_le`; used by the
 `prfMsgKeys1KeyKindProgH` program-size budget. -/
-theorem authMkRecvPreKB_size_tight_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).size ≤ 38600 + 96 * bits K_on + 2 * bits K_ro := by
-  cases opk <;> prove_size S K_on
+theorem authMkRecvPreKB_size_tight_le :
+    (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).size ≤ 38600 + 96 * bits K_on + 2 * bits K_ro :=
+  (authMkRecvPreKB_bounds S K_on K_ro opk core x sh).2.2.2.1
 
-theorem authMkRecvPreKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem authMkRecvPreKB_size_le :
     (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh).size ≤ 40000 + 100 * bits K_on + 10 * bits K_ro :=
   (authMkRecvPreKB_size_tight_le S K_on K_ro opk core x sh).trans (by omega)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem authMkRecvPreKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 4000 := by cases opk <;> prove_litSize
+theorem authMkRecvPreKB_litSize_le :
+    compLitSize (authMkRecvPreKB S K_on K_ro opk (Δ := Δ) core x sh) ≤ 4000 :=
+  (authMkRecvPreKB_bounds S K_on K_ro opk core x sh).2.2.2.2
 
-theorem cpaSendSlotKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
-    (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+end AuthMkRecvPreKB
+
+section CpaSendSlotKB
+variable (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
+  {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
+  (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy)
+  [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem cpaSendSlotKB_bounds :
+    HsBranchBounds (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh)
+      (90800 + 3969 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro)
+      2 (28 + 20 * min K_on S.N_dh) (12000 + 30 * bits K_on + 10 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  have _ := fun {Γf Γs Δ'} (fh : Var Γf _) (s : Var Γs _) fr id p ct [Ext Γf Δ'] [Ext Γs Δ'] =>
+    (finishCpaHC_ast (Δ := Δ') fh s fr id p ct).cost_ast
+  have _ := fun {Γf Γs Δ'} (fh : Var Γf _) (s : Var Γs _) fr id p ct [Ext Γf Δ'] [Ext Γs Δ'] =>
+    (finishCpaHC_ast (Δ := Δ') fh s fr id p ct).r64_ast
+  have _ := fun {Γf Γs Δ'} (fh : Var Γf _) (s : Var Γs _) fr id p ct [Ext Γf Δ'] [Ext Γs Δ'] =>
+    (finishCpaHC_ast (Δ := Δ') fh s fr id p ct).queries_ast
+  have _ := fun {Γf Γs Δ'} (fh : Var Γf _) (s : Var Γs _) fr id p ct [Ext Γf Δ'] [Ext Γs Δ'] =>
+    (finishCpaHC_ast (Δ := Δ') fh s fr id p ct).size_ast
+  have _ := fun {Γf Γs Δ'} (fh : Var Γf _) (s : Var Γs _) fr id p ct [Ext Γf Δ'] [Ext Γs Δ'] =>
+    (finishCpaHC_ast (Δ := Δ') fh s fr id p ct).lit_ast
+  cases allowPause
+  · simp only [cpaSendSlotKB, AuthCoreKArmsBaseH.cpaSendSlotKB,
+      Bool.false_eq_true, ↓reduceIte, id_eq]
+    exact hsBranchBounds_of_ast _
+      (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+  · simp only [cpaSendSlotKB, AuthCoreKArmsBaseH.cpaSendSlotKB, ↓reduceIte]
+    exact hsBranchBounds_of_ast _
+      (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+
+theorem cpaSendSlotKB_cost_le :
     (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).cost ≤
-      90800 + 3969 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro := by cases opk <;> cases allowPause <;> prove_cost
+      90800 + 3969 * K_on + 1540 * min K_on S.N_dh + 531 * K_ro :=
+  (cpaSendSlotKB_bounds S K_on K_ro opk allowPause idx ns fhst x sh).1
 
-theorem cpaSendSlotKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
-    (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> cases allowPause <;> prove_r64
+theorem cpaSendSlotKB_r64_le :
+    (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (cpaSendSlotKB_bounds S K_on K_ro opk allowPause idx ns fhst x sh).2.1
 
-theorem cpaSendSlotKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
-    (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem cpaSendSlotKB_queries_prim_le :
     (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).queries
-        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 28 + 20 * min K_on S.N_dh := by
-  change (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).queries primW primWS ≤ _
-  cases opk <;> cases allowPause <;> prove_prim
+        primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 28 + 20 * min K_on S.N_dh :=
+  (cpaSendSlotKB_bounds S K_on K_ro opk allowPause idx ns fhst x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-theorem cpaSendSlotKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
-    (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem cpaSendSlotKB_size_le :
     (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh).size ≤
-      12000 + 30 * bits K_on + 10 * bits K_ro := by cases opk <;> cases allowPause <;> prove_size S K_on
+      12000 + 30 * bits K_on + 10 * bits K_ro :=
+  (cpaSendSlotKB_bounds S K_on K_ro opk allowPause idx ns fhst x sh).2.2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem cpaSendSlotKB_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk allowPause : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
-    (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh) ≤ 4000 := by
-  cases opk <;> cases allowPause <;> prove_litSize
+theorem cpaSendSlotKB_litSize_le :
+    compLitSize (cpaSendSlotKB S K_on K_ro opk allowPause (Δ := Δ) idx ns fhst x sh) ≤ 4000 :=
+  (cpaSendSlotKB_bounds S K_on K_ro opk allowPause idx ns fhst x sh).2.2.2.2
 
-theorem cpaRecvKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+end CpaSendSlotKB
+
+section CpaRecvKC
+variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
+  (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+  {Γsh : List (Ty pqSig)} (sh : Var Γsh idealShadowTy) [Ext Γsh Δ]
+
+private theorem cpaRecvKC_bounds :
+    HsBranchBounds (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh)
+      (83800 + 3969 * K_on + 1540 * min K_on S.N_dh + 7450 * min K_on S.N_sess_tot + 531 * K_ro)
+      2 (25 + 20 * min K_on S.N_dh + 10 * min K_on S.N_sess_tot)
+      (12000 + 30 * bits K_on + 10 * bits K_ro) 4000 := by
+  have _ : bits (min K_on S.N_dh) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  have _ : bits (min K_on S.N_sess_tot) ≤ bits K_on := bits_mono (Nat.min_le_left _ _)
+  exact hsBranchBounds_of_ast _
+    (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast) (by auto_ast)
+
+theorem cpaRecvKC_cost_le :
     (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).cost ≤
-      83800 + 3969 * K_on + 1540 * min K_on S.N_dh + 7450 * min K_on S.N_sess_tot + 531 * K_ro := by
-  cases opk <;> prove_cost
+      83800 + 3969 * K_on + 1540 * min K_on S.N_dh + 7450 * min K_on S.N_sess_tot + 531 * K_ro :=
+  (cpaRecvKC_bounds S K_on K_ro opk fhst x sh).1
 
-theorem cpaRecvKC_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
-  cases opk <;> prove_r64
+theorem cpaRecvKC_r64_le :
+    (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).queries (fun _ => 0) (sampR64W rfl) ≤ 2 :=
+  (cpaRecvKC_bounds S K_on K_ro opk fhst x sh).2.1
 
-theorem cpaRecvKC_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
+theorem cpaRecvKC_queries_prim_le :
     (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).queries
         primIfacePrimQueryWeight samplerZeroQueryWeight ≤
-      25 + 20 * min K_on S.N_dh + 10 * min K_on S.N_sess_tot := by
-  change (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).queries primW primWS ≤ _; cases opk <;> prove_prim
+      25 + 20 * min K_on S.N_dh + 10 * min K_on S.N_sess_tot :=
+  (cpaRecvKC_bounds S K_on K_ro opk fhst x sh).2.2.1
 
-set_option maxRecDepth 200000 in
-set_option synthInstance.maxSize 65536 in
-set_option synthInstance.maxHeartbeats 200000 in
-theorem cpaRecvKC_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).size ≤ 12000 + 30 * bits K_on + 10 * bits K_ro := by
-  cases opk <;> prove_size S K_on
+theorem cpaRecvKC_size_le :
+    (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh).size ≤ 12000 + 30 * bits K_on + 10 * bits K_ro :=
+  (cpaRecvKC_bounds S K_on K_ro opk fhst x sh).2.2.2.1
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 1600000 in
-theorem cpaRecvKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    {Γsh : List (Ty pqSig)} (sh : Var Γsh _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealShadowTy) [Ext Γsh Δ] :
-    compLitSize (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh) ≤ 4000 := by cases opk <;> prove_litSize
+theorem cpaRecvKC_litSize_le :
+    compLitSize (cpaRecvKC S K_on K_ro opk (Δ := Δ) fhst x sh) ≤ 4000 :=
+  (cpaRecvKC_bounds S K_on K_ro opk fhst x sh).2.2.2.2
+
+end CpaRecvKC
 
 end PrfBranchBounds
 

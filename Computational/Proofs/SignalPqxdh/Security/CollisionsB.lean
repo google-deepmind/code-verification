@@ -13,7 +13,7 @@ public import Computational.Proofs.SignalPqxdh.Security.CollisionsA -- proof-set
 import Computational.Proofs.GameHop.Advantage
 import Computational.Proofs.GameHop.Fel
 import Computational.Proofs.GameHop.StateSim
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 

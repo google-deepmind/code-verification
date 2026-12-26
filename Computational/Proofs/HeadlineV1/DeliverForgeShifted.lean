@@ -248,7 +248,7 @@ local notation "CHMShifted" => HM CSpec (CKAStateShifted Γ T I)
 
 @[expose] def corrEShifted {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
     (l : ℕ) (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy) :
-    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowed P) then return none
   let s₁ := afterCorrShifted l es.g P

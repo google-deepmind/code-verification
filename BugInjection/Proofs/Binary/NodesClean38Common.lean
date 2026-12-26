@@ -96,10 +96,8 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallCerts
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.PreKey3CallTrace
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
 
-private theorem hmacSha256Fast_length (k m : HwBytes) : (hmacSha256Fast k m).length = 32 := by
-  unfold hmacSha256Fast ByteSpecs.hmacWith
-  simp only [forceListBV8_eq, id_eq,
-    Symbolic.BugInjection.Proofs.Common443.CompRTag.sha256With_length]
+private theorem hmacSha256Fast_length (k m : HwBytes) : (hmacSha256Fast k m).length = 32 :=
+  Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length k m
 
 theorem extraLeavesDisjointBool_dup_left {cs extraCs : List CandEntry}
     {anchorSfxs : List HwBytes} {extraLeaves : List (Nat × Nat × HwBytes)}

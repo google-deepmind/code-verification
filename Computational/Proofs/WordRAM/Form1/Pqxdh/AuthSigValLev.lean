@@ -564,8 +564,10 @@ theorem evalOpLev_sound {L1 L2 L3 L4 : ℕ} (hL200 : L1 + L2 + L3 + L4 ≤ 2 ^ 1
   | pbytesTake _ | bytesTake _ =>
       cases ho; exact le_trans (List.length_take_le' v.1 v.2) hv.2
   | pbytesDrop _ | bytesDrop _ =>
-      cases ho; simp only [ValLev, pqAtomicOps, atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod,
-        AtomicPureOp.eval, PB, ReductionDsl.B, List.length_drop] at hv ⊢
+      cases ho
+      dsimp only [ValLev, pqAtomicOps, atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod,
+        AtomicPureOp.eval, PB, ReductionDsl.B] at hv ⊢
+      rw [List.length_drop]
       exact le_trans (Nat.sub_le _ _) hv.2
   | pbytesToBytes _ | bytesToPbytes _ =>
       cases ho
@@ -596,10 +598,9 @@ theorem evalOpLev_sound {L1 L2 L3 L4 : ℕ} (hL200 : L1 + L2 + L3 + L4 ≤ 2 ^ 1
   | u8ToNat => cases ho; intro _; exact lt_trans (v : BitVec 8).isLt (by decide)
   | u32ToNat => cases ho; intro _; exact lt_trans (v : BitVec 32).isLt (by decide)
   | _ =>
-      simp [evalOpLevRaw] at ho
-      try simp [ValLev, auSigBaseOk, pqAtomicOps, atomicPureOps, AtomicPureOp.cod,
+      simp [evalOpLevRaw, ValLev, auSigBaseOk, pqAtomicOps, atomicPureOps, AtomicPureOp.cod,
         ReductionDsl.PU32, ReductionDsl.U8, ReductionDsl.U32, ReductionDsl.U64,
-        ReductionDsl.BV128, ReductionDsl.BV256, ReductionDsl.BV512]
+        ReductionDsl.BV128, ReductionDsl.BV256, ReductionDsl.BV512] at ho ⊢
 
 /-- Symbolic-free expression byte-shape evaluator (`2`-step fixed point on `foldrB`). -/
 @[expose] def evalExprLev : {Γ : List (Ty pqAtomicSig)} → {t : Ty pqAtomicSig} →

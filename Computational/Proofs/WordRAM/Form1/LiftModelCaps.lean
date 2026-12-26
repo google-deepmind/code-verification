@@ -165,8 +165,7 @@ private theorem liftE_queries_wOrig (wT : I.Tag → ℕ) {Γ : List (Ty S)} {t :
       split_ifs <;> simp [Comp.queries, iha]
   | _ =>
     simp only [liftE, guardQ]; try split_ifs
-    all_goals simp only [Comp.queries, Comp.wk1, Comp.wk2, Comp.renameM_queries, *]
-    all_goals simp
+    all_goals simp [Comp.queries, Comp.wk1, Comp.wk2, Comp.renameM_queries, *]
 
 /-- `liftC` preserves static original-tag query counts (`ws = 0`). -/
 theorem liftC_queries_wOrig (wT : I.Tag → ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
@@ -265,7 +264,9 @@ private theorem isQueryBoundP_simulateQ_emb_zero {ι ι' : Type} {T : OracleSpec
   | query_bind i _ ih =>
     rw [isQueryBoundP_query_bind_iff] at hX
     have hi : ¬ P (Emb.emb i) := hX.1.resolve_right (Nat.lt_irrefl 0)
-    simp only [simulateQ_bind, simulateQ_spec_query, TEmbed.impl, map_eq_bind_pure_comp,
+    have himpl : Emb.impl i = (liftM (OracleSpec.query (Emb.emb i)) >>= pure ∘ Emb.cast i) := by
+      simp [TEmbed.impl, map_eq_bind_pure_comp]
+    simp only [simulateQ_bind, simulateQ_spec_query, himpl,
       Function.comp, bind_assoc, pure_bind]
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl hi, fun u => by

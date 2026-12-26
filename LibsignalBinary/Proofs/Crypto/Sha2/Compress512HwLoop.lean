@@ -9,12 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Armv8.Defs
 public import LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwBase
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs
-meta import ProofLib
+meta import ProofLib.Arm64
 meta import GeneratedLean.CryptoAtoms
 
 /-!

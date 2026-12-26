@@ -151,7 +151,7 @@ private theorem fullImplBucket_run_eq (tL : Option ℕ) (t : (ASpecB).Domain) (s
 private def transmitEBucket {Γv Sv SSv RSv HS ι : Type} {tspec : OracleSpec.{0, 0} ι}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (Δ qep : ℕ) :
     QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let es ← get; if es.abort || es.g.win then return none
     match es.g.epMgmt Δ qep P r.isSome with
     | none => return none
@@ -165,7 +165,7 @@ private def transmitEBucket {Γv Sv SSv RSv HS ι : Type} {tspec : OracleSpec.{0
 private def corrEBucket {Γv Sv SSv RSv HS ι : Type} {tspec : OracleSpec.{0, 0} ι}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) (EM tspec Γv T Sv SSv RSv M E HS) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let es ← get; if es.abort || es.g.win || !(es.g.corrAllowed P) then return none
     match ← liftH (hk.reveal es.g P (es.g.st P)) with
     | none => abortE; return none
@@ -176,7 +176,7 @@ private def implEBucketRaw {Γv Sv SSv RSv HS ι : Type} {tspec : OracleSpec.{0,
     QueryImpl ASpecB (EM tspec Γv T Sv SSv RSv M E HS) :=
   (coinsE : QueryImpl unifSpec (EM tspec Γv T Sv SSv RSv M E HS)) +
     (transmitEBucket hk Δ qep +
-      (fun _ => pure none : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
+      (QueryImpl.mk (fun _ => pure none) : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
         (EM tspec Γv T Sv SSv RSv M E HS)) +
       deliverE hk maxSkip cfg + injectE hk Δ qep cfg + corrEBucket hk)
 

@@ -144,10 +144,10 @@ abbrev CKABucketEState (Γ T Sig SS RS M E I : Type) :=
   let cfg := bucketAuthCfg (M := M) Δcka tL
   let i₀ : QueryImpl unifSpec
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun n => StateT.lift (query (spec := unifSpec + _root_.CryptoGames.CKA.spec Γ CCoins T I) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + _root_.CryptoGames.CKA.spec Γ CCoins T I) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -164,17 +164,17 @@ abbrev CKABucketEState (Γ T Sig SS RS M E I : Type) :=
           return some ct
   let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun _ => pure none
+    QueryImpl.mk fun _ => pure none
   let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((deliverE hk fs.maxSkip cfg x).run es0)
       set (es', winEp0)
       return out
   let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let wasWin := es0.g.win
       let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg x).run es0)
@@ -183,7 +183,7 @@ abbrev CKABucketEState (Γ T Sig SS RS M E I : Type) :=
       return out
   let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (_root_.CryptoGames.CKA.AdversaryComp Γ CCoins T I)) :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
       let s₁ := es0.g.afterCorr P
@@ -489,10 +489,10 @@ is at a new epoch `x.2.1.1 = (es0.g.st x.1).tcur + 1` with `!isHonestHdrPRNGBuck
   let cfg := bucketAuthCfg (M := M) Δcka tL
   let i₀ : QueryImpl unifSpec
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun n => StateT.lift (query (spec := unifSpec + PRFPRNG.spec Sig I K) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + PRFPRNG.spec Sig I K) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -509,17 +509,17 @@ is at a new epoch `x.2.1.1 = (es0.g.st x.1).tcur + 1` with `!isHonestHdrPRNGBuck
           return some ct
   let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun _ => pure none
+    QueryImpl.mk fun _ => pure none
   let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((deliverE hk maxSkip cfg x).run es0)
       set (es', winEp0)
       return out
   let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let wasWin := es0.g.win
       let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg x).run es0)
@@ -531,7 +531,7 @@ is at a new epoch `x.2.1.1 = (es0.g.st x.1).tcur + 1` with `!isHonestHdrPRNGBuck
       return out
   let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
       (StateT (PRNGBucketAuthEState Γ T Sig SS RS M E K I) (PRFPRNG.AdversaryComp Sig I K)) :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
       let s₁ := es0.g.afterCorr P
@@ -800,11 +800,11 @@ abbrev LocalBucketAuthEState (Γ T Sig SS RS M E K I : Type) :=
   let i₀ : QueryImpl unifSpec
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun n => StateT.lift (query (spec := unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -822,11 +822,11 @@ abbrev LocalBucketAuthEState (Γ T Sig SS RS M E K I : Type) :=
   let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun _ => pure none
+    QueryImpl.mk fun _ => pure none
   let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((deliverE hk maxSkip cfg x).run es0)
       set (es', winEp0)
@@ -834,7 +834,7 @@ abbrev LocalBucketAuthEState (Γ T Sig SS RS M E K I : Type) :=
   let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let wasWin := es0.g.win
       let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg x).run es0)
@@ -847,7 +847,7 @@ abbrev LocalBucketAuthEState (Γ T Sig SS RS M E K I : Type) :=
   let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
       (StateT (LocalBucketAuthEState Γ T Sig SS RS M E K I)
         (OracleComp (unifSpec + _root_.CryptoGames.SM.Construction.AuthL11.nilSpec))) :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
       let s₁ := es0.g.afterCorr P

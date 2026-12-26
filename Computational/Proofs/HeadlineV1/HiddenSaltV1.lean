@@ -736,7 +736,7 @@ theorem evictedSpurCandList_congr_epExp {PQC : Type}
     (heq : ∀ wc ∈ honest, epExp₂ wc.2.1.1 = epExp₁ wc.2.1.1) :
     Proofs.Refinement.evictedSpurCandList P epExp₂ w_acc honest =
       Proofs.Refinement.evictedSpurCandList P epExp₁ w_acc honest :=
-  List.filterMap_congr fun wc hwc => by rw [heq wc hwc]
+  List.filterMap_congr rfl fun wc hwc => by rw [heq wc hwc]
 
 set_option maxHeartbeats 800000 in
 private theorem c7_simSendStep_preserves_simInvCLazy_at_ec

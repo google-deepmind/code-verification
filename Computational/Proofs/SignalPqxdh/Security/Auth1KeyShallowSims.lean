@@ -700,7 +700,7 @@ def aeadCpaReductionAuthFixedAtChoose1Key (idx : Nat) (S : Setup) (fuel : Nat) (
 /-! ## `KemShCr` reduction (`G2 → G3`) -/
 
 @[expose] def pqxdhAuthSimImplPrim1Key (S : Setup) :
-    QueryImpl (authSpec S) (StateT (AuthState S) (OracleComp PrimBaseSpec)) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) (OracleComp PrimBaseSpec)) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get
@@ -819,7 +819,7 @@ def aeadCpaReductionAuthFixedAtChoose1Key (idx : Nat) (S : Setup) (fuel : Nat) (
         (liftShCrBasePrim (pqxdhAuthSimImplPrim1Key S (.genSPK u j))).run hst
 
 @[expose] def pqxdhAuthShCrPrimImpl1Key (embedTarget : Bool) (S : Setup) :
-    QueryImpl (authSpec S) (StateT (AuthShCrState S) (OracleComp PrimBaseSpec))
+    QueryImpl (authSpec S) (StateT (AuthShCrState S) (OracleComp PrimBaseSpec)) := QueryImpl.mk fun
   | .genSPK u j => runAuthShCrGenSPKPrim1Key embedTarget S u j
   | .sendOPK u i bundle m0 m1 =>
     if bundle.opkB?.isNone then pure .noneResp

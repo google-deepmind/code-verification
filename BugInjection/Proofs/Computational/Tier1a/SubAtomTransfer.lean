@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
 public import BugInjection.Proofs.Computational.Tier1a.AtomTransfer
 

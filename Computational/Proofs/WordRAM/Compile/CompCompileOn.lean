@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Compile.ExtAssembleC  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.QueryCodec  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.CompLoops
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Tag-relativized computation compiler correctness (`CompCompileOn`) -/
 

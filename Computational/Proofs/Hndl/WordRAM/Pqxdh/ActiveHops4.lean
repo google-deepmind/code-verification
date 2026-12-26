@@ -1988,7 +1988,8 @@ private theorem fill_step_init {S : Setup} {P : Primitives} {M_send : Nat} (c : 
                           Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, Option.bind_some, hMapR, ← hLk]
                         rw [map_assembleInit_cons_meta_dh2 pm0 rm' c.dst.stBase.sessions hSidNotIn, hOldI, hOldR]
                       cases activeFindHonestPrin c.dst.stBase.principals (P.pow8 bu.ikB) <;>
-                        exact congrArg (fun x => ((_, x), m')) hStEq.symm)
+                        (simp only [StateT.run_pure, mem_support_pure_iff]
+                         exact congrArg (fun x => ((_, x), m')) hStEq.symm))
                   cases activeFindHonestPrin c.dst.stBase.principals (P.pow8 bu.ikB) <;>
                     (simp only [StateT.run_pure, pure_bind]
                      refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>

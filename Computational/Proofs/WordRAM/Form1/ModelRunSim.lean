@@ -44,7 +44,7 @@ variable {ι ι' : Type} {spec : OracleSpec ι} {spec' : OracleSpec ι'}
 /-- `sim`, counting the `ps`-queries of the source spec. -/
 def cntSim (ps : ι → Bool) (sim : QueryImpl spec (OracleComp spec')) :
     QueryImpl spec (StateT ℕ (OracleComp spec')) :=
-  fun t => fun s => (fun u => (u, if ps t = true then s + 1 else s)) <$> sim t
+  QueryImpl.mk fun t => fun s => (fun u => (u, if ps t = true then s + 1 else s)) <$> sim t
 
 theorem run_simulateQ_cntSim_query_bind (ps : ι → Bool) (sim : QueryImpl spec (OracleComp spec'))
     {α : Type} (t : ι) (k : spec t → OracleComp spec α) (s : ℕ) :

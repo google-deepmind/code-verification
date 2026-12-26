@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendReloc -- proof-setup: allow-public-import

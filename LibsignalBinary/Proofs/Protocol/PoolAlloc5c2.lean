@@ -19,7 +19,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.RawVecGenBase
 import LibsignalBinary.Proofs.Common.AtomSepHoareBase
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Pooled `RawVecInner::finish_grow` & `do_reserve_and_handle` (`Protocol.PoolAlloc5c2`)

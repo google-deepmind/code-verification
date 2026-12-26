@@ -1,0 +1,604 @@
+#!/usr/bin/env bash
+# Thin wrapper around `#axiom_audit_modules` (ProofLib/Arm64/Testing/AxiomAudit/Core.lean).
+#
+# Usage: scripts/axiom-audit [--strict] <ImportModule> [<ModulePrefix>]
+#        scripts/axiom-audit [--strict] --batch <ImportModule>...
+#   Imports <ImportModule> (e.g. `CaseStudies.U128.Theorems`) and reports every user-facing theorem declared in
+#   modules whose name starts with <ModulePrefix> (default: <ImportModule>) that depends on an axiom
+#   outside [propext, Quot.sound, Classical.choice], blaming the lemma that introduced it.
+#   With `--batch`, groups `<ImportModule>`s by standalone Lake package (`CaseStudies/<Lib>` vs root)
+#   and audits all modules within each package in a single `lake lean` invocation. Missing
+#   `VerifiedLibraries.*`, `Equivalence.*`, and `CaseStudies.<Lib>.*`
+#   modules are first built in their standalone Lake package.
+#   With `--modules-file F` (written by `ci-tools audit-plan`), groups the modules listed in F (one
+#   per line) by standalone Lake package and audits exactly those modules (`#axiom_audit_module`,
+#   submodules excluded) in one `lake lean` invocation per package; an empty F is a successful no-op.
+#   `--strict` makes the run fail if any theorem is dirty.
+#   `LAKE_TRUST_CACHED_RUST_EXPORTS` defaults to `true` so warm runs skip re-running `elf2lean`;
+#   pass `LAKE_TRUST_CACHED_RUST_EXPORTS=false` after modifying sources under `CaseStudies/*/Implementation/`.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+bang=""
+batch=0
+modules_file=""
+audit_timeout="${AXIOM_AUDIT_TIMEOUT:-1200}"
+while [[ "${1:-}" == -* ]]; do
+  case "$1" in
+    -h|--help)
+      cat <<'EOF'
+Usage:
+  scripts/axiom-audit [--strict] [--timeout <SECS>] <ImportModule> [<ModulePrefix>]
+  scripts/axiom-audit [--strict] [--timeout <SECS>] --batch <ImportModule>...
+  scripts/axiom-audit [--strict] [--timeout <SECS>] --modules-file <F>
+
+Audit Lean modules via `#axiom_audit_modules` for axioms outside `[propext, Quot.sound, Classical.choice]`.
+
+Flags / Options:
+  --strict           Fail (exit non-zero) if any theorem depends on a non-standard axiom (`sorryAx`, etc.)
+  --batch            Import all listed `<ImportModule>`s in a single `lake lean` invocation
+  --modules-file <F> Import and audit exactly the modules listed in <F> (one per line)
+  --timeout <SECS>   Wall-clock timeout in seconds across builds, slot wait, and `lake lean` (default: 1200)
+  -h, --help         Show this help message and exit
+
+Examples:
+  scripts/axiom-audit --strict CaseStudies.U128.Theorems
+  scripts/axiom-audit --strict --batch CaseStudies.U128.Theorems CaseStudies.Hpack.Theorems
+EOF
+      exit 0
+      ;;
+    --strict) bang="!"; shift ;;
+    --batch) batch=1; shift ;;
+    --modules-file) modules_file="${2:?--modules-file needs a path}"; shift 2 ;;
+    --timeout) audit_timeout="${2:?--timeout needs seconds}"; shift 2 ;;
+    --timeout=*) audit_timeout="${1#--timeout=}"; shift ;;
+    *) echo "unknown flag: $1" >&2; exit 2 ;;
+  esac
+done
+t_deadline=$(( SECONDS + audit_timeout ))
+remaining_audit_secs() {
+  local rem=$(( t_deadline - SECONDS ))
+  if (( rem <= 0 )); then
+    return 1
+  fi
+  echo "$rem"
+}
+export LAKE_TRUST_CACHED_RUST_EXPORTS="${LAKE_TRUST_CACHED_RUST_EXPORTS:-true}"
+# Audit only what Lake built: delete `.olean`s that `lake build` did not produce (e.g. written by
+# `lean-ide check --emit-olean`) so `lake lean` below rebuilds them from source.
+rem="$(remaining_audit_secs)" || exit 124
+if [[ -x ./tools/dev/target/release/lake-artifacts ]]; then
+  timeout --kill-after=5 "$rem" ./tools/dev/target/release/lake-artifacts --purge
+elif [[ -x ./tools/dev/target/release/repo-lints ]]; then
+  timeout --kill-after=5 "$rem" ./tools/dev/target/release/repo-lints lake-artifacts --purge
+fi
+# Ensure any requested `CaseStudies.<Lib>*` import module is built in its standalone
+# `CaseStudies/<Lib>` package (e.g. cross-shard join barrels in CI `axiom-audit`),
+# matching how root `lake lean` auto-builds root package imports.
+file_imports=()
+if [[ -n "$modules_file" ]]; then
+  if [[ "$batch" -eq 1 || "$#" -ne 0 ]]; then
+    echo "usage: scripts/axiom-audit [--strict] --modules-file <F>" >&2
+    exit 2
+  fi
+  if [[ ! -f "$modules_file" ]]; then
+    echo "scripts/axiom-audit: modules file not found: $modules_file" >&2
+    exit 2
+  fi
+  mapfile -t file_imports < <(grep -v '^[[:space:]]*$' "$modules_file" || true)
+  if [[ "${#file_imports[@]}" -eq 0 ]]; then
+    echo "axiom-audit: no modules to audit"
+    exit 0
+  fi
+  audit_imports=("${file_imports[@]}")
+elif [[ "$batch" -eq 1 ]]; then
+  audit_imports=("$@")
+else
+  audit_imports=("${1:-}")
+fi
+# Missing modules are grouped per package and built with one `lake build` call per package
+# (each `lake` start re-elaborates the workspace configuration and re-checks every trace).
+declare -A missing_by_pkg=()
+missing_pkgs=()
+for mod in "${audit_imports[@]}"; do
+  pkg=""
+  if [[ "$mod" == AsmCore || "$mod" == AsmCore.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/AsmCore/lakefile.toml" && ! -f "$PWD/AsmCore/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="AsmCore"
+    fi
+  elif [[ "$mod" == Specs.Codec.Codec || "$mod" == Specs.Codec.Enc || "$mod" == Specs.Codec.Wire || "$mod" == Specs.Codec.CmdCli || "$mod" == Specs.Codec.Adler32 || "$mod" == Specs.Codec.Inflate || "$mod" == Specs.Codec.Zlib ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/AsmCore/lakefile.toml" && ! -f "$PWD/AsmCore/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="AsmCore"
+    fi
+  elif [[ "$mod" == Arm64.Testing || "$mod" == Arm64.Testing.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/Arm64/Testing/lakefile.toml" && ! -f "$PWD/Arm64/Testing/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="Arm64/Testing"
+    fi
+  elif [[ "$mod" == Arm64 || "$mod" == Arm64.* || "$mod" == Specs || "$mod" == Specs.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/Arm64/lakefile.toml" && ! -f "$PWD/Arm64/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="Arm64"
+    fi
+  elif [[ "$mod" == X86.Testing || "$mod" == X86.Testing.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/X86/Testing/lakefile.toml" && ! -f "$PWD/X86/Testing/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="X86/Testing"
+    fi
+  elif [[ "$mod" == X86 || "$mod" == X86.* || "$mod" == SpecsX86 || "$mod" == SpecsX86.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/X86/lakefile.toml" && ! -f "$PWD/X86/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="X86"
+    fi
+  elif [[ "$mod" == ProofLib.X86 || "$mod" == ProofLib.X86.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/ProofLib/X86/lakefile.toml" && ! -f "$PWD/ProofLib/X86/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="ProofLib/X86"
+    fi
+  elif [[ "$mod" == ProofLib.Core.Testing || "$mod" == ProofLib.Core.Testing.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/ProofLib/Core/lakefile.toml" && ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="ProofLib/Core"
+    fi
+  elif [[ "$mod" == ProofLib.Core || "$mod" == ProofLib.Core.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/ProofLib/Core/lakefile.toml" && ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="ProofLib/Core"
+    fi
+  elif [[ "$mod" == ProofLib.Arm64.Testing || "$mod" == ProofLib.Arm64.Testing.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/ProofLib/Arm64/lakefile.toml" && ! -f "$PWD/ProofLib/Arm64/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="ProofLib/Arm64"
+    fi
+  elif [[ "$mod" == ProofLib.Arm64 || "$mod" == ProofLib.Arm64.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/ProofLib/Arm64/lakefile.toml" && ! -f "$PWD/ProofLib/Arm64/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="ProofLib/Arm64"
+    fi
+  elif [[ "$mod" == ProofLib || "$mod" == ProofLib.* || "$mod" == Iris || "$mod" == Iris.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/$mod_rel" && ! -f "$PWD/ProofLib/Arm64/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="."
+    fi
+  elif [[ "$mod" == VerifiedLibraries || "$mod" == VerifiedLibraries.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    vl_pkg="VerifiedLibraries/Arm64"
+    vl_rest="${mod#VerifiedLibraries.}"
+    vl_lib="${vl_rest%%.*}"
+    if [[ -n "$vl_lib" && -f "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean" ]] && grep -qE "VerifiedLibraries\.${vl_lib}([^A-Za-z0-9_]|$)" "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean"; then
+      vl_pkg="VerifiedLibraries/Arm64Internal"
+    elif [[ "$vl_lib" == *X86 ]]; then
+      vl_pkg="VerifiedLibraries/X86"
+    elif [[ "$vl_rest" == *.Proofs.Pure || "$vl_rest" == *.Proofs.Pure.* || ( "$vl_lib" == "Mallocng" && "$vl_rest" == Mallocng.Proofs.NontrivialFree*Pure ) ]]; then
+      vl_pkg="VerifiedLibraries/Core"
+    fi
+    if [[ -f "$PWD/$vl_pkg/lakefile.lean" || -f "$PWD/$vl_pkg/lakefile.toml" ]]; then
+      if [[ ! -f "$PWD/$vl_pkg/.lake/build/lib/lean/$mod_rel" ]]; then
+        pkg="$vl_pkg"
+      fi
+    elif [[ ! -f "$PWD/VerifiedLibraries/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="VerifiedLibraries"
+    fi
+  elif [[ "$mod" == Equivalence.* ]]; then
+    mod_rel="${mod//.//}.olean"
+    if [[ ! -f "$PWD/Equivalence/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="Equivalence"
+    fi
+  elif [[ "$mod" == CaseStudies.* ]]; then
+    cs_rest="${mod#CaseStudies.}"
+    cs_lib="${cs_rest%%.*}"
+    mod_rel="${mod//.//}.olean"
+    if [[ -f "$PWD/CaseStudies/$cs_lib/lakefile.lean" && ! -f "$PWD/CaseStudies/$cs_lib/.lake/build/lib/lean/$mod_rel" ]]; then
+      pkg="CaseStudies/$cs_lib"
+    fi
+  fi
+  if [[ -n "$pkg" ]]; then
+    if [[ -z "${missing_by_pkg[$pkg]+x}" ]]; then
+      missing_pkgs+=("$pkg")
+      missing_by_pkg[$pkg]="$mod"
+    else
+      missing_by_pkg[$pkg]+=" $mod"
+    fi
+  fi
+done
+for pkg in "${missing_pkgs[@]}"; do
+  read -r -a pkg_mods <<<"${missing_by_pkg[$pkg]}"
+  rem="$(remaining_audit_secs)" || exit 124
+  timeout --kill-after=5 "$rem" lake -d "$PWD/$pkg" build --no-ansi -q "${pkg_mods[@]}"
+done
+prooflib_pkg="ProofLib"
+if [[ -f "$PWD/ProofLib/Arm64/lakefile.toml" ]]; then
+  prooflib_pkg="ProofLib/Arm64"
+fi
+if [[ -f "$PWD/$prooflib_pkg/lakefile.toml" ]]; then
+  audit_support_missing=()
+  if [[ ! -f "$PWD/$prooflib_pkg/.lake/build/lib/lean/ProofLib/Arm64/Testing/AxiomAudit/Core.olean" ]]; then
+    audit_support_missing+=("ProofLib.Arm64.Testing.AxiomAudit.Core")
+  fi
+  if [[ ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/ProofLib/Core/TrustedClosure.olean" ]]; then
+    audit_support_missing+=("ProofLib.Core.TrustedClosure")
+  fi
+  if [[ "${#audit_support_missing[@]}" -gt 0 ]]; then
+    rem="$(remaining_audit_secs)" || exit 124
+    timeout --kill-after=5 "$rem" lake -d "$PWD/$prooflib_pkg" build --no-ansi -q "${audit_support_missing[@]}"
+  fi
+fi
+tmp="$(mktemp --suffix=.lean)"
+cs_path="$(mktemp -d)"
+clean_cs_symlinks() {
+  local pkg_dir cs_dir pkg_name entry base
+  for pkg_dir in "$PWD"/CaseStudies/*; do
+    cs_dir="$pkg_dir/.lake/build/lib/lean/CaseStudies"
+    [[ -d "$cs_dir" ]] || continue
+    pkg_name="$(basename "$pkg_dir")"
+    for entry in "$cs_dir"/*; do
+      [[ -e "$entry" || -L "$entry" ]] || continue
+      base="$(basename "$entry")"
+      if [[ -L "$entry" || ( "$base" != "$pkg_name" && "$base" != "$pkg_name."* ) ]]; then
+        rm -rf "$entry"
+      fi
+    done
+  done
+}
+trap 'rm -rf "$tmp" "$cs_path"; clean_cs_symlinks' EXIT
+mkdir -p "$cs_path/CaseStudies"
+has_cs=0
+clean_cs_symlinks
+for cs_entry in "$PWD"/CaseStudies/*/.lake/build/lib/lean/CaseStudies/*; do
+  if [[ -e "$cs_entry" && ! -L "$cs_entry" ]]; then
+    ln -snf "$cs_entry" "$cs_path/CaseStudies/$(basename "$cs_entry")"
+    for cs_dir in "$PWD"/CaseStudies/*/.lake/build/lib/lean/CaseStudies; do
+      if [[ -d "$cs_dir" && "$cs_entry" != "$cs_dir/"* ]]; then
+        ln -snf "$cs_entry" "$cs_dir/$(basename "$cs_entry")"
+      fi
+    done
+    has_cs=1
+  fi
+done
+if [[ "$has_cs" -eq 1 ]]; then
+  LEAN_PATH="$cs_path${LEAN_PATH:+:$LEAN_PATH}"
+fi
+# Merge split package `.olean` trees that share a top-level Lean namespace (`ProofLib/*`
+# across `ProofLib/Core` + `ProofLib/Arm64`, and `Arm64/*` across `Arm64` + `Arm64/Testing`)
+# into `$cs_path` so Lean's top-level-prefix `SearchPath` lookup never stops at one package's
+# directory when resolving modules owned by its sibling package.
+merge_namespace() {
+  local ns="$1"
+  shift
+  local pkg lib top
+  for pkg in "$@"; do
+    lib="$PWD/$pkg/.lake/build/lib/lean"
+    if [[ -d "$lib/$ns" ]]; then
+      mkdir -p "$cs_path/$ns"
+      cp -rsf "$lib/$ns/." "$cs_path/$ns/"
+    fi
+    for top in "$lib/$ns".*; do
+      if [[ -e "$top" ]]; then
+        ln -snf "$top" "$cs_path/$(basename "$top")"
+      fi
+    done
+  done
+}
+merge_namespace Specs AsmCore Arm64
+merge_namespace ProofLib ProofLib/Core ProofLib/Arm64 ProofLib/X86
+merge_namespace Arm64 Arm64 Arm64/Testing
+merge_namespace X86 X86 X86/Testing
+merge_namespace VerifiedLibraries VerifiedLibraries/Core VerifiedLibraries/Arm64 VerifiedLibraries/X86 VerifiedLibraries
+# Expose standalone package build outputs on `LEAN_PATH`.
+for sub_pkg in AsmCore Arm64 Arm64/Testing X86 X86/Testing ProofLib/Core ProofLib/Arm64 ProofLib/X86 VerifiedLibraries/Core VerifiedLibraries/Arm64 VerifiedLibraries/X86 VerifiedLibraries Equivalence; do
+  if [[ -d "$PWD/$sub_pkg/.lake/build/lib/lean" ]]; then
+    LEAN_PATH="$PWD/$sub_pkg/.lake/build/lib/lean${LEAN_PATH:+:$LEAN_PATH}"
+  fi
+done
+LEAN_PATH="$cs_path${LEAN_PATH:+:$LEAN_PATH}"
+export LEAN_PATH="${LEAN_PATH:-}"
+
+module_pkg_bucket() {
+  local m="$1"
+  local top="${m%%.*}"
+  local rest="${m#*.}"
+  local sub="${rest%%.*}"
+  if [[ "$m" == ProofLib.X86 || "$m" == ProofLib.X86.* ]]; then
+    echo "ProofLib/X86"
+  elif [[ "$m" == Specs.Codec.Codec || "$m" == Specs.Codec.Enc || "$m" == Specs.Codec.Wire || "$m" == Specs.Codec.CmdCli || "$m" == Specs.Codec.Adler32 || "$m" == Specs.Codec.Inflate || "$m" == Specs.Codec.Zlib ]]; then
+    echo "AsmCore"
+  elif [[ "$top" == "SpecsX86" ]]; then
+    echo "X86"
+  elif [[ "$top" == "ProofLib" || "$top" == "Iris" ]]; then
+    echo "."
+  elif [[ "$top" == "VerifiedLibraries" ]]; then
+    if [[ -n "$sub" && -f "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean" ]] && grep -qE "VerifiedLibraries\.${sub}([^A-Za-z0-9_]|$)" "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean"; then
+      echo "VerifiedLibraries/Arm64Internal"
+    elif [[ "$sub" == *X86 ]]; then
+      echo "VerifiedLibraries/X86"
+    elif [[ "$rest" == *.Proofs.Pure || "$rest" == *.Proofs.Pure.* || ( "$sub" == "Mallocng" && "$rest" == Mallocng.Proofs.NontrivialFree*Pure ) ]]; then
+      echo "VerifiedLibraries/Core"
+    else
+      echo "VerifiedLibraries/Arm64"
+    fi
+  elif [[ "$m" == *.* && ( -f "$PWD/$top/$sub/lakefile.lean" || -f "$PWD/$top/$sub/lakefile.toml" ) ]]; then
+    echo "$top/$sub"
+  elif [[ -f "$PWD/$top/lakefile.lean" || -f "$PWD/$top/lakefile.toml" ]]; then
+    echo "$top"
+  else
+    echo "."
+  fi
+}
+
+run_tmp_audit() {
+  local rem audit_log rc=0
+  rem="$(remaining_audit_secs)" || exit 124
+  audit_log="$(mktemp --suffix=.audit.log)"
+  if [[ -x ./tools/dev/target/release/lean-ide ]]; then
+    timeout --kill-after=5 "$rem" ./tools/dev/target/release/lean-ide run -- timeout "$rem" lake env bash -c 'export LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; shift; exec "$@"' _ "$cs_path" lean -M "$(scripts/lean-mem-policy)" "$tmp" >"$audit_log" 2>&1 || rc=$?
+  else
+    timeout --kill-after=5 "$rem" lake env bash -c 'export LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; shift; exec "$@"' _ "$cs_path" lean -M "$(scripts/lean-mem-policy)" "$tmp" >"$audit_log" 2>&1 || rc=$?
+  fi
+  if (( rc == 0 )); then
+    cat "$audit_log"
+    if [[ "$bang" == "!" ]]; then
+      if ! grep -qE 'axiom-audit: [0-9]+ declaration\(s\) across [0-9]+ module\(s\) clean ' "$audit_log" \
+        || ! grep -qE 'trusted-closure: [0-9]+ declaration\(s\) across [0-9]+ module\(s\) verified ' "$audit_log"; then
+        echo "axiom-audit: FAIL CLOSED — lean exited 0 without both 'axiom-audit: ... clean' and 'trusted-closure: ... verified' verdicts" >&2
+        rm -f "$audit_log"
+        return 1
+      fi
+    fi
+    rm -f "$audit_log"
+    return 0
+  fi
+  cat "$audit_log" >&2
+  rm -f "$audit_log"
+  return "$rc"
+}
+
+merge_setup_jsons() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f1, open(sys.argv[2]) as f2:
+    j1, j2 = json.load(f1), json.load(f2)
+merged = dict(j1)
+arts = dict(j1.get("importArts", {}))
+for mod, groups in j2.get("importArts", {}).items():
+    if mod not in arts or sum(len(g) for g in groups) > sum(len(g) for g in arts[mod]):
+        arts[mod] = groups
+merged["importArts"] = arts
+seen_plugins = {p.get("path") for p in merged.get("plugins", [])}
+plugins = list(merged.get("plugins", []))
+for p in j2.get("plugins", []):
+    if p.get("path") not in seen_plugins:
+        seen_plugins.add(p.get("path"))
+        plugins.append(p)
+merged["plugins"] = plugins
+merged["dynlibs"] = list(dict.fromkeys(list(merged.get("dynlibs", [])) + list(j2.get("dynlibs", []))))
+with open(sys.argv[3], "w") as out:
+    json.dump(merged, out)
+PY
+}
+
+# Run a `module` audit file via `lake setup-file` + `lean --setup` so Lean loads `.olean.private`
+# only for the explicitly `import all`-ed audited modules, never for their transitive imports.
+run_tmp_audit_module() {
+  local pkg_bucket="$1"
+  local setup_pkg="$pkg_bucket"
+  local merge_with_root=0
+  if [[ "$pkg_bucket" == "AsmCore" || "$pkg_bucket" == "Arm64" || "$pkg_bucket" == "ProofLib/Core" || "$pkg_bucket" == "ProofLib/Arm64" || "$pkg_bucket" == "Specs" ]]; then
+    setup_pkg="."
+  elif [[ "$pkg_bucket" == "Arm64/Testing" || "$pkg_bucket" == "X86" || "$pkg_bucket" == "X86/Testing" || "$pkg_bucket" == "ProofLib/X86" || "$pkg_bucket" == "VerifiedLibraries/Core" || "$pkg_bucket" == "VerifiedLibraries/X86" ]]; then
+    setup_pkg="."
+    merge_with_root=1
+  fi
+  local setup_json rem
+  setup_json="$(mktemp --suffix=.setup.json)"
+  rem="$(remaining_audit_secs)" || { rm -f "$setup_json"; exit 124; }
+  if (( merge_with_root == 1 )); then
+    # Standalone packages that do not depend on `prooflib-arm64` (e.g. `Arm64/Testing` and
+    # single-ISA x86/core packages). Merge `setup-file` outputs from `.` (for
+    # `ProofLib.Arm64.Testing.AxiomAudit.Core` + `ProofLib.Core.TrustedClosure`) and `$pkg_bucket` (for
+    # `import all ...`) so Lean runs in `module` mode and never falls back to `LEAN_PATH` to read
+    # trimmed transitive `.olean.private` stubs from CI artifacts.
+    local tmp_sup tmp_pkg setup_sup setup_pkg_json
+    tmp_sup="$(mktemp --suffix=.lean)"
+    tmp_pkg="$(mktemp --suffix=.lean)"
+    setup_sup="$(mktemp --suffix=.setup.json)"
+    setup_pkg_json="$(mktemp --suffix=.setup.json)"
+    printf 'module\nimport ProofLib.Arm64.Testing.AxiomAudit.Core\nimport ProofLib.Core.TrustedClosure\n' > "$tmp_sup"
+    grep -E '^(module|import all )' "$tmp" > "$tmp_pkg"
+    if ! timeout --kill-after=5 "$rem" lake --no-ansi -q -d "$PWD" setup-file "$tmp_sup" > "$setup_sup"; then
+      rm -f "$setup_json" "$tmp_sup" "$tmp_pkg" "$setup_sup" "$setup_pkg_json"
+      return 1
+    fi
+    rem="$(remaining_audit_secs)" || { rm -f "$setup_json" "$tmp_sup" "$tmp_pkg" "$setup_sup" "$setup_pkg_json"; exit 124; }
+    if ! timeout --kill-after=5 "$rem" lake --no-ansi -q -d "$PWD/$pkg_bucket" setup-file "$tmp_pkg" > "$setup_pkg_json"; then
+      rm -f "$setup_json" "$tmp_sup" "$tmp_pkg" "$setup_sup" "$setup_pkg_json"
+      return 1
+    fi
+    if ! merge_setup_jsons "$setup_sup" "$setup_pkg_json" "$setup_json"; then
+      rm -f "$setup_json" "$tmp_sup" "$tmp_pkg" "$setup_sup" "$setup_pkg_json"
+      return 1
+    fi
+    rm -f "$tmp_sup" "$tmp_pkg" "$setup_sup" "$setup_pkg_json"
+  else
+    if ! timeout --kill-after=5 "$rem" lake --no-ansi -q -d "$PWD/$setup_pkg" setup-file "$tmp" > "$setup_json"; then
+      rm -f "$setup_json"
+      return 1
+    fi
+    # Defensive fallback: if a standalone package omits `prooflib-arm64` from its Lake dependencies
+    # and was not listed above, its `setup-file` omits `ProofLib.Arm64.Testing.AxiomAudit.Core` or
+    # `ProofLib.Core.TrustedClosure` from `importArts`, causing Lean to fall back to `LEAN_PATH` and fail
+    # on 0-byte `.olean.private` CI stubs. Merge root's support `setup-file` automatically.
+    if [[ "$setup_pkg" != "." ]] && { ! grep -q '"ProofLib\.Arm64\.Testing\.AxiomAudit\.Core"' "$setup_json" || ! grep -q '"ProofLib\.Core\.TrustedClosure"' "$setup_json"; }; then
+      local tmp_sup setup_sup
+      tmp_sup="$(mktemp --suffix=.lean)"
+      setup_sup="$(mktemp --suffix=.setup.json)"
+      printf 'module\nimport ProofLib.Arm64.Testing.AxiomAudit.Core\nimport ProofLib.Core.TrustedClosure\n' > "$tmp_sup"
+      rem="$(remaining_audit_secs)" || { rm -f "$setup_json" "$tmp_sup" "$setup_sup"; exit 124; }
+      if ! timeout --kill-after=5 "$rem" lake --no-ansi -q -d "$PWD" setup-file "$tmp_sup" > "$setup_sup"; then
+        rm -f "$setup_json" "$tmp_sup" "$setup_sup"
+        return 1
+      fi
+      if ! merge_setup_jsons "$setup_sup" "$setup_json" "$setup_json"; then
+        rm -f "$setup_json" "$tmp_sup" "$setup_sup"
+        return 1
+      fi
+      rm -f "$tmp_sup" "$setup_sup"
+      setup_pkg="."
+    fi
+  fi
+  rem="$(remaining_audit_secs)" || { rm -f "$setup_json"; exit 124; }
+  local rc=0
+  if [[ -x ./tools/dev/target/release/lean-ide ]]; then
+    timeout --kill-after=5 "$rem" ./tools/dev/target/release/lean-ide run -- timeout "$rem" lake -d "$PWD/$setup_pkg" env bash -c 'export LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; shift; exec "$@"' _ "$cs_path" lean --setup="$setup_json" -M "$(scripts/lean-mem-policy)" "$tmp" || rc=$?
+  else
+    timeout --kill-after=5 "$rem" lake -d "$PWD/$setup_pkg" env bash -c 'export LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; shift; exec "$@"' _ "$cs_path" lean --setup="$setup_json" -M "$(scripts/lean-mem-policy)" "$tmp" || rc=$?
+  fi
+  rm -f "$setup_json"
+  return "$rc"
+}
+
+# Audit one package bucket of `--modules-file` modules. If two sibling modules in the same bucket
+# declare overlapping non-private names in the same Lean namespace (`error: import <M> failed,
+# environment already contains ...`), split the colliding module(s) into a separate strict pass so
+# every module in the bucket is still audited with `#axiom_audit_module` + `#trusted_closure_module`.
+run_bucket_audit_modules() {
+  local pkg_bucket="$1"
+  shift
+  local mods=("$@")
+  (( ${#mods[@]} > 0 )) || return 0
+  {
+    printf 'module\n'
+    printf 'import ProofLib.Arm64.Testing.AxiomAudit.Core\n'
+    printf 'import ProofLib.Core.TrustedClosure\n'
+    for mod in "${mods[@]}"; do
+      printf 'import all %s\n' "$mod"
+    done
+    printf '#axiom_audit_module%s' "$bang"
+    for mod in "${mods[@]}"; do
+      printf ' %s' "$mod"
+    done
+    printf '\n'
+    printf '#trusted_closure_module%s' "$bang"
+    for mod in "${mods[@]}"; do
+      printf ' %s' "$mod"
+    done
+    printf '\n'
+  } > "$tmp"
+  local audit_log rc=0
+  audit_log="$(mktemp --suffix=.audit.log)"
+  run_tmp_audit_module "$pkg_bucket" >"$audit_log" 2>&1 || rc=$?
+  if (( rc == 0 )); then
+    cat "$audit_log"
+    if [[ "$bang" == "!" ]]; then
+      if ! grep -qE 'axiom-audit: [0-9]+ declaration\(s\) across [0-9]+ module\(s\) clean ' "$audit_log" \
+        || ! grep -qE 'trusted-closure: [0-9]+ declaration\(s\) across [0-9]+ module\(s\) verified ' "$audit_log"; then
+        echo "axiom-audit: FAIL CLOSED — bucket '$pkg_bucket' exited 0 without both 'axiom-audit: ... clean' and 'trusted-closure: ... verified' verdicts" >&2
+        rm -f "$audit_log"
+        return 1
+      fi
+    fi
+    rm -f "$audit_log"
+    return 0
+  fi
+  local collisions=()
+  local line cm
+  while IFS= read -r line; do
+    if [[ "$line" =~ error:\ import\ ([^[:space:]]+)\ failed,\ environment\ already\ contains ]]; then
+      cm="${BASH_REMATCH[1]}"
+      if [[ " ${mods[*]} " == *" $cm "* && " ${collisions[*]:-} " != *" $cm "* ]]; then
+        collisions+=("$cm")
+      fi
+    fi
+  done < "$audit_log"
+  if (( ${#collisions[@]} > 0 && ${#collisions[@]} < ${#mods[@]} )); then
+    rm -f "$audit_log"
+    echo "axiom-audit: splitting ${#collisions[@]} namespace-colliding module(s) into a separate pass: ${collisions[*]}"
+    local remaining=()
+    for mod in "${mods[@]}"; do
+      if [[ " ${collisions[*]} " != *" $mod "* ]]; then
+        remaining+=("$mod")
+      fi
+    done
+    run_bucket_audit_modules "$pkg_bucket" "${remaining[@]}"
+    run_bucket_audit_modules "$pkg_bucket" "${collisions[@]}"
+    return 0
+  fi
+  cat "$audit_log" >&2
+  rm -f "$audit_log"
+  return "$rc"
+}
+
+if [[ "${#file_imports[@]}" -gt 0 ]]; then
+  buckets=()
+  for mod in "${file_imports[@]}"; do
+    b="$(module_pkg_bucket "$mod")"
+    if [[ " ${buckets[*]:-} " != *" $b "* ]]; then
+      buckets+=("$b")
+    fi
+  done
+  for b in "${buckets[@]}"; do
+    bucket_mods=()
+    for mod in "${file_imports[@]}"; do
+      if [[ "$(module_pkg_bucket "$mod")" == "$b" ]]; then
+        bucket_mods+=("$mod")
+      fi
+    done
+    run_bucket_audit_modules "$b" "${bucket_mods[@]}"
+  done
+elif [[ "$batch" -eq 1 ]]; then
+  if [[ "$#" -eq 0 ]]; then
+    echo "usage: scripts/axiom-audit [--strict] --batch <ImportModule>..." >&2
+    exit 2
+  fi
+  buckets=()
+  for mod in "$@"; do
+    b="$(module_pkg_bucket "$mod")"
+    if [[ " ${buckets[*]} " != *" $b "* ]]; then
+      buckets+=("$b")
+    fi
+  done
+  for b in "${buckets[@]}"; do
+    bucket_mods=()
+    for mod in "$@"; do
+      if [[ "$(module_pkg_bucket "$mod")" == "$b" ]]; then
+        bucket_mods+=("$mod")
+      fi
+    done
+    {
+      printf 'import ProofLib.Arm64.Testing.AxiomAudit.Core\n'
+      printf 'import ProofLib.Core.TrustedClosure\n'
+      for mod in "${bucket_mods[@]}"; do
+        printf 'import %s\n' "$mod"
+      done
+      dedup_prefixes=()
+      for mod in "${bucket_mods[@]}"; do
+        subsumed=0
+        for other in "${bucket_mods[@]}"; do
+          if [[ "$mod" == "${other}."* ]]; then
+            subsumed=1
+            break
+          fi
+        done
+        if [[ "$subsumed" -eq 0 && " ${dedup_prefixes[*]} " != *" $mod "* ]]; then
+          dedup_prefixes+=("$mod")
+        fi
+      done
+      printf '#axiom_audit_modules%s' "$bang"
+      for mod in "${dedup_prefixes[@]}"; do
+        printf ' %s' "$mod"
+      done
+      printf '\n'
+      printf '#trusted_closure_modules_batch%s' "$bang"
+      for mod in "${dedup_prefixes[@]}"; do
+        printf ' %s' "$mod"
+      done
+      printf '\n'
+    } > "$tmp"
+    run_tmp_audit
+  done
+else
+  mod="${1:?usage: scripts/axiom-audit [--strict] <ImportModule> [<ModulePrefix>]}"
+  pfx="${2:-$mod}"
+  printf 'import ProofLib.Arm64.Testing.AxiomAudit.Core\nimport ProofLib.Core.TrustedClosure\nimport %s\n#axiom_audit_modules%s %s\n#trusted_closure_modules%s %s\n' "$mod" "$bang" "$pfx" "$bang" "$pfx" > "$tmp"
+  run_tmp_audit
+fi

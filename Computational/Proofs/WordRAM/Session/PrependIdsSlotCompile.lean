@@ -23,7 +23,7 @@ import Computational.Proofs.WordRAM.Link.NativeRelocCap
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink1
 import Computational.Proofs.WordRAM.Session.RefuseCorrB0Compile
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Standalone Native Word-RAM Compiler for `prependIdsSlot` (`PrependIdsSlotCompile`)
@@ -1669,7 +1669,10 @@ private theorem runRAMHandleLoop_prependIdsSlot_eq {Pt : Type} [BitCodec Pt] [In
       simp only [prependIdsSlot, simulateQ_pure]
   | query_bind q mx ih =>
       intro qRem hQB hShort snap hInv; rcases q with u | gq
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt] at hQB
+      · rw [simulateQ_bind, simulateQ_spec_query] at hQB
+        have hResInl : (restrictAnsAt (spec := SlotG Pt M.ℓ) (sessSlotAnsCap M.ℓ)) (.inl u) =
+            liftM (OracleSpec.query (spec := unifSpec + specAnsAt (SlotG Pt M.ℓ) (sessSlotAnsCap M.ℓ)) (Sum.inl u)) := rfl
+        rw [hResInl] at hQB
         simp only [AllGameQueriesShortOn, OracleComp.construct_query_bind] at hShort
         have hQBu : ∀ v, IsQueryBoundP (simulateQ (restrictAnsAt (spec := SlotG Pt M.ℓ) (sessSlotAnsCap M.ℓ)) (mx v))
             (fun q => q.isRight = true) qRem := fun v => by
@@ -1702,7 +1705,10 @@ private theorem runRAMHandleLoop_prependIdsSlot_eq {Pt : Type} [BitCodec Pt] [In
           (liftM (OracleSpec.query (spec := unifSpec + specAnsAt (MultiSlotWireGA Pt M.ℓ) (multiSlotWireAnsBudget M.ℓ)) (.inl u)) >>=
             fun v => simulateQ rW (prependIdsSlot ids (mx v))) by simp [qInl, rW, prependIdsSlot, restrictAnsAt]]
         exact bind_congr fun v => ih v qRem (hQBu v) (hShort v) snap hInv
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt] at hQB
+      · rw [simulateQ_bind, simulateQ_spec_query] at hQB
+        have hResInr : (restrictAnsAt (spec := SlotG Pt M.ℓ) (sessSlotAnsCap M.ℓ)) (.inr gq) =
+            Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specAnsAt (SlotG Pt M.ℓ) (sessSlotAnsCap M.ℓ)) (Sum.inr gq)) := rfl
+        rw [hResInr] at hQB
         simp only [AllGameQueriesShortOn, OracleComp.construct_query_bind] at hShort
         obtain ⟨hqPred, hqFit, hContShort⟩ := hShort
         cases qRem with
@@ -1796,7 +1802,7 @@ theorem runAdv_prependIdsSlot_eqOnAnsAt {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [I
   have hStepF : stepFuel w M.tStep [] (advWire ℓ Pt (MultiSlotWireGA Pt ℓ) (gameOf (SlotG Pt ℓ)) (dIds, ()) ()).game =
       fun _ => M.tStep := funext fun _ => rfl
   have hSimAdv : P_args.simAdv (MultiSlotWireGA Pt ℓ) = simPrimAdv P_args.impl (MultiSlotWireGA Pt ℓ) := by
-    funext x; rcases x with _ | (_ | _) <;> rfl
+    apply QueryImpl.ext; intro x; rcases x with _ | (_ | _) <;> rfl
   rw [show (advWire ℓ Pt (MultiSlotWireGA Pt ℓ) (gameOf (SlotG Pt ℓ)) (dIds, ()) ()).cIn.encode ((idA, idB), ()) =
         BitCodec.encode ((idA, idB), ()) from rfl, hInit, pure_bind, hStepF, hSimAdv]
   dsimp only [advWire]

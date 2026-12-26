@@ -249,9 +249,9 @@ abbrev initLocalForgedSlot (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR
   let M' := StateT (LocalSlotEState Γ T Sig SS RS M E K I)
     (OracleComp (unifSpec + multiSessSpec (keySlotSpec K)))
   let i₀ : QueryImpl unifSpec M' :=
-    fun n => StateT.lift (query (spec := unifSpec + multiSessSpec (keySlotSpec K)) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + multiSessSpec (keySlotSpec K)) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) M' :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -264,12 +264,13 @@ abbrev initLocalForgedSlot (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR
           let recE : Record M (Header T × E) := ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
           set ({ es0 with g := s₁.record (2 + Δcka) P st' recE false, h := h' }, winEp0)
           return some ct
-  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) M' := fun _ => pure none
-  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) M' := fun x => do
+  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) M' :=
+    QueryImpl.mk fun _ => pure none
+  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) M' := QueryImpl.mk fun x => do
     let (es0, winEp0) ← get
     let (out, es') ← StateT.lift ((deliverE hk maxSkip cfg x).run es0)
     set (es', winEp0); return out
-  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) M' := fun x => do
+  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) M' := QueryImpl.mk fun x => do
     let (es0, winEp0) ← get
     let wasWin := es0.g.win
     let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg x).run es0)
@@ -280,7 +281,7 @@ abbrev initLocalForgedSlot (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR
           decide (x.2.1.1 = (es0.g.st x.1).tcur + 1) && !isHonestHdrLocalBucket es0.h.loc x.2.1
         if !wasWin && es'.g.win && isNewForged then some x.2.1.1 else winEp0
     set (es', winEp'); return out
-  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) M' := fun P => do
+  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) M' := QueryImpl.mk fun P => do
     let (es0, winEp0) ← get
     if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
     let s₁ := es0.g.afterCorr P
@@ -330,7 +331,7 @@ end SlotDefs
 @[expose] def keySlotFixedImpl {K : Type} (ks : ℕ → K) :
     QueryImpl (unifSpec + multiSessSpec (keySlotSpec K)) ProbComp :=
   let i₀ : QueryImpl unifSpec ProbComp := QueryImpl.ofLift unifSpec ProbComp
-  let i₁ : QueryImpl (multiSessSpec (keySlotSpec K)) ProbComp := fun ⟨sIdx, _⟩ => pure (ks sIdx)
+  let i₁ : QueryImpl (multiSessSpec (keySlotSpec K)) ProbComp := QueryImpl.mk fun ⟨sIdx, _⟩ => pure (ks sIdx)
   i₀ + i₁
 
 private theorem simulateQ_sessLift_keySlotImpl_fst {K α : Type} (ks : ℕ → K)
@@ -542,13 +543,23 @@ private theorem ZeroOff.sampleOrSlot_run (useSlot : Bool) (sIdx : ℕ) (st : SSt
 
 private theorem ZeroOff.lookup_run (useSlot : Bool) (t0 : ℕ) (ik : I) (st : SSt T Sig K I) :
     ZeroOff M_sess ((lookupLocalSlotF gMain sIdxFn M_sess useSlot t0 ik).run st) := by
-  cases gMain <;> dsimp only [lookupLocalSlotF] <;>
-    rw [StateT.run_bind, StateT.run_get, pure_bind] <;>
+  cases gMain with
+  | false =>
+    dsimp only [lookupLocalSlotF]
+    rw [StateT.run_bind, StateT.run_get, pure_bind]
     cases (st.loc.fTable t0).lookup ik with
     | some _ =>
-      try split_ifs
-      all_goals try simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-      all_goals exact .pure _
+      split_ifs <;>
+        (simp only [StateT.run_bind, StateT.run_modify, pure_bind]; exact .pure _)
+    | none =>
+      rw [StateT.run_bind]
+      exact (ZeroOff.sampleOrSlot_run M_sess _ _ st).bind fun _ => by
+        simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]; exact .pure _
+  | true =>
+    dsimp only [lookupLocalSlotF]
+    rw [StateT.run_bind, StateT.run_get, pure_bind]
+    cases (st.loc.fTable t0).lookup ik with
+    | some _ => exact .pure _
     | none =>
       rw [StateT.run_bind]
       exact (ZeroOff.sampleOrSlot_run M_sess _ _ st).bind fun _ => by
@@ -822,13 +833,24 @@ private theorem eqDist_lookup (useSlot : Bool) (t0 : ℕ) (ik : I)
     (hsync : LazySlotSync tbl st hLoc) :
     EqDistRel HMRel (simulateQ lImpl ((lookupLocalBucketAuthF t0 ik).run hLoc))
       ((simulateQ (lazySlotImpl K) ((lookupLocalSlotF gMain sIdxFn M_sess useSlot t0 ik).run st)).run tbl) := by
-  cases gMain <;> dsimp only [lookupLocalBucketAuthF, lookupLocalSlotF] <;>
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.1] <;>
+  cases gMain with
+  | false =>
+    dsimp only [lookupLocalBucketAuthF, lookupLocalSlotF]
+    simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.1]
     cases (hLoc.fTable t0).lookup ik with
     | some _ =>
-      try (by_cases hc : (useSlot && !(st.sessions t0).contains ik) = true <;>
-        simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind])
-      all_goals exact eqDist_hm_pure ⟨hsync.1, hsync.2⟩
+      by_cases hc : (useSlot && !(st.sessions t0).contains ik) = true <;>
+        (simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind]
+         exact eqDist_hm_pure ⟨hsync.1, hsync.2⟩)
+    | none =>
+      exact eqDist_hm_bind (eqDist_sampleOrSlot M_sess _ _ hsync) fun _ _ _ _ h1 => by
+        simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, simulateQ_pure]
+        exact .pure ⟨rfl, by rw [h1.1], h1.2⟩
+  | true =>
+    dsimp only [lookupLocalBucketAuthF, lookupLocalSlotF]
+    simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.1]
+    cases (hLoc.fTable t0).lookup ik with
+    | some _ => exact eqDist_hm_pure ⟨hsync.1, hsync.2⟩
     | none =>
       exact eqDist_hm_bind (eqDist_sampleOrSlot M_sess _ _ hsync) fun _ _ _ _ h1 => by
         simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, simulateQ_pure]

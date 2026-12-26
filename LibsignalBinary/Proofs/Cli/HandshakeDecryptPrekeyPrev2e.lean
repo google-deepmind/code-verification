@@ -9,33 +9,26 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSignalMessage -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.ExtDepsPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeBase -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocol3
-import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
-import LibsignalBinary.Proofs.Cli.HandshakeClone0
-import LibsignalBinary.Proofs.Cli.HandshakeDrops3
+import LibsignalBinary.Proofs.Cli.HandshakeBase
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
-import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
-import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2a
+import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 
 /-!
-# `message_decrypt_prekey` `+0x2070 -> +0x2cd4 -> +0x3054` SPE Push & Loop Exit (`Cli.HandshakeDecryptPrekeyPrev2e`)
+# `message_decrypt_prekey` `b317 -> b505` SPE Push & Loop Exit (`Cli.HandshakeDecryptPrekeyPrev2e`)
 
-Proves `PrevSpeSliceOwn`, `relocAny_speAnyOwn`, `mdp_prev_2070_to_2cd4`, and `mdp_prev_2cd4_to_3054`
+Proves `PrevSpeSliceOwn`, `relocAny_speAnyOwn`, spatial split helpers, and `mdp_prev_b317_to_b505`
 for the archived-session version-mismatch path of `message_decrypt_prekey` in
 [LibsignalBinary](../../../README.md).
 -/
@@ -48,70 +41,52 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2e
 
-open Arm64
+open Arm64 (leBytes32 leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
+open ProofLib.V4 (AllocaId Val wpOps)
+open ProofLib.Arm64.V5 (aapcs64GprVals)
+open GeneratedLean.VDec.CliV5HsMsgDecryptPrekeyDecomp (cliHsMsgDecryptPrekey_hints)
 open AtomSep (
-  MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
-  emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add StackBelow regsOwn Reaches
-  sepConj_assoc emp_sepConj sepConj_emp sepExists_mono sepExists_sepConj_left
+  SepProp SepPersistent Dfrac Entails
+  emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add
+  sepConj_assoc sepConj_emp sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_nil ptsTo_append
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   RustVecU8Own vecNoneNicheWord speTagBaseWord SpeRuntimeVal
   SignalProtocolErrorValOwn SignalProtocolErrorAnyOwn
   ProtoSessionData SessionStructureOwn
 )
-open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
-open LibsignalBinary.Proofs.Protocol.DropGlue (
-  dropGlueSessionStructureSpec_frameX16 dropGlueSessionStructureSpec_frameX30
-)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsProtocol3 (
-  rawVecGrowOneSpec_frameX16 rawVecGrowOneSpec_frameX30
-)
-open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps CliExtProtocol)
-open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl_atomAddr_self)
+open LibsignalBinary.Proofs.Protocol.DropGlue (dropGlueSessionStructureSpec)
+open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
+open LibsignalBinary.Proofs.Cli.ExtDepsProtocol3 (rawVecGrowOneSpec)
+open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps)
 open LibsignalBinary.Proofs.Cli.HandshakeBase (
-  messageDecryptPrekeyClosureAtom
-  tryDecryptFromRecordClosureSpec_frameX16 tryDecryptFromRecordClosureSpec_frameX30
-  try_decrypt_from_record_closure_ok
+  tryDecryptFromRecordClosureSpec try_decrypt_from_record_closure_ok
 )
-open LibsignalBinary.Proofs.Cli.HandshakeClone0 (
-  reaches_mat_uninit reaches_forget_ptsTo reaches_merge_uninit
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDrops3 (handshake_drop_glue_session_structure_hrm_ok)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (split_ptsTo_word128)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2 (spe_copy_tag_own)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (
   ptsToU128_pair_eq readSlice_zero_leBytes128_pair
   word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16
-  reaches_apply_sub
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
-  SimdV10To15Eq simdV10To15Eq_step
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
-  MdpArgs simdV10To15Eq_upd
-  reaches_pers_extract liftMdpSymOk liftMdpAtomOk reaches_with_mdpSub
+  MdpArgs MdpEnv MdpHab mdpMcs mdpSymAddr mdpWpBlock mdpWpOps mdpRegsOfGprs
+  ab0_bound ab0_mod8 mdp_envs_rhs mdp_wp_abi_1
+  mdp_wpBlock_elimBupd_of_pures_load mdp_reclaim_ptsTo_post
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (reaches_exit_sub)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c (
+  mdp_materialize_post mdp_wpBlock_elimUninit_of_pures_load
+)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c (
-  reaches_sep_pure_left RelocAny relocAny_ptsTo relocAny_exists
-  relocAny_congr relocAny_pair relocAny_vecU8
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2a (
-  mdpPrev2070Atom mdpPrev2070Atom_ok hrm_ctx_cst8_50_bytes
+  RelocAny relocAny_ptsTo relocAny_exists relocAny_congr relocAny_pair relocAny_vecU8
 )
 
 attribute [local simp]
-  dropGlueSessionStructureSpec_frameX16 dropGlueSessionStructureSpec_frameX30
-  rawVecGrowOneSpec_frameX16 rawVecGrowOneSpec_frameX30
-  tryDecryptFromRecordClosureSpec_frameX16 tryDecryptFromRecordClosureSpec_frameX30
   readSlice_zero_leBytes128_pair word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16
 
 /-! ## 1. `PrevSpeSliceOwn`, `relocAny_speAnyOwn`, & Spatial Split Helpers -/
@@ -227,8 +202,8 @@ theorem zero64_split_u32 (p : BitVec 64) :
   have h64 : leBytes64 0#64 = leBytes32 0#32 ++ leBytes32 0#32 := by decide
   rw [h64, ptsTo_append (by decide), show (leBytes32 0#32).length = 4 by decide]
 
-/-- Uninitialized 20-chunk layout of `spF + 0x940..0xa98` (`344` bytes) matching the exact disjoint
-stores of `mdpPrev1e38Atom` (`+0x1ee8..+0x1f38`). -/
+/-- Uninitialized 20-chunk layout of `ab 0 + 0x940..0xa98` (`344` bytes) matching the exact disjoint
+stores of `b309` (`+0x1ee8..+0x1f38`). -/
 @[expose] def EmptySessionUninitOwn (spF : BitVec 64) : SepProp :=
   ptsToUninit (spF + 0x940#64) 8 ∗ ptsToUninit (spF + 0x948#64) 8 ∗
   ptsToUninit (spF + 0x950#64) 16 ∗ ptsToUninit (spF + 0x960#64) 8 ∗
@@ -320,296 +295,311 @@ theorem split_prev_scratch_3f8 (spF : BitVec 64) :
       split_emptySession_344 spF]
   simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
 
-/-! ## 2. `+0x2070 -> +0x2cd4 -> +0x3054` SPE Push, Drop, & Error-Exit Entry -/
+/-! ## 2. `b317 -> b318 -> b319 -> b320 -> b321 -> b505` SPE Push, Drop, & Error-Exit Entry -/
+
+local instance instMdpElimUninitBlk319 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {ab : AllocaId → BitVec 64} {retPost tailPost : List Val → SepProp} {args : List Val} :
+    AtomSep.IPM.ElimUninit (mdpWpBlock pl ctx m pops sops ab retPost tailPost 319 args) :=
+  mdp_wpBlock_elimUninit_of_pures_load [] .w128 3 _ (by rfl) (by rfl)
+
+local instance instMdpElimUninitBlk505 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {ab : AllocaId → BitVec 64} {retPost tailPost : List Val → SepProp} {args : List Val} :
+    AtomSep.IPM.ElimUninit (mdpWpBlock pl ctx m pops sops ab retPost tailPost 505 args) :=
+  mdp_wpBlock_elimUninit_of_pures_load [(.allocaAddr 0 192, [])] .w64 0 _ (by rfl) (by rfl)
+
+local instance instMdpElimBupdBlk505 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {ab : AllocaId → BitVec 64} {retPost tailPost : List Val → SepProp} {args : List Val} :
+    AtomSep.IPM.ElimBupd (mdpWpBlock pl ctx m pops sops ab retPost tailPost 505 args) :=
+  mdp_wpBlock_elimBupd_of_pures_load [(.allocaAddr 0 192, [])] .w64 0 _ (by rfl) (by rfl)
+
+private abbrev mdpB319Args (ab : AllocaId → BitVec 64) (a : MdpArgs)
+    (prevBuf : BitVec 64) (v8 v9 : BitVec 128) : List Val :=
+  [.int .w64 a.futPtr, .int .w64 a.pollSretPtr, .int .w64 prevBuf, .int .w64 1#64,
+   .int .w64 (ab 0 + 0xc90#64), .int .w64 (ab 0 + 0x940#64), .int .w64 (ab 0 + 0xa88#64),
+   .int .w64 1#64, .int .w64 (ab 0 + 0xaa0#64), .int .w64 0#64, .v128 v8, .v128 v9]
 
 set_option maxHeartbeats 400000 in
-/-- Shared tail `+0x20b8..+0x20f8 -> +0x2cd4` of `mdpPrev2070Atom` once `2 ≤ errCap'` holds. -/
-private theorem mdp_prev_20b8_to_2cd4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (a : MdpArgs) (old_sd : ProtoSessionData)
-    (msgVer32 : BitVec 32) (pad36 : List (BitVec 8))
-    (prevBuf errBuf' : BitVec 64) (errCap' rem pa sa : Nat)
-    (rb0 r : MachineRegs) (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3312 ≤ rb0.sp.toNat)
-    (hrem : 128 + m.freeStackNeed ≤ rem)
-    (hl36 : pad36.length = 36)
-    (hecap2 : 2 ≤ errCap') (hecap48 : 48 * errCap' < 2 ^ 63)
-    (hebuf_nz : errBuf' ≠ 0#64) (hebuf_al : errBuf'.toNat % 8 = 0)
-    (hebuf_bd : errBuf'.toNat + 48 * errCap' ≤ 2 ^ 64)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp : r.sp = rb0.sp - 0xcf0#64)
-    (hx19 : r.x19 = a.futPtr) (hx20 : r.x20 = a.pollSretPtr)
-    (hx22 : r.x22 = 1#64) (hx23 : r.x23 = (rb0.sp - 0xcf0#64) + 0xaa0#64)
-    (hx25 : r.x25 = 0#64) (hx26 : r.x26 = prevBuf)
-    (hsimd : SimdV10To15Eq rb0 r)
-    (hk : ∀ rOut : MachineRegs,
-      rOut.sp = rb0.sp - 0xcf0#64 →
-      rOut.x19 = a.futPtr → rOut.x20 = a.pollSretPtr →
-      SimdV10To15Eq rb0 rOut →
-      Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x2cd4#64)
-        (ctx ∗ regsOwn rOut ∗ StackBelow (rb0.sp - 0xcf0#64) rem ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0xc8#64) .full (prevBuf + 24#64) ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3e0#64) .full errBuf' ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3e8#64) .full 2#64 ∗
-          ptsToUninit ((rb0.sp - 0xcf0#64) + 0x940#64) 344 ∗
-          ptsToUninit ((rb0.sp - 0xcf0#64) + 0xaa0#64) 104 ∗
-          PrevSpeSliceOwn m.Block errBuf' 2 ∗
-          ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2)) ∗
-          m.Block errBuf' (48 * errCap') ∗
-          m.Heap pa sa ∗ Frame) post) :
-    let spF := rb0.sp - 0xcf0#64
-    Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x20b8#64)
-      (ctx ∗ regsOwn r ∗ StackBelow spF rem ∗
-        ptsToU64 (spF + 0xc8#64) .full (prevBuf + 24#64) ∗
-        ptsToU64 (spF + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
-        ptsToU64 (spF + 0x3e0#64) .full errBuf' ∗
-        ptsToU64 (spF + 0x3e8#64) .full 1#64 ∗
-        SessionStructureOwn m.Block (spF + 0x940#64) .full old_sd ∗
-        ptsToU64 (spF + 0xaa0#64) .full 0x8000000000000006#64 ∗
-        ptsToU32 (spF + 0xaa8#64) .full msgVer32 ∗
-        ptsTo (spF + 0xaac#64) .full pad36 ∗
-        ptsToUninit (spF + 0xad0#64) 56 ∗
-        SignalProtocolErrorAnyOwn m.Block errBuf' .full ∗
-        ptsToUninit (errBuf' + 48#64) (48 * (errCap' - 1)) ∗
-        m.Block errBuf' (48 * errCap') ∗
-        m.Heap pa sa ∗ Frame) post := by
-  intro spF
-  have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
-  have h940_al : (spF + 0x940#64).toNat % 8 = 0 := by dsimp only [spF]; bv_omega
-  have h940_nz : spF + 0x940#64 ≠ 0#64 := by dsimp only [spF]; bv_omega
-  have _ := hspF_al; have _ := h940_al; have _ := h940_nz; have _ := hecap48; have _ := hebuf_nz; have _ := hebuf_al
+/-- Shared tail `b319 -> b320 -> b321 -> b505` once `2 ≤ errCap'` holds. -/
+private theorem mdp_prev_b319_to_b505 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {abortP : SepProp} (E : MdpEnv ctx m F K pops sops abortP)
+    {sp0 : BitVec 64} {ab : AllocaId → BitVec 64} (_hab : MdpHab sp0 ab)
+    (retPost tailPost : List Val → SepProp) (a : MdpArgs)
+    (old_sd : ProtoSessionData) (msgVer32 : BitVec 32)
+    (prevBuf errBuf' : BitVec 64) (errCap' pa sa : Nat) (v8 v9 : BitVec 128)
+    (hecap2 : 2 ≤ errCap') (hebuf_bd : errBuf'.toNat + 48 * errCap' ≤ 2 ^ 64) :
+    (ctx ∗
+     ptsToU64 (ab 0 + 0xc8#64) .full (prevBuf + 24#64) ∗
+     ptsToU64 (ab 0 + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
+     ptsToU64 (ab 0 + 0x3e0#64) .full errBuf' ∗
+     ptsToU64 (ab 0 + 0x3e8#64) .full 1#64 ∗
+     SessionStructureOwn m.Block (ab 0 + 0x940#64) .full old_sd ∗
+     ptsToU64 (ab 0 + 0xaa0#64) .full 0x8000000000000006#64 ∗
+     ptsToU32 (ab 0 + 0xaa8#64) .full msgVer32 ∗
+     ptsToUninit (ab 0 + 0xaac#64) 36 ∗
+     ptsToUninit (ab 0 + 0xad0#64) 56 ∗
+     SignalProtocolErrorAnyOwn m.Block errBuf' .full ∗
+     ptsToUninit (errBuf' + 48#64) (48 * (errCap' - 1)) ∗
+     m.Block errBuf' (48 * errCap') ∗
+     m.Heap pa sa ∗
+     ((ctx ∗
+       ptsToU64 (ab 0 + 0xc8#64) .full (prevBuf + 24#64) ∗
+       ptsToU64 (ab 0 + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
+       ptsToU64 (ab 0 + 0x3e0#64) .full errBuf' ∗
+       ptsToU64 (ab 0 + 0x3e8#64) .full 2#64 ∗
+       ptsToUninit (ab 0 + 0x940#64) 344 ∗
+       ptsToUninit (ab 0 + 0xaa0#64) 104 ∗
+       PrevSpeSliceOwn m.Block errBuf' 2 ∗
+       ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2)) ∗
+       m.Block errBuf' (48 * errCap') ∗
+       m.Heap pa sa) -∗
+      mdpWpBlock pl ctx m pops sops ab retPost tailPost 505
+        [.int .w64 a.futPtr, .int .w64 a.pollSretPtr,
+         .int .w64 (ab 0 + 0xc90#64), .int .w64 1#64])) ⊢
+    mdpWpBlock pl ctx m pops sops ab retPost tailPost 319
+      (mdpB319Args ab a prevBuf v8 v9) := by
+  ipm enter as [hctx, hc8, h3d8, h3e0, h3e8, hss, haa0, haa8, hupad, hu56, hspe0, hueb, hblk, hheap, hk]
+  ipm goal apply by mdp_materialize_post (ab 0 + 0xaac#64) 36
+  ipm goal split left [hupad]; · ipm goal exact hupad
+  ipm intro pure pad36; ipm intro pure hl36; ipm intro hpad36
   have hl8_6 : (leBytes64 0x8000000000000006#64).length = 8 := rfl
   have hl4_v : (leBytes32 msgVer32).length = 4 := rfl
   let spe6Bs := leBytes64 0x8000000000000006#64 ++ (leBytes32 msgVer32 ++ pad36)
   have hspe6_len : spe6Bs.length = 48 := by simp [spe6Bs, hl8_6, hl4_v, hl36]
   have hpack_src :
-      (ptsToU64 (spF + 0xaa0#64) .full 0x8000000000000006#64 ∗
-        ptsToU32 (spF + 0xaa8#64) .full msgVer32 ∗
-        ptsTo (spF + 0xaac#64) .full pad36) =
-      ptsTo (spF + 0xaa0#64) .full spe6Bs := by
-    dsimp only [spe6Bs, ptsToU64, ptsToU32, spF]
-    rw [ptsTo_append (addr := (rb0.sp - 0xcf0#64) + 0xaa0#64) (by simp [hl8_6, hl4_v, hl36]),
-        hl8_6,
-        show ((rb0.sp - 0xcf0#64) + 0xaa0#64) + BitVec.ofNat 64 8 = (rb0.sp - 0xcf0#64) + 0xaa8#64 by bv_omega,
-        ptsTo_append (addr := (rb0.sp - 0xcf0#64) + 0xaa8#64) (by simp [hl4_v, hl36]),
-        hl4_v,
-        show ((rb0.sp - 0xcf0#64) + 0xaa8#64) + BitVec.ofNat 64 4 = (rb0.sp - 0xcf0#64) + 0xaac#64 by bv_omega]
+      (ptsToU64 (ab 0 + 0xaa0#64) .full 0x8000000000000006#64 ∗
+       ptsToU32 (ab 0 + 0xaa8#64) .full msgVer32 ∗
+       ptsTo (ab 0 + 0xaac#64) .full pad36) =
+      ptsTo (ab 0 + 0xaa0#64) .full spe6Bs := by
+    dsimp only [spe6Bs, ptsToU64, ptsToU32]
+    rw [ptsTo_append (addr := ab 0 + 0xaa0#64) (by simp [hl8_6, hl4_v, hl36]),
+        hl8_6, show (ab 0 + 0xaa0#64) + BitVec.ofNat 64 8 = ab 0 + 0xaa8#64 by bv_solve,
+        ptsTo_append (addr := ab 0 + 0xaa8#64) (by simp [hl4_v, hl36]),
+        hl4_v, show (ab 0 + 0xaa8#64) + BitVec.ofNat 64 4 = ab 0 + 0xaac#64 by bv_solve]
+  have hsplit_src :
+      ptsTo (ab 0 + 0xaa0#64) .full spe6Bs =
+      (ptsToU128 (ab 0 + 0xaa0#64) .full (word128OfBytesLE spe6Bs 0) ∗
+       ptsToU128 (ab 0 + 0xab0#64) .full (word128OfBytesLE (spe6Bs.drop 16) 0) ∗
+       ptsToU128 (ab 0 + 0xac0#64) .full (word128OfBytesLE (spe6Bs.drop 32) 0)) := by
+    have hq := split_ptsTo_48_p32 (ab 0 + 0xaa0#64) hspe6_len
+    rw [← ptsToU128_pair_eq] at hq
+    simpa only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] using hq
   have hsplit_eb : ptsToUninit (errBuf' + 48#64) (48 * (errCap' - 1)) =
-      (ptsToUninit (errBuf' + 48#64) 32 ∗ ptsToUninit (errBuf' + 80#64) 16 ∗
-        ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2))) := by
-    rw [show 48 * (errCap' - 1) = 32 + 16 + 48 * (errCap' - 2) by omega,
-        uninit_split_3 (errBuf' + 48#64) 32 16 (48 * (errCap' - 2)) (by omega)]
+      (ptsToUninit (errBuf' + 48#64) 16 ∗ ptsToUninit (errBuf' + 64#64) 16 ∗
+       ptsToUninit (errBuf' + 80#64) 16 ∗ ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2))) := by
+    rw [show 48 * (errCap' - 1) = 16 + 16 + (16 + 48 * (errCap' - 2)) by omega,
+        uninit_split_3 (errBuf' + 48#64) 16 16 (16 + 48 * (errCap' - 2)) (by omega),
+        uninit_split_2 ((errBuf' + 48#64) + BitVec.ofNat 64 (16 + 16)) 16 (48 * (errCap' - 2)) (by omega)]
     simp only [Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
-  sep_rw [Entails.of_eq hpack_src]
-  sep_rw [Entails.of_eq (split_ptsTo_48_p32 ((rb0.sp - 0xcf0#64) + 0xaa0#64) hspe6_len)]
-  sep_rw [Entails.of_eq hsplit_eb]
-  refine reaches_with_mdpSub mdpPrev2070Atom 0x2070 0x48 hpl hctx mdpPrev2070Atom_ok
-    (by decide) (by sep_frame; exact Entails.rfl) fun hsub hven => ?_
-  have _ := hsub; have _ := hven mdpPrev2070Atom.id 0x70
-  have hr : r = { r with sp := spF, x19 := a.futPtr, x20 := a.pollSretPtr,
-                         x22 := 1#64, x23 := spF + 0xaa0#64, x25 := 0#64, x26 := prevBuf } := by
-    revert r; intro r0 hsp hx19 hx20 hx22 hx23 hx25 hx26 _
-    cases r0; dsimp only [spF] at hsp hx19 hx20 hx22 hx23 hx25 hx26 ⊢
-    rw [hsp, hx19, hx20, hx22, hx23, hx25, hx26]
-  rw [hr]; dsimp only [spF]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  sym_steps 7
-  rw [show errBuf' + 1#64 * BitVec.zeroExtend 64 (BitVec.truncate 32 48#64) = errBuf' + 48#64 by bv_omega]
-  sym_steps 3
-  sym_call (liftMdpAtomOk mdpPrev2070Atom 0x2070
-    (handshake_drop_glue_session_structure_hrm_ok m ((rb0.sp - 0xcf0#64) + 0x940#64)
-      old_sd pa sa hpl hctx hrt_ctx hm))
-  have hcsD : CalleeSavedPreserved _ _ := ‹_›
-  sym_steps 4
-  sym_branch hbne_loop
-  · sym_steps 1; sym_bind_regs rOut
-    refine reaches_exit_sub pl ctx 0x2cd4#64 ?_
-    have hsrc_full :
-        (ptsTo ((rb0.sp - 0xcf0#64) + 0xaa0#64) .full
-            (leBytes128 (word128OfBytesLE spe6Bs 0) ++ leBytes128 (word128OfBytesLE (spe6Bs.drop 16) 0)) ∗
-          ptsToU128 ((rb0.sp - 0xcf0#64) + 0xac0#64) .full (word128OfBytesLE (spe6Bs.drop 32) 0)) =
-        ptsTo ((rb0.sp - 0xcf0#64) + 0xaa0#64) .full spe6Bs := by
-      have hq := split_ptsTo_48_p32 ((rb0.sp - 0xcf0#64) + 0xaa0#64) hspe6_len
-      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hq
-      exact hq.symm
-    have hdst_spe2 :
-        (ptsTo (errBuf' + 48#64) .full
-            (leBytes128 (word128OfBytesLE spe6Bs 0) ++ leBytes128 (word128OfBytesLE (spe6Bs.drop 16) 0)) ∗
-          ptsToU128 (errBuf' + 80#64) .full (word128OfBytesLE (spe6Bs.drop 32) 0)) ⊢
-        SignalProtocolErrorAnyOwn m.Block (errBuf' + 48#64) .full := by
-      have hq := split_ptsTo_48_p32 (errBuf' + 48#64) hspe6_len
-      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hq
-      rw [← hq]; dsimp only [spe6Bs]
-      rw [ptsTo_append (addr := errBuf' + 48#64) (by simp [hl8_6, hl4_v, hl36]),
-          hl8_6, show (errBuf' + 48#64) + BitVec.ofNat 64 8 = (errBuf' + 48#64) + 8#64 from rfl]
-      exact spe_copy_tag_own m.Block (errBuf' + 48#64) 6
-        (bs := leBytes32 msgVer32 ++ pad36) (by bv_omega) rfl (by simp [hl4_v, hl36])
-    sep_rw [Entails.of_eq hsrc_full]
-    refine reaches_forget_ptsTo ((rb0.sp - 0xcf0#64) + 0xaa0#64) 48
-      (by sep_frame; exact Entails.rfl) hspe6_len ?_
-    refine reaches_merge_uninit ((rb0.sp - 0xcf0#64) + 0xaa0#64) 48 56 (by decide)
-      (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_apply_sub hdst_spe2 (by sep_frame; exact Entails.rfl) ?_
-    have hsimd_o : SimdV10To15Eq rb0 rOut := simdV10To15Eq_upd (simdV10To15Eq_step hsimd hcsD)
-    refine Reaches.mono_pre ?_ (hk rOut rfl rfl rfl hsimd_o)
-    dsimp only [PrevSpeSliceOwn]; rw [sepConj_emp]; sep_frame
-
-private theorem simdV10To15Eq_call2 {r0 r1 r2 r3 r4 : MachineRegs}
-    (h01 : SimdV10To15Eq r0 r1) (h23 : CalleeSavedPreserved r2 r3)
-    (h12 : SimdV10To15Eq r1 r2 := by exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    (h34 : SimdV10To15Eq r3 r4 := by exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩) :
-    SimdV10To15Eq r0 r4 := by
-  have h02 : SimdV10To15Eq r0 r2 :=
-    ⟨h12.1.trans h01.1, h12.2.1.trans h01.2.1, h12.2.2.1.trans h01.2.2.1,
-     h12.2.2.2.1.trans h01.2.2.2.1, h12.2.2.2.2.1.trans h01.2.2.2.2.1,
-     h12.2.2.2.2.2.trans h01.2.2.2.2.2⟩
-  have h03 := simdV10To15Eq_step h02 h23
-  exact ⟨h34.1.trans h03.1, h34.2.1.trans h03.2.1, h34.2.2.1.trans h03.2.2.1,
-         h34.2.2.2.1.trans h03.2.2.2.1, h34.2.2.2.2.1.trans h03.2.2.2.2.1,
-         h34.2.2.2.2.2.trans h03.2.2.2.2.2⟩
+  ipm have hsrc_raw consuming [haa0, haa8, hpad36] by Entails.of_eq hpack_src
+  ipm have [hsrc0, hsrc1, hsrc2] consuming [hsrc_raw] by Entails.of_eq hsplit_src
+  ipm have [heb0, heb1, heb2, heb_rem] consuming [hueb] by Entails.of_eq hsplit_eb
+  v5_ipm_do (prog_steps_block; prog_enter; prog_steps)
+  mdp_exec 2, 9, 1, 1, (E.dropGlueSSOk (ab 0 + 0x940#64) old_sd pa sa),
+    dropGlueSessionStructureSpec, [hss, hheap] by
+    ipm goal split left []
+    · ipm goal pure; rfl
+    · ipm frame
+  ipm intro pure _r0; ipm intro hdrop
+  ipm have [hu940, hheap2] from hyp hdrop
+  mdp_step_ops
+  simp only [BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  v5_ipm_do prog_steps_block
+  have hdst_spe2 :
+      (ptsToU128 (errBuf' + 48#64) .full (word128OfBytesLE spe6Bs 0) ∗
+       ptsToU128 (errBuf' + 64#64) .full (word128OfBytesLE (spe6Bs.drop 16) 0) ∗
+       ptsToU128 (errBuf' + 80#64) .full (word128OfBytesLE (spe6Bs.drop 32) 0)) ⊢
+      SignalProtocolErrorAnyOwn m.Block (errBuf' + 48#64) .full := by
+    have hq := split_ptsTo_48_p32 (errBuf' + 48#64) hspe6_len
+    rw [← ptsToU128_pair_eq] at hq
+    simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] at hq
+    rw [← hq]; dsimp only [spe6Bs]
+    rw [ptsTo_append (addr := errBuf' + 48#64) (by simp [hl8_6, hl4_v, hl36]),
+        hl8_6, show (errBuf' + 48#64) + BitVec.ofNat 64 8 = (errBuf' + 48#64) + 8#64 from rfl]
+    exact spe_copy_tag_own m.Block (errBuf' + 48#64) 6
+      (bs := leBytes32 msgVer32 ++ pad36) (by bv_omega) rfl (by simp [hl4_v, hl36])
+  ipm have hspe1 consuming [H111, H11, H1] by hdst_spe2
+  ipm have hsrc_raw2 consuming [hsrc0, hsrc1, hsrc2] by Entails.of_eq hsplit_src.symm
+  ipm goal apply by mdp_reclaim_ptsTo_post (p := ab 0 + 0xaa0#64) hspe6_len
+  ipm goal split left [hsrc_raw2]; · ipm goal exact hsrc_raw2
+  ipm intro hu48
+  have hmerge104 : (ptsToUninit (ab 0 + 0xaa0#64) 48 ∗ ptsToUninit (ab 0 + 0xad0#64) 56) =
+      ptsToUninit (ab 0 + 0xaa0#64) 104 := by
+    have h := (uninit_split_2 (ab 0 + 0xaa0#64) 48 56 (by decide)).symm
+    simpa only [BitVec.add_assoc, BitVec.reduceAdd] using h
+  ipm have huaa0_104 consuming [hu48, hu56] by Entails.of_eq hmerge104
+  ipm goal apply hyp hk
+  dsimp only [PrevSpeSliceOwn]; rw [sepConj_emp]
+  ipm frame
 
 set_option maxHeartbeats 400000 in
-/-- Steps `+0x2070..+0x20f8 -> +0x2cd4` across `try_decrypt_from_record_closure`, optional
-`grow_one_spe`, 48-byte SPE push, and `drop_glue<SessionStructure>`. -/
-theorem mdp_prev_2070_to_2cd4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {F : ShaCompress} {K : MlKem}
-    (m : MallocngIface onExit pl) (pops : CliProtocolModelOps) (a : MdpArgs)
+/-- Steps `b317 -> (b318) -> b319 -> b320 -> b321 -> b505` across `try_decrypt_from_record_closure`,
+optional `grow_one_spe`, `48`-byte SPE push, and `drop_glue<SessionStructure>`. -/
+theorem mdp_prev_b317_to_b505 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {abortP : SepProp} (E : MdpEnv ctx m F K pops sops abortP)
+    {sp0 : BitVec 64} {ab : AllocaId → BitVec 64} (hab : MdpHab sp0 ab)
+    (retPost tailPost : List Val → SepProp) (a : MdpArgs)
     (old_sd : ProtoSessionData) (msgVer32 : BitVec 32)
-    (prevBuf errBuf : BitVec 64) (errCap rem pa sa : Nat)
-    (rb0 r : MachineRegs) (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3312 ≤ rb0.sp.toNat)
-    (hrem : max 432 (max pops.callStack (128 + m.freeStackNeed)) ≤ rem)
+    (prevBuf errBuf : BitVec 64) (errCap pa sa : Nat) (v8 v9 : BitVec 128)
     (hecap_pos : 0 < errCap) (hecap48 : 48 * errCap < 2 ^ 63)
     (hebuf_nz : errBuf ≠ 0#64) (hebuf_al : errBuf.toNat % 8 = 0)
     (hebuf_bd : errBuf.toNat + 48 * errCap ≤ 2 ^ 64)
-    (hpa : pops.callPhys ≤ pa) (hsa : pops.callSlots ≤ sa)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hlog : ctx ⊢ MaxLogOffCtx pl)
-    {abortPre : SepProp} (hp : CliExtProtocol onExit pl ctx m F K pops abortPre)
-    (hsp : r.sp = rb0.sp - 0xcf0#64)
-    (hx9 : r.x9 = msgVer32.zeroExtend 64)
-    (hx19 : r.x19 = a.futPtr) (hx20 : r.x20 = a.pollSretPtr)
-    (hx25 : r.x25 = 0#64) (hx26 : r.x26 = prevBuf)
-    (hsimd : SimdV10To15Eq rb0 r)
-    (hk : ∀ (rOut : MachineRegs) (errCap' pa' sa' : Nat) (errBuf' : BitVec 64),
-      2 ≤ errCap' → 48 * errCap' < 2 ^ 63 →
-      errBuf' ≠ 0#64 → errBuf'.toNat % 8 = 0 →
-      errBuf'.toNat + 48 * errCap' ≤ 2 ^ 64 →
-      pa - pops.callPhys ≤ pa' → sa - pops.callSlots ≤ sa' →
-      rOut.sp = rb0.sp - 0xcf0#64 →
-      rOut.x19 = a.futPtr → rOut.x20 = a.pollSretPtr →
-      SimdV10To15Eq rb0 rOut →
-      Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x2cd4#64)
-        (ctx ∗ regsOwn rOut ∗ StackBelow (rb0.sp - 0xcf0#64) rem ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0xc8#64) .full (prevBuf + 24#64) ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3e0#64) .full errBuf' ∗
-          ptsToU64 ((rb0.sp - 0xcf0#64) + 0x3e8#64) .full 2#64 ∗
-          ptsToUninit ((rb0.sp - 0xcf0#64) + 0x940#64) 344 ∗
-          ptsToUninit ((rb0.sp - 0xcf0#64) + 0xaa0#64) 104 ∗
-          PrevSpeSliceOwn m.Block errBuf' 2 ∗
-          ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2)) ∗
-          m.Block errBuf' (48 * errCap') ∗
-          m.Heap pa' sa' ∗ Frame) post) :
-    let spF := rb0.sp - 0xcf0#64
-    Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x2070#64)
-      (ctx ∗ regsOwn r ∗ StackBelow spF rem ∗
-        ptsToU64 (spF + 0xc8#64) .full (prevBuf + 24#64) ∗
-        ptsToU64 (spF + 0x3d8#64) .full (BitVec.ofNat 64 errCap) ∗
-        ptsToU64 (spF + 0x3e0#64) .full errBuf ∗
-        ptsToU64 (spF + 0x3e8#64) .full 1#64 ∗
-        SessionStructureOwn m.Block (spF + 0x940#64) .full old_sd ∗
-        ptsToUninit (spF + 0xaa0#64) 104 ∗
-        PrevSpeSliceOwn m.Block errBuf 1 ∗
-        ptsToUninit (errBuf + 48#64) (48 * (errCap - 1)) ∗
-        m.Block errBuf (48 * errCap) ∗
-        m.Heap pa sa ∗ Frame) post := by
-  intro spF
-  have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
-  have huaa0 : ptsToUninit (spF + 0xaa0#64) 104 =
-      (ptsToUninit (spF + 0xaa0#64) 8 ∗ ptsToUninit (spF + 0xaa8#64) 4 ∗
-        ptsToUninit (spF + 0xaac#64) 36 ∗ ptsToUninit (spF + 0xad0#64) 56) := by
+    (hpa : pops.callPhys ≤ pa) (hsa : pops.callSlots ≤ sa) :
+    (ctx ∗
+     ptsToU64 (ab 0 + 0xc8#64) .full (prevBuf + 24#64) ∗
+     ptsToU64 (ab 0 + 0x3d8#64) .full (BitVec.ofNat 64 errCap) ∗
+     ptsToU64 (ab 0 + 0x3e0#64) .full errBuf ∗
+     ptsToU64 (ab 0 + 0x3e8#64) .full 1#64 ∗
+     SessionStructureOwn m.Block (ab 0 + 0x940#64) .full old_sd ∗
+     ptsToUninit (ab 0 + 0xaa0#64) 104 ∗
+     PrevSpeSliceOwn m.Block errBuf 1 ∗
+     ptsToUninit (errBuf + 48#64) (48 * (errCap - 1)) ∗
+     m.Block errBuf (48 * errCap) ∗
+     m.Heap pa sa ∗
+     (∀ₛ (errCap' pa' sa' : Nat) (errBuf' : BitVec 64),
+       (⌜2 ≤ errCap' ∧ 48 * errCap' < 2 ^ 63 ∧
+         errBuf' ≠ 0#64 ∧ errBuf'.toNat % 8 = 0 ∧
+         errBuf'.toNat + 48 * errCap' ≤ 2 ^ 64 ∧
+         pa - pops.callPhys ≤ pa' ∧ sa - pops.callSlots ≤ sa'⌝ ∗
+        ctx ∗
+        ptsToU64 (ab 0 + 0xc8#64) .full (prevBuf + 24#64) ∗
+        ptsToU64 (ab 0 + 0x3d8#64) .full (BitVec.ofNat 64 errCap') ∗
+        ptsToU64 (ab 0 + 0x3e0#64) .full errBuf' ∗
+        ptsToU64 (ab 0 + 0x3e8#64) .full 2#64 ∗
+        ptsToUninit (ab 0 + 0x940#64) 344 ∗
+        ptsToUninit (ab 0 + 0xaa0#64) 104 ∗
+        PrevSpeSliceOwn m.Block errBuf' 2 ∗
+        ptsToUninit (errBuf' + 96#64) (48 * (errCap' - 2)) ∗
+        m.Block errBuf' (48 * errCap') ∗
+        m.Heap pa' sa') -∗
+       mdpWpBlock pl ctx m pops sops ab retPost tailPost 505
+         [.int .w64 a.futPtr, .int .w64 a.pollSretPtr,
+          .int .w64 (ab 0 + 0xc90#64), .int .w64 1#64])) ⊢
+    mdpWpBlock pl ctx m pops sops ab retPost tailPost 317
+      [.int .w64 a.futPtr, .int .w64 a.pollSretPtr, .int .w64 prevBuf, .int .w64 1#64,
+       .int .w64 (ab 0 + 0xc90#64), .int .w64 (ab 0 + 0x940#64), .int .w64 (ab 0 + 0xa88#64),
+       .int .w64 0#64, .int .w64 (msgVer32.zeroExtend 64), .v128 v8, .v128 v9] := by
+  have huaa0 : ptsToUninit (ab 0 + 0xaa0#64) 104 =
+      (ptsToUninit (ab 0 + 0xaa0#64) 8 ∗ ptsToUninit (ab 0 + 0xaa8#64) 4 ∗
+       ptsToUninit (ab 0 + 0xaac#64) 36 ∗ ptsToUninit (ab 0 + 0xad0#64) 56) := by
     rw [show (104 : Nat) = 8 + 4 + 92 from rfl,
-        uninit_split_3 (spF + 0xaa0#64) 8 4 92 (by decide),
+        uninit_split_3 (ab 0 + 0xaa0#64) 8 4 92 (by decide),
         show (92 : Nat) = 36 + 56 from rfl,
-        uninit_split_2 ((spF + 0xaa0#64) + BitVec.ofNat 64 12) 36 56 (by decide)]
+        uninit_split_2 ((ab 0 + 0xaa0#64) + BitVec.ofNat 64 12) 36 56 (by decide)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  rw [huaa0]
-  dsimp only [PrevSpeSliceOwn]; rw [sepConj_emp]
-  refine reaches_pers_extract (hrm_ctx_cst8_50_bytes hctx) ?_
-  refine reaches_mat_uninit (spF + 0xaac#64) 36 (by sep_frame; exact Entails.rfl) fun pad36 hl36 => ?_
-  refine reaches_with_mdpSub mdpPrev2070Atom 0x2070 0 hpl hctx mdpPrev2070Atom_ok rfl
-    (by sep_frame; exact Entails.rfl) fun hsub hven => ?_
-  have _ := hsub
-  have _ := hven mdpPrev2070Atom.id 0x28
-  have _ := hven mdpPrev2070Atom.id 0x44
-  have hr : r = { r with sp := spF, x9 := msgVer32.zeroExtend 64,
-                         x19 := a.futPtr, x20 := a.pollSretPtr, x25 := 0#64, x26 := prevBuf } := by
-    cases r; dsimp only [spF] at hsp hx9 hx19 hx20 hx25 hx26 ⊢
-    rw [hsp, hx9, hx19, hx20, hx25, hx26]
-  rw [hr]; dsimp only [spF, ptsToU32]
-  have hrem_432 : 432 ≤ rem := by omega
-  have hrem_grow : pops.callStack ≤ rem := by omega
-  have hrem_drop : 128 + m.freeStackNeed ≤ rem := by omega
-  have _ := hspF_al; have _ := hrem_432; have _ := hrem_grow
-  sym_steps 10
-  sym_call (liftMdpAtomOk mdpPrev2070Atom 0x2070 (try_decrypt_from_record_closure_ok hctx hlog))
-  have hcs1 : CalleeSavedPreserved _ _ := ‹_›
-  sym_steps 4; sym_branch hbne_ecap
-  · have hecap2 : 2 ≤ errCap := by
-      by_contra hlt2
-      have heq1 : errCap = 1 := by omega
-      rw [heq1] at hbne_ecap
-      exact absurd hbne_ecap (by decide)
-    sym_bind_regs r20b8
-    refine reaches_exit_sub pl ctx 0x20b8#64 ?_
-    refine Reaches.mono_pre (by dsimp only [ptsToU32]; sep_frame) <|
-      mdp_prev_20b8_to_2cd4 m a old_sd msgVer32 pad36 prevBuf errBuf errCap rem pa sa
-        rb0 r20b8 Frame post hsp0 hf_le hrem_drop hl36 hecap2 hecap48 hebuf_nz hebuf_al hebuf_bd
-        hpl hctx hrt_ctx hm rfl rfl rfl rfl rfl rfl rfl
-        (simdV10To15Eq_upd (simdV10To15Eq_step hsimd hcs1))
-        fun rOut hsp_o hx19_o hx20_o hsimd_o =>
-          Reaches.mono_pre (by sep_frame)
-            (hk rOut errCap pa sa errBuf hecap2 hecap48 hebuf_nz hebuf_al hebuf_bd
-              (by omega) (by omega) hsp_o hx19_o hx20_o hsimd_o)
-  · have hecap1 : errCap = 1 := by
-      simp only [bne_eq_false_iff_eq] at hbne_ecap
-      have ht := congrArg BitVec.toNat hbne_ecap
+  ipm enter as [hctx, hc8, h3d8, h3e0, h3e8, hss, huaa0_h, hspe_sl, hueb, hblk, hheap, hk]
+  ipm have [hu8, hu4, hupad, hu56] consuming [huaa0_h] by Entails.of_eq huaa0
+  ipm have hspe0 consuming [hspe_sl] by
+    Entails.of_eq (by dsimp only [PrevSpeSliceOwn]; rw [sepConj_emp] :
+      PrevSpeSliceOwn m.Block errBuf 1 = SignalProtocolErrorAnyOwn m.Block errBuf .full)
+  v5_ipm_do (prog_enter; prog_steps)
+  mdp_exec 49, 22, 5, 1,
+    try_decrypt_from_record_closure_ok E.hctx E.hproto.maxLogOff,
+    tryDecryptFromRecordClosureSpec, [] by ipm frame
+  ipm intro pure _r0; ipm intro _hcl
+  mdp_step_ops
+  rename_i v8_1 _hv8 v9_1 _hv9
+  have h3d8_al : (ab 0 + 0x3d8#64).toNat % 8 = 0 := ab0_mod8 hab (off := 0x3d8) (by decide) (by decide)
+  have h3d8_16 : (ab 0 + 0x3d8#64).toNat + 16 ≤ 2 ^ 64 := ab0_bound hab (off := 0x3d8) (len := 16) (by decide)
+  by_cases hecap2 : 2 ≤ errCap
+  · have hne_bv : (1#64 - BitVec.ofNat 64 errCap == 0#64) = false := by
+      rw [beq_eq_false_iff_ne]; intro heq
+      have h1 : (1#64 : BitVec 64) = BitVec.ofNat 64 errCap := by bv_omega
+      have ht := congrArg BitVec.toNat h1
       simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : errCap < 2 ^ 64)] at ht
       omega
+    simp only [hne_bv, Bool.not_false, ↓reduceIte]
+    ipm goal apply by mdp_prev_b319_to_b505 E hab retPost tailPost a old_sd msgVer32
+      prevBuf errBuf errCap pa sa v8_1 v9_1 hecap2 hebuf_bd
+    ipm goal split left []; · ipm goal exact hctx
+    ipm goal split left [hc8]; · ipm goal exact hc8
+    ipm goal split left [h3d8]; · ipm goal exact h3d8
+    ipm goal split left [h3e0]; · ipm goal exact h3e0
+    ipm goal split left [h3e8]; · ipm goal exact h3e8
+    ipm goal split left [hss]; · ipm goal exact hss
+    ipm goal split left [H]; · ipm goal exact H
+    ipm goal split left [H1]; · ipm goal exact H1
+    ipm goal split left [hupad]; · ipm goal exact hupad
+    ipm goal split left [hu56]; · ipm goal exact hu56
+    ipm goal split left [hspe0]; · ipm goal exact hspe0
+    ipm goal split left [hueb]; · ipm goal exact hueb
+    ipm goal split left [hblk]; · ipm goal exact hblk
+    ipm goal split left [hheap]; · ipm goal exact hheap
+    ipm intro htail
+    ipm have [hctx2, hc8', h3d8', h3e0', h3e8', hu940', huaa0', hspe2', hueb2', hblk2', hheap2'] from hyp htail
+    ipm have hk1 consuming [hk] by AtomSep.sepForall_elim _ errCap
+    ipm have hk2 consuming [hk1] by AtomSep.sepForall_elim _ pa
+    ipm have hk3 consuming [hk2] by AtomSep.sepForall_elim _ sa
+    ipm have hk4 consuming [hk3] by AtomSep.sepForall_elim _ errBuf
+    ipm goal apply hyp hk4
+    ipm goal split left []
+    · ipm goal pure; exact ⟨hecap2, hecap48, hebuf_nz, hebuf_al, hebuf_bd, by omega, by omega⟩
+    · ipm frame
+  · have hecap1 : errCap = 1 := by omega
     subst hecap1
-    have hrel_spe := relocAny_speAnyOwn m.Block .full errBuf
-    sep_rw [hrel_spe]
-    rw [sepExists_sepConj_left]; refine Reaches.exists_left fun raw0 => ?_
-    rw [sepExists_sepConj_left]; refine Reaches.exists_left fun Hspe => ?_
-    refine reaches_sep_pure_left fun ⟨hraw48, hrec_spe⟩ => ?_
-    sym_steps 1
-    have h3d8_al : ((rb0.sp - 0xcf0#64) + 0x3d8#64).toNat % 8 = 0 := by bv_omega
-    have h3d8_16 : ((rb0.sp - 0xcf0#64) + 0x3d8#64).toNat + 16 ≤ 2 ^ 64 := by bv_omega
-    have hmax62 : 48 * max 4 (2 * 1) < 2 ^ 62 := by decide
-    have hraw_le : raw0.length ≤ 48 * 1 := by omega
-    have _ := h3d8_al; have _ := h3d8_16; have _ := hmax62; have _ := hraw_le
-    rw [show 48 * (1 - 1) = 48 * 1 - raw0.length by omega,
-        show errBuf + 48#64 = errBuf + BitVec.ofNat 64 raw0.length by rw [hraw48]]
-    sym_call (liftMdpSymOk mdpPrev2070Atom 0x2070
-      (hp.grow_one_spe_ok ((rb0.sp - 0xcf0#64) + 0x3d8#64) errBuf 1 raw0 pa sa (by decide)))
-    have hcs2 : CalleeSavedPreserved _ _ := ‹_›
-    sym_open_inv as ⟨errCap', errBuf', pa', sa', hgt1, _, hecap48', hebuf_nz', hebuf_al', hebuf_bd', hpa', hsa'⟩
-    rw [hraw48, show 48 * errCap' - 48 = 48 * (errCap' - 1) by omega]
-    sep_rw [hrec_spe errBuf' (by omega)]
-    sym_bind_regs r20b8
-    refine reaches_exit_sub pl ctx 0x20b8#64 ?_
-    refine Reaches.mono_pre (by dsimp only [ptsToU32]; sep_frame) <|
-      mdp_prev_20b8_to_2cd4 m a old_sd msgVer32 pad36 prevBuf errBuf' errCap' rem pa' sa'
-        rb0 r20b8 Frame post hsp0 hf_le hrem_drop hl36 (by omega) hecap48' hebuf_nz' hebuf_al' hebuf_bd'
-        hpl hctx hrt_ctx hm rfl rfl rfl rfl rfl rfl rfl
-        (simdV10To15Eq_call2 (simdV10To15Eq_step hsimd hcs1) hcs2)
-        fun rOut hsp_o hx19_o hx20_o hsimd_o =>
-          Reaches.mono_pre (by sep_frame)
-            (hk rOut errCap' pa' sa' errBuf' (by omega) hecap48' hebuf_nz' hebuf_al' hebuf_bd'
-              hpa' hsa' hsp_o hx19_o hx20_o hsimd_o)
+    simp only [BitVec.sub_self, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    v5_ipm_do (prog_enter; prog_steps)
+    ipm have ⟨pure raw0, pure Hspe, pure hrel_p, hraw0, hHspe⟩ consuming [hspe0] by
+      relocAny_speAnyOwn m.Block .full errBuf
+    rcases hrel_p with ⟨hraw48, hrec_spe⟩
+    have hueb_eq : ptsToUninit (errBuf + 48#64) (48 * (1 - 1)) =
+        ptsToUninit (errBuf + BitVec.ofNat 64 raw0.length) (48 * 1 - raw0.length) := by
+      rw [hraw48]
+    ipm have hueb consuming [hueb] by Entails.of_eq hueb_eq
+    mdp_exec 50, 9, 1, 1,
+      (E.hproto.grow_one_spe_ok (ab 0 + 0x3d8#64) errBuf 1 raw0 pa sa (by decide)),
+      rawVecGrowOneSpec, [h3d8, h3e0, hraw0, hueb, hblk, hheap] by
+      ipm goal split left []
+      · ipm goal pure; exact ⟨rfl, h3d8_al, h3d8_16, by decide, by omega, by decide, hpa, hsa⟩
+      · simp only [Nat.one_ne_zero, ↓reduceIte]; ipm frame
+    ipm intro pure _r0G; ipm intro hpostG
+    ipm have ⟨pure errCap', pure errBuf', pure pa', pure sa', pure hresG,
+      h3d8G, h3e0G, hrawG, huebG, hblkG, hheapG⟩ from hyp hpostG
+    rcases hresG with ⟨hgt1, _, hecap48', hebuf_nz', hebuf_al', hebuf_bd', hpa', hsa'⟩
+    mdp_step_ops
+    rename_i v8_2 _hv8' v9_2 _hv9'
+    ipm have hspeG consuming [hrawG, hHspe] by hrec_spe errBuf' (by omega)
+    ipm have huebG consuming [huebG] by
+      Entails.of_eq (by rw [hraw48, show 48 * errCap' - 48 = 48 * (errCap' - 1) by omega] :
+        ptsToUninit (errBuf' + BitVec.ofNat 64 raw0.length) (48 * errCap' - raw0.length) =
+        ptsToUninit (errBuf' + 48#64) (48 * (errCap' - 1)))
+    ipm have h3e0G consuming [h3e0G] by
+      Entails.of_eq (by rw [BitVec.add_assoc]; rfl :
+        ptsToU64 ((ab 0 + 0x3d8#64) + 8#64) .full errBuf' = ptsToU64 (ab 0 + 0x3e0#64) .full errBuf')
+    ipm goal apply by mdp_prev_b319_to_b505 E hab retPost tailPost a old_sd msgVer32
+      prevBuf errBuf' errCap' pa' sa' v8_2 v9_2 (by omega) hebuf_bd'
+    ipm goal split left []; · ipm goal exact hctx
+    ipm goal split left [hc8]; · ipm goal exact hc8
+    ipm goal split left [h3d8G]; · ipm goal exact h3d8G
+    ipm goal split left [h3e0G]; · ipm goal exact h3e0G
+    ipm goal split left [h3e8]; · ipm goal exact h3e8
+    ipm goal split left [hss]; · ipm goal exact hss
+    ipm goal split left [H]; · ipm goal exact H
+    ipm goal split left [H1]; · ipm goal exact H1
+    ipm goal split left [hupad]; · ipm goal exact hupad
+    ipm goal split left [hu56]; · ipm goal exact hu56
+    ipm goal split left [hspeG]; · ipm goal exact hspeG
+    ipm goal split left [huebG]; · ipm goal exact huebG
+    ipm goal split left [hblkG]; · ipm goal exact hblkG
+    ipm goal split left [hheapG]; · ipm goal exact hheapG
+    ipm intro htail
+    ipm have [hctx2, hc8', h3d8', h3e0', h3e8', hu940', huaa0', hspe2', hueb2', hblk2', hheap2'] from hyp htail
+    ipm have hk1 consuming [hk] by AtomSep.sepForall_elim _ errCap'
+    ipm have hk2 consuming [hk1] by AtomSep.sepForall_elim _ pa'
+    ipm have hk3 consuming [hk2] by AtomSep.sepForall_elim _ sa'
+    ipm have hk4 consuming [hk3] by AtomSep.sepForall_elim _ errBuf'
+    ipm goal apply hyp hk4
+    ipm goal split left []
+    · ipm goal pure; exact ⟨by omega, hecap48', hebuf_nz', hebuf_al', hebuf_bd', hpa', hsa'⟩
+    · ipm frame
 
 end LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2e

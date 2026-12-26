@@ -19,6 +19,7 @@ public import Computational.Proofs.WordRAM.Link.BankedChainStages -- proof-setup
 public import Computational.Proofs.WordRAM.Link.TransducerCompose -- proof-setup: allow-public-import extractBoolBitCode, primHubTailCode appear in public gadget signatures
 public import Computational.Proofs.WordRAM.Link.TransducerLink1 -- proof-setup: allow-public-import specHonest, supportHonest appear in public evalPhaseAbort_honest_step signature
 public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: allow-public-import CoupPure, ProgAllowed, zeroWordsCode appear in public theorem/def signatures
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Form1.Composition.KeyIndMPrimRouting
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkQuery
 import Computational.Proofs.WordRAM.Link.BankedChainExec
@@ -44,129 +45,6 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkKiClose
-
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← if decl.type.hasExprMVar then Lean.instantiateMVars decl.type else pure decl.type
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
 
 open scoped ENNReal
 open OracleComp OracleSpec
@@ -281,6 +159,18 @@ private theorem support_restrictHonest_mono {ι : Type} {W : OracleSpec ι}
         rw [map_eq_bind_pure_comp, bind_assoc] at ha ⊢
         simp only [Function.comp_apply, pure_bind, mem_support_bind_iff] at ha ⊢
         obtain ⟨s, _, has⟩ := ha; exact ⟨⟨s.1, hImp q s.1 s.2⟩, by simp, ih s.1 has⟩
+
+private theorem restrictAnsAt_inl {ι : Type} {spec : OracleSpec.{0, 0} ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ans : spec.Domain → ℕ) (u : unifSpec.Domain) :
+    restrictAnsAt (spec := spec) ans (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ans) (.inl u)) := rfl
+
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec.{0, 0} ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ans : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ans (.inr q) =
+      Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ans) (.inr q)) := rfl
 
 theorem evalPhaseAbort_honest_step {ιSrc ιOut : Type}
     {spec_src : OracleSpec.{0, 0} ιSrc} {spec_out : OracleSpec.{0, 0} ιOut}
@@ -399,8 +289,7 @@ theorem evalPhaseAbort_honest_step {ιSrc ιOut : Type}
             rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictHonest]
             exact (mem_support_bind_iff _ _ _).2 ⟨v, by simp, ho⟩))
           (fun ic => by
-            have h0 := hQ ic; rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h0
-            dsimp only [restrictAnsAt] at h0
+            have h0 := hQ ic; rw [bind_assoc, simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inl] at h0
             simpa [hPredInl] using ((isQueryBoundP_query_bind_iff _ _ _ _).1 h0).2 v)
       · rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
         rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind]
@@ -426,8 +315,8 @@ theorem evalPhaseAbort_honest_step {ιSrc ιOut : Type}
             rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind, mem_support_bind_iff]
             exact ⟨⟨a, ha⟩, by simp, ho⟩))
           (fun ic => by
-            have h0 := hQ ic; rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h0
-            dsimp only [restrictAnsAt] at h0; rw [map_eq_bind_pure_comp, bind_assoc] at h0
+            have h0 := hQ ic; rw [bind_assoc, simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr] at h0
+            rw [map_eq_bind_pure_comp, bind_assoc] at h0
             simp only [Function.comp_apply, pure_bind] at h0
             have h1 := ((isQueryBoundP_query_bind_iff _ _ _ _).1 h0).2 ⟨a, hHToShort q a ha⟩
             rw [hPredInr ic q] at h1
@@ -478,14 +367,14 @@ theorem isQueryBoundP_kiFold_gen {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {S : Setu
       · dsimp only [kiFold]; rw [OracleComp.construct_query_bind, isQueryBoundP_query_bind_iff]
         have hF : liftPred (clsP cls) (.inl u : (unifSpec + specAnsAt spec_out ansOut).Domain) = false := rfl
         simp only [hF, Bool.false_eq_true, not_false_eq_true, true_or, ↓reduceIte, true_and]
-        intro v; rw [simulateQ_bind, simulateQ_spec_query] at hQB; dsimp only [restrictAnsAt] at hQB
+        intro v; rw [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inl] at hQB
         exact ih v cExec st (by simpa using ((isQueryBoundP_query_bind_iff _ _ _ _).1 hQB).2 v) cls
-      · rw [simulateQ_bind, simulateQ_spec_query] at hQB; dsimp only [restrictAnsAt] at hQB
+      · rw [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr] at hQB
         rw [map_eq_bind_pure_comp, bind_assoc] at hQB; simp only [Function.comp_apply, pure_bind] at hQB
         have hStep := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
         exact hSimMP mpq _ (getRCaps st) cExec (by simpa using hStep.1) (fun a cls' =>
           ih a.1 (cExec - 1) st (by simpa using hStep.2 ⟨a.1, (shortAnsAt_sum_inl_iff ..).2 a.2⟩) cls') cls
-      · rw [simulateQ_bind, simulateQ_spec_query] at hQB; dsimp only [restrictAnsAt] at hQB
+      · rw [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr] at hQB
         rw [map_eq_bind_pure_comp, bind_assoc] at hQB; simp only [Function.comp_apply, pure_bind] at hQB
         have hStep := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
         dsimp only [kiFold]; rw [OracleComp.construct_query_bind]
@@ -584,6 +473,12 @@ theorem kiClose_simMPrimAdv_keyInd_eq (MP : ModelPrimBundle ℓ Pt)
   rw [simulateQ_bind, simulateQ_spec_query]; rfl
 
 omit [BitCodec Pt] in
+private theorem simMPrimAdv_inl [Inhabited Pt] {MP : ModelPrimBundle ℓ Pt}
+    (u : unifSpec.Domain) :
+    simMPrimAdv ℓ Pt MP (keyIndSpec S) (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + keyIndSpec S) (.inl u)) := rfl
+
+omit [BitCodec Pt] in
 theorem advGameBounded_unif_step [Inhabited Pt] {MP : ModelPrimBundle ℓ Pt}
     {fuel n : ℕ} {rem : Fin 2 → ℕ} {u : unifSpec.Domain}
     {mx : unifSpec.Range u → OracleComp (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) Bool}
@@ -595,9 +490,9 @@ theorem advGameBounded_unif_step [Inhabited Pt] {MP : ModelPrimBundle ℓ Pt}
     AdvGameBounded (keyIndGame S) fuel rem n
       (simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (mx v)) := by
   obtain ⟨hF, hC, hFit⟩ := hAdv
-  rw [simulateQ_bind, simulateQ_spec_query] at hF hFit; dsimp only [simMPrimAdv] at hF hFit
+  rw [simulateQ_bind, simulateQ_spec_query, simMPrimAdv_inl] at hF hFit
   refine ⟨by simpa using ((isQueryBoundP_query_bind_iff _ _ _ _).1 hF).2 v, fun k => ?_, hFit v⟩
-  have hk := hC k; rw [simulateQ_bind, simulateQ_spec_query] at hk; dsimp only [simMPrimAdv] at hk
+  have hk := hC k; rw [simulateQ_bind, simulateQ_spec_query, simMPrimAdv_inl] at hk
   simpa [isGameKind] using ((isQueryBoundP_query_bind_iff _ _ _ _).1 hk).2 v
 
 theorem advGameBounded_mprim_step [Inhabited Pt] {MP : ModelPrimBundle ℓ Pt}
@@ -822,11 +717,10 @@ private theorem ramRunWithin_queries_le_of_qb2 {ι : Type} {spec : OracleSpec ι
                     (∀ c', s = .next c' → c'.queries = c.queries) ∧
                     (∀ o' c', s = .halt o' c' → c'.queries = c.queries) := by
                   unfold ramStep; rw [hp0]
-                  repeat (first | exact ⟨_, rfl, by rintro _ ⟨⟩; rfl, by rintro _ _ ⟨⟩; rfl⟩
-                                | exact ⟨_, rfl, by rintro _ ⟨⟩, by rintro _ _ ⟨⟩; rfl⟩
+                  repeat (first | exact ⟨_, rfl, by rintro _ ⟨⟩, by rintro _ _ ⟨⟩; rfl⟩
                                 | exact ⟨_, rfl, by rintro _ ⟨⟩; rfl, by rintro _ _ ⟨⟩⟩
                                 | exact ⟨_, rfl, by rintro _ ⟨⟩, by rintro _ _ ⟨⟩⟩
-                                | (dsimp only [RAMMacros.none]; split_ifs) | simp only [ite_self])
+                                | (dsimp only [RAMMacros.none]; split_ifs))
                 obtain ⟨s, hs, hN, hH⟩ := hStep; rw [hs, pure_bind] at hQB hMem
                 cases s with
                 | fault => simp at hMem

@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Session.ChallSimPosts  -- proof-setup: allow-public-import Fig8ROutBound appears in exported statements
 public import Computational.Proofs.WordRAM.Session.SessRestRegimeChallSim  -- proof-setup: allow-public-import MirrorRegimeAt, MirrorReach, SrcOK appear in exported statements
 public import Computational.Proofs.WordRAM.Session.SessRestRegimeChallSimEqCt  -- proof-setup: allow-public-import LctEqOK and ptEqTag appear in exported statements
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Parametric `SrcOK` derivations for `challSimProg` / `privRedBProg` (`ChallSimHandlers`)

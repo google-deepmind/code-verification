@@ -73,7 +73,7 @@ open Symbolic.Proofs.Tests.Shared.Composed
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag (trStateProxyRoots)
 open BugInjection.Proofs.Binary.Nodes7003Common (evKgAt)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
-  (checkEventsCompat checkKeygenCompatLegacy cliSetupMatchesRealPinned_of_keygen
+  (KeygenCompatLegacy checkEventsCompat checkKeygenCompatLegacy cliSetupMatchesRealPinned_of_keygen
    keygenCompatLegacy_of_check realSpqrMatch_bridgeSem)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj
   (explainsKeygen_to_legacy not_explainsKeygen_of_legacy)
@@ -294,12 +294,17 @@ theorem spec_half_keygen (elf : ElfImage) :
   refine specHalfKeygen_of_noFull_and_noCol (fun _ _ hf => hf.1) ?_ ?_
   · intro interp ⟨ks, kb⟩ ⟨_, hks, hdirA, hdirB, hc, hreal⟩
     dsimp only at hks hdirA hdirB; subst hks
-    exact not_explainsKeygen_of_legacy hc hreal (hdirA ▸ hdirB ▸ keygenCompatLegacy_of_check dh_compat)
+    have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+      Eq.mp (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdirA.symm) hdirB.symm)
+        (keygenCompatLegacy_of_check dh_compat)
+    exact not_explainsKeygen_of_legacy hc hreal hcompat
       dh_events_compat_full fun _ r0 S g ss vis hfit0 _ hex =>
         not_explains_prefix4_real r0 S g ss vis [.run dhEv4] hfit0.1.2.2 hfit0.2.2.1 hex
   · intro interp ⟨ks, kb⟩ ⟨hKwf, hks, hdirA, hdirB, hc, hreal⟩
     dsimp only at hKwf hks hdirA hdirB; subst hks
-    have hcompat := hdirA ▸ hdirB ▸ keygenCompatLegacy_of_check dh_compat
+    have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+      Eq.mp (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hdirA.symm) hdirB.symm)
+        (keygenCompatLegacy_of_check dh_compat)
     -- Call 0 (`alice init`) & Call 1 (`alice send`, 19 bytes < 32)
     refine noCollisionFromKg_init rfl (noCollisionFromKg_run (fun g ss vis hex =>
       not_nextEventCollidesKeygen_send_lt32_of_noPriorSendRecv hc hreal hKwf rfl (Or.inl rfl)

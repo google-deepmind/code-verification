@@ -1292,6 +1292,16 @@ by translating `.inr (.inl pq)` via `liftMP` and returning `dflt` on unreachable
       | .inl u => liftM (OracleSpec.query (spec := unifSpec + spec_out) (.inl u)) >>= rec
       | .inr (.inl pq) => liftMP pq >>= rec
       | .inr (.inr _) => pure dflt)
+private theorem restrictAnsAt_inl {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (u : unifSpec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ansBudget) (.inl u)) := rfl
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ansBudget) (.inr q)) := rfl
 theorem flatLiftStage1ToOut_eq_foldSub {Pt : Type} [BitCodec Pt] {w ℓ : ℕ}
     {ιOut : Type} {spec_out : OracleSpec ιOut}
     [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
@@ -1314,14 +1324,14 @@ theorem flatLiftStage1ToOut_eq_foldSub {Pt : Type} [BitCodec Pt] {w ℓ : ℕ}
   | query_bind q mx ih =>
       rcases q with u | (pq | sq)
       · simp only [flatLiftStage1ToOut, OracleComp.construct_query_bind, simulateQ_bind,
-          simulateQ_spec_query, restrictAnsAt, bind_assoc, foldSub_bind]
+          simulateQ_spec_query, restrictAnsAt_inl, bind_assoc, foldSub_bind]
         exact bind_congr fun v => ih v
       · simp only [flatLiftStage1ToOut, OracleComp.construct_query_bind, simulateQ_bind,
-          simulateQ_spec_query, restrictAnsAt, hLiftRes, map_eq_bind_pure_comp, bind_assoc,
+          simulateQ_spec_query, restrictAnsAt_inr, hLiftRes, map_eq_bind_pure_comp, bind_assoc,
           pure_bind, Function.comp_apply, foldSub_bind]
         exact bind_congr fun ans => ih ans.1
       · simp only [flatLiftStage1ToOut, OracleComp.construct_query_bind, simulateQ_pure,
-          simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc,
+          simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr, map_eq_bind_pure_comp, bind_assoc,
           pure_bind, Function.comp_apply]
         rfl
 private theorem advQuerySitesAux_pc_ge {r_A : ℕ} :

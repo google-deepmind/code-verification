@@ -353,21 +353,21 @@ determined. -/
 /-- Query implementation for `libsignalToModularSchemeSim`. -/
 @[expose] def simImplC (Dh : DHFun (BitVec 256) Pt) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) SimCM :=
-  let c : QueryImpl unifSpec SimCM := fun n =>
+  let c : QueryImpl unifSpec SimCM := QueryImpl.mk fun n =>
     liftC H (query (spec := unifSpec + SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (.inl n))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option PQC) →ₒ Option (List (BitVec 8))) SimCM :=
-    fun ⟨Q, m, r⟩ => guardC (simSendC (P := P) (qep := qep) (fig := fig) (H := H) Q m none r)
+    QueryImpl.mk fun ⟨Q, m, r⟩ => guardC (simSendC (P := P) (qep := qep) (fig := fig) (H := H) Q m none r)
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option PQC) →ₒ Option (List (BitVec 8))) SimCM :=
-    fun ⟨Q, m₀, m₁, r⟩ => guardC (simSendC (P := P) (qep := qep) (fig := fig) (H := H) Q m₀ (some m₁) r)
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => guardC (simSendC (P := P) (qep := qep) (fig := fig) (H := H) Q m₀ (some m₁) r)
   let i₃ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) SimCM :=
-    fun ⟨Q, w⟩ => guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs)
+    QueryImpl.mk fun ⟨Q, w⟩ => guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs)
       (H := H) Q w true)
   let i₄ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) SimCM :=
-    fun ⟨Q, w⟩ => guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs)
+    QueryImpl.mk fun ⟨Q, w⟩ => guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs)
       (H := H) Q w false)
   let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) SimCM :=
-    fun Q => guardC (simCorrC (P := P) (encT := encT) (H := H) Dh Q)
+    QueryImpl.mk fun Q => guardC (simCorrC (P := P) (encT := encT) (H := H) Dh Q)
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 @[expose] def initSimC (pqA pqB : PQ) : LibsignalToModularSchemeSimState PQ Pt ℓ :=

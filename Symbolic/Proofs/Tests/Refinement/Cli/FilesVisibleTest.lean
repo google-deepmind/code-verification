@@ -36,43 +36,65 @@ private def VisibleEntriesEq (a b : Arm64.FsState) : Prop :=
   ∀ q, q ≠ [] → q ∉ stdioPaths.map Arm64.normalizePath → a.entries q = b.entries q
 
 private theorem VisibleEntriesEq.setEntry {a b : Arm64.FsState} (h : VisibleEntriesEq a b)
+    (ha : FsTreeWf a.tree) (hb : FsTreeWf b.tree)
     (p : Arm64.FsPath) (e : Option Arm64.FsEntry) : VisibleEntriesEq (a.setEntry p e) (b.setEntry p e) := by
-  intro q hne hstdio; simp only [Arm64.FsState.setEntry]; split <;> [rfl; exact h q hne hstdio]
+  intro q hne hstdio
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry ha,
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hb]
+  split <;> [rfl; exact h q hne hstdio]
 
-private theorem VisibleEntriesEq.foldl_dir {a b : Arm64.FsState} (h : VisibleEntriesEq a b) :
+private theorem VisibleEntriesEq.foldl_dir {a b : Arm64.FsState} (h : VisibleEntriesEq a b)
+    (ha : FsTreeWf a.tree) (hb : FsTreeWf b.tree) :
     ∀ (l : List Arm64.FsPath),
       VisibleEntriesEq (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a)
         (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b)
   | [] => h
-  | _ :: xs => (h.setEntry _ _).foldl_dir xs
+  | p :: xs =>
+    (h.setEntry ha hb p (some .dir)).foldl_dir
+      (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry ha p (some .dir))
+      (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hb p (some .dir)) xs
 
 private theorem VisibleEntriesEq.filesFold_filter :
     ∀ (files : List (String × HwBytes)) {a b : Arm64.FsState}, VisibleEntriesEq a b →
+      FsTreeWf a.tree → FsTreeWf b.tree →
       VisibleEntriesEq
         (filesFold (files.filter fun f =>
           decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) a)
         (filesFold files b)
-  | [], _, _, h => h
-  | (p, bs) :: fs, a, b, h => by
+  | [], _, _, h, _, _ => h
+  | (p, bs) :: fs, a, b, h, ha, hb => by
     by_cases hv : Arm64.normalizePath p ≠ [] ∧ Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath
-    · simp only [List.filter_cons, decide_eq_true hv, ↓reduceIte]
-      exact filesFold_filter fs ((h.foldl_dir _).setEntry _ _)
+    · have hne : (Arm64.normalizePath p).isEmpty = false := List.isEmpty_eq_false_iff.mpr hv.1
+      simp only [List.filter_cons, decide_eq_true hv, ↓reduceIte, filesFold, List.foldl_cons, hne,
+        Bool.false_eq_true]
+      exact filesFold_filter fs
+        ((h.foldl_dir ha hb _).setEntry
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha _)
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hb _) _ _)
+        (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha _) _ _)
+        (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hb _) _ _)
     · simp only [List.filter_cons, decide_eq_false hv, Bool.false_eq_true, ↓reduceIte]
-      refine filesFold_filter fs ?_
-      have hdrop : (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast = [] := by
-        by_cases hq : Arm64.normalizePath p = []
-        · rw [hq]; rfl
-        · by_cases hm : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
-          · rw [show stdioPaths.map Arm64.normalizePath = [["<stdin>"], ["<stdout>"], ["<stderr>"]] from rfl] at hm
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-            rcases hm with h' | h' | h' <;> (rw [h']; rfl)
-          · exact False.elim (hv ⟨hq, hm⟩)
-      dsimp only [filesFold]
-      rw [hdrop]; intro q hne hstdio
-      simp only [List.foldl_nil, Arm64.FsState.setFile, Arm64.FsState.setEntry]
-      split
-      · rename_i heq; exact False.elim (hv (beq_iff_eq.mp heq ▸ ⟨hne, hstdio⟩))
-      · exact h q hne hstdio
+      by_cases hq : Arm64.normalizePath p = []
+      · have hemp : (Arm64.normalizePath p).isEmpty = true := by rw [hq]; rfl
+        simp only [filesFold, List.foldl_cons, hemp, ↓reduceIte]
+        exact filesFold_filter fs h ha hb
+      · have hemp : (Arm64.normalizePath p).isEmpty = false := List.isEmpty_eq_false_iff.mpr hq
+        have hdrop : (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast = [] := by
+          have hm : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath :=
+            Classical.byContradiction fun hnm => hv ⟨hq, hnm⟩
+          rw [show stdioPaths.map Arm64.normalizePath = [["<stdin>"], ["<stdout>"], ["<stderr>"]] from rfl] at hm
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+          rcases hm with h' | h' | h' <;> (rw [h']; rfl)
+        simp only [filesFold, List.foldl_cons, hemp, Bool.false_eq_true, ↓reduceIte, hdrop,
+          List.foldl_nil]
+        refine filesFold_filter fs (fun q hne hstdio => ?_) ha
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hb _ _)
+        rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hb]
+        split
+        · rename_i heq; exact False.elim (hv (heq ▸ ⟨hne, hstdio⟩))
+        · exact h q hne hstdio
 
 /-- Filtering `files` to entries whose canonical path is non-empty and not in `stdioPaths`
 leaves `filesOf` unchanged at every path. -/
@@ -86,11 +108,15 @@ theorem filesOf_filter_visible (files : List (String × HwBytes)) (p : String) :
       { files := files.filter fun f =>
           decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath) }).files p =
       (Arm64.Process.initFsState { files := files }).files p by rw [this]
-  simp only [Arm64.FsState.files, Arm64.FsState.getEntry]; split; · rfl
+  simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry]; split; · rfl
   rename_i hemp
+  change (Arm64.Process.initFsState _).entries (Arm64.normalizePath p) =
+    (Arm64.Process.initFsState _).entries (Arm64.normalizePath p)
   rw [initFsState_entries _ _ hp, initFsState_entries _ _ hp]
-  exact VisibleEntriesEq.filesFold_filter files (fun _ _ _ => rfl) (Arm64.normalizePath p)
-    (fun hnil => hemp (by rw [hnil]; rfl)) hp
+  exact VisibleEntriesEq.filesFold_filter files (fun _ _ _ => rfl)
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base
+    (Arm64.normalizePath p) (fun hnil => hemp (by rw [hnil]; rfl)) hp
 
 /-- Filtering `i.files` to visible entries (assuming visible entries are loader-admissible)
 preserves the first four conjuncts of `InputsFor` and establishes `FilesVisible`. -/

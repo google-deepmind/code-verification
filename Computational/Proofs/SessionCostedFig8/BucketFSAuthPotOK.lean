@@ -395,6 +395,47 @@ private theorem hooksFSMultiBucketAuthC_potSpec
   commit _ _ _ _ _ _ _ := by unfold hooksFSMultiBucketAuthC fsMultiBucketAuthCommitC; exact potInv_ret trivial le_rfl
   reveal := fsMultiBucketAuthRevealC_potOKInv j L gMain la tL
 
+private theorem redFSAuthMultiBucketProg_step_potOKInv
+    (L B Δcka qep maxSkip : ℕ) (gMain la : Bool) (tL : Option ℕ) (par : Bool) (j m : ℕ)
+    (qv : (_root_.CryptoGames.CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E).denote)
+    (sv : (ckas! redFSAuthMultiBucketProg L B Δcka qep maxSkip gMain la tL par).σ.denote) :
+    PotOKInv (sessPred j) (fun _ => True) (fun x => m + esHPot (mbHPot j) x.2.1)
+      ((ckas! redFSAuthMultiBucketProg L B Δcka qep maxSkip gMain la tL par).handle.eval
+        (.cons sv (.cons qv .nil)))
+      (1 + m + esHPot (mbHPot j) sv.1) := by
+  have hSpec := ckas! hooksFSMultiBucketAuthC_potSpec j L B Δcka qep gMain tL par la
+  dsimp only [redFSAuthMultiBucketProg] at sv qv ⊢; rw [eval_bind_ret]
+  refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
+  · refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
+    · refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
+      · refine potInv_caseSum (fun _ _ => ?_)
+          (fun _ _ => potInv_ret trivial (by dsimp only [esHPot, Expr.eval, Expr.v0, Expr.v4, Env.get_cons_succ, Env.get_cons_zero]; omega))
+        rw [eval_bind_ret]
+        refine potInv_ite
+          (fun _ => potInv_ret trivial (by dsimp only [esHPot, Expr.eval, Expr.v0, Expr.v5, Env.get_cons_succ, Env.get_cons_zero]; omega))
+          (fun _ => potInv_caseOpt
+            (fun _ => potInv_ret trivial (by dsimp only [esHPot, Expr.eval, Expr.v0, Expr.v5, Env.get_cons_succ, Env.get_cons_zero]; omega))
+            (fun _ _ => by
+              rw [eval_bind]
+              exact PotOKInv.bindPot (vSendC_triv_potOKInv hSpec _ _ _ _ _ _ _ _ m) (fun _ _ =>
+                potInv_caseOpt (fun _ => potInv_ret trivial (by dsimp only [esHPot, esMk, Expr.eval, Expr.v0, Env.get_cons_zero]; exact le_rfl))
+                  (fun _ _ => potInv_ret trivial (by dsimp only [esHPot, esMk, Expr.eval, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; exact le_rfl)))))
+      · rw [eval_bind]
+        exact PotOKInv.bindPot
+          ((deliverEC_hPot_potOKInv hSpec.toEngine L maxSkip _ _ _ _ m ⟨trivial, trivial⟩).imp (fun _ _ => trivial) (fun _ _ => le_rfl))
+          (fun _ _ => potInv_ret trivial (by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero]; exact le_rfl))
+    · rw [eval_bind]
+      exact PotOKInv.bindPot
+        ((injectEC_hPot_potOKInv hSpec.toEngine L (2 + Δcka) qep _ _ _ _ m ⟨trivial, trivial⟩).imp (fun _ _ => trivial) (fun _ _ => le_rfl))
+        (fun _ _ => potInv_ret trivial (by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero]; exact le_rfl))
+  · refine potInv_ite
+      (fun _ => potInv_ret trivial (by dsimp only [esHPot, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; omega))
+      (fun _ => by
+        rw [eval_bind]
+        exact PotOKInv.bindPot (fsMultiBucketAuthRevealC_potOKInv j L gMain la tL _ _ _ _ _ m) (fun _ _ =>
+          potInv_caseOpt (fun _ => potInv_ret trivial (by dsimp only [esHPot, esMk, Expr.eval, Expr.v0, Env.get_cons_zero]; exact le_rfl))
+            (fun _ _ => potInv_ret trivial (by dsimp only [esHPot, esMk, Expr.eval, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; exact le_rfl))))
+
 /-- Per-session `min (2 * q) (q + 2)` FS-AEAD query bound for `redFSAuthMultiBucketProg`. -/
 public theorem redFSAuthMultiBucketProg_sess_isQueryBoundP_gen
     (L B Δcka qep maxSkip : ℕ) (gMain la : Bool) (tL : Option ℕ) (par : Bool) (j q : ℕ)
@@ -404,7 +445,6 @@ public theorem redFSAuthMultiBucketProg_sess_isQueryBoundP_gen
       (fun x => (match x with | .inl _ => false | .inr ⟨s, _⟩ => decide (s = j)) = true)
       (min (2 * q) (q + 2)) := by
   let R := ckas! redFSAuthMultiBucketProg L B Δcka qep maxSkip gMain la tL par
-  have hSpec := ckas! hooksFSMultiBucketAuthC_potSpec j L B Δcka qep gMain tL par la
   have hA' : A.IsQueryBoundP (isGameQuery (G := _root_.CryptoGames.SM.spec (PartyState Γ T RSt SS RS) M CCoins (Header T × E))) q :=
     hA.of_imp (fun x hx => by cases x <;> [cases hx; rfl])
   refine isQueryBoundP_min
@@ -413,43 +453,13 @@ public theorem redFSAuthMultiBucketProg_sess_isQueryBoundP_gen
       (by have hT := ckas! redFSAuthMultiBucketProg_totalQueries L B Δcka qep maxSkip gMain la tL par q
           dsimp only [R]; omega))
     (costedReduction_potOKInv_isQueryBoundP (multiIface_fwdU_zero j) R (fun _ => True)
-      (fun st => esHPot (mbHPot j) st.1) q 2 A hA' ?_ ?_ (by simp [R, redFSAuthMultiBucketProg, Comp.queries]))
-  · refine potInvMultiFS_zero j _ _ (q + 2) (fun as => ?_)
-      (by cases gMain <;> simp [R, redFSAuthMultiBucketProg, initFSMultiBucketAuthEStateC,
-        rootFSMultiBucketAuthC, lookupMultiBucketFC, Comp.queries])
-    have h1 := bkPot_le_one j as.2.1.2.1.2.2.2.1; dsimp only [esHPot, mbHPot]; omega
-  · intro m qv sv _
-    dsimp only [R, redFSAuthMultiBucketProg] at sv qv ⊢; rw [eval_bind_ret]
-    refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-    · refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-      · refine potInv_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-        · refine potInv_caseSum (fun _ _ => ?_)
-            (fun _ _ => potInv_ret trivial (by simp only [esHPot, Expr.eval, Expr.v0, Expr.v4, Env.get_cons_succ, Env.get_cons_zero]; omega))
-          rw [eval_bind_ret]
-          refine potInv_ite
-            (fun _ => potInv_ret trivial (by simp only [esHPot, Expr.eval, Expr.v0, Expr.v5, Env.get_cons_succ, Env.get_cons_zero]; omega))
-            (fun _ => potInv_caseOpt
-              (fun _ => potInv_ret trivial (by simp only [esHPot, Expr.eval, Expr.v0, Expr.v5, Env.get_cons_succ, Env.get_cons_zero]; omega))
-              (fun _ _ => by
-                rw [eval_bind]
-                exact PotOKInv.bindPot (vSendC_triv_potOKInv hSpec _ _ _ _ _ _ _ _ m) (fun _ _ =>
-                  potInv_caseOpt (fun _ => potInv_ret trivial (by simp [esHPot, esMk, Expr.eval, Expr.v0]))
-                    (fun _ _ => potInv_ret trivial (by simp [esHPot, esMk, Expr.eval, Expr.v1])))))
-        · rw [eval_bind]
-          exact PotOKInv.bindPot
-            ((deliverEC_hPot_potOKInv hSpec.toEngine L maxSkip _ _ _ _ m ⟨trivial, trivial⟩).imp (fun _ _ => trivial) (fun _ _ => le_rfl))
-            (fun _ _ => potInv_ret trivial (by simp [Expr.eval, Expr.v0]))
-      · rw [eval_bind]
-        exact PotOKInv.bindPot
-          ((injectEC_hPot_potOKInv hSpec.toEngine L (2 + Δcka) qep _ _ _ _ m ⟨trivial, trivial⟩).imp (fun _ _ => trivial) (fun _ _ => le_rfl))
-          (fun _ _ => potInv_ret trivial (by simp [Expr.eval, Expr.v0]))
-    · refine potInv_ite
-        (fun _ => potInv_ret trivial (by simp only [esHPot, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_succ, Env.get_cons_zero]; omega))
-        (fun _ => by
-          rw [eval_bind]
-          exact PotOKInv.bindPot (fsMultiBucketAuthRevealC_potOKInv j L gMain la tL _ _ _ _ _ m) (fun _ _ =>
-            potInv_caseOpt (fun _ => potInv_ret trivial (by simp [esHPot, esMk, Expr.eval, Expr.v0]))
-              (fun _ _ => potInv_ret trivial (by simp [esHPot, esMk, Expr.eval, Expr.v1]))))
+      (fun st => esHPot (mbHPot j) st.1) q 2 A hA' ?_
+      (fun m qv sv _ => ckas! redFSAuthMultiBucketProg_step_potOKInv L B Δcka qep maxSkip gMain la tL par j m qv sv)
+      (by simp [R, redFSAuthMultiBucketProg, Comp.queries]))
+  refine potInvMultiFS_zero j _ _ (q + 2) (fun as => ?_)
+    (by cases gMain <;> simp [R, redFSAuthMultiBucketProg, initFSMultiBucketAuthEStateC,
+      rootFSMultiBucketAuthC, lookupMultiBucketFC, Comp.queries])
+  have h1 := bkPot_le_one j as.2.1.2.1.2.2.2.1; dsimp only [esHPot, mbHPot]; omega
 
 end MultiBucketPotOK
 

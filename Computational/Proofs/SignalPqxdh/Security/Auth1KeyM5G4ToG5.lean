@@ -157,11 +157,7 @@ private theorem mem_support_evalAuthM5RecvSchedule_forcedNone_honest {S : Setup}
     rw [hM] at hMem; dsimp only at hMem
     cases hEph : (P.pow8 msg.ephAPk == P.pow8 s.ephAPk) <;> rw [hEph] at hMem
     · cases hRk : stage.idealRkSend <;> rw [hRk] at hMem <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind, support_pure,
-           Set.mem_singleton_iff, pure_bind] at hMem
-         first
-         | (rcases hMem with ⟨_, _, _, _, hEq⟩; cases (Prod.mk.inj hEq).1)
-         | (rcases hMem with ⟨_, _, hEq⟩; cases (Prod.mk.inj hEq).1))
+        simp [Bool.false_eq_true] at hMem
     · cases hRk : stage.idealRkSend <;> rw [hRk] at hMem <;> (
         simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] at hMem
         try (simp only [MonadAttach.mem_support_bind] at hMem; rcases hMem with ⟨_, _, hMem⟩)
@@ -293,16 +289,15 @@ private theorem mem_support_authM5SendStep_cases (stage : AuthM5Stage) (S : Setu
           mst.hyb.base.opkEntries bundle with ⟨spkHon, opkHon, pqspkHon⟩
       rw [hProv] at hx; right
       rcases hIf _ _ _ _ hx with hx | hx <;> (
-        try simp only [pure_bind] at hx
-        try simp only [MonadAttach.mem_support_bind] at hx
+        simp only [pure_bind] at hx
+        simp only [MonadAttach.mem_support_bind] at hx
         try rcases hx with ⟨⟨(drKey : DRKey), _⟩, _, hx⟩
         try rcases hx with ⟨(drKey : DRKey), _, hx⟩
         rcases hIf _ _ _ _ hx with hx | hx <;> (
-          try simp only [MonadAttach.mem_support_bind] at hx
+          simp only [MonadAttach.mem_support_bind] at hx
           try rcases hx with ⟨_, _, _, _, hx⟩
           try rcases hx with ⟨_, _, hx⟩
           rcases hIf _ _ _ _ hx with hx | hx <;> (
-            try simp only [pure_bind] at hx
             try simp only [MonadAttach.mem_support_bind] at hx
             try rcases hx with ⟨_, _, _, _, hx⟩
             cases hSp : P.spqrInitSend drKey.pqrKey spqrCoins with
@@ -994,7 +989,8 @@ theorem simulateQ_evalAuthM5RecvScheduleForcedNonePrim {S : Setup} (stage : Auth
     cases hFp : findHonestPrincipal P mst.hyb.base.principals p.msg.hdr.ikAPk <;> rw [hFp] at hUnc
     on_goal 2 => rename_i ps; cases hC : ps.2.corrupted <;> simp only [hC, Bool.not_false, Bool.not_true] at hUnc ⊢
     all_goals simp only [hUnc, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      simulateQ_bind, simulateQ_pure, simulateQ_finishRecvScheduleG3_7TailPrim]; try rfl
+      simulateQ_bind, simulateQ_pure, simulateQ_finishRecvScheduleG3_7TailPrim]
+    all_goals rfl
 
 @[expose] def sampleCkCpaPrim (isIdeal : Bool) (ck1_0 : Bytes) :
     OracleComp PrimBaseSpec (Bytes × Bytes) :=
@@ -1290,7 +1286,7 @@ inductive AuthM5CpaAdvState (S : Setup) (qTot : Nat) where
     ProbComp Bool := do
   let secb ← $ᵗ Bool
   let impl : QueryImpl (authSpec S) (StateT (AuthM5CpaState S) ProbComp) :=
-    fun q => StateT.mk (authM5CpaStep S P cut true none q)
+    QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P cut true none q)
   let full := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5CpaState S) ProbComp) + impl
   let (b', sFin) ← (simulateQ full A.run).run (AuthM5CpaState.empty S secb)
   finalizeAuthM5 S P false secb b' sFin.mst
@@ -1522,14 +1518,13 @@ private theorem prepareAuthM5SendPure_overrideMsgZero (S : Setup) (P : Primitive
       | some _ =>
         simp only [map_bind]; refine bind_congr fun _ => bind_congr fun _ => ?_
         rw [map_pure]; dsimp only [Option.map_some]
-        cases bChal <;> simp
-        all_goals (intro h1 h2; rw [h1] at h2; cases h2))
+        cases bChal <;> simp +contextual)
 
 private theorem simulateQ_runCpaChoose_then_dist (S : Setup) (P : Primitives)
     (qTot idx : Nat) (secb bChal : Bool) (mkChal : MessageKeys)
     (oa : OracleComp (unifSpec + authSpec S) Bool) :
     let implEager : QueryImpl (authSpec S) (StateT (AuthM5CpaState S) ProbComp) :=
-      fun q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q)
+      QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q)
     let fullEager :=
       (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5CpaState S) ProbComp) + implEager
     ∀ (n : Nat) (hn : n ≤ qTot) (hB : OracleComp.IsQueryBoundP oa (fun q => isGameQuery q = true) n)
@@ -1623,7 +1618,7 @@ private theorem simulateQ_runCpaChoose_then_dist (S : Setup) (P : Primitives)
                   rw [hFr, hEqIdx]
                   exact simulateQ_proj_inv_obs_m5 (id : AuthM5CpaState S → AuthM5CpaState S)
                     (fun st => ValidAuthM5 S P st.mst ∧ ValidAdvKeysPow8 P st.mst.hyb.base.advKeys ∧ idx < st.sendCount)
-                    implEager (fun gq => StateT.mk (fun st => simulateQ (primBaseImpl P) (cpaNormalStepPrim S idx gq st)))
+                    implEager (QueryImpl.mk fun gq => StateT.mk (fun st => simulateQ (primBaseImpl P) (cpaNormalStepPrim S idx gq st)))
                     (fun gq st ⟨hVs, hAdvs, hGt⟩ => by
                       dsimp only [StateT.run_mk, implEager, id_eq]
                       rw [simulateQ_cpaNormalStepPrim S P idx bChal (some mkChal) gq st hVs hAdvs (fun _ => by omega)]
@@ -1666,10 +1661,10 @@ private theorem evalDist_cpaStep_defer (S : Setup) (P : Primitives) (idx : Nat) 
     (secb : Bool) (A : AuthAdversary S) :
     let implEager := fun mkChal =>
       (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5CpaState S) ProbComp) +
-        (fun q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q))
+        QueryImpl.mk (spec := authSpec S) fun q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q)
     let implLazy :=
       (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5CpaState S) ProbComp) +
-        (fun q => StateT.mk (authM5CpaStep S P idx bChal none q))
+        QueryImpl.mk (spec := authSpec S) fun q => StateT.mk (authM5CpaStep S P idx bChal none q)
     𝒟[sampleMessageKeys80 >>= fun mkChal =>
         (simulateQ (implEager mkChal) A.run).run (AuthM5CpaState.empty S secb) >>=
           fun x => finalizeAuthM5 S P false secb x.1 x.2.mst] =
@@ -1679,16 +1674,16 @@ private theorem evalDist_cpaStep_defer (S : Setup) (P : Primitives) (idx : Nat) 
   have hDef := evalDist_defer_once_m5 sampleMessageKeys80
     (fun s : AuthM5CpaState S => decide (idx < s.sendCount))
     (fun s : AuthM5CpaState S => ValidAuthM5 S P s.mst ∧ ValidAdvKeysPow8 P s.mst.hyb.base.advKeys)
-    (fun mkChal q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q))
-    (fun q => StateT.mk (authM5CpaStep S P idx bChal none q))
+    (fun mkChal => QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P idx bChal (some mkChal) q))
+    (QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P idx bChal none q))
     (fun mkChal gq st ⟨hV, hAdv⟩ hUsed => by
-      dsimp only [StateT.run_mk]
+      dsimp only [QueryImpl.mk_apply, StateT.run_mk]
       have hGt : idx < st.sendCount := by simpa using hUsed
       refine ⟨authM5CpaStep_eq_of_ne S P idx bChal (some mkChal) none gq st (fun _ => by omega), fun x hx => ?_⟩
       obtain ⟨hVx, hAdvx, hSc⟩ := authM5CpaStep_preserves_valid S P idx bChal none gq st hV hAdv x hx
       exact ⟨⟨hVx, hAdvx⟩, by simp [hSc]; omega⟩)
     (fun gq st ⟨hV, hAdv⟩ hUnused => by
-      dsimp only [StateT.run_mk]
+      dsimp only [QueryImpl.mk_apply, StateT.run_mk]
       have hLe : st.sendCount ≤ idx := by simpa using hUnused
       by_cases hHit : isAuthSendQuery (.inr gq) ∧ st.sendCount = idx
       · right; rcases hHit with ⟨hIsSend, hEqIdx⟩
@@ -1932,7 +1927,7 @@ private theorem authM5CpaStep_proj_stage (stage : AuthM5Stage)
     dsimp only [eraseCpaStateM5, cacheAuthAdvKeysM5]
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, koskSenderOk_cacheM5]
     split_ifs
-    all_goals try (simp only [map_pure, Prod.map, id_eq]; done)
+    all_goals try simp only [map_pure, Prod.map, id_eq]
     all_goals (
       cases mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val)
       · simp [map_pure]
@@ -2010,7 +2005,7 @@ private theorem authM5CpaCutExp_eq_stage (stage : AuthM5Stage)
   unfold authM5CpaCutExp authM5ExpWith
   refine bind_congr fun secb => ?_
   let implWithCnt : QueryImpl (authSpec S) (StateT (AuthM5State S × Nat) ProbComp) :=
-    fun q => StateT.mk fun p =>
+    QueryImpl.mk fun q => StateT.mk fun p =>
       (fun r => (r.1, (r.2, p.2 + (if isAuthSendQuery (.inr q) then 1 else 0)))) <$>
         authM5Step stage false S P q p.1
   have hCnt : ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5State S × Nat) ProbComp) +
@@ -2028,7 +2023,7 @@ private theorem authM5CpaCutExp_eq_stage (stage : AuthM5Stage)
     (fun p : AuthM5State S × Nat => ({ mst := eraseCpaStateM5 P p.1, sendCount := p.2 } : AuthM5CpaState S))
     (fun k p => (∀ s ∈ p.1.hyb.idealSessions, ∃ pr ∈ p.1.hyb.base.principals, pr.2.ikAPk = s.ikAPk) ∧
       p.2 + k ≤ S.N_send_tot)
-    implWithCnt (fun q => StateT.mk (authM5CpaStep S P cut true none q))
+    implWithCnt (QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P cut true none q))
     (fun hle ⟨hSH, hSum⟩ => ⟨hSH, by omega⟩)
     (fun gq k p ⟨hSH, hSum⟩ hPos => by
       simp only [implWithCnt, StateT.run_mk, Functor.map_map]
@@ -2073,9 +2068,10 @@ private theorem evalDist_aeadIndCpaExp_m5_branch (S : Setup) (P : Primitives) (b
     evalDist_cpaStep_defer S P idx bChal secb A.1]
   cases bChal
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [show (fun q => StateT.mk (authM5CpaStep S P idx false none q)) =
-        (fun q => StateT.mk (authM5CpaStep S P (idx + 1) true none q)) from
-      funext fun q => congrArg StateT.mk (funext fun s => authM5CpaStep_false_eq_succ S P idx q s)]
+    rw [show (QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P idx false none q) :
+          QueryImpl (authSpec S) (StateT (AuthM5CpaState S) ProbComp)) =
+        QueryImpl.mk fun q => StateT.mk (authM5CpaStep S P (idx + 1) true none q) from
+      QueryImpl.ext fun q => congrArg StateT.mk (funext fun s => authM5CpaStep_false_eq_succ S P idx q s)]
   · rfl
 
 /-- Audit M5 `G4_fn → G5` IND-CPA hop bound. -/

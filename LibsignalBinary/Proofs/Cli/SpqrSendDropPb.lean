@@ -10,28 +10,26 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
-public import ProofLib.ABI.V2
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
 public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDropBase
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import LibsignalBinary.Proofs.Cli.VDecIpmBase
-import LibsignalBinary.Proofs.Cli.VDecIpmTactics
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Protocol.DefsLayout
-import GeneratedLean.VDec.CliSpqrDropOptPbCt1SentDecomp
-import GeneratedLean.VDec.CliSpqrDropPbChainDecomp
-import GeneratedLean.VDec.CliSpqrDropOptPbPolyEncDecomp
+import GeneratedLean.VDec.CliV5SpqrDropOptPbCt1SentDecomp
+import GeneratedLean.VDec.CliV5SpqrDropPbChainDecomp
+import GeneratedLean.VDec.CliV5SpqrDropOptPbPolyEncDecomp
 
 /-!
 # `libsignal_cli_ratchet` Protobuf SPQR Drop Glues (`Cli.SpqrSendDropPb`)
 
 Verifies `drop_opt_pb_ct1_sent_fixed_ok`, `drop_pb_chain_fixed_ok`, and
-`drop_opt_pb_poly_encoder_fixed_ok` for [LibsignalBinary](../../../README.md).
+`drop_opt_pb_poly_encoder_fixed_ok` for [LibsignalBinary](../../../README.md)
+using ProofLib V5 (`ProofLib.Arm64.V5` Tier 0 `MidProg`).
 -/
 
 set_option autoImplicit false
@@ -42,175 +40,384 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendDropPb
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (
-  AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit
-  ptsTo_uninit_of_full
-)
-open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (CallSpec CallSig)
-open AtomSep.IPM (ptsToU64_to_uninit ptsToU32_to_uninit ptsToUninit_merge ptsToUninit_merge_at)
-open VDec.Lift (FrameLayout)
+open AtomSep (AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_uninit_of_full)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep.ABI.V2 (CallSig FnSpecAt)
+open AtomSep.IPM (ptsToU64_to_uninit ptsToU32_to_uninit)
+open ProofLib.V4 (Val CallConv CallConvId CallConvTable V4Fn V4CallSpec AllocaId SymId)
+open ProofLib.Arm64.V4 (Arm64Loc arm64V4Arch Arm64EnvCtx Arm64AtomCalleeDesc
+  Arm64AbiLowerSoundTermNoTpidrWith FrameChunksAbLayout aapcs64CallConv callConvToCallSig?)
+open ProofLib.Arm64.V4.V4CallSpec (toCallSpec)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec matchGprList)
+open ProofLib.Core.V5 (MidProg MidBlockCtx wpProgCall wpProgCall_enter_noAllocas)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked aapcs64GprVals arm64ProgLinked_empty
+  arm64ProgLinked_add abiCallOk_of_wpProgCall_gpr fnSpecAt_of_abiCallOk_gpr)
 open VerifiedLibraries.Mallocng (MallocngIface)
-open CryptoVerification.LibsignalSpqrV1 (
-  ChainEpochPB ChainPB PolynomialEncoder V1State pbToProtoPolyEncoder
-)
-open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8SliceOwn)
-open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (
-  dropOptPbCt1SentAtom dropPbChainAtom dropOptPbPolyEncoderAtom
-  CliSpqrSendPlacement CliSpqrSendLoadedCtx
-)
-open LibsignalBinary.Proofs.Cli.SpqrSendDefs (
-  SpqrByteVecOwn SpqrByteVecSliceOwn SpqrNestedByteVecOwn ProtoAuthenticatorOwn ProtoPolyEncoderOwn
-  EpochDirectionPBOwn OptEpochDirectionPBOwn ChainEpochPBOwn ChainEpochPBSliceOwn
-  OptChainParamsPBOwn ChainPBOwn
-)
-open LibsignalBinary.Proofs.Cli.SpqrSendOwn (
-  OptProtoAuthenticatorOwn PolynomialEncoderPBOwn OptPolyEncoderPBOwn
-  UnchunkedCt1SentPBOwn OptUnchunkedCt1SentPBOwn
-)
-open LibsignalBinary.Proofs.Cli.SpqrSendDropBase (
-  DeallocOk freeBlockNoRefundCallSpec dealloc_no_refund_fnSpecAt
-  dropGlueFixedSpec dropGlueCallSpec atomVeneers_of_placement
-  DropSlotReady DropSliceReady byteVecOwn_to_dropSlotReady byteVecSliceOwn_to_dropSliceReady
-  ipm_cut_step dropSlotReady_open dropSliceReady_cons vecHdr24_to_uninit vecHdr24_to_uninit_off
-  pair_u32_pad4_to_uninit8 niche_to_uninit cap_ofNat64_eq_zero_iff cap_add1_ne_zero ofNat64_sub_one
-  bv_cap_mul24 bv_cap_mul112
-)
-open GeneratedLean.VDec.CliSpqrDropOptPbCt1SentDecomp (
-  cliSpqrDropOptPbCt1SentMachCFG cliSpqrDropOptPbCt1SentHints
-  cliSpqrDropOptPbCt1SentIR cliSpqrDropOptPbCt1Sent_decompiled
-)
-open GeneratedLean.VDec.CliSpqrDropPbChainDecomp (
-  cliSpqrDropPbChainMachCFG cliSpqrDropPbChainHints
-  cliSpqrDropPbChainIR cliSpqrDropPbChain_decompiled
-)
-open GeneratedLean.VDec.CliSpqrDropOptPbPolyEncDecomp (
-  cliSpqrDropOptPbPolyEncMachCFG cliSpqrDropOptPbPolyEncHints
-  cliSpqrDropOptPbPolyEncIR cliSpqrDropOptPbPolyEnc_decompiled
-)
+open VerifiedLibraries.RustStd (rustDeallocSym)
+open CryptoVerification.LibsignalSpqrV1 (ChainEpochPB ChainPB PolynomialEncoder V1State pbToProtoPolyEncoder)
+open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord)
+open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (dropOptPbCt1SentAtom dropPbChainAtom
+  dropOptPbPolyEncoderAtom CliSpqrSendPlacement CliSpqrSendLoadedCtx)
+open LibsignalBinary.Proofs.Cli.SpqrSendDefs (SpqrByteVecSliceOwn SpqrNestedByteVecOwn
+  ProtoAuthenticatorOwn ProtoPolyEncoderOwn EpochDirectionPBOwn OptEpochDirectionPBOwn
+  ChainEpochPBOwn ChainEpochPBSliceOwn OptChainParamsPBOwn ChainPBOwn)
+open LibsignalBinary.Proofs.Cli.SpqrSendOwn (OptProtoAuthenticatorOwn PolynomialEncoderPBOwn
+  OptPolyEncoderPBOwn UnchunkedCt1SentPBOwn OptUnchunkedCt1SentPBOwn)
+open LibsignalBinary.Proofs.Cli.SpqrSendDropBase (DeallocOk freeBlockNoRefundSpec dealloc_no_refund_ok
+  dropGlueFixedSpec atomVeneers_of_placement DropSlotReady DropSliceReady byteVecOwn_to_dropSlotReady
+  byteVecSliceOwn_to_dropSliceReady dropSlotReady_open dropSliceReady_cons vecHdr24_to_uninit
+  vecHdr24_to_uninit_off pair_u32_pad4_to_uninit8 niche_to_uninit cap_ofNat64_eq_zero_iff
+  cap_add1_ne_zero ofNat64_sub_one)
+open GeneratedLean.VDec.CliV5SpqrDropOptPbCt1SentDecomp (cliSpqrDropOptPbCt1Sent_hints
+  cliSpqrDropOptPbCt1Sent_l2 cliSpqrDropOptPbCt1Sent_lowerSoundWith)
+open GeneratedLean.VDec.CliV5SpqrDropPbChainDecomp (cliSpqrDropPbChain_hints
+  cliSpqrDropPbChain_l2 cliSpqrDropPbChain_lowerSoundWith)
+open GeneratedLean.VDec.CliV5SpqrDropOptPbPolyEncDecomp (cliSpqrDropOptPbPolyEnc_hints
+  cliSpqrDropOptPbPolyEnc_l2 cliSpqrDropOptPbPolyEnc_lowerSoundWith)
 
-/-! ## 1. Shared Reclamation Helpers & Local Slot Macros -/
+/-! ## 1. Shared V5 Harness & Reclamation Helpers -/
+
+private def dropCcTable : CallConvTable Arm64Loc :=
+  { lookup := fun | 0 => some (aapcs64CallConv 1 0 0 0 false)
+                  | 1 => some (aapcs64CallConv 3 0 0 0 false) | _ => none }
+
+private def UninitBupd (p : BitVec 64) (n : Nat) : SepProp := |==> ptsToUninit p n
+
+private def deallocPre (block : BitVec 64 → Nat → SepProp) (heap : Nat → Nat → SepProp)
+    (bupd : Bool) (req pa sa : Nat) : List (BitVec 64) → SepProp
+  | [p, _, _] => ⌜p ≠ 0#64⌝ ∗ (match bupd with | false => ptsToUninit p req | true => UninitBupd p req) ∗
+      block p req ∗ heap pa sa
+  | _ => ⌜False⌝
+
+private def deallocV4Spec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (bupd : Bool) (req pa sa : Nat) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 0 (deallocPre m.Block m.Heap bupd req pa sa) (fun _ _ => m.Heap pa sa)
+
+private theorem dealloc_poly_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} (m : MallocngIface onExit pl) (bupd : Bool) (req pa sa deallocSN : Nat)
+    (hdealloc : DeallocOk pl ctx m deallocSN) :
+    AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
+      { stackNeed := deallocSN,
+        pre := fun rb => ⌜rb.x0 ≠ 0#64⌝ ∗
+          (match bupd with | false => ptsToUninit rb.x0 req | true => UninitBupd rb.x0 req) ∗
+          m.Block rb.x0 req ∗ m.Heap pa sa,
+        post := fun _ _ => m.Heap pa sa } := by
+  intro rb0 stackAvail hsp hle
+  have h1 := dealloc_no_refund_ok m rb0.x0 req pa sa deallocSN hdealloc rb0 stackAvail hsp hle
+  dsimp only [freeBlockNoRefundSpec] at h1 ⊢
+  refine AtomSep.Reaches.bupd_left ?_ h1
+  ipm enter as [hctx, [hreg, [hstk, [pure hne, [hu, [hblk, hheap]]]]]]
+  cases bupd <;>
+    (try (dsimp only [UninitBupd]; ipm update hu from hyp hu);
+     ipm update intro
+     ipm goal split left [hctx]; · ipm goal exact hctx
+     ipm goal split left [hreg]; · ipm goal exact hreg
+     ipm goal split left [hstk]; · ipm goal exact hstk
+     ipm goal split; · exact ⟨rfl, hne⟩
+     ipm frame!)
+
+private def dropExt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (entry : BitVec 64) : Arm64EnvCtx :=
+  { symAddr := fun | 0 => pl.symAddr rustDeallocSym | _ => entry,
+    calls := fun s c sp => s = 0 ∧ c = 1 ∧ ∃ bupd req, sp = deallocV4Spec m bupd req pa sa,
+    callsInd := fun _ _ _ => False, callConvs := dropCcTable }
+
+private theorem dropExt_dealloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (entry : BitVec 64) (bupd : Bool) (req : Nat) :
+    (dropExt m pa sa entry).calls 0 1 (deallocV4Spec m bupd req pa sa) := ⟨rfl, rfl, bupd, req, rfl⟩
+
+private theorem dropExtSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (pa sa deallocSN stackNeed : Nat) (entry : BitVec 64) (hdealloc : DeallocOk pl ctx m deallocSN) :
+    Arm64ExtSound onExit ctx (dropExt m pa sa entry) (fun | 0 => deallocSN | _ => stackNeed) .sysv := by
+  intro s cId c sig sp hCall hCc hSig
+  rcases hCall with ⟨rfl, rfl, bupd, req, rfl⟩
+  dsimp only [dropExt, dropCcTable] at hCc; injection hCc with hCc; subst hCc
+  dsimp only at hSig
+  have hSigEq : sig = CallSig.c 3 0 deallocSN .sysv := Option.some.inj hSig.symm
+  subst hSigEq
+  exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 3) (nRets := 0) (stackNeed := deallocSN)
+    (le_refl _) (fun _ => by dsimp only [aapcs64GprVals, deallocPre]; exact Entails.refl _)
+    (fun _ _ => Entails.refl _) (dealloc_poly_ok m bupd req pa sa deallocSN hdealloc)
+
+private def dropProg (fn : V4Fn) (abPred : (AllocaId → BitVec 64) → Prop) : MidProg :=
+  MidProg.add MidProg.empty 1 { fn := fn, cc := 0, abPred := abPred }
+
+private def dropPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (ptr : BitVec 64) (sz pa sa : Nat) : List Val → SepProp :=
+  fun rets => matchGprList 0 rets fun _ => |==> (ptsToUninit ptr sz ∗ m.Heap pa sa)
+
+private def dropCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (entry : BitVec 64) (fn : V4Fn)
+    (abPred : (AllocaId → BitVec 64) → Prop) (ab : AllocaId → BitVec 64) (ptr : BitVec 64) (sz : Nat) :
+    MidBlockCtx arm64V4Arch .erased :=
+  { prog := dropProg fn abPred, ext := dropExt m pa sa entry, cfg := { tlsBase := 0#64 },
+    onExit := fun o _ => onExit o, fn := fn, ab := ab,
+    post := dropPost m ptr sz pa sa, tailPost := dropPost m ptr sz pa sa }
+
+private theorem drop_lower_hCalls {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {ext envCtx : Arm64EnvCtx} {deallocSN stackNeed : Nat}
+    {callees : List Arm64AtomCalleeDesc} {ccTable : CallConvTable Arm64Loc}
+    (hCallees : callees = [{
+      sym := 0, target := .sym rustDeallocSym false,
+      addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv }])
+    (hCc1 : ccTable.lookup 1 = some (aapcs64CallConv 3 0 0 0 false))
+    (hExtSym0 : ext.symAddr 0 = pl.symAddr rustDeallocSym) (hExtCc : ext.callConvs = dropCcTable)
+    (hEnv : ∀ (s : SymId) (cId : CallConvId) (c : CallConv Arm64Loc) (sig : CallSig) (sp : V4CallSpec SepProp),
+      ext.callConvs.lookup cId = some c →
+      callConvToCallSig? c ((fun | 0 => deallocSN | _ => stackNeed) s) .sysv = some sig →
+      envCtx.calls s cId sp → ctx ⊢ FnSpecAt onExit (ext.symAddr s) (toCallSpec sig sp)) :
+    ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc) (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ callees → ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc deallocSN desc.flavor = some sig → envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+        ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend) (toCallSpec sig spec) := by
+  intro desc calleeCc sig spec hMem hLu hSig hCall
+  rw [hCallees, List.mem_singleton] at hMem; subst hMem
+  dsimp only at hLu hSig hCall ⊢; rw [hCc1] at hLu; injection hLu with hLu; subst hLu
+  refine ⟨rfl, ?_⟩
+  rw [show pl.resolveTarget (.sym rustDeallocSym false) 0 = ext.symAddr 0 by
+    simp [LinkPlacement.resolveTarget, hExtSym0]]
+  exact hEnv 0 1 (aapcs64CallConv 3 0 0 0 false) sig spec (by simp [hExtCc, dropCcTable]) hSig hCall
+
+private theorem dropGlue_of_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (ptr : BitVec 64) (sz pa sa frameSize deallocSN : Nat) (ownPred : SepProp)
+    (atom : CodeAtom) (fn : V4Fn) (abPred : (AllocaId → BitVec 64) → Prop)
+    (hdealloc : DeallocOk pl ctx m deallocSN)
+    (hLower : ∀ (envCtx : Arm64EnvCtx),
+      envCtx.symAddr = (dropExt m pa sa (pl.atomAddr atom.id)).symAddr →
+      envCtx.callsInd = (dropExt m pa sa (pl.atomAddr atom.id)).callsInd →
+      envCtx.callConvs = (dropExt m pa sa (pl.atomAddr atom.id)).callConvs →
+      (∀ s cId c sig sp, (dropExt m pa sa (pl.atomAddr atom.id)).callConvs.lookup cId = some c →
+        callConvToCallSig? c ((fun | 0 => deallocSN | _ => frameSize + deallocSN) s) .sysv = some sig →
+        envCtx.calls s cId sp →
+        ctx ⊢ FnSpecAt onExit ((dropExt m pa sa (pl.atomAddr atom.id)).symAddr s) (toCallSpec sig sp)) →
+      Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx
+        (aapcs64CallConv 1 0 0 0 false) (frameSize + deallocSN) .sysv abPred fn)
+    (hBody : (ownPred ∗ m.Heap pa sa) ⊢
+      wpProgCall arm64V4Arch .erased (dropProg fn abPred) (dropExt m pa sa (pl.atomAddr atom.id))
+        { tlsBase := 0#64 } (fun o _ => onExit o) 1 0 [.int .w64 ptr] (dropPost m ptr sz pa sa)) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx
+      (dropGlueFixedSpec m.Heap ptr sz ownPred pa sa (frameSize + deallocSN)) := by
+  have hLinked : Arm64ProgLinked onExit ctx (dropProg fn abPred)
+      (dropExt m pa sa (pl.atomAddr atom.id)) (fun | 0 => deallocSN | _ => frameSize + deallocSN) .sysv :=
+    arm64ProgLinked_add (arm64ProgLinked_empty
+      (dropExtSound m pa sa deallocSN (frameSize + deallocSN) (pl.atomAddr atom.id) hdealloc))
+      (sym := 1) (mf := { fn := fn, cc := 0, abPred := abPred })
+      (cc := aapcs64CallConv 1 0 0 0 false) rfl hLower
+  refine AtomSep.AbiCallOk.elim_post_bupd ?_
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 1) (ccId := 0) (nArgs := 1) (nRets := 0)
+    hLinked rfl (le_refl _)
+    (fun | [p] => ⌜p = ptr⌝ ∗ ownPred ∗ m.Heap pa sa | _ => ⌜False⌝)
+    (fun _ _ => |==> (ptsToUninit ptr sz ∗ m.Heap pa sa))
+    (fun _ => by dsimp only [dropGlueFixedSpec, aapcs64GprVals]; exact Entails.refl _)
+    (fun _ _ => by dsimp only [dropGlueFixedSpec]; exact Entails.refl _) ?_
+  intro xs hlen; rcases xs with _ | ⟨p, _ | _⟩ <;> simp at hlen
+  dsimp only [List.map]; ipm enter as [drop, [pure hp, [hown, hheap]]]; subst hp
+  ipm goal apply by hBody; ipm frame!
+
+private theorem drop_prog_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {m : MallocngIface onExit pl} {pa sa sz : Nat} {entry ptr : BitVec 64}
+    {fn : V4Fn} {abPred : (AllocaId → BitVec 64) → Prop} {Pre : SepProp}
+    (hAllocas : fn.allocas = [])
+    (hBody : ∀ ab, abPred ab → Pre ⊢ (dropCtx m pa sa entry fn abPred ab ptr sz).wpFn [.int .w64 ptr]) :
+    Pre ⊢ wpProgCall arm64V4Arch .erased (dropProg fn abPred) (dropExt m pa sa entry)
+      { tlsBase := 0#64 } (fun o _ => onExit o) 1 0 [.int .w64 ptr] (dropPost m ptr sz pa sa) :=
+  wpProgCall_enter_noAllocas (A := arm64V4Arch) (lm := .erased)
+    (P := dropProg fn abPred) (ext := dropExt m pa sa entry) (cfg := { tlsBase := 0#64 })
+    (onExit := fun o _ => onExit o) (sym := 1) (cc := 0) (mf := { fn := fn, cc := 0, abPred := abPred })
+    (by dsimp only [dropProg]; exact MidProg.lookup_add_eq MidProg.empty 1 _) rfl hAllocas hBody
+
+private theorem cap_add1_eq_false {cap : Nat} (hcap : cap < 2 ^ 63) :
+    (BitVec.ofNat 64 cap + 1#64 == 0#64) = false :=
+  beq_eq_false_iff_ne.mpr (cap_add1_ne_zero hcap)
+
+private theorem cap_ne_zero_false {cap : Nat} (hne : cap ≠ 0) (hcap : cap < 2 ^ 63) :
+    (BitVec.ofNat 64 cap == 0#64) = false :=
+  Bool.eq_false_iff.mpr fun h => hne ((cap_ofNat64_eq_zero_iff hcap).mp h)
+
+private theorem ne_one_eq_false {n : Nat} (hge : 2 ≤ n) (hlt : n < 2 ^ 63) :
+    (BitVec.ofNat 64 n == 1#64) = false :=
+  beq_eq_false_iff_ne.mpr fun h => by
+    have h' := congrArg BitVec.toNat h
+    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show n < 2 ^ 64 by omega)] at h'; omega
+
+private theorem elemPtr_step_bnd (p : BitVec 64) (step k : Nat)
+    (h : p.toNat + (k + 1) * step ≤ 2 ^ 64) : (p + BitVec.ofNat 64 step).toNat + k * step ≤ 2 ^ 64 := by
+  rw [Nat.add_mul, Nat.one_mul] at h
+  by_cases hlt : p.toNat + step < 2 ^ 64
+  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  · have hks : k * step = 0 := by omega
+    rw [hks, Nat.add_zero]; exact Nat.le_of_lt (p + BitVec.ofNat 64 step).isLt
+
+private theorem bupd_uninit_merge (p : BitVec 64) (m n : Nat) :
+    (|==> ptsToUninit p m ∗ |==> ptsToUninit (p + BitVec.ofNat 64 m) n) ⊢ |==> ptsToUninit p (m + n) := by
+  ipm enter as [h1, h2]; ipm update hu1 from hyp h1; ipm update hu2 from hyp h2
+  ipm have hu := combine [hu1, hu2]; ipm update intro; ipm goal exact hu
+
+private theorem bupd_uninit_merge_off (base : BitVec 64) (off m n : Nat) :
+    (|==> ptsToUninit (base + BitVec.ofNat 64 off) m ∗
+      |==> ptsToUninit (base + BitVec.ofNat 64 (off + m)) n) ⊢
+      |==> ptsToUninit (base + BitVec.ofNat 64 off) (m + n) := by
+  have h := bupd_uninit_merge (base + BitVec.ofNat 64 off) m n
+  rwa [show (base + BitVec.ofNat 64 off) + BitVec.ofNat 64 m = base + BitVec.ofNat 64 (off + m) by bv_omega] at h
+
+private theorem dropSlotReady_open_off (block : BitVec 64 → Nat → SepProp) (elemSize : Nat)
+    (base : BitVec 64) (off : Nat) :
+    DropSlotReady block elemSize (base + BitVec.ofNat 64 off) ⊢
+      ∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64, ∃ₛ lenWord : BitVec 64,
+        ⌜(base + BitVec.ofNat 64 off).toNat + 24 ≤ 2 ^ 64 ∧ cap < 2 ^ 63 ∧
+          cap * elemSize < 2 ^ 63 ∧ bufPtr ≠ 0#64⌝ ∗
+        ptsToU64 (base + BitVec.ofNat 64 off) .full (BitVec.ofNat 64 cap) ∗
+        ptsToU64 (base + BitVec.ofNat 64 (off + 8)) .full bufPtr ∗
+        ptsToU64 (base + BitVec.ofNat 64 (off + 16)) .full lenWord ∗
+        (if cap = 0 then emp else ptsToUninit bufPtr (cap * elemSize) ∗ block bufPtr (cap * elemSize)) := by
+  have h := dropSlotReady_open block elemSize (base + BitVec.ofNat 64 off)
+  rwa [show (base + BitVec.ofNat 64 off) + 8#64 = base + BitVec.ofNat 64 (off + 8) by bv_omega,
+       show (base + BitVec.ofNat 64 off) + 16#64 = base + BitVec.ofNat 64 (off + 16) by bv_omega] at h
+
+private theorem optProtoAuth_to_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (base : BitVec 64) (off : Nat) {auth} :
+    ProtoAuthenticatorOwn m.Block (base + BitVec.ofNat 64 off) .full auth ⊢
+      |==> (DropSlotReady m.Block 1 (base + BitVec.ofNat 64 off) ∗
+        DropSlotReady m.Block 1 (base + BitVec.ofNat 64 (off + 24))) := by
+  ipm enter as h; ipm ctx unfold [ProtoAuthenticatorOwn]; ipm have [pure _, [hrk, hmk]] from hyp h
+  rw [show (base + BitVec.ofNat 64 off) + 24#64 = base + BitVec.ofNat 64 (off + 24) by bv_omega]
+  ipm update hs0 consuming hrk by byteVecOwn_to_dropSlotReady m (base + BitVec.ofNat 64 off) auth.rootKey
+  ipm update hs1 consuming hmk by byteVecOwn_to_dropSlotReady m (base + BitVec.ofNat 64 (off + 24)) auth.macKey
+  ipm update intro; ipm frame!
 
 private theorem optChainParams_to_uninit12 (p : BitVec 64)
     (opt : Option CryptoVerification.LibsignalSpqrV1.ChainParamsPB) :
     OptChainParamsPBOwn p .full opt ⊢ |==> ptsToUninit p 12 := by
   cases opt with
   | none =>
-    iStart as h; dsimp only [OptChainParamsPBOwn]
-    iDestruct h as ⟨%tail, [%hp [h0 h1]]⟩; rcases hp with ⟨_, hl⟩
+    ipm enter as h; dsimp only [OptChainParamsPBOwn]
+    ipm have exists tail, [pure hp, [h0, h1]] from hyp h; rcases hp with ⟨_, hl⟩
     have h1' := ptsTo_uninit_of_full (p + 4#64) tail; rw [hl] at h1'
-    iMod (h1') with [h1] as hu1
-    iReclaimMerge [h0 hu1] as hu; iModIntro; iExact hu
-  | some q =>
-    iStart as h; dsimp only [OptChainParamsPBOwn]
-    iDestruct h as [%_hp [h0 [h1 h2]]]
-    iReclaimMerge [h0 h1 h2] as hu12; iModIntro; iExact hu12
+    ipm update hu0 consuming h0 by ptsToU32_to_uninit; ipm update hu1 consuming h1 by h1'
+    ipm have hu := combine [hu0, hu1]; ipm update intro; ipm goal exact hu
+  | some _ =>
+    ipm enter as h; dsimp only [OptChainParamsPBOwn]; ipm have [pure _, [h0, [h1, h2]]] from hyp h
+    ipm update hu0 consuming h0 by ptsToU32_to_uninit; ipm update hu1 consuming h1 by ptsToU32_to_uninit
+    ipm update hu2 consuming h2 by ptsToU32_to_uninit
+    ipm have hu01 := combine [hu0, hu1]; ipm have hu := combine [hu01, hu2]
+    ipm update intro; ipm goal exact hu
 
 private theorem chainPb_tail32_to_uninit (p : BitVec 64) (ep0 ep1 : BitVec 64)
     (opt : Option CryptoVerification.LibsignalSpqrV1.ChainParamsPB) (dir : BitVec 32) :
     (ptsToU64 p .full ep0 ∗ ptsToU64 (p + 8#64) .full ep1 ∗
       OptChainParamsPBOwn (p + 16#64) .full opt ∗ ptsToU32 (p + 28#64) .full dir) ⊢
       |==> ptsToUninit p 32 := by
-  iStart as [h0 [h1 [h2 h3]]]
-  iMod (optChainParams_to_uninit12 (p + 16#64) opt) with [h2] as hu2
-  iReclaimMerge [h0 h1 hu2 h3] as hu32; iModIntro; iExact hu32
+  ipm enter as [h0, [h1, [h2, h3]]]
+  ipm update hu0 consuming h0 by ptsToU64_to_uninit; ipm update hu1 consuming h1 by ptsToU64_to_uninit
+  ipm update hu2 consuming h2 by optChainParams_to_uninit12 (p + 16#64) opt
+  ipm update hu3 consuming h3 by ptsToU32_to_uninit
+  ipm have hu01 := combine [hu0, hu1]; ipm have hu012 := combine [hu01, hu2]
+  ipm have hu := combine [hu012, hu3]; ipm update intro; ipm goal exact hu
+
+private theorem buf_to_ready {P Q R : SepProp} (cap : Nat) (h : P ⊢ |==> Q) :
+    (if cap = 0 then emp else P ∗ R) ⊢ |==> (if cap = 0 then emp else Q ∗ R) := by
+  by_cases hc : cap = 0
+  · subst hc; simp only [↓reduceIte]; exact AtomSep.bupd_intro _
+  · simp only [hc, ↓reduceIte]; ipm enter as [hp, hr]; ipm update hq consuming hp by h; ipm update intro; ipm frame!
+
+private abbrev ct1Ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (ptr : BitVec 64) :=
+  dropCtx m pa sa (pl.atomAddr dropOptPbCt1SentAtom.id) cliSpqrDropOptPbCt1Sent_l2
+    (FrameChunksAbLayout cliSpqrDropOptPbCt1Sent_hints.frameSize cliSpqrDropOptPbCt1Sent_hints.chunks) ab ptr 0x80
+
+private abbrev chainCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (ptr : BitVec 64) :=
+  dropCtx m pa sa (pl.atomAddr dropPbChainAtom.id) cliSpqrDropPbChain_l2
+    (FrameChunksAbLayout cliSpqrDropPbChain_hints.frameSize cliSpqrDropPbChain_hints.chunks) ab ptr 0x50
+
+private abbrev peCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (ptr : BitVec 64) :=
+  dropCtx m pa sa (pl.atomAddr dropOptPbPolyEncoderAtom.id) cliSpqrDropOptPbPolyEnc_l2
+    (FrameChunksAbLayout cliSpqrDropOptPbPolyEnc_hints.frameSize cliSpqrDropOptPbPolyEnc_hints.chunks) ab ptr 0x38
 
 set_option hygiene false in
-local macro "wp_drop_slot_off " hslot:ident "," basePtr:term "," off:num "," huOut:ipat ","
-    joinGoal:term : tactic =>
+local macro "v5_drop_glue_start " atom:term "," l2:term "," lowerSound:term ","
+    sz:term "," fs:term "," ownPred:term : tactic =>
   `(tactic| (
-    wp_drop_slot_gen $hslot, 1, cap_s, ($basePtr + BitVec.ofNat 64 $off), $huOut, $joinGoal,
-      (try (simp only [Nat.reduceAdd]; wp_steps)),
-      (try (simp only [Nat.reduceAdd]; wp_steps)),
-      (try simp only [Nat.reduceAdd]
-       iMod (vecHdr24_to_uninit_off $basePtr $off 0#64 buf_s len_s) with [hcap hbuf hlen] as hu_s),
-      (try simp only [Nat.reduceAdd]
-       iMod (vecHdr24_to_uninit_off $basePtr $off (BitVec.ofNat 64 cap_s) buf_s len_s)
-         with [hcap hbuf hlen] as hu_s)))
+    have _hCode : ctx ⊢ CodeAtomLoaded $atom pl := by
+      refine Entails.trans hctx ?_; dsimp only [CliSpqrSendLoadedCtx]; sep_cancel
+    refine dropGlue_of_v5 m ptr $sz physAvail slotsAvail $fs deallocSN $ownPred $atom $l2 _ hdealloc
+      (fun envCtx _ _ _ hEnv =>
+        $lowerSound onExit pl ctx envCtx deallocSN (fun _ => deallocSN)
+          _hCode (atomVeneers_of_placement $atom hpl) (fun _ _ => le_refl _)
+          (drop_lower_hCalls rfl rfl rfl rfl hEnv)) ?_))
+
+set_option hygiene false in
+local macro "v5_drop_niche_none " sz:term "," tailLen:term : tactic =>
+  `(tactic| (
+    ipm enter as [_hown, _hheap]
+    try ipm ctx unfold [OptUnchunkedCt1SentPBOwn]
+    try ipm ctx unfold [OptPolyEncoderPBOwn]
+    ipm have exists _tail, [pure _hp, [_hn, _ht]] from hyp _hown; rcases _hp with ⟨_, _hl⟩
+    (v5_ipm_do refine drop_prog_enter rfl fun _ab _ => ?_)
+    (v5_ipm_do (prog_steps_block; (prog_branch_true by decide); prog_steps_block))
+    dsimp only [dropCtx, dropPost, matchGprList]
+    ipm update _hu consuming [_hn, _ht] by niche_to_uninit ptr $sz $tailLen (by omega) _tail _hl
+    ipm update intro; ipm frame!))
+
+set_option hygiene false in
+local macro "v5_slot_branch " cap:ident "," hcap63:term "," htail:ident ","
+    hDealloc:term "," req:term "," hdr:tactic "," cont:tactic : tactic =>
+  `(tactic| (
+    by_cases _hc : $cap = 0
+    · subst _hc; simp only [↓reduceIte]; ipm ctx clear [$htail]
+      (v5_ipm_do prog_steps_block); ($hdr:tactic); ($cont:tactic)
+    · simp only [_hc, ↓reduceIte]; try simp only [Nat.mul_one]
+      ipm have [_hbu, _hblk] from hyp $htail
+      (v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_ne_zero_false _hc $hcap63))
+      (v5_ipm_do prog_steps_block); try simp only [BitVec.zero_or]
+      (v5_ipm_do (prog_ext_call! ($hDealloc $req) => _))
+      (v5_ipm_do prog_steps 1); ($hdr:tactic); ($cont:tactic)))
+
+set_option hygiene false in
+local macro "v5_tail_slot_branch " cap:ident "," hcap63:term "," htail:ident ","
+    hDealloc:term "," req:term "," hdr:tactic "," finish:tactic : tactic =>
+  `(tactic| (
+    by_cases _hc : $cap = 0
+    · subst _hc; simp only [↓reduceIte]; ipm ctx clear [$htail]
+      (v5_ipm_do (prog_steps_block; prog_steps_block)); ($hdr:tactic); ($finish:tactic)
+    · simp only [_hc, ↓reduceIte]; try simp only [Nat.mul_one]
+      ipm have [_hbu, _hblk] from hyp $htail
+      (v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_ne_zero_false _hc $hcap63))
+      (v5_ipm_do prog_steps_block); try simp only [BitVec.zero_or]
+      (v5_ipm_do (prog_ext_call! ($hDealloc $req) => _)); ($hdr:tactic); ($finish:tactic)))
+
+set_option hygiene false in
+local macro "v5_drop_ready0 " hs:ident "," base:term "," hDealloc:term "," hu:ipmPat "," cont:tactic : tactic =>
+  `(tactic| (
+    ipm have exists _cap, exists _buf, exists _len,
+      [pure _hp, [_hcap, [_hbuf, [_hlen, _htail]]]] consuming $hs by dropSlotReady_open m.Block 1 $base
+    rcases _hp with ⟨_, _hcap63, _, _hne⟩
+    v5_slot_branch _cap, _hcap63, _htail, $hDealloc, _cap,
+      (ipm have $hu consuming [_hcap, _hbuf, _hlen] by vecHdr24_to_uninit $base _ _buf _len), ($cont:tactic)))
+
+set_option hygiene false in
+local macro "v5_drop_ready " hs:ident "," base:term "," off:term "," hDealloc:term "," hu:ipmPat "," cont:tactic : tactic =>
+  `(tactic| (
+    ipm have exists _cap, exists _buf, exists _len,
+      [pure _hp, [_hcap, [_hbuf, [_hlen, _htail]]]] consuming $hs by dropSlotReady_open_off m.Block 1 $base $off
+    rcases _hp with ⟨_, _hcap63, _, _hne⟩
+    v5_slot_branch _cap, _hcap63, _htail, $hDealloc, _cap,
+      (ipm have $hu consuming [_hcap, _hbuf, _hlen] by vecHdr24_to_uninit_off $base $off _ _buf _len), ($cont:tactic)))
+
+set_option hygiene false in
+local macro "v5_drop_ready_tail " hs:ident "," base:term "," off:term "," hDealloc:term "," hu:ipmPat "," finish:tactic : tactic =>
+  `(tactic| (
+    ipm have exists _cap, exists _buf, exists _len,
+      [pure _hp, [_hcap, [_hbuf, [_hlen, _htail]]]] consuming $hs by dropSlotReady_open_off m.Block 1 $base $off
+    rcases _hp with ⟨_, _hcap63, _, _hne⟩
+    v5_tail_slot_branch _cap, _hcap63, _htail, $hDealloc, _cap,
+      (ipm have $hu consuming [_hcap, _hbuf, _hlen] by vecHdr24_to_uninit_off $base $off _ _buf _len), ($finish:tactic)))
 
 /-! ## 2. `drop_in_place<Option<pqrpb::v1_state::unchunked::Ct1Sent>>` (`dropOptPbCt1SentAtom`) -/
-
-set_option hygiene false in
-local macro "ct1WP " bid:term:max args:term:max : term =>
-  `(VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrDropOptPbCt1SentMachCFG
-        cliSpqrDropOptPbCt1SentHints deallocSN)
-      cliSpqrDropOptPbCt1SentIR allocaBase
-      (fun _ => (ptsToUninit ptr 128 ∗ m.Heap physAvail slotsAvail) ∗ emp)
-      $bid $args (fun _ => ptsToUninit ptr 128 ∗ m.Heap physAvail slotsAvail))
-
-private theorem elemPtr_step_bnd (p : BitVec 64) (step k : Nat)
-    (h : p.toNat + (k + 1) * step ≤ 2 ^ 64) :
-    (p + BitVec.ofNat 64 step).toNat + k * step ≤ 2 ^ 64 := by
-  rw [Nat.add_mul, Nat.one_mul] at h
-  by_cases hlt : p.toNat + step < 2 ^ 64
-  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  · have hks : k * step = 0 := by omega
-    rw [hks, Nat.add_zero]
-    exact Nat.le_of_lt (p + BitVec.ofNat 64 step).isLt
-
-private theorem subPState_eq_one_contra {n : Nat} (hge : 2 ≤ n) (hlt : n < 2 ^ 63)
-    (heq : ConditionHolds .EQ (AtomSep.subPState (BitVec.ofNat 64 n) 1#64) = true) : False := by
-  simp only [AtomSep.conditionHolds_EQ_subPState, beq_iff_eq] at heq
-  have hnat := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at hnat
-  rw [Nat.mod_eq_of_lt (by omega)] at hnat; omega
-
-private theorem cap_add1_eq_contra {cap : Nat} (hcap : cap < 2 ^ 63)
-    (heq : ConditionHolds .EQ (AtomSep.addPState (BitVec.ofNat 64 cap) 1#64) = true) : False := by
-  simp only [AtomSep.conditionHolds_EQ_addPState, beq_iff_eq] at heq
-  exact cap_add1_ne_zero hcap heq
-
-set_option hygiene false in
-local macro "wp_cut_finish_slot " slotPtr:term "," nextGoal:term "," "[" hyps:ident* "]" ","
-    out:ipat "," prepTac:tactic "," sz:term "," cap:ident "," buf:ident "," hcap:ident ","
-    rwStep:tactic "," hdr0:tactic "," hdr1:tactic : tactic =>
-  `(tactic| (
-    iApply (ipm_cut_step ((ptsToUninit $slotPtr 24 ∗ m.Heap physAvail slotsAvail) -∗ $nextGoal) _)
-    iSplitL [$hyps*]
-    · iIntros hk_slot; $prepTac
-      wp_finish_slot $sz, $cap, $buf, $hcap, $rwStep, $hdr0, $hdr1
-    iIntros [$out hheap]))
-
-set_option hygiene false in
-local macro "wp_drop_slice_cut " elemSz:term "," bufAddr:term "," lenAddr:term ","
-    capV:ident "," bufV:ident "," listExpr:term "," hbuf:ident "," hlen:ident "," hbufOwn:ident ","
-    hle:ident "," outAll:ipat "," joinGoal:term "," nilSimp:tactic "," rwPre:tactic ","
-    consBody:tactic : tactic =>
-  `(tactic| (
-    iApply (ipm_cut_step (((ptsToU64 $bufAddr .full $bufV ∗
-        ptsToU64 $lenAddr .full (BitVec.ofNat 64 ($listExpr).length) ∗
-        (if $capV = 0 then emp else ptsToUninit $bufV ($capV * $elemSz) ∗ m.Block $bufV ($capV * $elemSz)) ∗
-        m.Heap physAvail slotsAvail) -∗ $joinGoal)) _)
-    iSplitL [$hbuf $hlen $hbufOwn hheap]
-    · iIntros hk_ns
-      wp_steps; $rwPre; wp_steps; wp_branch hlen_z
-      · cases hlst : $listExpr with
-        | nil =>
-          by_cases hc : $capV = 0
-          · subst hc; simp only [↓reduceIte]; iApply hk_ns; iFrame!
-          · (simp only [hc, ↓reduceIte, List.length_nil, Nat.zero_mul, Nat.sub_zero, BitVec.add_zero])
-            $nilSimp
-            iDestruct $hbufOwn as [hemp [hbu hblk]]; iClear hemp; iApply hk_ns; iFrame!
-        | cons x0 xs =>
-          exfalso; rw [hlst] at hlen_z $hle
-          have := (cap_ofNat64_eq_zero_iff
-            (by simp only [List.length_cons] at $hle ⊢; omega)).mp hlen_z
-          simp at this
-      · cases hlst : $listExpr with
-        | nil => exfalso; rw [hlst] at hlen_z; simp at hlen_z
-        | cons x0 xs =>
-          have hll : (x0 :: xs).length ≤ $capV := by rw [← hlst]; exact $hle
-          have hc : $capV ≠ 0 := by simp at hll; omega
-          simp only [hc, ↓reduceIte]
-          iDestruct $hbufOwn as [hsl [hrem hblk]]
-          $consBody
-          iDestruct (ptsToUninit_merge (addr := $bufV) (m := (xs.length + 1) * $elemSz)
-            (n := ($capV - (xs.length + 1)) * $elemSz)) with [huUsed hrem] as huAll
-          rw [show (xs.length + 1) * $elemSz + ($capV - (xs.length + 1)) * $elemSz = $capV * $elemSz
-            by simp at hll; omega]
-          (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk_ns; iFrame!
-    iIntros [$hbuf:ident [$hlen:ident [$outAll hheap]]]))
 
 /-- Fixed-budget `AbiCallOk` contract for `drop_glue<Option<pqrpb::unchunked::Ct1Sent>>` (`0x80` B). -/
 theorem drop_opt_pb_ct1_sent_fixed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -221,213 +428,256 @@ theorem drop_opt_pb_ct1_sent_fixed_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit (pl.atomAddr dropOptPbCt1SentAtom.id) ctx
       (dropGlueFixedSpec m.Heap ptr 0x80
         (OptUnchunkedCt1SentPBOwn m.Block ptr .full opt) physAvail slotsAvail (32 + deallocSN)) := by
-  wp_drop_glue_start dropOptPbCt1SentAtom, cliSpqrDropOptPbCt1SentMachCFG,
-    cliSpqrDropOptPbCt1SentHints, cliSpqrDropOptPbCt1SentIR, 0x80,
-    (OptUnchunkedCt1SentPBOwn m.Block ptr .full opt), (32 + deallocSN), deallocSN,
-    cliSpqrDropOptPbCt1Sent_decompiled
+  v5_drop_glue_start dropOptPbCt1SentAtom, cliSpqrDropOptPbCt1Sent_l2,
+    cliSpqrDropOptPbCt1Sent_lowerSoundWith, 0x80, 32, (OptUnchunkedCt1SentPBOwn m.Block ptr .full opt)
+  let hDealloc (req : Nat) := dropExt_dealloc m physAvail slotsAvail (pl.atomAddr dropOptPbCt1SentAtom.id) false req
   cases opt with
-  | none =>
-    wp_drop_opt_none hown, OptUnchunkedCt1SentPBOwn, ptr, 0x80, 120, skip, (wp_steps; wp_ret)
+  | none => v5_drop_niche_none 0x80, 120
   | some u =>
-    dsimp only [OptUnchunkedCt1SentPBOwn, UnchunkedCt1SentPBOwn]
-    iDestruct hown as [%_hbnd128 [hhdr [hes [hct1 [hauth hep]]]]]
-    iMod (byteVecOwn_to_dropSlotReady m ptr u.hdr) with [hhdr] as hs0
-    iMod (byteVecOwn_to_dropSlotReady m (ptr + 0x18#64) u.es) with [hes] as hs1
-    iMod (byteVecOwn_to_dropSlotReady m (ptr + 0x30#64) u.ct1) with [hct1] as hs2
-    iMod (ptsToU64_to_uninit (ptr + 0x78#64) u.epoch) with [hep] as hep8
-    iDestruct (dropSlotReady_open m.Block 1 ptr) with [hs0] as
-      ⟨%cap0, %buf0, %len0, [%hp0 [hcap0 [hbuf0 [hlen0 htail0]]]]⟩
-    rcases hp0 with ⟨_h24_0, hcap0_63, _hr0, hne0⟩
-    dsimp only [ptsToU64]; wp_steps; wp_branch heq0
-    · exact False.elim (cap_add1_eq_contra hcap0_63 heq0)
-    · iApply (ipm_cut_step ((ptsToUninit (ptr + 0x48#64) 48 ∗ m.Heap physAvail slotsAvail) -∗
-        ct1WP 6 [.i64 (BitVec.ofNat 64 cap0), .i64 ptr]) _)
-      iSplitL [hauth hheap]
-      · iIntros hk_auth
-        cases u.auth with
-        | none =>
-          wp_drop_opt_none hauth, OptProtoAuthenticatorOwn, (ptr + 0x48#64), 48, 40, skip,
-            (iApply hk_auth; iFrame!)
-        | some auth =>
-          dsimp only [OptProtoAuthenticatorOwn, ProtoAuthenticatorOwn]
-          iDestruct hauth as [%_ha48 [hrk hmk]]
-          iMod (byteVecOwn_to_dropSlotReady m (ptr + 0x48#64) auth.rootKey) with [hrk] as hsRk
-          rw [show (ptr + 0x48#64) + 24#64 = ptr + 0x60#64 by bv_omega]
-          iMod (byteVecOwn_to_dropSlotReady m (ptr + 0x60#64) auth.macKey) with [hmk] as hsMk
-          iDestruct (dropSlotReady_open m.Block 1 (ptr + 0x48#64)) with [hsRk] as
-            ⟨%capA, %bufA, %lenA, [%hpA [hcap [hbuf [hlen htail]]]]⟩
-          rcases hpA with ⟨_h24A, hcapA, _hrA, hneA⟩
-          dsimp only [ptsToU64]; wp_steps; wp_branch haeq
-          · exact False.elim (cap_add1_eq_contra hcapA haeq)
-          · wp_cut_finish_slot (ptr + 0x48#64), (ct1WP 4 [.i64 ptr, .i64 (BitVec.ofNat 64 cap0)]),
-              [hcap hbuf hlen htail hheap], huRk, wp_steps, capA, capA, bufA, hcapA,
-              (try (simp only [Nat.reduceAdd]; wp_steps)),
-              (try simp only [Nat.reduceAdd]
-               iMod (vecHdr24_to_uninit_off ptr 72 0#64 bufA lenA) with [hcap hbuf hlen] as hu_s),
-              (try simp only [Nat.reduceAdd]
-               iMod (vecHdr24_to_uninit_off ptr 72 (BitVec.ofNat 64 capA) bufA lenA) with [hcap hbuf hlen] as hu_s)
-            wp_drop_slot_off hsMk, ptr, 96, huMk, (ct1WP 6 [.i64 (BitVec.ofNat 64 cap0), .i64 ptr])
-            iMergeU [huRk huMk] as huA
-            (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk_auth; iFrame!
-      iIntros [huAuth hheap]
-      wp_cut_finish_slot ptr, (ct1WP 8 [.i64 ptr]), [hcap0 hbuf0 hlen0 htail0 hheap], hu0,
-        (iRename hcap0 to hcap; iRename hbuf0 to hbuf; iRename hlen0 to hlen; iRename htail0 to htail; wp_steps),
-        cap0, cap0, buf0, hcap0_63, skip,
-        (iMod (vecHdr24_to_uninit ptr 0#64 buf0 len0) with [hcap hbuf hlen] as hu_s),
-        (iMod (vecHdr24_to_uninit ptr (BitVec.ofNat 64 cap0) buf0 len0) with [hcap hbuf hlen] as hu_s)
-      wp_drop_slot_off hs1, ptr, 24, hu1, (ct1WP 10 [.i64 ptr])
-      wp_drop_last_slot hs2, 1, (ptr + 0x30#64), cap_l, skip,
-        (try simp only [Nat.reduceAdd]
-         iMod (vecHdr24_to_uninit_off ptr 48 0#64 buf_l len_l) with [hcap hbuf hlen] as hu2),
-        (iMod (vecHdr24_to_uninit_off ptr 48 (BitVec.ofNat 64 cap_l) buf_l len_l)
-           with [hcap hbuf hlen] as hu2),
-        (iMergeU [hu0 hu1 hu2 huAuth hep8] as hu128),
-        cliSpqrDropOptPbCt1SentHints, cliSpqrDropOptPbCt1SentIR
+    ipm enter as [hown, hheap]; ipm ctx unfold [OptUnchunkedCt1SentPBOwn, UnchunkedCt1SentPBOwn]
+    ipm have [pure _, [hhdr, [hes, [hct1, [hauth, hep]]]]] from hyp hown
+    ipm update hs0 consuming hhdr by byteVecOwn_to_dropSlotReady m ptr u.hdr
+    ipm update hs1 consuming hes by byteVecOwn_to_dropSlotReady m (ptr + 0x18#64) u.es
+    ipm update hs2 consuming hct1 by byteVecOwn_to_dropSlotReady m (ptr + 0x30#64) u.ct1
+    ipm have hep8 consuming hep by ptsToU64_to_uninit (ptr + 0x78#64) u.epoch
+    ipm have exists cap0, exists buf0, exists len0,
+      [pure hp0, [hcap0, [hbuf0, [hlen0, htail0]]]] consuming hs0 by dropSlotReady_open m.Block 1 ptr
+    rcases hp0 with ⟨_, hcap0_63, _, _⟩; simp only [Nat.mul_one]
+    let hdrState : SepProp :=
+      ptsToU64 ptr .full (BitVec.ofNat 64 cap0) ∗ ptsToU64 (ptr + 8#64) .full buf0 ∗
+      ptsToU64 (ptr + 16#64) .full len0 ∗
+      (if cap0 = 0 then emp else ptsToUninit buf0 cap0 ∗ m.Block buf0 cap0) ∗
+      DropSlotReady m.Block 1 (ptr + 0x18#64) ∗ DropSlotReady m.Block 1 (ptr + 0x30#64)
+    have hBlk6_all : ∀ ab,
+        (hdrState ∗ |==> ptsToUninit (ptr + 0x48#64) 56 ∗ m.Heap physAvail slotsAvail) ⊢
+        (ct1Ctx m physAvail slotsAvail ab ptr).wpBlk 6 [.int .w64 (BitVec.ofNat 64 cap0), .int .w64 ptr] := by
+      intro ab
+      have hBlk10 : (|==> ptsToUninit ptr 48 ∗ DropSlotReady m.Block 1 (ptr + 0x30#64) ∗
+          |==> ptsToUninit (ptr + 0x48#64) 56 ∗ m.Heap physAvail slotsAvail) ⊢
+          (ct1Ctx m physAvail slotsAvail ab ptr).wpBlk 10 [.int .w64 ptr] := by
+        ipm enter as [hu01, [hs2, [huAE, hheap]]]
+        v5_drop_ready_tail hs2, ptr, 48, hDealloc, hu2, (
+          dsimp only [ct1Ctx, dropCtx, dropPost, matchGprList]
+          ipm have hu012 consuming [hu01, hu2] by bupd_uninit_merge ptr 48 24
+          ipm have hu128 consuming [hu012, huAE] by bupd_uninit_merge ptr 72 56
+          ipm update hu from hyp hu128; ipm update intro; ipm frame!)
+      have hBlk8 : (|==> ptsToUninit ptr 24 ∗ DropSlotReady m.Block 1 (ptr + 0x18#64) ∗
+          DropSlotReady m.Block 1 (ptr + 0x30#64) ∗ |==> ptsToUninit (ptr + 0x48#64) 56 ∗
+          m.Heap physAvail slotsAvail) ⊢ (ct1Ctx m physAvail slotsAvail ab ptr).wpBlk 8 [.int .w64 ptr] := by
+        ipm enter as [hu0, [hs1, [hs2, [huAE, hheap]]]]
+        v5_drop_ready hs1, ptr, 24, hDealloc, hu1, (
+          ipm have hu01 consuming [hu0, hu1] by bupd_uninit_merge ptr 24 24
+          ipm goal apply by hBlk10; ipm frame!)
+      dsimp only [hdrState]
+      ipm enter as [[hcap0, [hbuf0, [hlen0, [htail0, [hs1, hs2]]]]], [huAE, hheap]]
+      v5_slot_branch cap0, hcap0_63, htail0, hDealloc, cap0,
+        (ipm have hu0 consuming [hcap0, hbuf0, hlen0] by vecHdr24_to_uninit ptr _ buf0 len0),
+        (ipm goal apply by hBlk8; ipm frame!)
+    cases u.auth with
+    | none =>
+      ipm ctx unfold [OptProtoAuthenticatorOwn]
+      ipm have exists atail, [pure hap, [han, hat]] from hyp hauth; rcases hap with ⟨_, hal⟩
+      v5_ipm_do refine drop_prog_enter rfl fun ab _ => ?_
+      v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcap0_63)
+      v5_ipm_do (prog_steps_block; prog_branch_true by decide)
+      ipm have huAuth consuming [han, hat] by niche_to_uninit (ptr + 0x48#64) 48 40 (by omega) atail hal
+      ipm have huAE consuming [huAuth, hep8] by bupd_uninit_merge_off ptr 72 48 8
+      ipm goal apply by hBlk6_all ab; dsimp only [hdrState]; ipm frame!
+    | some _ =>
+      ipm ctx unfold [OptProtoAuthenticatorOwn]
+      ipm update [hsRk, hsMk] consuming hauth by optProtoAuth_to_ready m ptr 72
+      ipm have exists capA, exists bufA, exists lenA,
+        [pure hpA, [hcapA, [hbufA, [hlenA, htailA]]]] consuming hsRk by dropSlotReady_open_off m.Block 1 ptr 72
+      rcases hpA with ⟨_, hcapA_63, _, _⟩
+      v5_ipm_do refine drop_prog_enter rfl fun ab _ => ?_
+      v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcap0_63)
+      v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcapA_63)
+      have hBlk4 : (|==> ptsToUninit (ptr + 0x48#64) 24 ∗ DropSlotReady m.Block 1 (ptr + 0x60#64) ∗
+          hdrState ∗ |==> ptsToUninit (ptr + 0x78#64) 8 ∗ m.Heap physAvail slotsAvail) ⊢
+          (ct1Ctx m physAvail slotsAvail ab ptr).wpBlk 4 [.int .w64 (BitVec.ofNat 64 cap0), .int .w64 ptr] := by
+        ipm enter as [huRk, [hsMk, [hhdrState, [hep8, hheap]]]]
+        v5_drop_ready hsMk, ptr, 96, hDealloc, huMk, (
+          ipm have huAuth consuming [huRk, huMk] by bupd_uninit_merge_off ptr 72 24 24
+          ipm have huAE consuming [huAuth, hep8] by bupd_uninit_merge_off ptr 72 48 8
+          ipm goal apply by hBlk6_all ab; ipm frame!)
+      v5_slot_branch capA, hcapA_63, htailA, hDealloc, capA,
+        (ipm have huRk consuming [hcapA, hbufA, hlenA] by vecHdr24_to_uninit_off ptr 72 _ bufA lenA),
+        (ipm goal apply by hBlk4; dsimp only [hdrState]; ipm frame!)
 
 /-! ## 3. `drop_in_place<pqrpb::Chain>` (`dropPbChainAtom`) -/
 
-set_option hygiene false in
-local macro "chainWP " bid:term:max args:term:max : term =>
-  `(VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrDropPbChainMachCFG cliSpqrDropPbChainHints deallocSN)
-      cliSpqrDropPbChainIR ab post $bid $args tailPost)
+private def OptDirReady (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) : SepProp :=
+  (∃ₛ tail : List (BitVec 8), ⌜tail.length = 48⌝ ∗ ptsToU64 p .full vecNoneNicheWord ∗ ptsTo (p + 8#64) .full tail) ∨ₛ
+  (DropSlotReady block 1 p ∗ DropSlotReady block 1 (p + 24#64) ∗ |==> ptsToUninit (p + 48#64) 8)
+
+private theorem optDirReady_open (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) :
+    OptDirReady block p ⊢
+      (∃ₛ tail : List (BitVec 8), ⌜tail.length = 48⌝ ∗ ptsToU64 p .full vecNoneNicheWord ∗ ptsTo (p + 8#64) .full tail) ∨ₛ
+      (DropSlotReady block 1 p ∗ DropSlotReady block 1 (p + 24#64) ∗ |==> ptsToUninit (p + 48#64) 8) := Entails.refl _
+
+private def ChainEpochReadySlice (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) : Nat → SepProp
+  | 0 => emp
+  | n + 1 => OptDirReady block basePtr ∗ OptDirReady block (basePtr + 56#64) ∗ ChainEpochReadySlice block (basePtr + 112#64) n
+
+private theorem chainEpochReadySlice_cons (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) (n : Nat) :
+    ChainEpochReadySlice block p (n + 1) ⊢
+      OptDirReady block p ∗ OptDirReady block (p + 56#64) ∗ ChainEpochReadySlice block (p + 112#64) n := Entails.refl _
 
 set_option hygiene false in
-local macro "chWPLoc " bid:term:max args:term:max : term =>
-  `(VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrDropPbChainMachCFG cliSpqrDropPbChainHints deallocSN)
-      cliSpqrDropPbChainIR allocaBase
-      (fun _ => (ptsToUninit ptr 80 ∗ m.Heap physAvail slotsAvail) ∗ emp)
-      $bid $args (fun _ => ptsToUninit ptr 80 ∗ m.Heap physAvail slotsAvail))
-
-set_option hygiene false in
-local macro "wp_drop_opt_dir " hdir:ident "," dirVal:term "," dirPtr:term "," huOut:ipat ","
-    slot1Bid:num "," nextGoal:term "," rwNone:tactic "," rwSlot0:tactic ","
-    hdr0Tac:tactic "," hdr1Tac:tactic "," slot2Tac:tactic : tactic =>
+local macro "v5_vec_dispatch " lst:term "," cap:ident "," buf:ident "," elemSz:term ","
+    hle:term "," hR:ident "," hJoin:ident "," loopApp:term : tactic =>
   `(tactic| (
-    iApply (ipm_cut_step ((ptsToUninit $dirPtr 56 ∗ m.Heap physAvail slotsAvail) -∗ $nextGoal) _)
-    iSplitL [$hdir hheap]
-    · iIntros hk_dir
-      generalize $dirVal = _dirVal
-      cases _dirVal with
-      | none =>
-        wp_drop_opt_none $hdir, OptEpochDirectionPBOwn, $dirPtr, 56, 48, $rwNone,
-          (iApply hk_dir; iFrame!)
-      | some dd =>
-        dsimp only [OptEpochDirectionPBOwn, EpochDirectionPBOwn]
-        iDestruct $hdir as ⟨%dpad, [%hdp [hnext [hprev [hctr hdpadP]]]]⟩
-        rcases hdp with ⟨_, hdpad⟩
-        have hd8 := pair_u32_pad4_to_uninit8 ($dirPtr + 0x30#64) dd.ctr dpad hdpad
-        rw [show ($dirPtr + 0x30#64) + 4#64 = $dirPtr + 0x34#64 by bv_omega] at hd8
-        iMod (hd8) with [hctr hdpadP] as hu8
-        iMod (byteVecOwn_to_dropSlotReady m $dirPtr dd.next) with [hnext] as hsD0
-        iMod (byteVecOwn_to_dropSlotReady m ($dirPtr + 0x18#64) dd.prev) with [hprev] as hsD1
-        iDestruct (dropSlotReady_open m.Block 1 $dirPtr) with [hsD0] as
-          ⟨%capD0, %bufD0, %lenD0, [%hpD0 [hcap [hbuf [hlen htail]]]]⟩
-        rcases hpD0 with ⟨_h24D0, hcapD0, _hrD0, hneD0⟩
-        dsimp only [ptsToU64]; wp_steps; $rwNone; wp_branch hdeq
-        · exact False.elim (cap_add1_eq_contra hcapD0 hdeq)
-        · wp_cut_finish_slot $dirPtr,
-            (chainWP $slot1Bid [.i64 (elemPtr + 0x38#64), .i64 lenWord, .i64 selfPtr, .i64 bufPtr]),
-            [hcap hbuf hlen htail hheap], huD0, wp_steps, capD0, capD0, bufD0, hcapD0,
-            $rwSlot0, $hdr0Tac, $hdr1Tac
-          $slot2Tac
-          iMergeU [huD0 huD1 hu8] as hu56
-          (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk_dir; iFrame!
-    iIntros [$huOut hheap]))
+    cases _hlst : $lst with
+    | nil =>
+      have _hle := $hle; rw [_hlst] at _hle; simp only [List.length_nil]
+      (v5_ipm_do prog_steps_block)
+      by_cases _hc : $cap = 0
+      · subst _hc; simp only [↓reduceIte]
+        ipm goal apply by $hJoin; simp only [_hlst, List.length_nil, ↓reduceIte]; ipm frame!
+      · simp only [_hc, ↓reduceIte, Nat.zero_mul, Nat.sub_zero, BitVec.add_zero]
+        try dsimp only [DropSliceReady]
+        try dsimp only [ChainEpochReadySlice]
+        ipm have [_hemp, [_hbu, _hblk]] from hyp $hR; ipm ctx clear [_hemp]
+        ipm have _hbuB consuming _hbu by AtomSep.bupd_intro _
+        ipm goal apply by $hJoin; simp only [_hlst, List.length_nil, _hc, ↓reduceIte]
+        ipm frame; dsimp only [UninitBupd]; ipm goal exact _hbuB
+    | cons _x0 _xs =>
+      have _hle := $hle; rw [_hlst] at _hle; simp only [List.length_cons] at _hle
+      have _hc : $cap ≠ 0 := by omega
+      simp only [_hc, ↓reduceIte]; dsimp only [List.length_cons]
+      ipm have [_hsl, [_hrem, _hblk]] from hyp $hR
+      (v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_ne_zero_false (Nat.succ_ne_zero _) (by omega)))
+      (v5_ipm_do prog_steps_block)
+      ipm goal apply by $loopApp _xs.length $buf (by omega) (by omega)
+      ipm frame; ipm intro [_huUsed, _hheap]
+      ipm have _hremB consuming _hrem by AtomSep.bupd_intro _
+      ipm have _huBuf consuming [_huUsed, _hremB] by
+        bupd_uninit_merge $buf ((_xs.length + 1) * $elemSz) (($cap - (_xs.length + 1)) * $elemSz)
+      rw [show (_xs.length + 1) * $elemSz + ($cap - (_xs.length + 1)) * $elemSz = $cap * $elemSz by omega]
+      ipm goal apply by $hJoin; simp only [_hlst, List.length_cons, _hc, ↓reduceIte]
+      ipm frame; dsimp only [UninitBupd]; ipm goal exact _huBuf))
+
+private theorem optEpochDir_to_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (p : BitVec 64) (opt : Option CryptoVerification.LibsignalSpqrV1.EpochDirectionPB) :
+    OptEpochDirectionPBOwn m.Block p .full opt ⊢ |==> OptDirReady m.Block p := by
+  cases opt with
+  | none =>
+    ipm enter as h; ipm ctx unfold [OptEpochDirectionPBOwn]
+    ipm have exists tail, [pure hp, [hn, ht]] from hyp h; rcases hp with ⟨_, hl⟩
+    ipm update intro; dsimp only [OptDirReady]; ipm goal left; ipm goal exists tail
+    ipm goal split; · exact hl
+    ipm frame!
+  | some dd =>
+    ipm enter as h; ipm ctx unfold [OptEpochDirectionPBOwn, EpochDirectionPBOwn]
+    ipm have exists dpad, [pure hp, [hnext, [hprev, [hctr, hpad]]]] from hyp h; rcases hp with ⟨_, hdpad⟩
+    ipm update hs0 consuming hnext by byteVecOwn_to_dropSlotReady m p dd.next
+    ipm update hs1 consuming hprev by byteVecOwn_to_dropSlotReady m (p + 24#64) dd.prev
+    have hd8 := pair_u32_pad4_to_uninit8 (p + 48#64) dd.ctr dpad hdpad
+    rw [show (p + 48#64) + 4#64 = p + 52#64 by bv_omega] at hd8
+    ipm have hu8 consuming [hctr, hpad] by hd8
+    ipm update intro; dsimp only [OptDirReady]; ipm goal right; ipm frame!
+
+private theorem chainEpochPBSlice_to_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) : ∀ (basePtr : BitVec 64) (es : List ChainEpochPB),
+      ChainEpochPBSliceOwn m.Block basePtr .full es ⊢ |==> ChainEpochReadySlice m.Block basePtr es.length
+  | _, [] => by dsimp only [ChainEpochPBSliceOwn, List.length_nil, ChainEpochReadySlice]; exact AtomSep.bupd_intro _
+  | p, e :: rest => by
+    ipm enter as h; dsimp only [ChainEpochPBSliceOwn, List.length_cons, ChainEpochReadySlice]
+    ipm have [hce, hrest] from hyp h; ipm ctx unfold [ChainEpochPBOwn]; ipm have [pure _, [hsend, hrecv]] from hyp hce
+    ipm update hs consuming hsend by optEpochDir_to_ready m p e.send
+    ipm update hr consuming hrecv by optEpochDir_to_ready m (p + 56#64) e.recv
+    ipm update hrestR consuming hrest by chainEpochPBSlice_to_ready m (p + 112#64) rest
+    ipm update intro; ipm frame!
 
 private theorem drop_pb_chain_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (physAvail slotsAvail deallocSN : Nat)
-    (hdealloc : DeallocOk pl ctx m deallocSN)
-    (ab : VDec.IR.AllocaId → BitVec 64) (post tailPost : List VDec.IR.Val → SepProp)
-    (e : ChainEpochPB) (elemPtr lenWord selfPtr bufPtr : BitVec 64) :
-    (ctx ∗ ChainEpochPBOwn m.Block elemPtr .full e ∗ m.Heap physAvail slotsAvail ∗
-      ((ptsToUninit elemPtr 112 ∗ m.Heap physAvail slotsAvail) -∗
-        chainWP 2 [.i64 lenWord, .i64 (elemPtr + 0x38#64), .i64 selfPtr, .i64 bufPtr])) ⊢
-    chainWP 3 [.i64 (elemPtr + 0x38#64), .i64 lenWord, .i64 selfPtr, .i64 bufPtr] := by
-  have h0 : BitVec.ofNat 64 (56 + 18446744073709551560) = 0#64 := by decide
-  have h8 : BitVec.ofNat 64 (56 + 18446744073709551568) = 8#64 := by decide
-  have h24 : BitVec.ofNat 64 (56 + 18446744073709551584) = 24#64 := by decide
-  have h32 : BitVec.ofNat 64 (56 + 18446744073709551592) = 32#64 := by decide
-  iStart as [#hctx [hce [hheap hk]]]
-  dsimp only [ChainEpochPBOwn]
-  iDestruct hce as [%_hbnd [hsend hrecv]]
-  wp_drop_opt_dir hsend, e.send, elemPtr, huSend, 6,
-    (chainWP 8 [.i64 (elemPtr + 0x38#64), .i64 lenWord, .i64 selfPtr, .i64 bufPtr]),
-    (simp only [h0, BitVec.add_zero]; wp_steps), (simp only [h8]; wp_steps),
-    (iMod (vecHdr24_to_uninit elemPtr 0#64 bufD0 lenD0) with [hcap hbuf hlen] as hu_s),
-    (iMod (vecHdr24_to_uninit elemPtr (BitVec.ofNat 64 capD0) bufD0 lenD0) with [hcap hbuf hlen] as hu_s),
-    (wp_drop_slot_gen hsD1, 1, cap_s, (elemPtr + 0x18#64), huD1,
-      (chainWP 8 [.i64 (elemPtr + 0x38#64), .i64 lenWord, .i64 selfPtr, .i64 bufPtr]),
-      (simp only [h24]; wp_steps), (simp only [h32, Nat.reduceAdd]; wp_steps),
-      (simp only [Nat.reduceAdd]
-       iMod (vecHdr24_to_uninit_off elemPtr 24 0#64 buf_s len_s) with [hcap hbuf hlen] as hu_s),
-      (iMod (vecHdr24_to_uninit_off elemPtr 24 (BitVec.ofNat 64 cap_s) buf_s len_s)
-         with [hcap hbuf hlen] as hu_s))
-  wp_drop_opt_dir hrecv, e.recv, (elemPtr + 0x38#64), huRecv, 11,
-    (chainWP 2 [.i64 lenWord, .i64 (elemPtr + 0x38#64), .i64 selfPtr, .i64 bufPtr]),
-    skip, (try (simp only [Nat.reduceAdd]; wp_steps)),
-    (try simp only [Nat.reduceAdd]
-     iMod (vecHdr24_to_uninit_off elemPtr 56 0#64 bufD0 lenD0) with [hcap hbuf hlen] as hu_s),
-    (try simp only [Nat.reduceAdd]
-     iMod (vecHdr24_to_uninit_off elemPtr 56 (BitVec.ofNat 64 capD0) bufD0 lenD0)
-       with [hcap hbuf hlen] as hu_s),
-    (simp only [Nat.reduceAdd]
-     wp_drop_slot_off hsD1, elemPtr, 80, huD1,
-       (chainWP 2 [.i64 lenWord, .i64 (elemPtr + 0x38#64), .i64 selfPtr, .i64 bufPtr]))
-  iMergeU [huSend huRecv] as hu112
-  iApply hk; iFrame!
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64)
+    (ptr bufPtr lenWord elemPtr : BitVec 64) :
+    (OptDirReady m.Block elemPtr ∗ OptDirReady m.Block (elemPtr + 56#64) ∗ m.Heap pa sa ∗
+      ((|==> ptsToUninit elemPtr 112 ∗ m.Heap pa sa) -∗
+        (chainCtx m pa sa ab ptr).wpBlk 2 [.int .w64 ptr, .int .w64 bufPtr, .int .w64 lenWord, .int .w64 (elemPtr + 56#64)])) ⊢
+    (chainCtx m pa sa ab ptr).wpBlk 3 [.int .w64 ptr, .int .w64 bufPtr, .int .w64 lenWord, .int .w64 (elemPtr + 56#64)] := by
+  let hDealloc (req : Nat) := dropExt_dealloc m pa sa (pl.atomAddr dropPbChainAtom.id) false req
+  let args : List Val := [.int .w64 ptr, .int .w64 bufPtr, .int .w64 lenWord, .int .w64 (elemPtr + 56#64)]
+  have hBlk8 : (|==> ptsToUninit elemPtr 56 ∗ OptDirReady m.Block (elemPtr + 56#64) ∗ m.Heap pa sa ∗
+      ((|==> ptsToUninit elemPtr 112 ∗ m.Heap pa sa) -∗ (chainCtx m pa sa ab ptr).wpBlk 2 args)) ⊢
+      (chainCtx m pa sa ab ptr).wpBlk 8 args := by
+    ipm enter as [huSend, [hrecv, [hheap, hk]]]
+    ipm have (hNone | [hs0, [hs1, hu8]]) consuming hrecv by optDirReady_open m.Block (elemPtr + 56#64)
+    · ipm have exists tail, [pure hl, [hn, ht]] from hyp hNone
+      v5_ipm_do (prog_steps_block; prog_branch_true by decide)
+      ipm have huRecv consuming [hn, ht] by niche_to_uninit (elemPtr + 56#64) 56 48 (by omega) tail hl
+      ipm have hu112 consuming [huSend, huRecv] by bupd_uninit_merge elemPtr 56 56
+      ipm goal apply hyp hk; ipm frame!
+    · rw [show (elemPtr + 56#64) + 24#64 = elemPtr + 80#64 by bv_omega,
+          show (elemPtr + 56#64) + 48#64 = elemPtr + 104#64 by bv_omega]
+      ipm have exists cap0, exists buf0, exists len0,
+        [pure hp0, [hcap0, [hbuf0, [hlen0, htail0]]]] consuming hs0 by dropSlotReady_open_off m.Block 1 elemPtr 56
+      rcases hp0 with ⟨_, hcap0_63, _, _⟩
+      v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcap0_63)
+      have hBlk11 : (|==> ptsToUninit elemPtr 56 ∗ |==> ptsToUninit (elemPtr + 56#64) 24 ∗
+          DropSlotReady m.Block 1 (elemPtr + 80#64) ∗ |==> ptsToUninit (elemPtr + 104#64) 8 ∗ m.Heap pa sa ∗
+          ((|==> ptsToUninit elemPtr 112 ∗ m.Heap pa sa) -∗ (chainCtx m pa sa ab ptr).wpBlk 2 args)) ⊢
+          (chainCtx m pa sa ab ptr).wpBlk 11 args := by
+        ipm enter as [huSend, [huR0, [hs1, [hu8, [hheap, hk]]]]]
+        v5_drop_ready hs1, elemPtr, 80, hDealloc, huR1, (
+          ipm have huR01 consuming [huR0, huR1] by bupd_uninit_merge_off elemPtr 56 24 24
+          ipm have huRecv consuming [huR01, hu8] by bupd_uninit_merge_off elemPtr 56 48 8
+          ipm have hu112 consuming [huSend, huRecv] by bupd_uninit_merge elemPtr 56 56
+          ipm goal apply hyp hk; ipm frame!)
+      v5_slot_branch cap0, hcap0_63, htail0, hDealloc, cap0,
+        (ipm have huR0 consuming [hcap0, hbuf0, hlen0] by vecHdr24_to_uninit_off elemPtr 56 _ buf0 len0),
+        (ipm goal apply by hBlk11; ipm frame!)
+  ipm enter as [hsend, [hrecv, [hheap, hk]]]
+  ipm have (hNone | [hs0, [hs1, hu8]]) consuming hsend by optDirReady_open m.Block elemPtr
+  · ipm have exists tail, [pure hl, [hn, ht]] from hyp hNone
+    v5_ipm_do (prog_steps_block; prog_branch_true by decide)
+    ipm have huSend consuming [hn, ht] by niche_to_uninit elemPtr 56 48 (by omega) tail hl
+    ipm goal apply by hBlk8; ipm frame!
+  · ipm have exists cap0, exists buf0, exists len0,
+      [pure hp0, [hcap0, [hbuf0, [hlen0, htail0]]]] consuming hs0 by dropSlotReady_open m.Block 1 elemPtr
+    rcases hp0 with ⟨_, hcap0_63, _, _⟩
+    v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcap0_63)
+    have hBlk6 : (|==> ptsToUninit elemPtr 24 ∗ DropSlotReady m.Block 1 (elemPtr + 24#64) ∗
+        |==> ptsToUninit (elemPtr + 48#64) 8 ∗ OptDirReady m.Block (elemPtr + 56#64) ∗ m.Heap pa sa ∗
+        ((|==> ptsToUninit elemPtr 112 ∗ m.Heap pa sa) -∗ (chainCtx m pa sa ab ptr).wpBlk 2 args)) ⊢
+        (chainCtx m pa sa ab ptr).wpBlk 6 args := by
+      ipm enter as [huS0, [hs1, [hu8, [hrecv, [hheap, hk]]]]]
+      v5_drop_ready hs1, elemPtr, 24, hDealloc, huS1, (
+        ipm have huS01 consuming [huS0, huS1] by bupd_uninit_merge elemPtr 24 24
+        ipm have huSend consuming [huS01, hu8] by bupd_uninit_merge elemPtr 48 8
+        ipm goal apply by hBlk8; ipm frame!)
+    v5_slot_branch cap0, hcap0_63, htail0, hDealloc, cap0,
+      (ipm have huS0 consuming [hcap0, hbuf0, hlen0] by vecHdr24_to_uninit elemPtr _ buf0 len0),
+      (ipm goal apply by hBlk6; ipm frame!)
 
 private theorem drop_pb_chain_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (physAvail slotsAvail deallocSN : Nat)
-    (hdealloc : DeallocOk pl ctx m deallocSN)
-    (ab : VDec.IR.AllocaId → BitVec 64) (post tailPost : List VDec.IR.Val → SepProp)
-    (selfPtr bufPtr : BitVec 64) :
-    ∀ (rest : List ChainEpochPB) (e : ChainEpochPB) (elemPtr : BitVec 64),
-      (e :: rest).length < 2 ^ 63 → elemPtr.toNat + (e :: rest).length * 112 ≤ 2 ^ 64 →
-      (ctx ∗ ChainEpochPBOwn m.Block elemPtr .full e ∗
-        ChainEpochPBSliceOwn m.Block (elemPtr + 0x70#64) .full rest ∗ m.Heap physAvail slotsAvail ∗
-        ((ptsToUninit elemPtr ((e :: rest).length * 112) ∗ m.Heap physAvail slotsAvail) -∗
-          chainWP 13 [.i64 selfPtr, .i64 bufPtr])) ⊢
-      chainWP 3
-        [.i64 (elemPtr + 0x38#64), .i64 (BitVec.ofNat 64 (e :: rest).length),
-         .i64 selfPtr, .i64 bufPtr] := by
-  intro rest; induction rest with
-  | nil =>
-    intro e elemPtr _ _
-    iStart as [#hctx [hce [hrest [hheap hk]]]]
-    iClear hrest
-    iApply (drop_pb_chain_iter m physAvail slotsAvail deallocSN hdealloc ab post tailPost
-      e elemPtr 1#64 selfPtr bufPtr)
-    iFrame!; iIntros [hu112 hheap]
-    wp_steps; wp_branch heq
-    · iApply hk; iFrame!
-    · exfalso; simp only [AtomSep.conditionHolds_EQ_subPState] at heq; simp at heq
-  | cons e2 rest2 ih =>
-    intro e elemPtr hlen hbnd
-    iStart as [#hctx [hce [hrest [hheap hk]]]]
-    iApply (drop_pb_chain_iter m physAvail slotsAvail deallocSN hdealloc ab post tailPost e elemPtr
-      (BitVec.ofNat 64 (e :: e2 :: rest2).length) selfPtr bufPtr)
-    iFrame!; iIntros [hu112 hheap]
-    wp_steps; wp_branch heq
-    · exact False.elim (subPState_eq_one_contra (by simp) hlen heq)
-    · have hnext_bd := elemPtr_step_bnd elemPtr 112 (e2 :: rest2).length (by simp at hbnd ⊢; omega)
-      have hsub : BitVec.ofNat 64 (e :: e2 :: rest2).length - 1#64 =
-          BitVec.ofNat 64 (e2 :: rest2).length := by
-        simpa [List.length_cons] using ofNat64_sub_one (n := (e :: e2 :: rest2).length)
-          (by simp) (by omega)
-      rw [hsub,
-          show elemPtr + BitVec.ofNat 64 (56 + 112) = (elemPtr + 0x70#64) + 0x38#64 by bv_omega]
-      dsimp only [ChainEpochPBSliceOwn]
-      iDestruct hrest as [hce2 hrest2]
-      iApply (ih e2 (elemPtr + 0x70#64) (by simp at hlen ⊢; omega) hnext_bd)
-      iFrame!; iIntros [huRest hheap']
-      iDestruct (ptsToUninit_merge (addr := elemPtr) (m := 112) (n := (e2 :: rest2).length * 112))
-        with [hu112 huRest] as huAll
-      rw [show 112 + (e2 :: rest2).length * 112 = (e :: e2 :: rest2).length * 112 by simp; omega]
-      (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk; iFrame!
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (ptr bufPtr : BitVec 64) :
+    ∀ (n : Nat) (elemPtr : BitVec 64), n + 1 < 2 ^ 63 → elemPtr.toNat + (n + 1) * 112 ≤ 2 ^ 64 →
+      (ChainEpochReadySlice m.Block elemPtr (n + 1) ∗ m.Heap pa sa ∗
+        ((|==> ptsToUninit elemPtr ((n + 1) * 112) ∗ m.Heap pa sa) -∗
+          (chainCtx m pa sa ab ptr).wpBlk 13 [.int .w64 ptr, .int .w64 bufPtr])) ⊢
+      (chainCtx m pa sa ab ptr).wpBlk 3 [.int .w64 ptr, .int .w64 bufPtr,
+        .int .w64 (BitVec.ofNat 64 (n + 1)), .int .w64 (elemPtr + 56#64)] := by
+  intro n; induction n with
+  | zero =>
+    intro elemPtr _ _; ipm enter as [hsl, [hheap, hk]]
+    ipm have [hs, [hr, hnil]] consuming hsl by chainEpochReadySlice_cons m.Block elemPtr 0
+    ipm ctx clear [hnil]
+    ipm goal apply by drop_pb_chain_iter m pa sa ab ptr bufPtr 1#64 elemPtr
+    ipm frame; ipm intro [hu112, hheap]; v5_ipm_do prog_steps_block
+    ipm goal apply hyp hk; ipm frame!
+  | succ k ih =>
+    intro elemPtr hlen hbnd; ipm enter as [hsl, [hheap, hk]]
+    ipm have [hs, [hr, hrest]] consuming hsl by chainEpochReadySlice_cons m.Block elemPtr (k + 1)
+    ipm goal apply by drop_pb_chain_iter m pa sa ab ptr bufPtr (BitVec.ofNat 64 (k + 2)) elemPtr
+    ipm frame; ipm intro [hu112, hheap]
+    v5_ipm_do (prog_steps_block; prog_branch_false by exact ne_one_eq_false (by omega) hlen)
+    rw [ofNat64_sub_one (n := k + 2) (by omega) (by omega),
+        show elemPtr + 168#64 = (elemPtr + 112#64) + 56#64 by bv_omega]
+    ipm goal apply by ih (elemPtr + 112#64) (by omega) (elemPtr_step_bnd elemPtr 112 (k + 1) hbnd)
+    ipm frame; ipm intro [huRest, hheap]
+    ipm have huAll consuming [hu112, huRest] by bupd_uninit_merge elemPtr 112 ((k + 1) * 112)
+    rw [show 112 + (k + 1) * 112 = (k + 2) * 112 by omega]; ipm goal apply hyp hk; ipm frame!
 
 /-- Fixed-budget `AbiCallOk` contract for `drop_glue<pqrpb::Chain>` (`0x50` B). -/
 theorem drop_pb_chain_fixed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -438,141 +688,102 @@ theorem drop_pb_chain_fixed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     AbiCallOk onExit (pl.atomAddr dropPbChainAtom.id) ctx
       (dropGlueFixedSpec m.Heap ptr 0x50 (ChainPBOwn m.Block ptr .full pb)
         physAvail slotsAvail (48 + deallocSN)) := by
-  wp_drop_glue_start dropPbChainAtom, cliSpqrDropPbChainMachCFG, cliSpqrDropPbChainHints,
-    cliSpqrDropPbChainIR, 0x50, (ChainPBOwn m.Block ptr .full pb), (48 + deallocSN), deallocSN,
-    cliSpqrDropPbChain_decompiled
-  dsimp only [ChainPBOwn]
-  iDestruct hown as ⟨%cap, %bufPtr, [%hp [hcap [hbuf [hlen [hlinksBuf [hnr [hep0 [hep1 [hpar hdir]]]]]]]]]⟩
-  rcases hp with ⟨_h80, hlen_le, hcap112, hbufNe, _hal, hbufBd⟩
-  have htail := chainPb_tail32_to_uninit (ptr + 0x30#64)
-    pb.currentEpoch pb.sendEpoch pb.params pb.direction
+  v5_drop_glue_start dropPbChainAtom, cliSpqrDropPbChain_l2, cliSpqrDropPbChain_lowerSoundWith,
+    0x50, 48, (ChainPBOwn m.Block ptr .full pb)
+  let hDealloc (req : Nat) := dropExt_dealloc m physAvail slotsAvail (pl.atomAddr dropPbChainAtom.id) false req
+  let hDeallocB (req : Nat) := dropExt_dealloc m physAvail slotsAvail (pl.atomAddr dropPbChainAtom.id) true req
+  ipm enter as [hown, hheap]; ipm ctx unfold [ChainPBOwn]
+  ipm have exists cap, exists bufPtr,
+    [pure hp, [hcap, [hbuf, [hlen, [hlinksBuf, [hnr, [hep0, [hep1, [hpar, hdir]]]]]]]]] from hyp hown
+  rcases hp with ⟨_, hlen_le, hcap112, hbufNe, _, hbufBd⟩
+  have htail := chainPb_tail32_to_uninit (ptr + 0x30#64) pb.currentEpoch pb.sendEpoch pb.params pb.direction
   rw [show (ptr + 0x30#64) + 8#64 = ptr + 0x38#64 by bv_omega,
       show (ptr + 0x30#64) + 16#64 = ptr + 0x40#64 by bv_omega,
       show (ptr + 0x30#64) + 28#64 = ptr + 0x4c#64 by bv_omega] at htail
-  iMod (htail) with [hep0 hep1 hpar hdir] as huTail32
-  iMod (byteVecOwn_to_dropSlotReady m (ptr + 0x18#64) pb.nextRoot) with [hnr] as hsNr
-  dsimp only [ptsToU64]
-  wp_drop_slice_cut 112, (ptr + 8#64), (ptr + 0x10#64), cap, bufPtr, pb.links,
-    hbuf, hlen, hlinksBuf, hlen_le, hbufAll, (chWPLoc 13 [.i64 ptr, .i64 bufPtr]),
-    (simp only [ChainEpochPBSliceOwn]),
-    (rw [show ptr + 0x10#64 = (ptr + 8#64) + 8#64 by bv_omega]; wp_steps
-     rw [show BitVec.ofNat 64 (8 + 8) = 0x10#64 from rfl]),
-    (dsimp only [ChainEpochPBSliceOwn]; iDestruct hsl as [hce hrest]; wp_steps; wp_jump
-     iApply (drop_pb_chain_loop m physAvail slotsAvail deallocSN hdealloc allocaBase _ _
-       ptr bufPtr xs x0 bufPtr (by omega) (by omega))
-     iFrame!; iIntros [huUsed hheap])
-  wp_cut_finish_slot ptr, (chWPLoc 15 [.i64 ptr]), [hcap hbuf hlen hbufAll hheap], hu0,
-    (dsimp only [ptsToU64]; wp_steps; iRename hbufAll to htail; have hcap63 : cap < 2 ^ 63 := by omega),
-    (cap * 112), cap, bufPtr, hcap63, (rw [bv_cap_mul112 hcap112]),
-    (iMod (vecHdr24_to_uninit ptr 0#64 bufPtr (BitVec.ofNat 64 pb.links.length)) with [hcap hbuf hlen] as hu24),
-    (iMod (vecHdr24_to_uninit ptr (BitVec.ofNat 64 cap) bufPtr (BitVec.ofNat 64 pb.links.length)) with [hcap hbuf hlen] as hu24)
-  wp_drop_last_slot hsNr, 1, (ptr + 0x18#64), cap_l, skip,
-    (try simp only [Nat.reduceAdd]
-     iMod (vecHdr24_to_uninit_off ptr 24 0#64 buf_l len_l) with [hcap hbuf hlen] as hu1),
-    (iMod (vecHdr24_to_uninit_off ptr 24 (BitVec.ofNat 64 cap_l) buf_l len_l)
-       with [hcap hbuf hlen] as hu1),
-    (iMergeU [hu0 hu1 huTail32] as hu80),
-    cliSpqrDropPbChainHints, cliSpqrDropPbChainIR
+  ipm have huTail32 consuming [hep0, hep1, hpar, hdir] by htail
+  ipm update hsNr consuming hnr by byteVecOwn_to_dropSlotReady m (ptr + 0x18#64) pb.nextRoot
+  simp only [↓reduceIte]
+  ipm update hlinksR consuming hlinksBuf by buf_to_ready cap (chainEpochPBSlice_to_ready m bufPtr pb.links)
+  have hcap63 : cap < 2 ^ 63 := by omega
+  v5_ipm_do refine drop_prog_enter rfl fun ab _ => ?_
+  have hBlk15 : (|==> ptsToUninit ptr 24 ∗ DropSlotReady m.Block 1 (ptr + 0x18#64) ∗
+      |==> ptsToUninit (ptr + 0x30#64) 32 ∗ m.Heap physAvail slotsAvail) ⊢
+      (chainCtx m physAvail slotsAvail ab ptr).wpBlk 15 [.int .w64 ptr] := by
+    ipm enter as [hu0, [hsNr, [huTail, hheap]]]
+    v5_drop_ready_tail hsNr, ptr, 24, hDealloc, hu1, (
+      dsimp only [chainCtx, dropCtx, dropPost, matchGprList]
+      ipm have hu01 consuming [hu0, hu1] by bupd_uninit_merge ptr 24 24
+      ipm have hu80 consuming [hu01, huTail] by bupd_uninit_merge ptr 48 32
+      ipm update hu from hyp hu80; ipm update intro; ipm frame!)
+  have hBlk13 : (ptsToU64 ptr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (ptr + 8#64) .full bufPtr ∗
+      ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 pb.links.length) ∗
+      (if cap = 0 then emp else UninitBupd bufPtr (cap * 112) ∗ m.Block bufPtr (cap * 112)) ∗
+      DropSlotReady m.Block 1 (ptr + 0x18#64) ∗ |==> ptsToUninit (ptr + 0x30#64) 32 ∗
+      m.Heap physAvail slotsAvail) ⊢
+      (chainCtx m physAvail slotsAvail ab ptr).wpBlk 13 [.int .w64 ptr, .int .w64 bufPtr] := by
+    ipm enter as [hcap, [hbuf, [hlen, [hAll, [hsNr, [huTail, hheap]]]]]]
+    v5_slot_branch cap, hcap63, hAll, hDeallocB, (cap * 112),
+      (ipm have hu0 consuming [hcap, hbuf, hlen] by
+        vecHdr24_to_uninit ptr _ bufPtr (BitVec.ofNat 64 pb.links.length)),
+      (ipm goal apply by hBlk15; ipm frame!)
+  v5_vec_dispatch pb.links, cap, bufPtr, 112, hlen_le, hlinksR, hBlk13,
+    (drop_pb_chain_loop m physAvail slotsAvail ab ptr bufPtr)
 
 /-! ## 4. `drop_in_place<Option<pqrpb::PolynomialEncoder>>` (`dropOptPbPolyEncoderAtom`) -/
 
 set_option hygiene false in
-local macro "peWP " bid:term:max args:term:max : term =>
-  `(VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrDropOptPbPolyEncMachCFG cliSpqrDropOptPbPolyEncHints deallocSN)
-      cliSpqrDropOptPbPolyEncIR ab post $bid $args tailPost)
-
-set_option hygiene false in
-local macro "peWPLoc " bid:term:max args:term:max : term =>
-  `(VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrDropOptPbPolyEncMachCFG cliSpqrDropOptPbPolyEncHints deallocSN)
-      cliSpqrDropOptPbPolyEncIR allocaBase
-      (fun _ => (ptsToUninit ptr 56 ∗ m.Heap physAvail slotsAvail) ∗ emp)
-      $bid $args (fun _ => ptsToUninit ptr 56 ∗ m.Heap physAvail slotsAvail))
-
-set_option hygiene false in
-local macro "wp_nested_vec_loop " latchBid:num "," l0Args:term "," l1Args:term : tactic =>
+local macro "v5_nested_vec_loop " exitBlk:term "," exitArgs:term "," joinBlk:term "," joinArgs:term : tactic =>
   `(tactic| (
-    have h0 : BitVec.ofNat 64 (8 + 18446744073709551608) = 0#64 := by decide
+    let hDealloc (req : Nat) :=
+      dropExt_dealloc m pa sa (pl.atomAddr dropOptPbPolyEncoderAtom.id) false req
     intro n; induction n with
     | zero =>
-      intro elemPtr _ _
-      iStart as [#hctx [hslice [hheap hk]]]
-      iDestruct (dropSliceReady_cons m.Block 1 elemPtr 0) with [hslice] as [hslot hnil]
-      iClear hnil
-      wp_drop_slot_gen hslot, 1, cap_s, elemPtr, hu0, (peWP $latchBid $l0Args),
-        (simp only [h0, BitVec.add_zero]; wp_steps), skip,
-        (iMod (vecHdr24_to_uninit elemPtr 0#64 buf_s len_s) with [hcap hbuf hlen] as hu_s),
-        (iMod (vecHdr24_to_uninit elemPtr (BitVec.ofNat 64 cap_s) buf_s len_s)
-           with [hcap hbuf hlen] as hu_s)
-      wp_steps; wp_branch heq
-      · iApply hk; iFrame!
-      · exfalso; simp only [AtomSep.conditionHolds_EQ_subPState] at heq; simp at heq
+      intro elemPtr _ _; ipm enter as [hsl, [hheap, hk]]
+      ipm have [hslot, hnil] consuming hsl by dropSliceReady_cons m.Block 1 elemPtr 0
+      ipm ctx clear [hnil]
+      v5_drop_ready0 hslot, elemPtr, hDealloc, hu0,
+        ((v5_ipm_do prog_steps_block); simp only [Nat.zero_add, Nat.one_mul]; ipm goal apply hyp hk; ipm frame!)
     | succ k ih =>
-      intro elemPtr hlen hbnd
-      iStart as [#hctx [hslice [hheap hk]]]
-      iDestruct (dropSliceReady_cons m.Block 1 elemPtr (k + 1)) with [hslice] as [hslot hrest]
-      wp_drop_slot_gen hslot, 1, cap_s, elemPtr, hu0, (peWP $latchBid $l1Args),
-        (simp only [h0, BitVec.add_zero]; wp_steps), skip,
-        (iMod (vecHdr24_to_uninit elemPtr 0#64 buf_s len_s) with [hcap hbuf hlen] as hu_s),
-        (iMod (vecHdr24_to_uninit elemPtr (BitVec.ofNat 64 cap_s) buf_s len_s)
-           with [hcap hbuf hlen] as hu_s)
-      wp_steps; wp_branch heq
-      · exact False.elim (subPState_eq_one_contra (by omega) hlen heq)
-      · have hnext_bd := elemPtr_step_bnd elemPtr 24 (k + 1) hbnd
+      intro elemPtr hlen hbnd; ipm enter as [hsl, [hheap, hk]]
+      ipm have [hslot, hrest] consuming hsl by dropSliceReady_cons m.Block 1 elemPtr (k + 1)
+      have hJoin : (|==> ptsToUninit elemPtr 24 ∗ DropSliceReady m.Block 1 (elemPtr + 24#64) (k + 1) ∗
+          m.Heap pa sa ∗
+          ((|==> ptsToUninit elemPtr ((k + 2) * 24) ∗ m.Heap pa sa) -∗
+            (peCtx m pa sa ab ptr).wpBlk $exitBlk $exitArgs)) ⊢
+          (peCtx m pa sa ab ptr).wpBlk $joinBlk $joinArgs := by
+        ipm enter as [hu0, [hrest, [hheap, hk]]]
+        v5_ipm_do (prog_steps_block; prog_branch_false by exact ne_one_eq_false (by omega) hlen)
         rw [ofNat64_sub_one (n := k + 2) (by omega) (by omega),
-            show elemPtr + BitVec.ofNat 64 (8 + 24) = (elemPtr + 24#64) + 8#64 by bv_omega]
-        iApply (ih (elemPtr + 24#64) (by omega) hnext_bd)
-        iFrame!; iIntros [huRest hheap']
-        iDestruct (ptsToUninit_merge (addr := elemPtr) (m := 24) (n := (k + 1) * 24))
-          with [hu0 huRest] as huAll
-        rw [show 24 + (k + 1) * 24 = (k + 2) * 24 by omega]
-        (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk; iFrame!))
+            show elemPtr + 32#64 = (elemPtr + 24#64) + 8#64 by bv_omega]
+        ipm goal apply by ih (elemPtr + 24#64) (by omega) (elemPtr_step_bnd elemPtr 24 (k + 1) hbnd)
+        ipm frame; ipm intro [huRest, hheap]
+        ipm have huAll consuming [hu0, huRest] by bupd_uninit_merge elemPtr 24 ((k + 1) * 24)
+        rw [show 24 + (k + 1) * 24 = (k + 2) * 24 by omega]; ipm goal apply hyp hk; ipm frame!
+      v5_drop_ready0 hslot, elemPtr, hDealloc, hu0, (ipm goal apply by hJoin; ipm frame!)))
 
 private theorem drop_poly_enc_pts_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (physAvail slotsAvail deallocSN : Nat)
-    (hdealloc : DeallocOk pl ctx m deallocSN)
-    (ab : VDec.IR.AllocaId → BitVec 64) (post tailPost : List VDec.IR.Val → SepProp)
-    (cap0 buf0 selfPtr : BitVec 64) :
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (cap0 ptr buf0 : BitVec 64) :
     ∀ (n : Nat) (elemPtr : BitVec 64),
       n + 1 < 2 ^ 63 → elemPtr.toNat + (n + 1) * 24 ≤ 2 ^ 64 →
-      (ctx ∗ DropSliceReady m.Block 1 elemPtr (n + 1) ∗ m.Heap physAvail slotsAvail ∗
-        ((ptsToUninit elemPtr ((n + 1) * 24) ∗ m.Heap physAvail slotsAvail) -∗
-          peWP 6 [.i64 cap0, .i64 selfPtr, .i64 buf0])) ⊢
-      peWP 4
-        [.i64 (elemPtr + 8#64), .i64 (BitVec.ofNat 64 (n + 1)),
-         .i64 cap0, .i64 selfPtr, .i64 buf0] := by
-  wp_nested_vec_loop 3,
-    [.i64 1#64, .i64 (elemPtr + 8#64), .i64 cap0, .i64 selfPtr, .i64 buf0],
-    [.i64 (BitVec.ofNat 64 (k + 2)), .i64 (elemPtr + 8#64), .i64 cap0, .i64 selfPtr, .i64 buf0]
+      (DropSliceReady m.Block 1 elemPtr (n + 1) ∗ m.Heap pa sa ∗
+        ((|==> ptsToUninit elemPtr ((n + 1) * 24) ∗ m.Heap pa sa) -∗
+          (peCtx m pa sa ab ptr).wpBlk 6 [.int .w64 cap0, .int .w64 ptr, .int .w64 buf0])) ⊢
+      (peCtx m pa sa ab ptr).wpBlk 4 [.int .w64 cap0, .int .w64 ptr, .int .w64 buf0,
+        .int .w64 (BitVec.ofNat 64 (n + 1)), .int .w64 (elemPtr + 8#64)] := by
+  v5_nested_vec_loop 6, [.int .w64 cap0, .int .w64 ptr, .int .w64 buf0],
+    3, [.int .w64 cap0, .int .w64 ptr, .int .w64 buf0, .int .w64 (BitVec.ofNat 64 (k + 2)), .int .w64 (elemPtr + 8#64)]
 
 private theorem drop_poly_enc_polys_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (physAvail slotsAvail deallocSN : Nat)
-    (hdealloc : DeallocOk pl ctx m deallocSN)
-    (ab : VDec.IR.AllocaId → BitVec 64) (post tailPost : List VDec.IR.Val → SepProp)
-    (buf1 selfPtr : BitVec 64) :
+    (m : MallocngIface onExit pl) (pa sa : Nat) (ab : AllocaId → BitVec 64) (ptr buf1 : BitVec 64) :
     ∀ (n : Nat) (elemPtr : BitVec 64),
       n + 1 < 2 ^ 63 → elemPtr.toNat + (n + 1) * 24 ≤ 2 ^ 64 →
-      (ctx ∗ DropSliceReady m.Block 1 elemPtr (n + 1) ∗ m.Heap physAvail slotsAvail ∗
-        ((ptsToUninit elemPtr ((n + 1) * 24) ∗ m.Heap physAvail slotsAvail) -∗
-          peWP 13 [.i64 selfPtr, .i64 buf1])) ⊢
-      peWP 11
-        [.i64 (elemPtr + 8#64), .i64 (BitVec.ofNat 64 (n + 1)), .i64 selfPtr, .i64 buf1] := by
-  wp_nested_vec_loop 10,
-    [.i64 1#64, .i64 (elemPtr + 8#64), .i64 selfPtr, .i64 buf1],
-    [.i64 (BitVec.ofNat 64 (k + 2)), .i64 (elemPtr + 8#64), .i64 selfPtr, .i64 buf1]
-
-set_option hygiene false in
-local macro "wp_drop_nested_slice " bufAddr:term "," lenAddr:term "," capV:ident "," bufV:ident ","
-    listExpr:term "," hbuf:ident "," hlen:ident "," hbufOwn:ident "," hle:ident ","
-    outAll:ipat "," joinBid:num "," joinArgs:term "," rwPre:tactic "," loopApp:tactic : tactic =>
-  `(tactic| wp_drop_slice_cut 24, $bufAddr, $lenAddr, $capV, $bufV, $listExpr,
-      $hbuf, $hlen, $hbufOwn, $hle, $outAll, (peWPLoc $joinBid $joinArgs),
-      (simp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]), $rwPre,
-      (iMod (byteVecSliceOwn_to_dropSliceReady m $bufV (x0 :: xs)) with [hsl] as hdrop
-       wp_steps; wp_jump; $loopApp; dsimp only [List.length_cons]; iFrame!; iIntros [huUsed hheap]))
+      (DropSliceReady m.Block 1 elemPtr (n + 1) ∗ m.Heap pa sa ∗
+        ((|==> ptsToUninit elemPtr ((n + 1) * 24) ∗ m.Heap pa sa) -∗
+          (peCtx m pa sa ab ptr).wpBlk 13 [.int .w64 ptr, .int .w64 buf1])) ⊢
+      (peCtx m pa sa ab ptr).wpBlk 11 [.int .w64 (BitVec.ofNat 64 (n + 1)), .int .w64 ptr, .int .w64 buf1,
+        .int .w64 (elemPtr + 8#64)] := by
+  v5_nested_vec_loop 13, [.int .w64 ptr, .int .w64 buf1],
+    10, [.int .w64 (BitVec.ofNat 64 (k + 2)), .int .w64 ptr, .int .w64 buf1, .int .w64 (elemPtr + 8#64)]
 
 /-- Fixed-budget `AbiCallOk` contract for `drop_glue<Option<pqrpb::PolynomialEncoder>>` (`0x38` B). -/
 theorem drop_opt_pb_poly_encoder_fixed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -583,66 +794,72 @@ theorem drop_opt_pb_poly_encoder_fixed_ok {onExit : ProcessOutcome → Prop} {pl
     AbiCallOk onExit (pl.atomAddr dropOptPbPolyEncoderAtom.id) ctx
       (dropGlueFixedSpec m.Heap ptr 0x38
         (OptPolyEncoderPBOwn m.Block ptr .full opt) physAvail slotsAvail (64 + deallocSN)) := by
-  wp_drop_glue_start dropOptPbPolyEncoderAtom, cliSpqrDropOptPbPolyEncMachCFG,
-    cliSpqrDropOptPbPolyEncHints, cliSpqrDropOptPbPolyEncIR, 0x38,
-    (OptPolyEncoderPBOwn m.Block ptr .full opt), (64 + deallocSN), deallocSN,
-    cliSpqrDropOptPbPolyEnc_decompiled
+  v5_drop_glue_start dropOptPbPolyEncoderAtom, cliSpqrDropOptPbPolyEnc_l2,
+    cliSpqrDropOptPbPolyEnc_lowerSoundWith, 0x38, 64, (OptPolyEncoderPBOwn m.Block ptr .full opt)
+  let hDeallocB (req : Nat) := dropExt_dealloc m physAvail slotsAvail (pl.atomAddr dropOptPbPolyEncoderAtom.id) true req
   cases opt with
-  | none =>
-    wp_drop_opt_none hown, OptPolyEncoderPBOwn, ptr, 0x38, 48, skip, (wp_steps; wp_ret)
+  | none => v5_drop_niche_none 0x38, 48
   | some pb =>
-    dsimp only [OptPolyEncoderPBOwn, PolynomialEncoderPBOwn, ProtoPolyEncoderOwn]
-    iDestruct hown as ⟨%pad, [%hp56 [hpts [hpolys [hidx hpadP]]]]⟩
-    rcases hp56 with ⟨_h56, hpad⟩
-    dsimp only [SpqrNestedByteVecOwn]
-    iDestruct hpts as ⟨%cap0, %buf0, [%hp0 [hcap0 [hbuf0 [hlen0 hptsBuf]]]]⟩
+    ipm enter as [hown, hheap]
+    ipm ctx unfold [OptPolyEncoderPBOwn, PolynomialEncoderPBOwn, ProtoPolyEncoderOwn]
+    ipm have exists pad, [pure hp56, [hpts, [hpolys, [hidx, hpadP]]]] from hyp hown; rcases hp56 with ⟨_, hpad⟩
+    ipm ctx unfold [SpqrNestedByteVecOwn]
+    ipm have exists cap0, exists buf0, [pure hp0, [hcap0, [hbuf0, [hlen0, hptsBuf]]]] from hyp hpts
     rcases hp0 with ⟨_, hle0, hc24_0, hne0, _, hbd0⟩
-    iDestruct hpolys as ⟨%cap1, %buf1, [%hp1 [hcap1 [hbuf1 [hlen1 hpolysBuf]]]]⟩
+    ipm have exists cap1, exists buf1, [pure hp1, [hcap1, [hbuf1, [hlen1, hpolysBuf]]]] from hyp hpolys
     rcases hp1 with ⟨_, hle1, hc24_1, hne1, _, hbd1⟩
+    rw [show (ptr + 0x18#64) + 8#64 = ptr + 32#64 by bv_omega,
+        show (ptr + 0x18#64) + 16#64 = ptr + 40#64 by bv_omega]
     have hidx8 := pair_u32_pad4_to_uninit8 (ptr + 0x30#64) (pbToProtoPolyEncoder pb).idx pad hpad
     rw [show (ptr + 0x30#64) + 4#64 = ptr + 0x34#64 by bv_omega] at hidx8
-    iMod (hidx8) with [hidx hpadP] as huIdx8
-    dsimp only [ptsToU64]; wp_steps; wp_branch heq0
-    · exact False.elim (cap_add1_eq_contra (by omega) heq0)
-    · wp_drop_nested_slice (ptr + 8#64), (ptr + 16#64), cap0, buf0,
-        (pbToProtoPolyEncoder pb).pts, hbuf0, hlen0, hptsBuf, hle0, hptsAll,
-        6, [.i64 (BitVec.ofNat 64 cap0), .i64 ptr, .i64 buf0],
-        (rw [show ptr + 16#64 = (ptr + 8#64) + 8#64 by bv_omega]; wp_steps
-         rw [show BitVec.ofNat 64 (8 + 8) = 16#64 from rfl]),
-        (iApply (drop_poly_enc_pts_loop m physAvail slotsAvail deallocSN hdealloc allocaBase _ _
-          (BitVec.ofNat 64 cap0) buf0 ptr xs.length buf0
-          (by simp at hll; omega) (by simp at hll; omega)))
-      wp_cut_finish_slot ptr, (peWPLoc 8 [.i64 ptr]), [hcap0 hbuf0 hlen0 hptsAll hheap], hu0,
-        (wp_steps; iRename hcap0 to hcap; iRename hbuf0 to hbuf; iRename hlen0 to hlen
-         iRename hptsAll to htail; have hc0_63 : cap0 < 2 ^ 63 := by omega),
-        (cap0 * 24), cap0, buf0, hc0_63, (rw [bv_cap_mul24 hc24_0]),
-        (iMod (vecHdr24_to_uninit ptr 0#64 buf0 (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).pts.length))
-           with [hcap hbuf hlen] as hu0),
-        (iMod (vecHdr24_to_uninit ptr (BitVec.ofNat 64 cap0) buf0
-           (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).pts.length)) with [hcap hbuf hlen] as hu0)
-      wp_drop_nested_slice (ptr + 0x18#64 + 8#64), (ptr + 0x18#64 + 16#64), cap1, buf1,
-        (pbToProtoPolyEncoder pb).polys, hbuf1, hlen1, hpolysBuf, hle1, hpolysAll,
-        13, [.i64 ptr, .i64 buf1],
-        (rw [show ptr + BitVec.ofNat 64 (24 + 8) = ptr + 32#64 by bv_omega,
-             show ptr + BitVec.ofNat 64 (24 + 16) = (ptr + 32#64) + 8#64 by bv_omega]),
-        (iApply (drop_poly_enc_polys_loop m physAvail slotsAvail deallocSN hdealloc allocaBase _ _
-          buf1 ptr xs.length buf1 (by simp at hll; omega) (by simp at hll; omega)))
-      wp_steps; wp_branch hcbz1
-      · rcases (cap_ofNat64_eq_zero_iff (by omega)).mp hcbz1 with rfl
-        try simp only [BitVec.ofNat_add, ← BitVec.add_assoc]
-        iMod (vecHdr24_to_uninit (ptr + 0x18#64) 0#64 buf1
-          (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length)) with [hcap1 hbuf1 hlen1] as hu1
-        iClear hpolysAll
-        iMergeU [hu0 hu1 huIdx8] as hu56
-        wp_steps; wp_ret
-      · have hc1 : cap1 ≠ 0 := by rintro rfl; simp at hcbz1
-        simp only [hc1, ↓reduceIte]
-        iDestruct hpolysAll as [hbu hblk]
-        wp_steps; rw [bv_cap_mul24 hc24_1]
-        try simp only [BitVec.ofNat_add, ← BitVec.add_assoc]
-        iMod (vecHdr24_to_uninit (ptr + 0x18#64) (BitVec.ofNat 64 cap1) buf1
-          (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length)) with [hcap1 hbuf1 hlen1] as hu1
-        iMergeU [hu0 hu1 huIdx8] as hu56
-        wp_dealloc_tail buf1, (cap1 * 24), cliSpqrDropOptPbPolyEncHints, cliSpqrDropOptPbPolyEncIR
+    ipm have huIdx8 consuming [hidx, hpadP] by hidx8
+    simp only [↓reduceIte]
+    ipm update hptsR consuming hptsBuf by buf_to_ready cap0 (byteVecSliceOwn_to_dropSliceReady m buf0 _)
+    ipm update hpolysR consuming hpolysBuf by buf_to_ready cap1 (byteVecSliceOwn_to_dropSliceReady m buf1 _)
+    v5_ipm_do refine drop_prog_enter rfl fun ab _ => ?_
+    have hcap0_63 : cap0 < 2 ^ 63 := by omega
+    have hcap1_63 : cap1 < 2 ^ 63 := by omega
+    have hBlk13 : (|==> ptsToUninit ptr 24 ∗ |==> ptsToUninit (ptr + 0x30#64) 8 ∗
+        ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 cap1) ∗ ptsToU64 (ptr + 32#64) .full buf1 ∗
+        ptsToU64 (ptr + 40#64) .full (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length) ∗
+        (if cap1 = 0 then emp else UninitBupd buf1 (cap1 * 24) ∗ m.Block buf1 (cap1 * 24)) ∗
+        m.Heap physAvail slotsAvail) ⊢ (peCtx m physAvail slotsAvail ab ptr).wpBlk 13 [.int .w64 ptr, .int .w64 buf1] := by
+      ipm enter as [hu0, [huIdx8, [hcap1, [hbuf1, [hlen1, [hpolysAll, hheap]]]]]]
+      v5_tail_slot_branch cap1, hcap1_63, hpolysAll, hDeallocB, (cap1 * 24),
+        (ipm have hu1 consuming [hcap1, hbuf1, hlen1] by
+          vecHdr24_to_uninit_off ptr 24 _ buf1 (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length)),
+        (dsimp only [peCtx, dropCtx, dropPost, matchGprList]
+         ipm have hu01 consuming [hu0, hu1] by bupd_uninit_merge ptr 24 24
+         ipm have hu56 consuming [hu01, huIdx8] by bupd_uninit_merge ptr 48 8
+         ipm update hu from hyp hu56; ipm update intro; ipm frame!)
+    have hBlk8 : (|==> ptsToUninit ptr 24 ∗ |==> ptsToUninit (ptr + 0x30#64) 8 ∗
+        ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 cap1) ∗ ptsToU64 (ptr + 32#64) .full buf1 ∗
+        ptsToU64 (ptr + 40#64) .full (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length) ∗
+        (if cap1 = 0 then emp else DropSliceReady m.Block 1 buf1 (pbToProtoPolyEncoder pb).polys.length ∗
+          ptsToUninit (buf1 + BitVec.ofNat 64 ((pbToProtoPolyEncoder pb).polys.length * 24))
+            ((cap1 - (pbToProtoPolyEncoder pb).polys.length) * 24) ∗ m.Block buf1 (cap1 * 24)) ∗
+        m.Heap physAvail slotsAvail) ⊢ (peCtx m physAvail slotsAvail ab ptr).wpBlk 8 [.int .w64 ptr] := by
+      ipm enter as [hu0, [huIdx8, [hcap1, [hbuf1, [hlen1, [hpolysR, hheap]]]]]]
+      v5_vec_dispatch (pbToProtoPolyEncoder pb).polys, cap1, buf1, 24, hle1, hpolysR, hBlk13,
+        (drop_poly_enc_polys_loop m physAvail slotsAvail ab ptr buf1)
+    have hBlk6 : (ptsToU64 ptr .full (BitVec.ofNat 64 cap0) ∗ ptsToU64 (ptr + 8#64) .full buf0 ∗
+        ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).pts.length) ∗
+        (if cap0 = 0 then emp else UninitBupd buf0 (cap0 * 24) ∗ m.Block buf0 (cap0 * 24)) ∗
+        |==> ptsToUninit (ptr + 0x30#64) 8 ∗ ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 cap1) ∗
+        ptsToU64 (ptr + 32#64) .full buf1 ∗
+        ptsToU64 (ptr + 40#64) .full (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).polys.length) ∗
+        (if cap1 = 0 then emp else DropSliceReady m.Block 1 buf1 (pbToProtoPolyEncoder pb).polys.length ∗
+          ptsToUninit (buf1 + BitVec.ofNat 64 ((pbToProtoPolyEncoder pb).polys.length * 24))
+            ((cap1 - (pbToProtoPolyEncoder pb).polys.length) * 24) ∗ m.Block buf1 (cap1 * 24)) ∗
+        m.Heap physAvail slotsAvail) ⊢
+        (peCtx m physAvail slotsAvail ab ptr).wpBlk 6 [.int .w64 (BitVec.ofNat 64 cap0), .int .w64 ptr, .int .w64 buf0] := by
+      ipm enter as [hcap0, [hbuf0, [hlen0, [hptsAll, [huIdx8, [hcap1, [hbuf1, [hlen1, [hpolysR, hheap]]]]]]]]]
+      v5_slot_branch cap0, hcap0_63, hptsAll, hDeallocB, (cap0 * 24),
+        (ipm have hu0 consuming [hcap0, hbuf0, hlen0] by
+          vecHdr24_to_uninit ptr _ buf0 (BitVec.ofNat 64 (pbToProtoPolyEncoder pb).pts.length)),
+        (ipm goal apply by hBlk8; ipm frame!)
+    v5_ipm_do (prog_steps_block; prog_branch_false by exact cap_add1_eq_false hcap0_63)
+    v5_vec_dispatch (pbToProtoPolyEncoder pb).pts, cap0, buf0, 24, hle0, hptsR, hBlk6,
+      (drop_poly_enc_pts_loop m physAvail slotsAvail ab (BitVec.ofNat 64 cap0) ptr buf0)
 
 end LibsignalBinary.Proofs.Cli.SpqrSendDropPb

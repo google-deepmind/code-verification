@@ -124,7 +124,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -146,7 +146,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -171,7 +171,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
     (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s₀ ← get
     let res ← deliverRM (smSchemeTrackState sm) cfg ⟨P, c⟩
     let _ ← StateT.lift (fun tr => pure ((), T.onDeliver s₀ P c res tr))
@@ -185,7 +185,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
   transmitRSessionTracked T sm Δ qep cfg + challRSessionTracked T sm Δ qep cfg +
     deliverRSessionTracked T sm cfg + injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg +
-    ((fun P => liftStateT (corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT τ ProbComp)))
 
@@ -318,7 +318,7 @@ def coinLogSessionTracker {St Msg Coins C Key : Type} (badLog : List Coins → B
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -450,7 +450,9 @@ theorem bhMkPrefixExact_true_eq_bhMkPrefixHyb_succ (k : ℕ) :
   funext len kr1 kr2
   unfold bhMkPrefixExact bhMkPrefixHyb
   have h : (if len == k then true else decide (len < k)) = decide (len < k + 1) := by
-    by_cases h1 : len = k <;> (simp [h1]; try omega)
+    by_cases h1 : len = k
+    · simp [h1]
+    · simp [h1]; omega
   rw [h]
 
 theorem bhMkPrefixExact_false_eq_bhMkPrefixHyb (k : ℕ) :
@@ -501,7 +503,7 @@ theorem bhFinishStartSpkGen_bhMkKeyBitConst_eq {S : SignalPqxdh.Setup} {ℓ : �
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkKeyBit : ModelDriverKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -532,7 +534,7 @@ theorem bhFinishStartSpkGen_bhMkKeyBitConst_eq {S : SignalPqxdh.Setup} {ℓ : �
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkP : BHDrvPrefixKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun σH =>
     (bhE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
       (mkP σH.1.insts.length) q).run σH

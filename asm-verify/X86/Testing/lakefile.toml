@@ -1,0 +1,48 @@
+# Lake package for the untrusted x86-64 conformance, CT/effect checks,
+# differential harness, and encoder-decoder proofs (`X86.Testing` + `X86/Testing/**`,
+# plus `x86_diff_eval`).
+# It depends only on `asm-core` and `x86`.
+# Module paths are resolved from the repository root (`srcDir = "../.."`).
+name = "x86-testing"
+version = "0.1.0"
+srcDir = "../.."
+packagesDir = "../../.lake/packages"
+defaultTargets = ["X86Testing", "x86_diff_eval"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "asm-core"
+path = "../../AsmCore"
+
+[[require]]
+name = "x86"
+path = ".."
+
+[[lean_lib]]
+name = "X86Testing"
+roots = ["X86.Testing"]
+globs = [
+  "X86.Testing.Conformance.FactoringCheck10",
+  "X86.Testing.Conformance.CtEffectsCheck",
+  "X86.Testing.Conformance.SpecsX86Tests",
+  "X86.Testing.Effects.WriteFootprintSoundness",
+  "X86.Testing.Effects.FootprintSoundness",
+  "X86.Testing.Effects.ClassicCtLeakSoundness",
+  "X86.Testing.Effects.SyscallEffectsSoundness",
+  "X86.Testing.Harness.Encode",
+  "X86.Testing.Harness.SyscallExec",
+  "X86.Testing.Harness.Serve",
+  "X86.Testing.Harness.DifferentialEval",
+  "X86.Testing.Proofs.EncoderDecoder",
+  "X86.Testing",
+]
+
+[[lean_exe]]
+name = "x86_diff_eval"
+root = "X86.Testing.Harness.DifferentialEval"

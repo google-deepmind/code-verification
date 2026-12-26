@@ -98,7 +98,7 @@ section WireIdentities
 
 private theorem unifBridge_toQueryImpl_eq_ofLift {ι : Type} (W : OracleSpec ι) :
     (unifBridge W).toQueryImpl = QueryImpl.ofLift (unifSpec + W) (OracleComp (unifSpec + W)) := by
-  funext q; rcases q with _ | _ <;> rfl
+  apply QueryImpl.ext; intro q; rcases q with _ | _ <;> rfl
 
 theorem eval1_prefixWire_eq_eval1Kernel {Pt : Type} [BitCodec Pt] (S : Setup) (ℓ : ℕ)
     (R : TwoStageRAMTransducer) (wd : ℕ) (M : RAMMacros)
@@ -123,7 +123,7 @@ theorem simMPrimAdv_eq_sim {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
     simMPrimAdv ℓ Pt MP W =
       (⟨MP.P, ⟨MP.sP.C, MP.sP.K, MP.sP.Dh, MP.sP.encPt, MP.sP.encT, MP.sP.decT, MP.sP.lam⟩⟩ :
         ModelPrimArgs ℓ Pt).sim W := by
-  funext q; rcases q with _ | ((_ | _) | _) <;> rfl
+  apply QueryImpl.ext; intro q; rcases q with _ | ((_ | _) | _) <;> rfl
 
 end WireIdentities
 
@@ -133,26 +133,26 @@ section KindSemanticBridge
 
 private theorem run'_lift_stateless {ι ιx : Type} {spec₀ : OracleSpec ι} {specX : OracleSpec ιx}
     (implX : QueryImpl spec₀ (OracleComp specX)) {α : Type} (X : OracleComp spec₀ α) :
-    (simulateQ (fun q => StateT.lift (implX q) :
+    (simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run' () = simulateQ implX X := by
-  have hrun : (simulateQ (fun q => StateT.lift (implX q) :
+  have hrun : (simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run () =
       (fun a => (a, ())) <$> simulateQ implX X := by
     induction X using OracleComp.inductionOn with
     | pure _ => simp
     | query_bind q _ ih =>
-        simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, StateT.run_lift,
-          bind_assoc, pure_bind, ih, map_bind]
+        simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query,
+          StateT.run_lift, bind_assoc, pure_bind, ih, map_bind]
   rw [StateT.run'_eq, hrun, Functor.map_map]; exact id_map _
 
 private theorem answersInSInv_stateless {S₀ : Sig} {ι ιx : Type} {T : OracleSpec ι} {J : Iface S₀ T}
     {A : AnsPred J} {specX : OracleSpec ιx} (implX : QueryImpl T (OracleComp specX))
     (himplX : ∀ g z u, u ∈ support (implX (J.enc g z)) → A g z (J.dec g z u)) :
-    AnswersInSInv ((fun q => StateT.lift (implX q) :
+    AnswersInSInv ((QueryImpl.mk fun q => StateT.lift (implX q) :
         QueryImpl T (StateT Unit (OracleComp specX))) ∘ₛ wireBridge J)
       A (fun _ => True) := by
   refine ⟨fun _ _ _ _ _ => trivial, fun g z _ _ p hp => ⟨?_, trivial⟩⟩
-  change p ∈ support ((simulateQ (fun q => StateT.lift (implX q) :
+  change p ∈ support ((simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl T (StateT Unit (OracleComp specX)))
     (J.dec g z <$> (liftM (T.query (J.enc g z)) : OracleComp T _))).run ()) at hp
   rw [simulateQ_map, simulateQ_spec_query, StateT.run_map, support_map] at hp
@@ -250,7 +250,7 @@ theorem haltedKindKernel_eqOnAnsAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
     restrictAnsAt (spec := keyIndSpec S) (keyIndAnsBudget S) ∘ₛ MP_args.sim (keyIndSpec S)
   have hRun := transducer_eval_eq_stateful_of_kernel' Rk_pure R_base w RAMMacros.none
     ((kindWire S ℓ Pt).withBridge (wireBridgeT J)) (wireBridgeT_toQueryImpl J) A
-    (fun _ => B_A) () qTot hK (fun q => StateT.lift (impl0 q)) (fun _ => True)
+    (fun _ => B_A) () qTot hK (QueryImpl.mk fun q => StateT.lift (impl0 q)) (fun _ => True)
     (answersInSInv_stateless impl0 himpl) () trivial
   rw [run'_lift_stateless, run'_lift_stateless] at hRun
   have hTr : R_base.eval w RAMMacros.none (kindWire S ℓ Pt) (fun _ => B_A) () qTot =

@@ -13,24 +13,19 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- p
 public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrfH
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoistCost
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBaseClampedFixed
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostCpa
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapHCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs
 import Computational.Proofs.SignalPqxdh.AtomicLift
 import Computational.Proofs.ReductionDsl.KindedCost
-import Computational.Proofs.ReductionDsl.KindedDispatch
-import Computational.Proofs.ReductionDsl.Size
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthAeadCpaProofs
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
 /-!
 # `aeadCpa1KeyKindProgH` Cost, Query, and Size Bounds
 
 Kind-split `costAt`, static `cost`, primitive `queries`, and `TwoStageCostedReduction.size` bounds
-for `aeadCpa1KeyKindProgH`, delegating all shadow-wrapped non-send/recv arms and init/chDone/finish
-bounds to `AuthCoreKCostCpa`.
+for `aeadCpa1KeyKindProgH`, delegating all shared base/RO/sync/dispatch/stage-size machinery to
+`AuthCoreKCostCpa`.
 -/
 
 public section
@@ -39,292 +34,229 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostCpaH
 
-open _root_.SignalPqxdh (authMaxMsgLen authMaxAdLen)
-open _root_.ReductionDsl (Ty Var Comp Expr pqAtomicSig pqAtomicOps PB bits reductionSizeBudget
-  TwoStageCostedReduction)
+open _root_.ReductionDsl (Ty Var Comp Expr pqAtomicSig pqAtomicOps bits reductionSizeBudget)
 open _root_.SignalPqxdh (Setup QueryBudget AuthQuery)
-open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface B)
+open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface)
 open _root_.SignalPqxdh.Costed (authCodec pqAuthPrimIface)
 open _root_.SignalPqxdh.Security
   (stepCostBudget authQueryKind authPrimIfacePrimQueryWeight samplerZeroQueryWeight)
 open _root_.Computational.Proofs.SignalPqxdh.AtomicLift
-  (embedTy mapComp tlAuthPrim tlAuthPrim_primW tlAuthPrim_sizeLe
-   mapComp_cost_two_mul_le mapComp_queries_le mapComp_size_le
-   compRename_cost compRename_queries compRename_size compLitSize exprLitSize
-   sampR64W)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead
-  (cpaStTy cpaPayloadTy cpaResumeHC finishCpaHC_cost finishCpaHC_queries getDBytes)
+  (embedTy compRename_cost compRename_queries compRename_size compLitSize exprLitSize)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthAead (cpaStTy cpaResumeHC)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf
-  (Ext RSF authHybridStateFixedTy sendQTy recvQTy idealShadowTy authRespTy
-   v bindV letV caseSumV aNone queryPrim cost_letC queries_letC primW primWS eCaseOpt cost_litB
-   bits_1)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs
-  (avlHeightCap)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK
-  (AuthKindFuels roBothAvlTy authSendQAtomicTy authRecvQAtomicTy
-   fixedRoCacheE fixedRootRoCacheE aNoneAtomicE syncRoBothC)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH
-  (cpaSendSlotKB cpaRecvKC liftAuthPrim1
-   cpaKindInitC cpaRebuildE cpaRecvArmC
-   cpaKindHandlePreC cpaKindChDoneC cpaKindResumeC cpaKindHandlePostC
-   cpaKindFinishC aeadCpa1KeyKindProgH shA)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH
-  (shadowArmC shadowFstC shadowInitC shadowBindC shadowBind2C
-   shadowArmC_cost shadowArmC_size shadowArmC_queries shadowFstC_size shadowInitC_size
-   shadowBindC_cost shadowBindC_size shadowBindC_queries
-   shadowBind2C_cost shadowBind2C_size shadowBind2C_queries)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBase
-  (dispatchAuthQ_v1_costAt_kind1_le dispatchAuthQ_v1_costAt_kind0_le
-   dispatchAuthQ_cost_le dispatchAuthQ_queries_le dispatchAuthQ_size_le
-   syncRoBothC_queries_zero syncRoBothC_size_le
-   syncFixedShadowRespC_cost_le syncFixedShadowRespC_queries_zero syncFixedShadowRespC_size_le)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBaseClampedFixed
-  (initPrin1KeyFixedKB_queries_prim_le corruptFixedKB_queries_prim_le
-   genSpkFixedKB_queries_prim_le genOpkFixedKB_queries_prim_le registerFixedKB_queries_prim_le)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKBranchCostPrfH
-  (cpaSendSlotKB_cost_le cpaSendSlotKB_r64_le cpaSendSlotKB_queries_prim_le
-   cpaSendSlotKB_size_le cpaSendSlotKB_litSize_le
-   cpaRecvKC_cost_le cpaRecvKC_r64_le cpaRecvKC_queries_prim_le
-   cpaRecvKC_size_le cpaRecvKC_litSize_le)
+  (sendQTy idealShadowTy v bindV letV caseSumV aNone)
+open AuthCoreK (AuthKindFuels roBothAvlTy aNoneAtomicE)
+open AuthCoreKArmsH (cpaSendSlotKB cpaKindInitC cpaRecvArmC cpaKindHandlePreC
+  cpaKindChDoneC cpaKindResumeC cpaKindHandlePostC cpaKindFinishC aeadCpa1KeyKindProgH shA)
+open AuthShadowWrapH (shadowArmC shadowBindC shadowBind2C)
+open AuthShadowWrapHCost (shadowArmC_cost shadowArmC_size shadowArmC_queries shadowFstC_size
+  shadowInitC_size shadowBindC_cost shadowBindC_size shadowBindC_queries
+  shadowBind2C_cost shadowBind2C_size shadowBind2C_queries)
+open AuthCoreKBranchCostPrfH (cpaSendSlotKB_cost_le cpaSendSlotKB_r64_le
+  cpaSendSlotKB_queries_prim_le cpaSendSlotKB_size_le cpaSendSlotKB_litSize_le
+  cpaRecvKC_cost_le cpaRecvKC_r64_le cpaRecvKC_queries_prim_le cpaRecvKC_size_le
+  cpaRecvKC_litSize_le)
+open AuthCoreKCostCpa (cpaSRT AtomBounds LegBounds cpaArmB cpaArmB_add_le cpaArmQ0
+  cpaOnlineArmSize cpaHandleSize cpa_mapComp_bounds cpaWrapInl_atomBounds cpaRevArm_bounds
+  cpaOnlineLift_bounds cpaRecvPost_bounds cpaSendPostSync_bounds cpaCaseSumSync_bounds
+  cpaDispatch_bounds cpaTwoStage_size_le cpaSharedArms_size_le)
+open PqAstSpecs (comp_size_eq_astM comp_cost_eq_astW comp_queries_eq_astW comp_lit_le_astM)
 
-section CpaBounds
+/-! ## Section 1: Hoisted Resume and Handler Bounds -/
 
-local notation "cpaSRT" => (Ty.prod (embedTy cpaStTy) roBothAvlTy : Ty pqAtomicSig)
-local notation "cpaSHT" => (Ty.prod (Ty.prod (embedTy cpaStTy) roBothAvlTy) shA : Ty pqAtomicSig)
+private abbrev cpaSHT : Ty pqAtomicSig := .prod cpaSRT shA
 
-private theorem liftAuthPrim1_eq :
-    @liftAuthPrim1 = @AuthCoreKArms.liftAuthPrim1 := rfl
+private theorem liftAuthPrim1_eq {a r : Ty pqSig} (c : Comp pqxdhOps pqPrimIface [a] r)
+    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) :
+    AuthCoreKArmsH.liftAuthPrim1 c e = AuthCoreKArms.liftAuthPrim1 c e := rfl
 
-private theorem cpaKindInitC_eq :
-    @cpaKindInitC = @AuthCoreKArms.cpaKindInitC := rfl
+private theorem bindRet2_add {a b r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    (e1 : Expr pqAtomicOps Γ a) (e2 : Expr pqAtomicOps (a :: Γ) b)
+    (m : Comp pqAtomicOps pqAuthPrimIface (b :: a :: Γ) r) {B Q Z : ℕ}
+    (hm : AtomBounds m B Q Z) :
+    AtomBounds (.bind (.ret e1) (.bind (.ret e2) m))
+      (e1.cost + e2.cost + B + 4) Q (e1.size + e2.size + Z + 4) := by
+  simp only [AtomBounds, Comp.cost, Comp.queries, Comp.size, Nat.zero_add] at hm ⊢
+  omega
 
-private theorem cpaKindChDoneC_eq :
-    @cpaKindChDoneC = @AuthCoreKArms.cpaKindChDoneC := rfl
+private theorem shadowBindC_add {a t σ r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    {m₁ : Comp pqAtomicOps pqAuthPrimIface (a :: σ :: shA :: Γ) (.prod t shA)}
+    {m₂ : Comp pqAtomicOps pqAuthPrimIface (t :: a :: σ :: Γ) (.prod r σ)}
+    {B₁ Q₁ Z₁ B₂ Q₂ Z₂ : ℕ} (h₁ : AtomBounds m₁ B₁ Q₁ Z₁) (h₂ : AtomBounds m₂ B₂ Q₂ Z₂) :
+    AtomBounds (shadowBindC (sh := shA) m₁ m₂) (B₁ + B₂ + 23) (Q₁ + Q₂) (Z₁ + Z₂ + 23) := by
+  simp only [AtomBounds, shadowBindC_cost, shadowBindC_queries, shadowBindC_size] at h₁ h₂ ⊢
+  omega
 
-private theorem cpaKindFinishC_eq :
-    @cpaKindFinishC = @AuthCoreKArms.cpaKindFinishC := rfl
+private theorem shadowBind2C_add {a t₁ t₂ σ r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    {m₁ : Comp pqAtomicOps pqAuthPrimIface (a :: σ :: shA :: Γ) (.prod t₁ shA)}
+    {m₂ : Comp pqAtomicOps pqAuthPrimIface (t₁ :: a :: σ :: Γ) t₂}
+    {m₃ : Comp pqAtomicOps pqAuthPrimIface (t₂ :: a :: σ :: Γ) (.prod r σ)}
+    {B₁ Q₁ Z₁ B₂ Q₂ Z₂ B₃ Q₃ Z₃ : ℕ}
+    (h₁ : AtomBounds m₁ B₁ Q₁ Z₁) (h₂ : AtomBounds m₂ B₂ Q₂ Z₂) (h₃ : AtomBounds m₃ B₃ Q₃ Z₃) :
+    AtomBounds (shadowBind2C (sh := shA) m₁ m₂ m₃)
+      (B₁ + B₂ + B₃ + 24) (Q₁ + Q₂ + Q₃) (Z₁ + Z₂ + Z₃ + 24) := by
+  simp only [AtomBounds, shadowBind2C_cost, shadowBind2C_queries, shadowBind2C_size] at h₁ h₂ h₃ ⊢
+  omega
 
-private theorem cpaBaseArmC_eq :
-    @AuthCoreKArmsH.cpaBaseArmC = @AuthCoreKArms.cpaBaseArmC := rfl
+private theorem cpaKindResumeHC_bounds (S : Setup) :
+    AtomBounds (cpaKindResumeC S) 38800 3 21000 := by
+  have hM := cpa_mapComp_bounds cpaResumeHC (C := 25800) (R := 0) (Q := 3) (Z := 2000) (L := 200)
+    (B := 38700) (Q' := 3) (Z' := 20200)
+    (by
+      rw [LegBounds, comp_cost_eq_astW, comp_queries_eq_astW, comp_queries_eq_astW,
+        comp_size_eq_astM]
+      exact ⟨by auto_ast, by auto_ast, by auto_ast, by auto_ast,
+        (comp_lit_le_astM _).trans (by auto_ast)⟩)
+    (by omega) le_rfl (by omega)
+  unfold cpaKindResumeC
+  simp only [AtomBounds, Comp.cost, Comp.queries, Comp.size, Expr.cost, Expr.size,
+    Expr.v0, Expr.v1, compRename_cost, compRename_queries, compRename_size,
+    Nat.zero_add, Nat.add_zero] at hM ⊢
+  omega
 
-private theorem cpaRebuildE_eq :
-    @cpaRebuildE = @AuthCoreKArms.cpaRebuildE := rfl
+private theorem cpaSendSlotH_leg (S : Setup) (F : AuthKindFuels) (opk pre : Bool) {r : Ty pqSig}
+    (k : Comp pqxdhOps pqPrimIface _ r) (hk : LegBounds k 30 0 0 40 0) :
+    LegBounds (Γ := [.prod (.prod cpaStTy sendQTy) idealShadowTy])
+      (letV (.fst (.fst (.var .zero))) fun s =>
+       letV (.snd (.fst (.var (.succ .zero)))) fun x =>
+       letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
+       letV (.fst (v s)) fun idx =>
+       letV (.fst (.snd (v s))) fun ns =>
+       letV (.snd (.snd (v s))) fun fhst =>
+       Comp.bind (cpaSendSlotKB S F.K_on F.K_ro opk pre idx ns fhst x sh) k)
+      (90860 + 3969 * F.K_on + 1540 * min F.K_on S.N_dh +
+        0 * min F.K_on S.N_sess_tot + 531 * F.K_ro) 2 (cpaArmQ0 S)
+      (12070 + 30 * bits F.K_on + 10 * bits F.K_ro) 4000 := by
+  have hdh : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
+  simp only [LegBounds, letV, v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.cost, Comp.queries, Comp.size, compLitSize, Expr.cost, Expr.size, exprLitSize, Nat.zero_add]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · grw [cpaSendSlotKB_cost_le]
+    omega
+  · grw [cpaSendSlotKB_r64_le]
+    omega
+  · refine (Nat.add_le_add (cpaSendSlotKB_queries_prim_le ..) hk.2.2.1).trans ?_
+    dsimp only [cpaArmQ0]
+    omega
+  · grw [cpaSendSlotKB_size_le]
+    omega
+  · grw [cpaSendSlotKB_litSize_le]
+    omega
 
-private abbrev cpaArmB0 (S : Setup) (F : AuthKindFuels) : ℕ :=
-  137400 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
-    797 * F.K_ro + (8500 * bits F.K_cap + 2055)
+private theorem cpaKindHandlesHC_bounds (S : Setup) (F : AuthKindFuels) :
+    (AtomBounds (cpaKindHandlePreC S F) (cpaArmB S F 137100 2430) (cpaArmQ0 S) (cpaHandleSize F) ∧
+      ∀ (s : cpaSHT.denote) (q : AuthQuery S), authQueryKind q = 1 →
+        (cpaKindHandlePreC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
+          4420 * bits F.K_cap + 1668) ∧
+    (AtomBounds (cpaKindHandlePostC S F) (cpaArmB S F 137100 2430) (cpaArmQ0 S) (cpaHandleSize F) ∧
+      ∀ (s : cpaSHT.denote) (q : AuthQuery S), authQueryKind q = 1 →
+        (cpaKindHandlePostC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
+          4420 * bits F.K_cap + 1664) := by
+  have hdh : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
+  have hsess : min F.K_on S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
+  have hRcv : ∀ opk : Bool,
+      AtomBounds (cpaRecvArmC S F opk (Γ := [(authCodec S).Q]))
+        (cpaArmB S F 137414 2055) (cpaArmQ0 S) (cpaOnlineArmSize F) := by
+    intro opk
+    obtain ⟨hS1, hS2⟩ := cpaRecvPost_bounds S F.K_cap (Γ := [(authCodec S).Q])
+    unfold cpaRecvArmC
+    rw [liftAuthPrim1_eq]
+    refine (shadowBind2C_add
+      (cpaOnlineLift_bounds S F 83830 7450 125840 11300 8 _ _ ?_ (by decide) (by decide) (by decide))
+      hS1 hS2).mono ?_
+    · simp only [LegBounds, letV, bindV, v,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.cost, Comp.queries,
+        Comp.size, compLitSize, Expr.cost, Expr.size, exprLitSize, Nat.zero_add, Nat.add_zero]
+      refine ⟨?_, cpaRecvKC_r64_le .., ?_, ?_, cpaRecvKC_litSize_le ..⟩
+      · grw [cpaRecvKC_cost_le]
+        omega
+      · refine (cpaRecvKC_queries_prim_le ..).trans ?_
+        dsimp only [cpaArmQ0]
+        omega
+      · grw [cpaRecvKC_size_le]
+        omega
+    · clear * -
+      dsimp only [cpaArmB, cpaOnlineArmSize]
+      omega
+  have hSh : ∀ {a Bm Qm Zm}
+      {m : Comp pqAtomicOps pqAuthPrimIface [a, cpaSRT, (authCodec S).Q] (.prod (authCodec S).R cpaSRT)},
+      AtomBounds m Bm Qm Zm → AtomBounds (shadowArmC (sh := shA) m) (Bm + 14) Qm (Zm + 14) := by
+    intro a Bm Qm Zm m hm
+    simp only [AtomBounds, shadowArmC_cost, shadowArmC_queries, shadowArmC_size] at hm ⊢
+    omega
+  have hRevPost : AtomBounds (shadowArmC (sh := shA) (.ret (.pair aNoneAtomicE .v1) :
+      Comp pqAtomicOps pqAuthPrimIface [.unit, cpaSRT, (authCodec S).Q]
+        (.prod (authCodec S).R cpaSRT))) (cpaArmB S F 137414 2055) (cpaArmQ0 S) 39 :=
+    (hSh (cpaRevArm_bounds (B := 25) (Z := 25) le_rfl)).mono ⟨by
+      clear * -
+      dsimp only [cpaArmB]
+      omega, le_rfl, le_rfl⟩
+  refine ⟨?_, ?_⟩
+  · unfold cpaKindHandlePreC
+    refine cpaDispatch_bounds S F
+      (fun m => Comp.bind (shadowArmC (sh := shA) m) (.ret (.inl .v0)))
+      18 137418 137100 2430 1668
+      (fun hm => cpaWrapInl_atomBounds (hSh hm) (Nat.add_assoc _ 14 4).le (Nat.add_assoc _ 14 4).le)
+      ?_ ?_
+      (cpaWrapInl_atomBounds (hRcv true) (cpaArmB_add_le S F (by decide)) le_rfl)
+      (cpaWrapInl_atomBounds (hRcv false) (cpaArmB_add_le S F (by decide)) le_rfl)
+      (cpaWrapInl_atomBounds hRevPost (cpaArmB_add_le S F (by decide)) (by decide))
+      (by decide) (by decide) (by decide) (by decide)
+    all_goals
+      dsimp only
+      rw [liftAuthPrim1_eq]
+      refine (bindRet2_add _ _ _
+        (cpaCaseSumSync_bounds S F 136376 137410 8 _ _ _ _ _
+          (cpaOnlineLift_bounds S F 90860 0 136376 0 6 _ _ (cpaSendSlotH_leg S F _ true _ ?_)
+            (by decide) (by decide) (by decide))
+          (by decide) (by decide))).mono ?_
+      · simp only [LegBounds, letV, caseSumV, v,
+          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.cost, Comp.queries,
+          Comp.size, compLitSize, Expr.cost, Expr.size, exprLitSize]
+        omega
+      · clear * -
+        simp only [Expr.cost, Expr.size, Expr.v1, Expr.v2, cpaArmB, cpaOnlineArmSize]
+        omega
+  · unfold cpaKindHandlePostC
+    refine cpaDispatch_bounds S F (fun m => shadowArmC (sh := shA) m)
+      14 137414 137100 2430 1664 hSh ?_ ?_
+      ((hRcv true).mono ⟨le_rfl, le_rfl, Nat.le_add_right _ _⟩)
+      ((hRcv false).mono ⟨le_rfl, le_rfl, Nat.le_add_right _ _⟩)
+      (hRevPost.mono ⟨le_rfl, le_rfl, by decide⟩)
+      (by decide) (by decide) (by decide) (by decide)
+    all_goals
+      dsimp only
+      rw [liftAuthPrim1_eq]
+      refine (shadowBindC_add
+        (cpaOnlineLift_bounds S F 90860 0 136376 0 6 _ _ (cpaSendSlotH_leg S F _ false _ ?_)
+          (by decide) (by decide) (by decide))
+        (cpaSendPostSync_bounds S F.K_cap (Γ := [(authCodec S).Q]))).mono ?_
+      · simp only [LegBounds, letV, caseSumV, v, aNone,
+          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.cost, Comp.queries,
+          Comp.size, compLitSize, Expr.cost, Expr.size, exprLitSize]
+        omega
+      · clear * -
+        dsimp only [cpaArmB, cpaOnlineArmSize]
+        omega
 
-private theorem cpaArmB0_plain_le (S : Setup) (F : AuthKindFuels) :
-    AuthCoreKCostCpa.cpaArmB0 S F ≤ cpaArmB0 S F := by
-  unfold AuthCoreKCostCpa.cpaArmB0 cpaArmB0; omega
-
-private theorem cpaWrapInl_cost_le (S : Setup) {a b σ : Ty pqAtomicSig}
-    {Γ : List (Ty pqAtomicSig)}
-    {m : Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ) (.prod (authCodec S).R σ)}
-    {B : ℕ} (hm : m.cost ≤ B) :
-    (Comp.bind m (.ret (.inl .v0)) :
-      Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ)
-        (.sum (.prod (authCodec S).R σ) b)).cost ≤ B + 4 := by
-  simp only [Comp.cost, Expr.cost, Expr.v0]; omega
-
-private theorem cpaShArm_cost_le {a r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    {m : Comp pqAtomicOps pqAuthPrimIface (a :: cpaSRT :: Γ) (.prod r cpaSRT)}
-    {B : ℕ} (hm : m.cost ≤ B) :
-    (shadowArmC (sh := shA) m).cost ≤ B + 14 := by
-  rw [shadowArmC_cost]; omega
-
-private theorem cpaShArm_plain_cost_le (S : Setup) (F : AuthKindFuels)
-    {a r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    {m : Comp pqAtomicOps pqAuthPrimIface (a :: cpaSRT :: Γ) (.prod r cpaSRT)}
-    (hm : m.cost ≤ AuthCoreKCostCpa.cpaArmB0 S F) :
-    (shadowArmC (sh := shA) m).cost ≤ cpaArmB0 S F + 14 :=
-  cpaShArm_cost_le (le_trans hm (cpaArmB0_plain_le S F))
+/-! ## Section 2: Exported Hoisted Stage, Handler, and Program Bounds -/
 
 theorem cpaKindInitC_cost_le (S : Setup) (b : QueryBudget) :
     (cpaKindInitC S b).cost ≤ 1000 + 2 * Nat.log 2 S.N_sess_tot :=
   AuthCoreKCostCpa.cpaKindInitC_cost_le S b
 
-private abbrev cpaRecvInner (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    Comp pqxdhOps pqPrimIface [.prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy]
-      (.prod RSF idealShadowTy) :=
-  letV (.fst (.fst (.var .zero))) fun fhst =>
-  letV (.snd (.fst (.var (.succ .zero)))) fun x =>
-  letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-  bindV (cpaRecvKC S F.K_on F.K_ro opk fhst x sh) fun r =>
-  .ret (.pair (v r) (v sh))
-
-private theorem cpaRecvArmC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    (cpaRecvArmC S F opk (Γ := Γ)).cost ≤ cpaArmB0 S F + 14 := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_cost_two_mul_le (cpaRecvInner S F opk)
-    (.pair (.pair (.snd (.snd (.fst .v1))) .v0) .v2 :
-      Expr pqAtomicOps (authRecvQAtomicTy :: .prod (embedTy cpaStTy) roBothAvlTy :: shA :: Γ) _)
-  let Δr := [idealShadowTy, recvQTy, authHybridStateFixedTy,
-    .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy]
-  have hc := cpaRecvKC_cost_le S F.K_on F.K_ro opk
-    (.zero : Var [authHybridStateFixedTy, .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var [recvQTy, authHybridStateFixedTy,
-      .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var Δr _) (Δ := Δr)
-  have hr := cpaRecvKC_r64_le S F.K_on F.K_ro opk
-    (.zero : Var [authHybridStateFixedTy, .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var [recvQTy, authHybridStateFixedTy,
-      .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var Δr _) (Δ := Δr)
-  have hs := syncFixedShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap
-    (.v0 : Expr pqAtomicOps
-      (embedTy RSF :: authRecvQAtomicTy :: .prod (embedTy cpaStTy) roBothAvlTy :: Γ) _)
-    (.snd .v2)
-  unfold cpaRecvArmC
-  rw [shadowBind2C_cost, liftAuthPrim1_eq]
-  simp only [cpaRecvInner, letV, bindV, v, cost_letC, queries_letC, cpaRebuildE, Comp.cost,
-    Comp.queries, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hl hs ⊢
-  unfold cpaArmB0
-  omega
-
 theorem cpaKindHandlePreC_costAt_kind1_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (Ty.prod (embedTy cpaStTy) roBothAvlTy) shA).denote) (q : AuthQuery S)
     (hk : authQueryKind q = 1) :
     (cpaKindHandlePreC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      4420 * bits F.K_cap + 1668 := by
-  unfold cpaKindHandlePreC
-  refine le_trans (dispatchAuthQ_v1_costAt_kind1_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
-    (B₁ := 4420 * bits F.K_cap + 1630 + 14 + 4) hk
-    (cpaWrapInl_cost_le S (cpaShArm_cost_le (AuthCoreKCostCpa.cpaRoArm_cost_tight S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_cost_le (AuthCoreKCostCpa.cpaRoRootArm_cost_tight S F))))
-    (by omega)
+      4420 * bits F.K_cap + 1668 :=
+  (cpaKindHandlesHC_bounds S F).1.2 s q hk
 
-private abbrev cpaSendPreInner (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    Comp pqxdhOps pqPrimIface [.prod (.prod cpaStTy sendQTy) idealShadowTy]
-      (.prod (.sum (.prod authRespTy cpaStTy)
-        (.prod (.prod (B 8318) (.prod (B authMaxMsgLen) (B authMaxMsgLen))) (.prod cpaPayloadTy cpaStTy))) idealShadowTy) :=
-  letV (.fst (.fst (.var .zero))) fun s =>
-  letV (.snd (.fst (.var (.succ .zero)))) fun x =>
-  letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-  letV (.fst (v s)) fun idx =>
-  letV (.fst (.snd (v s))) fun ns =>
-  letV (.snd (.snd (v s))) fun fhst =>
-  bindV (cpaSendSlotKB S F.K_on F.K_ro opk true idx ns fhst x sh) fun rs =>
-  letV (.fst (v rs)) fun r =>
-  caseSumV (v r)
-    (fun d => .ret (.pair (.inl (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))))
-      (.snd (v rs))))
-    (fun p => .ret (.pair (.inr (.pair (.fst (v p))
-      (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd (v p)))))))
-      (.snd (v rs))))
-
-private abbrev cpaSendPreArmH (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    Comp pqAtomicOps pqAuthPrimIface (authSendQAtomicTy :: cpaSHT :: Γ)
-      (.sum (.prod (authCodec S).R cpaSHT)
-        (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen))) (.prod (embedTy cpaPayloadTy) cpaSHT))) :=
-  .bind (.ret (.fst .v1))
-    (.bind (.ret (.snd .v2))
-      (.bind (liftAuthPrim1 (cpaSendPreInner S F opk) (.pair (.pair (.fst .v1) .v2) .v0))
-        (.caseSum (.fst .v0)
-          (.bind (syncRoBothC F.K_cap
-              (fixedRoCacheE (.snd (.snd (.snd .v0))))
-              (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-              (.snd .v3))
-            (.ret (.inl (.pair (.fst .v1) (.pair (.pair (.snd .v1) .v0) (.snd .v2))))))
-          (.ret (.inr (.pair (.fst .v0)
-            (.pair (.fst (.snd .v0)) (.pair (.pair (.snd (.snd .v0)) (.snd .v3)) (.snd .v1)))))))))
-
-private abbrev cpaSendPostInner (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    Comp pqxdhOps pqPrimIface [.prod (.prod cpaStTy sendQTy) idealShadowTy]
-      (.prod (.prod authRespTy cpaStTy) idealShadowTy) :=
-  letV (.fst (.fst (.var .zero))) fun s =>
-  letV (.snd (.fst (.var (.succ .zero)))) fun x =>
-  letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-  letV (.fst (v s)) fun idx =>
-  letV (.fst (.snd (v s))) fun ns =>
-  letV (.snd (.snd (v s))) fun fhst =>
-  bindV (cpaSendSlotKB S F.K_on F.K_ro opk false idx ns fhst x sh) fun rs =>
-  letV (.fst (v rs)) fun r =>
-  caseSumV (v r)
-    (fun d => .ret (.pair (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))) (.snd (v rs))))
-    (fun _ => .ret (.pair (.pair aNone (.pair (v idx) (.pair (v ns) (v fhst)))) (.snd (v rs))))
-
-private abbrev cpaSendPostArmH (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    Comp pqAtomicOps pqAuthPrimIface (authSendQAtomicTy :: cpaSHT :: Γ)
-      (.prod (authCodec S).R cpaSHT) :=
-  shadowBindC (t := embedTy (.prod authRespTy cpaStTy))
-    (liftAuthPrim1 (cpaSendPostInner S F opk) (.pair (.pair (.fst .v1) .v0) .v2))
-    (.bind (syncRoBothC F.K_cap
-        (fixedRoCacheE (.snd (.snd (.snd .v0))))
-        (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-        (.snd .v2))
-      (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0))))
-
-private abbrev cpaSendΔ : List (Ty pqSig) :=
-  [authHybridStateFixedTy, .nat, .nat, idealShadowTy, sendQTy, cpaStTy,
-    .prod (.prod cpaStTy sendQTy) idealShadowTy]
-
-private theorem cpaSendPreArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    (cpaSendPreArmH S F opk (Γ := Γ)).cost ≤ cpaArmB0 S F + 14 + 4 := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_cost_two_mul_le (cpaSendPreInner S F opk)
-    (.pair (.pair (.fst .v1) .v2) .v0 :
-      Expr pqAtomicOps (shA :: cpaSRT :: authSendQAtomicTy :: cpaSHT :: Γ) _)
-  have hc := cpaSendSlotKB_cost_le S F.K_on F.K_ro opk true
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hr := cpaSendSlotKB_r64_le S F.K_on F.K_ro opk true
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hA := AuthCoreKCostCpa.syncCpaSendRoC_cost_le F.K_cap
-    (.snd (.snd (.snd (.v0 : Expr pqAtomicOps
-      (embedTy (.prod authRespTy cpaStTy) ::
-        embedTy (.prod (.sum (.prod authRespTy cpaStTy)
-          (.prod (.prod (B 8318) (.prod (B authMaxMsgLen) (B authMaxMsgLen))) (.prod cpaPayloadTy cpaStTy))) idealShadowTy) ::
-        shA :: cpaSRT :: authSendQAtomicTy :: cpaSHT :: Γ) _))))
-    (.snd .v3)
-  unfold cpaSendPreArmH
-  rw [liftAuthPrim1_eq]
-  simp only [cpaSendPreInner, letV, bindV, caseSumV, v, cost_letC, queries_letC,
-    Comp.cost, Expr.cost, Comp.queries, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hl hA ⊢
-  unfold cpaArmB0
-  omega
-
-private theorem cpaSendPostArm_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    (cpaSendPostArmH S F opk (Γ := Γ)).cost ≤ cpaArmB0 S F + 14 := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_cost_two_mul_le (cpaSendPostInner S F opk)
-    (.pair (.pair (.fst .v1) .v0) .v2 :
-      Expr pqAtomicOps (authSendQAtomicTy :: cpaSRT :: shA :: Γ) _)
-  have hc := cpaSendSlotKB_cost_le S F.K_on F.K_ro opk false
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hr := cpaSendSlotKB_r64_le S F.K_on F.K_ro opk false
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hA := AuthCoreKCostCpa.syncCpaSendRoC_cost_le F.K_cap
-    (.snd (.snd (.snd (.v0 : Expr pqAtomicOps
-      (embedTy (.prod authRespTy cpaStTy) :: authSendQAtomicTy :: cpaSRT :: Γ) _))))
-    (.snd .v2)
-  unfold cpaSendPostArmH
-  rw [shadowBindC_cost, liftAuthPrim1_eq]
-  simp only [cpaSendPostInner, letV, bindV, caseSumV, v, aNone, cost_letC, queries_letC,
-    Comp.cost, Expr.cost, Comp.queries, Expr.v0, Expr.v1, Expr.v2] at hl hA ⊢
-  unfold cpaArmB0
-  omega
+theorem cpaKindHandlePreC_cost_le (S : Setup) (F : AuthKindFuels) :
+    (cpaKindHandlePreC S F).cost ≤
+      137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+        797 * F.K_ro + (8500 * bits F.K_cap + 2430) :=
+  (cpaKindHandlesHC_bounds S F).1.1.1
 
 theorem cpaKindHandlePreC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (Ty.prod (embedTy cpaStTy) roBothAvlTy) shA).denote) (q : AuthQuery S)
@@ -332,83 +264,29 @@ theorem cpaKindHandlePreC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (cpaKindHandlePreC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
       137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2430) := by
-  unfold cpaKindHandlePreC
-  refine le_trans (dispatchAuthQ_v1_costAt_kind0_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
-    (B₀ := cpaArmB0 S F + 14 + 4) hk
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaInitPrinArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaCorruptArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenSpkArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenOpkArm_cost_le S F)))
-    (cpaSendPreArm_cost_le S F true)
-    (cpaSendPreArm_cost_le S F false)
-    (cpaWrapInl_cost_le S (cpaRecvArmC_cost_le S F true))
-    (cpaWrapInl_cost_le S (cpaRecvArmC_cost_le S F false))
-    (le_trans (cpaWrapInl_cost_le S (cpaShArm_cost_le (B := 40)
-        (by simp only [Comp.cost, Expr.cost, Expr.v1, aNoneAtomicE]; omega)))
-      (by unfold cpaArmB0; omega))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRegisterArm_cost_le S F))))
-    (by unfold cpaArmB0; omega)
-
-theorem cpaKindHandlePreC_cost_le (S : Setup) (F : AuthKindFuels) :
-    (cpaKindHandlePreC S F).cost ≤
-      137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
-        797 * F.K_ro + (8500 * bits F.K_cap + 2430) := by
-  unfold cpaKindHandlePreC; dsimp only
-  refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _ (B := cpaArmB0 S F + 14 + 4)
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaInitPrinArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaCorruptArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenSpkArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenOpkArm_cost_le S F)))
-    (cpaSendPreArm_cost_le S F true)
-    (cpaSendPreArm_cost_le S F false)
-    (cpaWrapInl_cost_le S (cpaRecvArmC_cost_le S F true))
-    (cpaWrapInl_cost_le S (cpaRecvArmC_cost_le S F false))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRoArm_cost_le S F)))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRoRootArm_cost_le S F)))
-    (le_trans (cpaWrapInl_cost_le S (cpaShArm_cost_le (B := 40)
-        (by simp only [Comp.cost, Expr.cost, Expr.v1, aNoneAtomicE]; omega)))
-      (by unfold cpaArmB0; omega))
-    (cpaWrapInl_cost_le S (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRegisterArm_cost_le S F)))) ?_
-  simp only [Expr.cost]; unfold cpaArmB0; omega
+  let _ := hk
+  exact (Comp.costAt_le_cost _ _).trans (cpaKindHandlePreC_cost_le S F)
 
 theorem cpaKindChDoneC_cost_le :
     cpaKindChDoneC.cost ≤ 25000 :=
   AuthCoreKCostCpa.cpaKindChDoneC_cost_le
 
-private theorem cpaResumeHC_cost_eq : cpaResumeHC.cost = 25711 := by
-  simp only [cpaResumeHC, finishCpaHC_cost,
-    letV, bindV, cost_letC, getDBytes, eCaseOpt, cost_litB,
-    v, Comp.cost, Expr.cost, List.length_nil, bits_1,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authMaxWireLen_val]
-  omega
-
-private theorem cpaResumeHC_queries_eq :
-    cpaResumeHC.queries primW primWS = 3 := by
-  simp [cpaResumeHC, finishCpaHC_queries, letV, bindV, queries_letC, Comp.queries]
-
 theorem cpaKindResumeC_cost_le (S : Setup) :
-    (cpaKindResumeC S).cost ≤ 38800 := by
-  have hc : cpaResumeHC.cost = 25711 := cpaResumeHC_cost_eq
-  have hr64 : cpaResumeHC.queries (fun _ => 0) (sampR64W tlAuthPrim.hsmp) = 0 := by
-    simp [cpaResumeHC, _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.finishCpaHC, letV, bindV,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV, queryPrim, queries_letC,
-      Comp.queries]
-  have hm := mapComp_cost_two_mul_le tlAuthPrim cpaResumeHC
-  unfold cpaKindResumeC
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]
-  rw [compRename_cost]
-  omega
+    (cpaKindResumeC S).cost ≤ 38800 :=
+  (cpaKindResumeHC_bounds S).1
 
 theorem cpaKindHandlePostC_costAt_kind1_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (Ty.prod (embedTy cpaStTy) roBothAvlTy) shA).denote) (q : AuthQuery S)
     (hk : authQueryKind q = 1) :
     (cpaKindHandlePostC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
-      4420 * bits F.K_cap + 1664 := by
-  unfold cpaKindHandlePostC
-  refine le_trans (dispatchAuthQ_v1_costAt_kind1_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
-    (B₁ := 4420 * bits F.K_cap + 1630 + 14) hk
-    (cpaShArm_cost_le (AuthCoreKCostCpa.cpaRoArm_cost_tight S F))
-    (cpaShArm_cost_le (AuthCoreKCostCpa.cpaRoRootArm_cost_tight S F))) (by omega)
+      4420 * bits F.K_cap + 1664 :=
+  (cpaKindHandlesHC_bounds S F).2.2 s q hk
+
+theorem cpaKindHandlePostC_cost_le (S : Setup) (F : AuthKindFuels) :
+    (cpaKindHandlePostC S F).cost ≤
+      137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
+        797 * F.K_ro + (8500 * bits F.K_cap + 2430) :=
+  (cpaKindHandlesHC_bounds S F).2.1.1
 
 theorem cpaKindHandlePostC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (s : (Ty.prod (Ty.prod (embedTy cpaStTy) roBothAvlTy) shA).denote) (q : AuthQuery S)
@@ -416,44 +294,8 @@ theorem cpaKindHandlePostC_costAt_kind0_le (S : Setup) (F : AuthKindFuels)
     (cpaKindHandlePostC S F).costAt (.cons s (.cons ((authCodec S).qenc q) .nil)) ≤
       137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
         797 * F.K_ro + (8500 * bits F.K_cap + 2430) := by
-  unfold cpaKindHandlePostC
-  refine le_trans (dispatchAuthQ_v1_costAt_kind0_le _ _ _ _ _ _ _ _ _ _ _ _ s q .nil
-    (B₀ := cpaArmB0 S F + 14) hk
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaInitPrinArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaCorruptArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenSpkArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenOpkArm_cost_le S F))
-    (cpaSendPostArm_cost_le S F true)
-    (cpaSendPostArm_cost_le S F false)
-    (cpaRecvArmC_cost_le S F true)
-    (cpaRecvArmC_cost_le S F false)
-    (le_trans (cpaShArm_cost_le (B := 40)
-        (by simp only [Comp.cost, Expr.cost, Expr.v1, aNoneAtomicE]; omega))
-      (by unfold cpaArmB0; omega))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRegisterArm_cost_le S F)))
-    (by unfold cpaArmB0; omega)
-
-theorem cpaKindHandlePostC_cost_le (S : Setup) (F : AuthKindFuels) :
-    (cpaKindHandlePostC S F).cost ≤
-      137100 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
-        797 * F.K_ro + (8500 * bits F.K_cap + 2430) := by
-  unfold cpaKindHandlePostC; dsimp only
-  refine le_trans (dispatchAuthQ_cost_le _ _ _ _ _ _ _ _ _ _ _ _ _ (B := cpaArmB0 S F + 14)
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaInitPrinArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaCorruptArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenSpkArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaGenOpkArm_cost_le S F))
-    (cpaSendPostArm_cost_le S F true)
-    (cpaSendPostArm_cost_le S F false)
-    (cpaRecvArmC_cost_le S F true)
-    (cpaRecvArmC_cost_le S F false)
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRoArm_cost_le S F))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRoRootArm_cost_le S F))
-    (le_trans (cpaShArm_cost_le (B := 40)
-        (by simp only [Comp.cost, Expr.cost, Expr.v1, aNoneAtomicE]; omega))
-      (by unfold cpaArmB0; omega))
-    (cpaShArm_plain_cost_le S F (AuthCoreKCostCpa.cpaRegisterArm_cost_le S F))) ?_
-  simp only [Expr.cost]; unfold cpaArmB0; omega
+  let _ := hk
+  exact (Comp.costAt_le_cost _ _).trans (cpaKindHandlePostC_cost_le S F)
 
 theorem cpaKindFinishC_cost_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindFinishC S F).cost ≤
@@ -465,320 +307,47 @@ theorem cpaKindInitC_queries_prim_le (S : Setup) (b : QueryBudget) :
     (cpaKindInitC S b).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
   AuthCoreKCostCpa.cpaKindInitC_queries_prim_le S b
 
-private theorem cpaWrapInl_queries_prim_le (S : Setup) {a b σ : Ty pqAtomicSig}
-    {Γ : List (Ty pqAtomicSig)}
-    {m : Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ) (.prod (authCodec S).R σ)}
-    (hm : m.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ AuthCoreKCostCpa.cpaArmQ0 S) :
-    (Comp.bind m (.ret (.inl .v0)) :
-      Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ)
-        (.sum (.prod (authCodec S).R σ) b)).queries
-        authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ AuthCoreKCostCpa.cpaArmQ0 S := by
-  simpa only [Comp.queries, Nat.add_zero] using hm
-
-private theorem cpaShArm_queries_prim_le {a r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    {m : Comp pqAtomicOps pqAuthPrimIface (a :: cpaSRT :: Γ) (.prod r cpaSRT)} {Q : ℕ}
-    (hm : m.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q) :
-    (shadowArmC (sh := shA) m).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
-  rw [shadowArmC_queries]; exact hm
-
-private theorem cpaRecvArmC_queries_prim_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    (cpaRecvArmC S F opk (Γ := Γ)).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
-      AuthCoreKCostCpa.cpaArmQ0 S := by
-  let Δr := [idealShadowTy, recvQTy, authHybridStateFixedTy,
-    .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy]
-  have hq : (cpaRecvKC S F.K_on F.K_ro opk
-      (.zero : Var [authHybridStateFixedTy, .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-      (.zero : Var [recvQTy, authHybridStateFixedTy,
-        .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-      (.zero : Var Δr _) (Δ := Δr)).queries (fun _ => 1) (fun _ => 0) ≤
-      25 + 20 * min F.K_on S.N_dh + 10 * min F.K_on S.N_sess_tot :=
-    cpaRecvKC_queries_prim_le S F.K_on F.K_ro opk _ _ _
-  have hdh : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-  have hsess : min F.K_on S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
-  unfold cpaRecvArmC
-  rw [shadowBind2C_queries, liftAuthPrim1_eq]
-  simp only [Comp.queries, syncFixedShadowRespC_queries_zero, Nat.add_zero]
-  refine le_trans (AuthCoreKCostCpa.liftAuthPrim1_queries_prim_le _ _) ?_
-  simp only [letV, bindV, v, queries_letC, Comp.queries, Nat.add_zero]
-  unfold AuthCoreKCostCpa.cpaArmQ0; omega
-
-private theorem cpaSendSlot_queries_aux (S : Setup) (F : AuthKindFuels) (opk pre : Bool) :
-    (cpaSendSlotKB S F.K_on F.K_ro opk pre
-      (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy,
-        .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-      (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy,
-        .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-      (.zero : Var cpaSendΔ _)
-      (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-      (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-      (Δ := cpaSendΔ)).queries (fun _ => 1) (fun _ => 0) ≤
-      28 + 20 * min F.K_on S.N_dh :=
-  cpaSendSlotKB_queries_prim_le S F.K_on F.K_ro opk pre _ _ _ _ _
-
 theorem cpaKindHandlePreC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindHandlePreC S F).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
-      40 + 30 * S.N_dh + 12 * S.N_sess_tot := by
-  have hSend : ∀ opk : Bool,
-      (cpaSendPreArmH S F opk (Γ := [(authCodec S).Q])).queries
-        authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ AuthCoreKCostCpa.cpaArmQ0 S := fun opk => by
-    have hq := cpaSendSlot_queries_aux S F opk true
-    have hdh : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-    unfold cpaSendPreArmH
-    rw [liftAuthPrim1_eq]
-    simp only [Comp.queries, syncRoBothC_queries_zero, Nat.add_zero, Nat.zero_add, Nat.max_self]
-    refine le_trans (AuthCoreKCostCpa.liftAuthPrim1_queries_prim_le _ _) ?_
-    simp only [cpaSendPreInner, letV, bindV, caseSumV, v, queries_letC, Comp.queries,
-      Nat.add_zero, Nat.max_self]
-    unfold AuthCoreKCostCpa.cpaArmQ0; omega
-  unfold cpaKindHandlePreC; dsimp only
-  rw [cpaBaseArmC_eq, cpaRebuildE_eq]
-  exact dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (initPrin1KeyFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega))))
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (Nat.le_of_eq (corruptFixedKB_queries_prim_le F _ _)) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega))))
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (genSpkFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega))))
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (genOpkFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega))))
-    (hSend true) (hSend false)
-    (cpaWrapInl_queries_prim_le S (cpaRecvArmC_queries_prim_le S F true))
-    (cpaWrapInl_queries_prim_le S (cpaRecvArmC_queries_prim_le S F false))
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaRoArm_queries_prim_le S F)))
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaRoRootArm_queries_prim_le S F)))
-    (by simp only [Comp.queries, shadowArmC_queries]; exact Nat.zero_le _)
-    (cpaWrapInl_queries_prim_le S (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (registerFixedKB_queries_prim_le _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega))))
+      40 + 30 * S.N_dh + 12 * S.N_sess_tot :=
+  (cpaKindHandlesHC_bounds S F).1.1.2.1
 
 theorem cpaKindChDoneC_queries_prim_le :
     cpaKindChDoneC.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
   AuthCoreKCostCpa.cpaKindChDoneC_queries_prim_le
 
 theorem cpaKindResumeC_queries_prim_le (S : Setup) :
-    (cpaKindResumeC S).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ 3 := by
-  have hq : cpaResumeHC.queries primW primWS = 3 := cpaResumeHC_queries_eq
-  have hm := mapComp_queries_le tlAuthPrim primW primWS
-    authPrimIfacePrimQueryWeight tlAuthPrim_primW cpaResumeHC
-  unfold cpaKindResumeC
-  simp only [Comp.queries, Nat.zero_add]
-  rw [compRename_queries]
-  exact le_trans hm (by omega)
+    (cpaKindResumeC S).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ 3 :=
+  (cpaKindResumeHC_bounds S).2.1
 
 theorem cpaKindHandlePostC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindHandlePostC S F).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
-      40 + 30 * S.N_dh + 12 * S.N_sess_tot := by
-  have hSend : ∀ opk : Bool,
-      (cpaSendPostArmH S F opk (Γ := [(authCodec S).Q])).queries
-        authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ AuthCoreKCostCpa.cpaArmQ0 S := fun opk => by
-    have hq := cpaSendSlot_queries_aux S F opk false
-    have hdh : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-    unfold cpaSendPostArmH
-    rw [shadowBindC_queries, liftAuthPrim1_eq]
-    simp only [Comp.queries, syncRoBothC_queries_zero, Nat.add_zero]
-    refine le_trans (AuthCoreKCostCpa.liftAuthPrim1_queries_prim_le _ _) ?_
-    simp only [cpaSendPostInner, letV, bindV, caseSumV, v, queries_letC, Comp.queries,
-      Nat.add_zero, Nat.max_self]
-    unfold AuthCoreKCostCpa.cpaArmQ0; omega
-  unfold cpaKindHandlePostC; dsimp only
-  rw [cpaBaseArmC_eq, cpaRebuildE_eq]
-  exact dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (initPrin1KeyFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega)))
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (Nat.le_of_eq (corruptFixedKB_queries_prim_le F _ _)) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega)))
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (genSpkFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega)))
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (genOpkFixedKB_queries_prim_le F _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega)))
-    (hSend true) (hSend false)
-    (cpaRecvArmC_queries_prim_le S F true)
-    (cpaRecvArmC_queries_prim_le S F false)
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaRoArm_queries_prim_le S F))
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaRoRootArm_queries_prim_le S F))
-    (by simp only [Comp.queries, shadowArmC_queries]; exact Nat.zero_le _)
-    (cpaShArm_queries_prim_le (AuthCoreKCostCpa.cpaBaseArmC_queries_prim_le S _ (registerFixedKB_queries_prim_le _ _) (by unfold AuthCoreKCostCpa.cpaArmQ0; omega)))
+      40 + 30 * S.N_dh + 12 * S.N_sess_tot :=
+  (cpaKindHandlesHC_bounds S F).2.1.2.1
 
 theorem cpaKindFinishC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (cpaKindFinishC S F).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
       20 + 20 * S.N_dh :=
   AuthCoreKCostCpa.cpaKindFinishC_queries_prim_le S F
 
-private theorem cpaWrapInl_size (S : Setup) {a b σ : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    (m : Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ) (.prod (authCodec S).R σ)) :
-    (Comp.bind m (.ret (.inl .v0)) :
-      Comp pqAtomicOps pqAuthPrimIface (a :: σ :: Γ) (.sum (.prod (authCodec S).R σ) b)).size =
-      m.size + 4 := by
-  simp only [Comp.size, Expr.size, Expr.v0]
-
-private theorem cpaRecvArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    {Γ : List (Ty pqAtomicSig)} :
-    (cpaRecvArmC S F opk (Γ := Γ)).size ≤
-      130000 + 300 * bits F.K_on + 100 * bits F.K_ro + 4 * bits (avlHeightCap F.K_cap) := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_size_le (cpaRecvInner S F opk)
-    (.pair (.pair (.snd (.snd (.fst .v1))) .v0) .v2 :
-      Expr pqAtomicOps (authRecvQAtomicTy :: .prod (embedTy cpaStTy) roBothAvlTy :: shA :: Γ) _)
-  let Δr := [idealShadowTy, recvQTy, authHybridStateFixedTy,
-    .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy]
-  have hz := cpaRecvKC_size_le S F.K_on F.K_ro opk
-    (.zero : Var [authHybridStateFixedTy, .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var [recvQTy, authHybridStateFixedTy,
-      .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var Δr _) (Δ := Δr)
-  have hlt := cpaRecvKC_litSize_le S F.K_on F.K_ro opk
-    (.zero : Var [authHybridStateFixedTy, .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var [recvQTy, authHybridStateFixedTy,
-      .prod (.prod authHybridStateFixedTy recvQTy) idealShadowTy] _)
-    (.zero : Var Δr _) (Δ := Δr)
-  have hs := syncFixedShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap
-    (.v0 : Expr pqAtomicOps
-      (embedTy RSF :: authRecvQAtomicTy :: .prod (embedTy cpaStTy) roBothAvlTy :: Γ) _) (.snd .v2)
-  unfold cpaRecvArmC
-  rw [shadowBind2C_size, liftAuthPrim1_eq]
-  simp only [cpaRecvInner, letV, bindV, v, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    cpaRebuildE, Comp.size, Expr.size, compLitSize, exprLitSize, Expr.v0, Expr.v1, Expr.v2,
-    Nat.zero_add, Nat.add_zero] at hl hs ⊢
-  omega
-
-private theorem cpaSendPreArm_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    (cpaSendPreArmH S F opk (Γ := [(authCodec S).Q])).size ≤
-      130000 + 300 * bits F.K_on + 100 * bits F.K_ro + 4 * bits (avlHeightCap F.K_cap) := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_size_le (cpaSendPreInner S F opk)
-    (.pair (.pair (.fst .v1) .v2) .v0 :
-      Expr pqAtomicOps [shA, cpaSRT, authSendQAtomicTy, cpaSHT, (authCodec S).Q] _)
-  have hz := cpaSendSlotKB_size_le S F.K_on F.K_ro opk true
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hlt := cpaSendSlotKB_litSize_le S F.K_on F.K_ro opk true
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  let ΓL := [embedTy (.prod authRespTy cpaStTy),
-    embedTy (.prod (.sum (.prod authRespTy cpaStTy)
-      (.prod (.prod (B 8318) (.prod (B authMaxMsgLen) (B authMaxMsgLen))) (.prod cpaPayloadTy cpaStTy))) idealShadowTy),
-    shA, cpaSRT, authSendQAtomicTy, cpaSHT, (authCodec S).Q]
-  have hr1 := AuthCoreKCostCpa.fixedRoCacheE_size_le (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓL _))))
-  have hr2 := AuthCoreKCostCpa.fixedRootRoCacheE_size_le (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓL _))))
-  have hs := syncRoBothC_size_le (I := pqAuthPrimIface) F.K_cap
-    (fixedRoCacheE (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓL _)))))
-    (fixedRootRoCacheE (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓL _))))) (.snd .v3)
-  unfold cpaSendPreArmH
-  rw [liftAuthPrim1_eq]
-  simp only [cpaSendPreInner, letV, bindV, caseSumV, v,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.size, Expr.size,
-    compLitSize, exprLitSize, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Nat.zero_add, Nat.add_zero]
-    at hl hr1 hr2 hs ⊢
-  omega
-
-private theorem cpaSendPostArm_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    (cpaSendPostArmH S F opk (Γ := [(authCodec S).Q])).size ≤
-      130000 + 300 * bits F.K_on + 100 * bits F.K_ro + 4 * bits (avlHeightCap F.K_cap) := by
-  have hl := AuthCoreKCostCpa.liftAuthPrim1_size_le (cpaSendPostInner S F opk)
-    (.pair (.pair (.fst .v1) .v0) .v2 :
-      Expr pqAtomicOps [authSendQAtomicTy, cpaSRT, shA, (authCodec S).Q] _)
-  have hz := cpaSendSlotKB_size_le S F.K_on F.K_ro opk false
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  have hlt := cpaSendSlotKB_litSize_le S F.K_on F.K_ro opk false
-    (.zero : Var [.nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [.nat, .nat, idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var cpaSendΔ _)
-    (.zero : Var [sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (.zero : Var [idealShadowTy, sendQTy, cpaStTy, .prod (.prod cpaStTy sendQTy) idealShadowTy] _)
-    (Δ := cpaSendΔ)
-  let ΓP := [embedTy (.prod authRespTy cpaStTy), authSendQAtomicTy, cpaSRT, (authCodec S).Q]
-  have hr1 := AuthCoreKCostCpa.fixedRoCacheE_size_le (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓP _))))
-  have hr2 := AuthCoreKCostCpa.fixedRootRoCacheE_size_le (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓP _))))
-  have hs := syncRoBothC_size_le (I := pqAuthPrimIface) F.K_cap
-    (fixedRoCacheE (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓP _)))))
-    (fixedRootRoCacheE (.snd (.snd (.snd (.v0 : Expr pqAtomicOps ΓP _))))) (.snd .v2)
-  unfold cpaSendPostArmH
-  rw [shadowBindC_size, liftAuthPrim1_eq]
-  simp only [cpaSendPostInner, letV, bindV, caseSumV, v, aNone,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.size, Expr.size,
-    compLitSize, exprLitSize, Expr.v0, Expr.v1, Expr.v2, Nat.zero_add, Nat.add_zero]
-    at hl hr1 hr2 hs ⊢
-  omega
-
-set_option maxRecDepth 100000 in
-private theorem cpaResumeHC_sizes :
-    cpaResumeHC.size ≤ 2000 ∧ compLitSize cpaResumeHC ≤ 200 :=
-  ⟨by decide, by decide⟩
-
 theorem aeadCpa1KeyKindProgH_size_le (S : Setup) (b : QueryBudget) :
     (aeadCpa1KeyKindProgH S b).size ≤
       reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) := by
   let F := AuthKindFuels.ofBudget S b
-  obtain ⟨hInit0, hCh0, hFin0, hRoA0, hRoRA0, hB1_0, hB2_0, hB3_0, hB4_0, hB12_0⟩ :=
-    AuthCoreKCostCpa.cpaSharedArms_size_le S b F
-  obtain ⟨hbOn, hbRo, hbSend, hbDh, hbDh4, hbAvl⟩ := AuthCoreKCostCpa.bits_fuels_le_stepCostBudget S b
-  obtain ⟨hResS, hResL⟩ := cpaResumeHC_sizes
-  have hInit : (shadowInitC (sh := shA) (cpaKindInitC S b) .nil).size ≤
-      3700 + 20 * bits (min b.q_total S.N_send_tot) := by
-    rw [shadowInitC_size, cpaKindInitC_eq]; simp only [Expr.size]; omega
-  have hCh : (shadowFstC (sh := shA) cpaKindChDoneC).size ≤ 604 := by
-    rw [shadowFstC_size, cpaKindChDoneC_eq]; omega
-  have hRes : (cpaKindResumeC S).size ≤ 21000 := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaResumeHC
-    unfold cpaKindResumeC; simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, compRename_size]; omega
-  have hFin : (shadowFstC (sh := shA) (cpaKindFinishC S F)).size ≤
-      5104 + 80 * bits F.K_on + 50 * bits (min F.K_on S.N_dh) + 60 * bits (4 * min F.K_on S.N_dh) := by
-    rw [shadowFstC_size, cpaKindFinishC_eq]; omega
-  have hShB : ∀ {a : Ty pqAtomicSig}
-      {m : Comp pqAtomicOps pqAuthPrimIface [a, cpaSRT, (authCodec S).Q] (.prod (authCodec S).R cpaSRT)}
-      {k : ℕ}, m.size ≤ k → (shadowArmC (sh := shA) m).size ≤ k + 14 :=
-    fun h => by rw [shadowArmC_size]; omega
-  have hRoA := hShB hRoA0
-  have hRoRA := hShB hRoRA0
-  have hB1 := hShB hB1_0
-  have hB2 := hShB hB2_0
-  have hB3 := hShB hB3_0
-  have hB4 := hShB hB4_0
-  have hB12 := hShB hB12_0
-  have hRcvT := cpaRecvArmC_size_le S F true (Γ := [(authCodec S).Q])
-  have hRcvF := cpaRecvArmC_size_le S F false (Γ := [(authCodec S).Q])
-  have hqE : (Expr.var (.succ .zero) :
-      Expr pqAtomicOps [cpaSHT, (authCodec S).Q] _).size = 1 := rfl
-  have hChP : (shadowArmC (sh := shA) (Comp.ret (.pair aNoneAtomicE .v1) :
-      Comp pqAtomicOps pqAuthPrimIface [.unit, cpaSRT, (authCodec S).Q]
-        (.prod (authCodec S).R cpaSRT))).size ≤ 49 := by
-    rw [shadowArmC_size]
-    simp only [aNoneAtomicE, Comp.size, Expr.size, Expr.v1]; omega
-  have hPost : (cpaKindHandlePostC S F).size ≤
-      551000 + 1300 * bits F.K_on + 400 * bits F.K_ro + 20 * bits (avlHeightCap F.K_cap) := by
-    unfold cpaKindHandlePostC; dsimp only
-    refine le_trans (dispatchAuthQ_size_le _ _ _ _ _ _ _ _ _ _ _ _ _) ?_
-    exact le_trans (Nat.add_le_add_right (Nat.add_le_add
-      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (Nat.add_le_add (Nat.le_of_eq hqE) hB1) hB2) hB3) hB4)
-      (cpaSendPostArm_size_le S F true)) (cpaSendPostArm_size_le S F false))
-      hRcvT) hRcvF) hRoA) hRoRA) hChP) hB12) 21) (by omega)
-  have hPre : (cpaKindHandlePreC S F).size ≤
-      551000 + 1300 * bits F.K_on + 400 * bits F.K_ro + 20 * bits (avlHeightCap F.K_cap) := by
-    have hw : ∀ {a : Ty pqAtomicSig} {m : Comp pqAtomicOps pqAuthPrimIface
-        [a, cpaSHT, (authCodec S).Q] (.prod (authCodec S).R cpaSHT)} {k : ℕ},
-        m.size ≤ k →
-        (Comp.bind m (.ret (.inl .v0)) :
-          Comp pqAtomicOps pqAuthPrimIface [a, cpaSHT, (authCodec S).Q]
-            (.sum (.prod (authCodec S).R cpaSHT)
-              (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-                (.prod (embedTy cpaPayloadTy) cpaSHT)))).size ≤ k + 4 :=
-      fun h => by rw [cpaWrapInl_size S]; exact Nat.add_le_add_right h 4
-    unfold cpaKindHandlePreC; dsimp only
-    refine le_trans (dispatchAuthQ_size_le _ _ _ _ _ _ _ _ _ _ _ _ _) ?_
-    exact le_trans (Nat.add_le_add_right (Nat.add_le_add
-      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-      (Nat.add_le_add (Nat.le_of_eq hqE) (hw hB1)) (hw hB2)) (hw hB3)) (hw hB4))
-      (cpaSendPreArm_size_le S F true)) (cpaSendPreArm_size_le S F false))
-      (hw hRcvT)) (hw hRcvF)) (hw hRoA)) (hw hRoRA)) (hw hChP)) (hw hB12)) 21) (by omega)
-  have hB : reductionSizeBudget = 2 ^ 24 := rfl
-  unfold aeadCpa1KeyKindProgH TwoStageCostedReduction.size
-  dsimp only [F] at *; rw [hB]; omega
-
-end CpaBounds
+  obtain ⟨hInit0, hCh0, hFin0, _, _, _, _, _, _, _⟩ := cpaSharedArms_size_le S b F
+  obtain ⟨hPre, hPost⟩ := cpaKindHandlesHC_bounds S F
+  refine cpaTwoStage_size_le S b (aeadCpa1KeyKindProgH S b) ?_ hPre.1.2.2 ?_
+    (cpaKindResumeHC_bounds S).2.2 hPost.1.2.2 ?_
+  · dsimp only [aeadCpa1KeyKindProgH]
+    rw [shadowInitC_size]
+    simp only [Expr.size]
+    exact (Nat.add_le_add_right (Nat.add_le_add_right hInit0 1) 8).trans (by omega)
+  · dsimp only [aeadCpa1KeyKindProgH]
+    rw [shadowFstC_size]
+    exact (Nat.add_le_add_right hCh0 4).trans (by omega)
+  · dsimp only [aeadCpa1KeyKindProgH]
+    rw [shadowFstC_size]
+    dsimp only [F] at hFin0
+    exact (Nat.add_le_add_right hFin0 4).trans (by omega)
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostCpaH

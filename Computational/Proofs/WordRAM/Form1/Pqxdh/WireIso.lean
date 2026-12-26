@@ -481,7 +481,7 @@ private theorem pqSigDdhToAuthC_eval {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtom
     (pqSigDdhToAuthR R).eval Adv x = R.eval Adv x := by
   unfold CostedReduction.eval CostedReduction.impl; dsimp only [pqSigDdhToAuthR]
   have hh : handlerImpl (C := Cd) (pqSigDdhToAuthC R.handle) = handlerImpl (C := Cd) R.handle := by
-    funext q; rcases q with u | t
+    apply QueryImpl.ext; intro q; rcases q with u | t
     · rfl
     · apply StateT.ext; intro s; simp only [handlerImpl, pqSigDdhToAuthC_eval]; rfl
   rw [pqSigDdhToAuthC_eval, hh]

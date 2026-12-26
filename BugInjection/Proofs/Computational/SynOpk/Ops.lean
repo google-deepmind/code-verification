@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace BugInjection.Proofs.Computational.SynOpk.Ops
 
-open Arm64 (FsPath FsEntry)
+open Arm64 (FsPath FsEntry FsTree)
 open CryptoGames.AES256 (aes256Dec)
 open CryptoGames.CBC (blockToBytesLE bytesToBlock bytesToBlock_blockToBytesLE)
 open CryptoGames.HMAC (keyToBytes32)
@@ -122,7 +122,7 @@ theorem handshakeProcessPrekeyEval_synOpk
 /-- Builds a `CliHrmModelOps` with vacuous `init`/`send`/`recv-whisper` domains, custom
 `decPrekeyDom`/`decPrekeyEval`, and the default `.gib2` heap/stack budgets. -/
 @[expose] noncomputable def mkSynOpkHops
-    (decPrekeyDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+    (decPrekeyDom : FsTree → PreKeySignalMessage →
       List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
       DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
       List (BitVec 8) → Prop)

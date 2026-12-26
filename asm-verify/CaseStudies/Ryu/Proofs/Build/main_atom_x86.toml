@@ -1,0 +1,22 @@
+# Atom extraction configuration for `CaseStudies/Ryu/Implementation/ryu_cli.c` (x86-64).
+
+obj_name = "ryu_cli_main_x86"
+arch = "x86_64"
+title = "`CaseStudies/Ryu/Implementation/ryu_cli.c` (x86-64)"
+namespace_prefix = "CaseStudies.Ryu.X86"
+hashed_inputs = ["build_main_x86.sh", "../../Implementation/ryu_cli.c"]
+build_script = "build_main_x86.sh"
+c_objects = ["build/x86_64/main.o"]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/RyuCliMainX86Atoms.lean"
+placement_file = "Generated/RyuCliMainX86Placement.lean"
+prefix = "ryuCliMainX86"
+elf = "../../Implementation/ryu_cli_x86_64.elf"
+elf_sha256 = "90aef57a0cc0f10f28114227f5ba61d62e19c81555836f0401ab8f5399f9ed09"
+exports = ["main"]
+bind_strong_exports = false
+cone_only = false

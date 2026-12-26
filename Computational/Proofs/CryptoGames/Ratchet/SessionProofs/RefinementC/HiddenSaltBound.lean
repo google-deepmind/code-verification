@@ -71,7 +71,7 @@ abbrev DeliverForgeM (Pt : Type) (ℓ : ℕ) :=
 @[expose] def fig8ToDFImpl (Pt : Type) (ℓ : ℕ) :
     QueryImpl (unifSpec + SM.spec (Fig8St Pt) PubPlain BV256 (Fig8C Pt))
       (DeliverForgeM Pt ℓ) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl n =>
     StateT.lift (query (spec := unifSpec +
       DeliverForge.specDF (Fig8St Pt) PubPlain BV256 (Fig8C Pt)) (.inl n))
@@ -247,14 +247,14 @@ abbrev KemFailSimM (PQ Pt : Type) (F : ShaCompress) (ℓ : ℕ) :=
       (KemFailSimM PQ Pt P.C.F ℓ) :=
   let fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
   let fs := lFS P.C P.codec ℓ encT idOf 25000; let H := probeHook fig (qep + 1)
-  let c : QueryImpl unifSpec (KemFailSimM PQ Pt P.C.F ℓ) := fun n => StateT.lift (query (spec := unifSpec) n)
+  let c : QueryImpl unifSpec (KemFailSimM PQ Pt P.C.F ℓ) := QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec) n)
   let i₁ : QueryImpl ((Party × Plain ℓ × Option BV512) →ₒ Option Bytes) (KemFailSimM PQ Pt P.C.F ℓ) :=
-    fun ⟨Q, m₀, r⟩ => kemFailSendStep P K ℓ Dh encPt encT decT idOf lam qep Q m₀ none r
+    QueryImpl.mk fun ⟨Q, m₀, r⟩ => kemFailSendStep P K ℓ Dh encPt encT decT idOf lam qep Q m₀ none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option BV512) →ₒ Option Bytes)
       (KemFailSimM PQ Pt P.C.F ℓ) :=
-    fun ⟨Q, m₀, m₁, r⟩ => kemFailSendStep P K ℓ Dh encPt encT decT idOf lam qep Q m₀ (some m₁) r
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => kemFailSendStep P K ℓ Dh encPt encT decT idOf lam qep Q m₀ (some m₁) r
   let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) (KemFailSimM PQ Pt P.C.F ℓ) :=
-    fun ⟨Q, w⟩ => do
+    QueryImpl.mk fun ⟨Q, w⟩ => do
       let ⟨sC, _, _⟩ ← get
       let j? := sC.base.honest.reverse.findIdx? (fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
       let res ← runProbeStep P ℓ Dh encPt encT decT idOf lam qep
@@ -264,10 +264,10 @@ abbrev KemFailSimM (PQ Pt : Type) (F : ShaCompress) (ℓ : ℕ) :=
       | _, _ => pure ()
       return res
   let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) (KemFailSimM PQ Pt P.C.F ℓ) :=
-    fun ⟨Q, w⟩ => runProbeStep P ℓ Dh encPt encT decT idOf lam qep
+    QueryImpl.mk fun ⟨Q, w⟩ => runProbeStep P ℓ Dh encPt encT decT idOf lam qep
       (guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs) (H := H) Q w false))
   let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) (KemFailSimM PQ Pt P.C.F ℓ) :=
-    fun Q => runProbeStep P ℓ Dh encPt encT decT idOf lam qep
+    QueryImpl.mk fun Q => runProbeStep P ℓ Dh encPt encT decT idOf lam qep
       (guardC (simCorrC (P := P) (encT := encT) (H := H) Dh Q))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
@@ -369,7 +369,7 @@ theorem stepKemFailSend_cand_mem {F : ShaCompress} {K : MlKem}
     by_cases hek : (ekSide tr.e != kemBraidParty Q) = true
     · simp only [hek] at hp; cases hc : tr.c <;> rw [hc] at hp
       · simp at hp
-      · rename_i s; cases hst : tr.st Q <;> rw [hst] at hp <;> try simp at hp
+      · rename_i s; cases hst : tr.st Q <;> rw [hst] at hp <;> simp at hp
         by_cases hf : K.honestExchangeFails s (encRandOf r) = true
         · have hp' : (s, encRandOf r) = p := by simpa [hf] using hp
           subst hp'; obtain ⟨r₁, hr₁, rfl⟩ := hinv.seed_mem s hc
@@ -500,15 +500,15 @@ theorem stepKemFailSend_cand_sticky {F : ShaCompress} (K : MlKem) (tr : KemFailT
     (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) BV512 Bytes) (KemFailSimM PQ Pt P.C.F ℓ) :=
   let base := kemFailSimImpl P K ℓ Dh encPt encT decT idOf lam qep; let SimM := KemFailSimM PQ Pt P.C.F ℓ
-  let c : QueryImpl unifSpec SimM := fun n => base (.inl n)
+  let c : QueryImpl unifSpec SimM := QueryImpl.mk fun n => base (.inl n)
   let i₁ : QueryImpl ((Party × Plain ℓ × Option BV512) →ₒ Option Bytes) SimM :=
-    fun ⟨Q, m₀, r⟩ => kemFailSendStepHalted P K ℓ Dh encPt encT decT idOf lam qep Q m₀ none r
+    QueryImpl.mk fun ⟨Q, m₀, r⟩ => kemFailSendStepHalted P K ℓ Dh encPt encT decT idOf lam qep Q m₀ none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option BV512) →ₒ Option Bytes) SimM :=
-    fun ⟨Q, m₀, m₁, r⟩ => kemFailSendStepHalted P K ℓ Dh encPt encT decT idOf lam qep Q m₀ (some m₁) r
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => kemFailSendStepHalted P K ℓ Dh encPt encT decT idOf lam qep Q m₀ (some m₁) r
   let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) SimM :=
-    fun q => base (.inr (.inl (.inl (.inr q))))
-  let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) SimM := fun q => base (.inr (.inl (.inr q)))
-  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) SimM := fun q => base (.inr (.inr q))
+    QueryImpl.mk fun q => base (.inr (.inl (.inl (.inr q))))
+  let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) SimM := QueryImpl.mk fun q => base (.inr (.inl (.inr q)))
+  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) SimM := QueryImpl.mk fun q => base (.inr (.inr q))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 @[expose] def simSendCTrackHalted {M : Type → Type} [Monad M] (P : Params PQ BV512) (K : MlKem) {ℓ : ℕ}
@@ -558,13 +558,13 @@ theorem stepKemFailSend_cand_sticky {F : ShaCompress} (K : MlKem) (tr : KemFailT
   let TrM := StateT (SStC × KemFailTrackState P.C.F) M
   let liftS {α : Type} (m : StateT SStC M α) : TrM α := do
     let (sC, tr) ← get; let (a, sC') ← StateT.lift (m.run sC); set (sC', tr); return a
-  let c : QueryImpl unifSpec TrM := fun n =>
+  let c : QueryImpl unifSpec TrM := QueryImpl.mk fun n =>
     StateT.lift (H.lift (liftM (query (spec := unifSpec) n : ProbComp _) : Fig8Comp Pt ℓ _))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option BV512) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m, r⟩ => simSendCTrackHalted P K qep fig H Q m none r
+    QueryImpl.mk fun ⟨Q, m, r⟩ => simSendCTrackHalted P K qep fig H Q m none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option BV512) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m₀, m₁, r⟩ => simSendCTrackHalted P K qep fig H Q m₀ (some m₁) r
-  let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM := fun ⟨Q, w⟩ => do
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => simSendCTrackHalted P K qep fig H Q m₀ (some m₁) r
+  let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM := QueryImpl.mk fun ⟨Q, w⟩ => do
     let (sC, _) ← get
     let j? := sC.base.honest.reverse.findIdx? (fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
     let res ← liftS (guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep)
@@ -573,9 +573,9 @@ theorem stepKemFailSend_cand_sticky {F : ShaCompress} (K : MlKem) (tr : KemFailT
     | some (.accepted _ _ _), some j => modify fun (sC', tr) => (sC', stepKemFailDeliver P.C.F K tr Q j)
     | _, _ => pure ()
     return res
-  let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM := fun ⟨Q, w⟩ =>
+  let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM := QueryImpl.mk fun ⟨Q, w⟩ =>
     liftS (guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs) (H := H) Q w false))
-  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM := fun Q =>
+  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM := QueryImpl.mk fun Q =>
     liftS (guardC (simCorrC (P := P) (encT := encT) (H := H) Dh Q))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 

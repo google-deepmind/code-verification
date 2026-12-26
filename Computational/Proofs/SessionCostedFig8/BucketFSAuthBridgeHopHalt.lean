@@ -312,14 +312,16 @@ theorem cLoc_zero_of_receiver_corr
           · simp at hs1; rcases hs1 with ⟨_, rfl⟩; exact hmem0
           · simp only [StateT.run_bind, simulateQ_bind, mem_support_bind_iff] at hs1
             rcases hs1 with ⟨⟨vout, _⟩, hv, hs2⟩; have hg := liftH_support_g_eq hv
-            rcases vout with _ | (_ | ⟨_, _, _, _⟩) <;> dsimp only [StateT.run] at hs2
-            · simp [abortE, modify, modifyGet, MonadStateOf.modifyGet] at hs2
-              rcases hs2 with ⟨_, rfl⟩; simp [hg, hmem0]
-            · split at hs2 <;> simp [modify, modifyGet, MonadStateOf.modifyGet] at hs2 <;>
-                rcases hs2 with ⟨_, rfl⟩ <;> simp [hg, hmem0]
-            · simp [commitE, hooksLocalBucketAuthMain, hooksLocalBucketAuth, modify, modifyGet,
-                MonadStateOf.modifyGet] at hs2
-              rcases hs2 with ⟨_, rfl⟩; split <;> exact hmem0
+            rcases vout with _ | (_ | ⟨_, _, _, _⟩)
+            · simp [abortE, StateT.run_modify] at hs2
+              rcases hs2 with ⟨rfl, rfl⟩; simp [hg, hmem0]
+            · dsimp only at hs2; split at hs2
+              · simp [StateT.run_modify] at hs2
+                rcases hs2 with ⟨rfl, rfl⟩; simp [hg, hmem0]
+              · simp at hs2
+                rcases hs2 with ⟨rfl, rfl⟩; simp [hg, hmem0]
+            · simp [commitE, hooksLocalBucketAuthMain, hooksLocalBucketAuth, StateT.run_modify] at hs2
+              rcases hs2 with ⟨rfl, rfl⟩; split <;> exact hmem0
       · dsimp only [implLocalBucketAuthGen, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl] at hstep
         simp only [StateT.run_lift, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
           bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure, mem_support_bind_iff, support_pure,
@@ -330,20 +332,23 @@ theorem cLoc_zero_of_receiver_corr
         · simp at hs1; rcases hs1 with ⟨_, rfl⟩; exact hmem0
         · simp only [StateT.run_bind, simulateQ_bind, mem_support_bind_iff] at hs1
           rcases hs1 with ⟨⟨rv, _⟩, hv, hs3⟩; have hg := liftH_support_g_eq hv
-          rcases rv with _ | (_ | ⟨_, t', i', _⟩) <;> dsimp only [StateT.run] at hs3
-          · simp [abortE, modify, modifyGet, MonadStateOf.modifyGet] at hs3
-            rcases hs3 with ⟨_, rfl⟩; simp [hg, hmem0]
+          rcases rv with _ | (_ | ⟨_, t', i', _⟩)
+          · simp [abortE, StateT.run_modify] at hs3
+            rcases hs3 with ⟨rfl, rfl⟩; simp [hg, hmem0]
           · simp at hs3; rcases hs3 with ⟨_, rfl⟩; simp [hg, hmem0]
           · by_cases hq : qep + 1 < t'
             · simp [hq] at hs3; rcases hs3 with ⟨_, rfl⟩; simp [hg, hmem0]
             · simp only [hq, ↓reduceIte] at hs3
               by_cases htriv : es0.g.trivial (2 + Δcka) ⟨P.other, t', i'⟩
-              · simp [htriv, commitE, hooksLocalBucketAuthMain, hooksLocalBucketAuth, modify,
-                  modifyGet, MonadStateOf.modifyGet] at hs3
-                rcases hs3 with ⟨_, rfl⟩; exact hmem0
+              · simp [htriv, commitE, hooksLocalBucketAuthMain, hooksLocalBucketAuth,
+                  StateT.run_modify] at hs3
+                rcases hs3 with ⟨rfl, rfl⟩; exact hmem0
               · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hs3
-                split at hs3 <;> simp [modify, modifyGet, MonadStateOf.modifyGet] at hs3 <;>
-                  rcases hs3 with ⟨_, rfl⟩ <;> simp [hg, hmem0]
+                split at hs3
+                · simp [StateT.run_modify] at hs3
+                  rcases hs3 with ⟨rfl, rfl⟩; simp [hg, hmem0]
+                · simp at hs3
+                  rcases hs3 with ⟨rfl, rfl⟩; simp [hg, hmem0]
       · dsimp only [implLocalBucketAuthGen, QueryImpl.add_apply_inr] at hstep
         rw [StateT.run_bind, StateT.run_get, pure_bind] at hstep
         cases hg : es0.abort || es0.g.win || !(es0.g.corrAllowed P)
@@ -696,7 +701,8 @@ theorem activeSessInv_deliver {Pt : Type} [DecidableEq Pt]
           List.contains_nil] at hM_check
         have hidx : e.1 = idxOut := by
           split_ifs at hM_check <;>
-            (obtain ⟨hacc, _⟩ := Prod.ext_iff.mp (pure_eq_iff.mp hM_check); cases hacc; try rfl)
+            (obtain ⟨hacc, _⟩ := Prod.ext_iff.mp (pure_eq_iff.mp hM_check); cases hacc)
+          all_goals rfl
         have hmEntry1 : mEntry.1 = idxOut := by rw [hmEntry]; dsimp only; rw [hr_idx, hidx]
         exact ⟨hmEntry1, sM', sL', hM, hL, rfl, mk_activeSessInv_of_stR_eq hsync' hsyncL' hstR'
           (by rw [hinv.ss_eq, hstR_mk]; rfl) rfl hend' rfl hok'

@@ -980,11 +980,11 @@ theorem commit_peer_session_bytes_fsView
         oneTime := [], pubDir := [],
         identityPeers := [(rName, baseIdB.publicKey.serialize)],
         sessions := [(LibsignalBinary.Proofs.Cli.ExtDepsTypes.addressTextBytes rName rDev, serBs)] }
-    LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid (Arm64.Process.initFsState pi).entries stStores ∧
+    LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid (Arm64.Process.initFsState pi).tree stStores ∧
     CryptoVerification.SignalSession.fsView
       { Arm64.Process.initFsState pi with
-        entries := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries
-          (Arm64.Process.initFsState pi).entries stStores }
+        tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
+          (Arm64.Process.initFsState pi).tree stStores }
       (CryptoVerification.SignalSession.sessionFile (partyAddress .B)) = some serBs := by
   intro st inp pi rName rDev stStores
   have hpair := LibsignalBinary.Proofs.Cli.AddressParamDefs.validAddressPair_partyAddress
@@ -1015,7 +1015,7 @@ theorem commit_peer_session_bytes_fsView
     refine ⟨rfl, rfl, rfl, htot, ?_, nofun, nofun, nofun, ?_⟩
     · intro kv hkv; simp only [stStores, List.mem_singleton] at hkv; subst hkv; exact ⟨hvk_peer, hid_len⟩
     · intro kv hkv; simp only [stStores, List.mem_singleton] at hkv; subst hkv; exact ⟨hvk_sess, hlen⟩
-  obtain ⟨hcv, hflat_st, hfv⟩ := LibsignalBinary.Proofs.Cli.MainBridge1.commitStoresValid_and_fsView
+  obtain ⟨hcv, _, hflat_st, hfv⟩ := LibsignalBinary.Proofs.Cli.MainBridge1.commitStoresValid_and_fsView
     hdirs nofun hflat hbnd
   refine ⟨hcv, ?_⟩
   rw [hfv, LibsignalBinary.Proofs.Cli.MainBridge1.filesOf_eq_of_flat
@@ -1120,18 +1120,18 @@ theorem stdin_cap_eq :
     LibsignalBinary.Proofs.Cli.IoDefs.STDIN_CAP = CryptoVerification.SignalSession.stdinCapBytes := rfl
 
 theorem cliRun_recv_2 (hops : LibsignalBinary.Proofs.Cli.HrmSpecs.CliHrmModelOps)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (tree : Arm64.FsTree)
     (rName lName : List (BitVec 8)) (rDev lDev : BitVec 8) (body tape : List (BitVec 8))
-    (hres : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? entries [] = some (lName, lDev)) :
-    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom hops entries (.recv rName rDev) {} (2#8 :: body) tape =
-      (LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead entries [] []
+    (hres : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? tree.entries [] = some (lName, lDev)) :
+    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom hops tree (.recv rName rDev) {} (2#8 :: body) tape =
+      (LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead tree [] []
           LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes ∧
         ∀ sm, SignalMessage.tryFrom protoSignalCodec body = .ok sm →
-          hops.decSignalDom entries sm rName rDev lName lDev [] [] [] tape) ∧
-    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunEval hops entries (.recv rName rDev) {} (2#8 :: body) tape =
+          hops.decSignalDom tree sm rName rDev lName lDev [] [] [] tape) ∧
+    LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunEval hops tree.entries (.recv rName rDev) {} (2#8 :: body) tape =
       (match SignalMessage.tryFrom protoSignalCodec body with
        | .error _ => .err
-       | .ok sm => match hops.decSignalEval entries sm rName rDev lName lDev [] [] [] tape with
+       | .ok sm => match hops.decSignalEval tree.entries sm rName rDev lName lDev [] [] [] tape with
          | .panic => .panic | .err => .err
          | .ok (pt, c1, c2, c3) => .ok ({ identityOwn := c1, identityPeers := c2, sessions := c3 }, pt)) := by
   unfold LibsignalBinary.Proofs.Cli.MainRunDefs.cliRunDom

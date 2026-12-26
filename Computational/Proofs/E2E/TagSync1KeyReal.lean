@@ -77,7 +77,7 @@ private theorem stateT_run_liftM_1key {M : Type → Type} [Monad M] {σ α : Typ
 
 /-- Standard-model 1-key real-HKDF `KeyInd` oracle with `.revealDhSecrets` disabled. -/
 @[expose] def pqxdhKeyIndImpl1KeyReal (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primitives) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => runKeyIndInitPrin1Key S P u
   | .roQuery secrets => do
@@ -366,7 +366,7 @@ inductive Lazy1KeyPost where
 /-- Tag-synchronized lazy-`drKeyRand` query implementation parameterized by `eagerRand` and `testReal`. -/
 @[expose] def pqxdhKeyIndTagImpl1KeyReal (eagerRand testReal : Bool) (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (KeyInd1KeyLazyState S) ProbComp) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (KeyInd1KeyLazyState S) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun lst => do
     let (post, base') ← tagStepView1KeyReal testReal S P q lst.base
     runLazy1KeyPost eagerRand S post { lst with base := base' }
@@ -414,7 +414,7 @@ theorem isInvariant_randLens1Key_tagImpl1KeyReal_false {S : SignalPqxdh.Setup}
       (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ => rfl)
       (fun (p : Unit × KeyInd1KeyLazyState S) => runLazy1KeyPost false S y.1 p.2 >>= f)
       (isInvariant_randLens1Key_runLazy1KeyPost_false y.1 hf))
-  simpa [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk, bind_assoc] using h1
+  simpa [pqxdhKeyIndTagImpl1KeyReal, QueryImpl.mk_apply, StateT.run_mk, bind_assoc] using h1
 
 private theorem evalDist_runLazy1KeyPost_eagerRand_eq {S : SignalPqxdh.Setup}
     (post : Lazy1KeyPost) (lst : KeyInd1KeyLazyState S)
@@ -440,7 +440,7 @@ theorem evalDist_tagImpl1KeyReal_eagerRand_eq {S : SignalPqxdh.Setup}
     (hf : (randLens1Key S).IsInvariant f) :
     𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst >>= f] =
       𝒟[(pqxdhKeyIndTagImpl1KeyReal false testReal S P q).run lst >>= f] := by
-  simp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk, bind_assoc]
+  simp only [pqxdhKeyIndTagImpl1KeyReal, QueryImpl.mk_apply, StateT.run_mk, bind_assoc]
   refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun ⟨post, base'⟩ _ => ?_
   exact evalDist_runLazy1KeyPost_eagerRand_eq post { lst with base := base' } hf
 
@@ -582,8 +582,8 @@ private theorem evalDist_step_relEagerTag1Key_of_simple {S : SignalPqxdh.Setup} 
   have hPres : PreservesAt (fun s => (s.secb, s.sessions, s.respSessions)) lst.base (pqxdhKeyIndImpl1KeyReal S P q) := by
     rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
         ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl <;>
-      (unfold pqxdhKeyIndImpl1KeyReal; try unfold runKeyIndInitPrin1Key; try unfold SignalPqxdh.pqxdhKeyIndImpl
-       try unfold SignalPqxdh.evalHkdfOrRo; dsimp only; prove_preserves_at)
+      (dsimp only [pqxdhKeyIndImpl1KeyReal, runKeyIndInitPrin1Key, SignalPqxdh.pqxdhKeyIndImpl,
+        SignalPqxdh.evalHkdfOrRo]; prove_preserves_at)
   have hTag : (pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst =
       ((pqxdhKeyIndImpl1KeyReal S P q).run lst.base >>= fun z => pure (z.1, { lst with base := z.2 })) := by
     rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
@@ -1067,8 +1067,8 @@ private theorem eq_fields_of_otherBase1KeyReal {S : SignalPqxdh.Setup}
   have hPres : PreservesAt (fun s => (s.sessions, s.respSessions, s.seenKyberBaseKeys, s.usedRecvOPK, s.usedRecvNoOPK, s.spkBundles))
       st (pqxdhKeyIndImpl1KeyReal S P q) := by
     rcases hOther with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, o, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl <;>
-      (unfold pqxdhKeyIndImpl1KeyReal; try unfold runKeyIndInitPrin1Key; try unfold SignalPqxdh.pqxdhKeyIndImpl
-       try unfold SignalPqxdh.evalHkdfOrRo; dsimp only; prove_preserves_at)
+      (dsimp only [pqxdhKeyIndImpl1KeyReal, runKeyIndInitPrin1Key, SignalPqxdh.pqxdhKeyIndImpl,
+        SignalPqxdh.evalHkdfOrRo]; prove_preserves_at)
   exact hPres z hz
 
 private theorem validTag1KeyCore_of_tagStepView1KeyReal {S : SignalPqxdh.Setup}
@@ -1292,7 +1292,7 @@ theorem validTag1KeyCore_of_tagImpl1KeyReal {S : SignalPqxdh.Setup}
     {z : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S}
     (hz : z ∈ support ((pqxdhKeyIndTagImpl1KeyReal eagerRand testReal S P q).run lst)) :
     ValidTag1KeyCore P z.2.base := by
-  dsimp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk] at hz; rw [MonadAttach.mem_support_bind] at hz
+  simp only [pqxdhKeyIndTagImpl1KeyReal, QueryImpl.mk_apply, StateT.run_mk] at hz; rw [MonadAttach.mem_support_bind] at hz
   rcases hz with ⟨⟨post, base'⟩, hStep, hPost⟩
   have hBaseEq : z.2.base = base' := by
     cases post with
@@ -1606,7 +1606,7 @@ theorem pqxdhKeyIndTagImpl1KeyReal_non_test_sync {S : SignalPqxdh.Setup} {ℓ : 
     ∀ r l1, (r, l1) ∈ support ((pqxdhKeyIndTagImpl1KeyReal false testReal S P q).run lst) →
       DrvTagSyncInv1KeyReal P (drvMirror ds q r) l1 ∧ l1.randCache = lst.randCache := by
   refine ⟨?_, fun r l1 hy => ?_⟩
-  · dsimp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk]
+  · simp only [pqxdhKeyIndTagImpl1KeyReal, QueryImpl.mk_apply, StateT.run_mk]
     rw [map_bind]
     refine prob_bind_congr_of_support _ _ _ (fun ⟨post, base'⟩ hStep => ?_)
     have hTS := tagStepSync1KeyReal_of_tagStepView testReal P q hNeTest lst.base hStep
@@ -1615,7 +1615,7 @@ theorem pqxdhKeyIndTagImpl1KeyReal_non_test_sync {S : SignalPqxdh.Setup} {ℓ : 
         runLazy1KeyPost_false_of_not_evalRand hTS.not_evalRand { lst with base := base' }]
     simp only [map_pure]
   · have hCore' := validTag1KeyCore_of_tagImpl1KeyReal P false testReal q lst hSync.core hy
-    dsimp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk] at hy
+    simp only [pqxdhKeyIndTagImpl1KeyReal, QueryImpl.mk_apply, StateT.run_mk] at hy
     rw [MonadAttach.mem_support_bind] at hy
     rcases hy with ⟨⟨post, base'⟩, hStep, hPost⟩
     dsimp only at hPost
@@ -1852,11 +1852,12 @@ theorem signalPqxdh_pqxdhKeyIndImpl1KeyReal_eq (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) (hSig : P.sigPkGen = P.x25519Base) :
     SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P =
       CryptoVerification.E2E.pqxdhKeyIndImpl1KeyReal S P := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   cases q with
   | initPrin u =>
-    dsimp only [SignalPqxdh.pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl1KeyReal,
-      runKeyIndInitPrin1Key]
+    simp only [SignalPqxdh.pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl1KeyReal,
+      QueryImpl.mk_apply, runKeyIndInitPrin1Key]
     rw [hSig]
   | _ => rfl
 

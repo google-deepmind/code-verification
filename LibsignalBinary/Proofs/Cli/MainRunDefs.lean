@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Cli.IoDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-import
@@ -35,9 +35,10 @@ namespace LibsignalBinary.Proofs.Cli.MainRunDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open AsmCore (S_IRUSR)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
-  ValidRelFilePath cStringOfBytes
+  ValidRelFilePath cStringOfBytes fsResolveTargetIno? fsTreePathHasMode
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
@@ -129,25 +130,33 @@ open LibsignalBinary.Generated.Cli (
 
 /-- Precondition ensuring `io::read_file(&path(bundleDir, nameBytes))` accesses a valid relative
 non-directory path with no ancestor walk error. -/
-@[expose] def BundleFileValidRead (entries : FsPath → Option FsEntry)
+@[expose] def BundleFileValidRead (tree : FsTree)
     (bundleDir nameBytes : List (BitVec 8)) : Prop :=
   let p := pathBytes bundleDir nameBytes
+  let norm := normalizePath (cStringOfBytes p)
   bundleDir.length + 1 + nameBytes.length ≤ 8192 ∧
   p.length < 4096 ∧
   0#8 ∉ p ∧
   ValidRelFilePath (cStringOfBytes p) ∧
-  entries (normalizePath (cStringOfBytes p)) ≠ some .dir ∧
-  ancestorWalkErrno? { entries := entries } (cStringOfBytes p) = none
+  match tree.entries norm with
+  | none =>
+    fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes p) (followLast := true)) = some none
+  | some (.file _) =>
+    fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes p) (followLast := true)) = some (tree.lookupName norm) ∧
+    fsTreePathHasMode tree norm S_IRUSR = true
+  | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False
 
 /-- Precondition ensuring all five files opened by `public::read_bundle` satisfy
 `BundleFileValidRead`. -/
-@[expose] def BundleAllValidRead (entries : FsPath → Option FsEntry)
+@[expose] def BundleAllValidRead (tree : FsTree)
     (bundleDir : List (BitVec 8)) : Prop :=
-  BundleFileValidRead entries bundleDir idKeyFileBytes ∧
-  BundleFileValidRead entries bundleDir regIdFileBytes ∧
-  BundleFileValidRead entries bundleDir spkFileBytes ∧
-  BundleFileValidRead entries bundleDir kpkFileBytes ∧
-  BundleFileValidRead entries bundleDir opkFileBytes
+  BundleFileValidRead tree bundleDir idKeyFileBytes ∧
+  BundleFileValidRead tree bundleDir regIdFileBytes ∧
+  BundleFileValidRead tree bundleDir spkFileBytes ∧
+  BundleFileValidRead tree bundleDir kpkFileBytes ∧
+  BundleFileValidRead tree bundleDir opkFileBytes
 
 /-- Pure file read `io::read_file(&path(bundleDir, nameBytes))` (`none` when `> FILE_CAP`). -/
 @[expose] def bundleReadFileOpt (entries : FsPath → Option FsEntry)
@@ -155,7 +164,7 @@ non-directory path with no ancestor walk error. -/
   match entries (normalizePath (cStringOfBytes (pathBytes bundleDir nameBytes))) with
   | none => some []
   | some (.file content) => if content.length ≤ FILE_CAP then some content else none
-  | some .dir => none
+  | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => none
 
 /-- Pure evaluation of `public::read_bundle(bundleDir, rDev) -> Result<PreKeyBundle, SPE>`. -/
 @[expose] def readBundleData? (entries : FsPath → Option FsEntry)
@@ -204,39 +213,39 @@ non-directory path with no ancestor walk error. -/
 /-- Precondition domain `cliRunDom hops` for `libsignal_cli::run` on live `init`/`send`/`recv`
 variants (`call ≠ .keygen` jumps directly over all `1,343` `Keygen` instructions). -/
 @[expose] def cliRunDom (hops : CliHrmModelOps)
-    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (tree : FsTree) (call : CliCallVal) (st : StoresState)
     (input tape : List (BitVec 8)) : Prop :=
-  DirValidRead entries [] st.identityOwn addressFileBytes ∧
+  DirValidRead tree [] st.identityOwn addressFileBytes ∧
   match call with
   | .keygen _ _ _ => False
   | .init rName rDev bundleDir =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
-      BundleAllValidRead entries bundleDir ∧
-      (∀ b, readBundleData? entries bundleDir rDev = some b →
-        hops.initDom entries rName rDev lName lDev st.identityOwn st.identityPeers st.sessions b tape)
+      BundleAllValidRead tree bundleDir ∧
+      (∀ b, readBundleData? tree.entries bundleDir rDev = some b →
+        hops.initDom tree rName rDev lName lDev st.identityOwn st.identityPeers st.sessions b tape)
   | .send rName rDev =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
-      hops.encDom entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape ∧
+      hops.encDom tree input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape ∧
       (∀ cm c1 c2 c3,
-        hops.encEval entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape =
+        hops.encEval tree.entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape =
           .ok (cm, c1, c2, c3) →
         cmSerializedLen cm ≤ input.length + 65536)
   | .recv rName rDev =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
       match input with
       | 2#8 :: body =>
         ∀ sm, SignalMessage.tryFrom protoSignalCodec body = .ok sm →
-          hops.decSignalDom entries sm rName rDev lName lDev
+          hops.decSignalDom tree sm rName rDev lName lDev
             st.identityOwn st.identityPeers st.sessions tape
       | 3#8 :: body =>
         ∀ pm, pksmParse body = some pm →
-          hops.decPrekeyDom entries pm rName rDev lName lDev
+          hops.decPrekeyDom tree pm rName rDev lName lDev
             st.identityOwn st.identityPeers st.signed
             st.kyberOneTime st.kyberLastResort st.oneTime st.sessions tape
       | _ => True
@@ -306,41 +315,41 @@ variants (`call ≠ .keygen` jumps directly over all `1,343` `Keygen` instructio
 `ops.signalMsgTryFromDom`, `ops.signalMsgTryFromEval`, and `ops.allowPksmTryFrom`.
 Definitionally equal to `cliRunDom hops` on `.keygen`, `.init`, `.send`, and non-`2`/`3` inputs. -/
 @[expose] def cliRunDomWith (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
-    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (tree : FsTree) (call : CliCallVal) (st : StoresState)
     (input tape : List (BitVec 8)) : Prop :=
-  DirValidRead entries [] st.identityOwn addressFileBytes ∧
+  DirValidRead tree [] st.identityOwn addressFileBytes ∧
   match call with
   | .keygen _ _ _ => False
   | .init rName rDev bundleDir =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
-      BundleAllValidRead entries bundleDir ∧
-      (∀ b, readBundleData? entries bundleDir rDev = some b →
-        hops.initDom entries rName rDev lName lDev st.identityOwn st.identityPeers st.sessions b tape)
+      BundleAllValidRead tree bundleDir ∧
+      (∀ b, readBundleData? tree.entries bundleDir rDev = some b →
+        hops.initDom tree rName rDev lName lDev st.identityOwn st.identityPeers st.sessions b tape)
   | .send rName rDev =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
-      hops.encDom entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape ∧
+      hops.encDom tree input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape ∧
       (∀ cm c1 c2 c3,
-        hops.encEval entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape =
+        hops.encEval tree.entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape =
           .ok (cm, c1, c2, c3) →
         cmSerializedLen cm ≤ input.length + 65536)
   | .recv rName rDev =>
-    match resolveOwnAddress? entries st.identityOwn with
+    match resolveOwnAddress? tree.entries st.identityOwn with
     | none => True
     | some (lName, lDev) =>
       match input with
       | 2#8 :: body =>
         ops.signalMsgTryFromDom body ∧
         ∀ sm, ops.signalMsgTryFromEval body = .ok sm →
-          hops.decSignalDom entries sm rName rDev lName lDev
+          hops.decSignalDom tree sm rName rDev lName lDev
             st.identityOwn st.identityPeers st.sessions tape
       | 3#8 :: body =>
         ops.allowPksmTryFrom ∧
         ∀ pm, pksmParse body = some pm →
-          hops.decPrekeyDom entries pm rName rDev lName lDev
+          hops.decPrekeyDom tree pm rName rDev lName lDev
             st.identityOwn st.identityPeers st.signed
             st.kyberOneTime st.kyberLastResort st.oneTime st.sessions tape
       | _ => True
@@ -411,17 +420,17 @@ theorem cliRunDom_to_with {ops : CliProtocolModelOps} {hops : CliHrmModelOps}
     (htfDom : ∀ bs, ops.signalMsgTryFromDom bs)
     (htfEval : ops.signalMsgTryFromEval = SignalMessage.tryFrom protoSignalCodec)
     (hpksm : ops.allowPksmTryFrom)
-    {entries : FsPath → Option FsEntry} {call : CliCallVal} {st : StoresState}
+    {tree : FsTree} {call : CliCallVal} {st : StoresState}
     {input tape : List (BitVec 8)}
-    (h : cliRunDom hops entries call st input tape) :
-    cliRunDomWith ops hops entries call st input tape := by
+    (h : cliRunDom hops tree call st input tape) :
+    cliRunDomWith ops hops tree call st input tape := by
   refine ⟨h.1, ?_⟩
   have h2 := h.2
   cases call with
   | keygen _ _ _ | init _ _ _ | send _ _ => exact h2
   | recv rName rDev =>
     dsimp only at h2 ⊢
-    cases hme : resolveOwnAddress? entries st.identityOwn with
+    cases hme : resolveOwnAddress? tree.entries st.identityOwn with
     | none => exact trivial
     | some p =>
       rcases p with ⟨lName, lDev⟩

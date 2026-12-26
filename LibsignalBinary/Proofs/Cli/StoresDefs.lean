@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -39,10 +39,12 @@ namespace LibsignalBinary.Proofs.Cli.StoresDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open AsmCore (S_IRUSR)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp Dfrac AbiSpec emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
-  fdCredit fsEntries ValidRelFilePath cStringOfBytes
+  fdCredit fsTreeOwn ValidRelFilePath cStringOfBytes
+  fsResolveTargetIno? fsTreePathHasMode
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -151,8 +153,8 @@ theorem dirLookup_dirUpsert_ne (changed : List (List (BitVec 8) × List (BitVec 
   if dirBytes.isEmpty then nameBytes else pathBytes dirBytes nameBytes
 
 /-- Preconditions ensuring `Dir::get` hits either a bounded in-memory `changed` entry or a valid
-non-directory relative file path in `entries`. -/
-@[expose] def DirValidRead (entries : FsPath → Option FsEntry)
+missing or readable regular relative file path in `tree`. -/
+@[expose] def DirValidRead (tree : FsTree)
     (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) : Prop :=
@@ -160,15 +162,23 @@ non-directory relative file path in `entries`. -/
   | some v => v.length ≤ FILE_CAP
   | none =>
     let eff := dirEffectivePath dirBytes nameBytes
+    let norm := normalizePath (cStringOfBytes eff)
     dirBytes.length + 1 + nameBytes.length ≤ 8192 ∧
     eff.length < 4096 ∧
     0#8 ∉ eff ∧
     ValidRelFilePath (cStringOfBytes eff) ∧
-    entries (normalizePath (cStringOfBytes eff)) ≠ some .dir ∧
-    ancestorWalkErrno? { entries := entries } (cStringOfBytes eff) = none
+    match tree.entries norm with
+    | none =>
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes eff) (followLast := true)) = some none
+    | some (.file _) =>
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes eff) (followLast := true)) = some (tree.lookupName norm) ∧
+      fsTreePathHasMode tree norm S_IRUSR = true
+    | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False
 
 /-- Effective `Option (List (BitVec 8))` returned by `Dir::get` (`none` when an on-disk file
-exceeds `FILE_CAP`). -/
+exceeds `FILE_CAP` or is not a regular file). -/
 @[expose] def dirGetOpt (entries : FsPath → Option FsEntry)
     (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8)))
@@ -179,7 +189,7 @@ exceeds `FILE_CAP`). -/
     match entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) with
     | none => some []
     | some (.file content) => if content.length ≤ FILE_CAP then some content else none
-    | some .dir => none
+    | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => none
 
 /-- `seen.chunks(37).any(|entry| entry == used)` (`mark_kyber_pre_key_used`). -/
 @[expose] def hasChunk37 : List (BitVec 8) → List (BitVec 8) → Bool
@@ -592,7 +602,7 @@ pad + `SPE` at `+8..+56` + `16` B tail on `Err`. -/
 @[expose] def dirGetSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr dirPtr pathPtr namePtr : BitVec 64) (dqDir dqPath dqName dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat) : AbiSpec where
@@ -602,18 +612,18 @@ pad + `SPE` at `+8..+56` + `16` B tail on `Err`. -/
       rb.x3 = BitVec.ofNat 64 nameBytes.length ∧
       sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       pathPtr.toNat + dirBytes.length ≤ 2 ^ 64 ∧ namePtr.toNat + nameBytes.length ≤ 2 ^ 64 ∧
-      DirValidRead entries dirBytes changed nameBytes ∧
+      DirValidRead tree dirBytes changed nameBytes ∧
       DIR_GET_PHYS ≤ physAvail ∧ DIR_GET_SLOTS ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
     ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) sretPtr .full
-      (dirGetOpt entries dirBytes changed nameBytes) ∗
+      (dirGetOpt tree.entries dirBytes changed nameBytes) ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
     ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-    openatCap ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsTreeOwn dqFs tree ∗
     m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
 #derive_abi_frames dirGetSpec

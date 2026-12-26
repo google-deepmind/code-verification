@@ -57,7 +57,7 @@ namespace Computational.Proofs.WordRAM.Session.MapsCongr
 /-- Canonical coin forwarder on `unifSpec + W`. -/
 @[expose] def advCoin {ι : Type} (W : OracleSpec ι) :
     QueryImpl unifSpec (OracleComp (unifSpec + W)) :=
-  fun n => query (spec := unifSpec + W) (.inl n)
+  QueryImpl.mk fun n => query (spec := unifSpec + W) (.inl n)
 
 /-- Distributional agreement of two `OracleComp (unifSpec + W)` adversaries under every `CoinUnif`
 stateful challenger or simulator (`ReSampDist.DEqS`). -/

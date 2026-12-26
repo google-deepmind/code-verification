@@ -2084,7 +2084,8 @@ theorem kemFailSendStep_of_fig8_win {PQ : Type} [Inhabited PQ]
         cases chal <;>
           [rw [probeHook_lift_transmitQuery_run, ite_eq_left hg_win, support_pure, Set.mem_singleton_iff] at hz_fig; rw [probeHook_lift_challQuery_run, ite_eq_left hg_win, support_pure, Set.mem_singleton_iff] at hz_fig] <;> exact hz_fig
       rcases Prod.mk.injEq _ _ _ _ |>.mp hz_fig_eq with ⟨rfl, rfl⟩
-      simp only [StateT.run_bind, StateT.run_set, pure_bind] at hz
+      simp only [StateT.run_bind, StateT.run_set, pure_bind, Function.comp_apply, StateT.run_pure,
+        support_pure, Set.mem_singleton_iff] at hz
       have hz' : z = (none, (sC, (g, false), { tr with cand := (stepKemFailSend P.C.F K tr Q rq).cand })) := hz
       subst hz'
       exact ⟨rfl, rfl, rfl⟩
@@ -2179,7 +2180,8 @@ theorem kemFailSendStep_support_of_guards
     dsimp only
     rw [hmk]
     dsimp only
-    split <;> (rename_i hf8; simp only [hf8, StateT.run_bind, StateT.run_set, pure_bind] at hz; exact hz)
+    split <;> (rename_i hf8; simp only [hf8, StateT.run_bind, StateT.run_set, pure_bind,
+      Function.comp_apply, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; exact hz)
 
 omit [DecidableEq Pt] [SampleableType Pt] in
 theorem simSendStep_eq_of_mkPub_some

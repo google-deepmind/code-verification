@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib.Logic.Core
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Core.FastExec.FastMem
 public import ProofLib.Core.FastExec.PartialOverlay
 public import ProofLib.Arm64.FastExec.State
@@ -59,7 +59,8 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge (
   checkShadowReadableBytes_sound execStatus_eq_running_of_beq guarded_not_in_range
   partialExecInv_step_of_guardedPreserved perm_rw_of_inRange_resolved resolveRegPtr
   resolveRegPtr_sound resolvedDisjoint resolvedDisjoint_sound resolvedOverlapsGuarded_static
-  resolved_realEa_noWrap runElfHookLHS shadowMapsTo_inRange_real_imp_shadow
+  resolved_realEa_noWrap runElfHookLHS setFpcr_guardedStaticMapped setFpcr_zero_agrees
+  shadowMapsTo_inRange_real_imp_shadow
   stack_resolvedAddrValid static_resolvedAddrValid writableDom_false_of_gap
 )
 open Symbolic.BugInjection.Proofs.CliExec.Stage2aEdwardsSeq (
@@ -76,6 +77,8 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage2aHookRules (
     (frozenRanges : List FrozenRange) (scalarBs expectedOut : List (BitVec 8)) : Bool :=
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
+  !ps.fpcrPoison &&
+  (ps.fs.fpcr == 0#32) &&
   (ps.fs.pc == entryPc) &&
   decide (ps.fs.sp.toNat % 16 = 0) &&
   decide (1696 ≤ ps.fs.sp.toNat) &&
@@ -114,10 +117,10 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage2aHookRules (
 @[expose] def applyEdwardsMulCompressHook (ps : Arm64PartialFastState)
     (entryPc : BitVec 64) (tmpOff outOff : Nat) (expectedOut : List (BitVec 8)) :
     Arm64PartialFastState :=
-  ps.applyHookReturn (entryPc + 16#64)
+  (ps.applyHookReturn (entryPc + 16#64)
     []
     [{ shadowAddr := ps.fs.sp + BitVec.ofNat 64 outOff, bytes := expectedOut }]
-    [(ps.fs.sp - 1696#64, 1696), (ps.fs.sp + BitVec.ofNat 64 tmpOff, 160)]
+    [(ps.fs.sp - 1696#64, 1696), (ps.fs.sp + BitVec.ofNat 64 tmpOff, 160)]).setFpcr 0#32
 
 @[expose] def runElfHookEdwardsMulCompressLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs)
     (src : MkPartialCkpt) (entryPc tableInnerVa : BitVec 64) (tmpOff outOff : Nat)
@@ -156,8 +159,8 @@ theorem partial_hook_edwards_mul_compress
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
   unfold checkHookPre_edwardsMulCompress at hpre
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpre
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hsp16⟩, hsp_ge⟩, htmp_lim⟩, hout_lim⟩,
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hpre
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hsp16⟩, hsp_ge⟩, htmp_lim⟩, hout_lim⟩,
     hx8_c⟩, hx8_eq⟩, hx1_c⟩, hx1_eq⟩, hsc_len⟩, hout_len⟩, hmsb⟩, hrest⟩ := hpre
   cases hsc : resolveRegPtr ps1 Reg.x0 32 with
   | none => rw [hsc] at hrest; cases hrest
@@ -212,6 +215,7 @@ theorem partial_hook_edwards_mul_compress
         · rw [hag.sp] at htmp; exact resolvedDisjoint_sound hag htmp_v hsc_v htmp_map hsc_map hd_tmp_sc a htmp
         · rw [hag.sp] at hout; exact resolvedDisjoint_sound hag hout_v hsc_v hout_map hsc_map hd_out_sc a hout)
       hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+      (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
     refine stepReaches_mono ?_ hreach
     intro sf ⟨hpost, hrb⟩
     rw [hspec] at hrb
@@ -224,34 +228,37 @@ theorem partial_hook_edwards_mul_compress
       · rw [hag.sp] at htmp; exact perm_rw_of_inRange_resolved hag htmp_v htmp_rw htmp
       · rw [hag.sp] at hout; exact perm_rw_of_inRange_resolved hag hout_v hout_rw hout
     have hag' : (applyEdwardsMulCompressHook ps1 entryPc tmpOff outOff expectedOut).Agrees ρ sf :=
-      Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
-        (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
-        hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq hexcl
-        (writableDom_false_of_gap hag hw_rw) (fun _ hm _ => nomatch hm)
-        (fun w hw => by
-          rcases List.mem_singleton.mp hw with rfl
-          refine ⟨.static (ps1.fs.sp + BitVec.ofNat 64 outOff), rfl, hout_len ▸ hout_v, hout_len ▸ hout_map, ?_⟩
-          dsimp only [ResolvedAddr.realEa]; rw [hout_len, ← hag.sp]; exact hrb)
-        (fun sa ra hsm hun hmw => by
-          cases hw : edwardsMulCompressWritableDom s.sp (s.sp + BitVec.ofNat 64 tmpOff)
-              (s.sp + BitVec.ofNat 64 outOff) ra with
-          | false => rfl
-          | true =>
-            exfalso
-            simp only [edwardsMulCompressWritableDom, Bool.or_eq_true] at hw
-            rcases hw with (hst | htmp) | hout
-            · rw [hag.sp] at hst
-              have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
-              dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
-            · rw [hag.sp] at htmp
-              have hin := shadowMapsTo_inRange_real_imp_shadow hag htmp_v htmp_map hsm htmp
-              dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
-            · rw [hag.sp] at hout
-              have hin := shadowMapsTo_inRange_real_imp_shadow hag hout_v hout_map hsm hout
-              dsimp only [ResolvedAddr.shadowEa] at hin; simp [hout_len, hin] at hmw)
-    have hgm' := Arm64PartialFastState.applyHookReturn_guardedStaticMapped (entryPc + 16#64) []
-      [{ shadowAddr := ps1.fs.sp + BitVec.ofNat 64 outOff, bytes := expectedOut }]
-      [(ps1.fs.sp - 1696#64, 1696), (ps1.fs.sp + BitVec.ofNat 64 tmpOff, 160)] hgm
+      setFpcr_zero_agrees
+        (Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel hag hpost.toMaskedPostRel
+          (hpost.status_eq.trans (hag.status.trans hrunEq).symm)
+          hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq hexcl
+          (writableDom_false_of_gap hag hw_rw) (fun _ hm _ => nomatch hm)
+          (fun w hw => by
+            rcases List.mem_singleton.mp hw with rfl
+            refine ⟨.static (ps1.fs.sp + BitVec.ofNat 64 outOff), rfl, hout_len ▸ hout_v, hout_len ▸ hout_map, ?_⟩
+            dsimp only [ResolvedAddr.realEa]; rw [hout_len, ← hag.sp]; exact hrb)
+          (fun sa ra hsm hun hmw => by
+            cases hw : edwardsMulCompressWritableDom s.sp (s.sp + BitVec.ofNat 64 tmpOff)
+                (s.sp + BitVec.ofNat 64 outOff) ra with
+            | false => rfl
+            | true =>
+              exfalso
+              simp only [edwardsMulCompressWritableDom, Bool.or_eq_true] at hw
+              rcases hw with (hst | htmp) | hout
+              · rw [hag.sp] at hst
+                have hin := shadowMapsTo_inRange_real_imp_shadow hag hstack_v hstack_map hsm hst
+                dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
+              · rw [hag.sp] at htmp
+                have hin := shadowMapsTo_inRange_real_imp_shadow hag htmp_v htmp_map hsm htmp
+                dsimp only [ResolvedAddr.shadowEa] at hin; simp [hin] at hun
+              · rw [hag.sp] at hout
+                have hin := shadowMapsTo_inRange_real_imp_shadow hag hout_v hout_map hsm hout
+                dsimp only [ResolvedAddr.shadowEa] at hin; simp [hout_len, hin] at hmw))
+        hpost.fpcr_eq
+    have hgm' := setFpcr_guardedStaticMapped (f := 0#32) <|
+      Arm64PartialFastState.applyHookReturn_guardedStaticMapped (entryPc + 16#64) []
+        [{ shadowAddr := ps1.fs.sp + BitVec.ofNat 64 outOff, bytes := expectedOut }]
+        [(ps1.fs.sp - 1696#64, 1696), (ps1.fs.sp + BitVec.ofNat 64 tmpOff, 160)] hgm
     have hgp : GuardedPreserved ps1.guardedStatic s.mem sf.mem := by
       intro p hp a ha
       apply hpost.mem_outside a

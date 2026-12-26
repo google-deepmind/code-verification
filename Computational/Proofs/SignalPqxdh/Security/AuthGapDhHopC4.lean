@@ -1520,9 +1520,9 @@ private theorem fgAuthStepCoupling_gen_send (useDh1 : Bool) (S : Setup) (b : Que
     by_cases hUnf : (!(match findHonestPrincipal P hst.base.principals bundle.ikB with
         | some (_, pEntry) => !pEntry.corrupted | none => false) && (m0 != m1)) = true
     · unfold liftAuthFgHybrid fgPreAuthSendHybrid fgRunSendAuthPure mkG3Hybrid
-      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, hLenF, hUsedEq, hUsedF, hPrinFind,
-        hFU, Option.map_some, hPrinEq, hTakePrin, findHonestPrincipal_erasePrincipalsOptFg,
-        Bool.false_eq_true, ↓reduceIte, pure_bind]
+      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, hLenF, hUsedEq, hUsedF,
+        hPrinEq, find?_idx_erasePrincipalsOptFg, hFU, Option.map_some, hTakePrin,
+        findHonestPrincipal_erasePrincipalsOptFg, Bool.false_eq_true, ↓reduceIte, pure_bind]
       cases hFP : findHonestPrincipal P hst.base.principals bundle.ikB with
       | none =>
         simp only [hFP] at hUnf
@@ -1535,9 +1535,10 @@ private theorem fgAuthStepCoupling_gen_send (useDh1 : Bool) (S : Setup) (b : Que
     by_cases hKosk : (!koskBundleOk P hst.base.principals hst.base.spkBundles
       hst.base.opkEntries hst.base.advKeys bundle) = true
     · unfold liftAuthFgHybrid fgPreAuthSendHybrid fgRunSendAuthPure mkG3Hybrid
-      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, hLenF, hUsedEq, hUsedF, hPrinFind,
-        hFU, Option.map_some, hPrinEq, hTakePrin, findHonestPrincipal_erasePrincipalsOptFg,
-        hSpkEq, hOpkEq, hKoskEq, hKosk, Bool.false_eq_true, ↓reduceIte, pure_bind]
+      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, hLenF, hUsedEq, hUsedF,
+        hPrinEq, find?_idx_erasePrincipalsOptFg, hFU, Option.map_some, hTakePrin,
+        findHonestPrincipal_erasePrincipalsOptFg, hSpkEq, hOpkEq, hKoskEq, hKosk,
+        Bool.false_eq_true, ↓reduceIte, pure_bind]
       cases hFP : findHonestPrincipal P hst.base.principals bundle.ikB with
       | none =>
         simp only [hFP] at hUnfF
@@ -1561,9 +1562,9 @@ private theorem fgAuthStepCoupling_gen_send (useDh1 : Bool) (S : Setup) (b : Que
     rw [fgPreAuthSendHybrid_run_eq_afterCoins useDh1 tIdx (some uSk) P sid u bundle m0 m1 hst
       hLenF hUsedF uEntry ⟨u0, hFU⟩ hUnfF hKoskT]
     unfold fgRunSendAuthPure sampleAuthSendCoins
-    simp only [hLenF, hUsedEq, hUsedF, hPrinFind, hFU, Option.map_some, hPrinEq, hTakePrin,
-      findHonestPrincipal_erasePrincipalsOptFg, hFreshEq, hUnfF, hSpkEq, hOpkEq, hKoskEq, hKoskF,
-      hSecbEq, erasePrinOpt_ikAPk, resolveSigPk_erasePrincipalsOptFg, Option.isSome_map,
+    simp only [hLenF, hUsedEq, hUsedF, hPrinEq, find?_idx_erasePrincipalsOptFg, hFU, Option.map_some,
+      hTakePrin, findHonestPrincipal_erasePrincipalsOptFg, hFreshEq, hUnfF, hSpkEq, hOpkEq, hKoskEq,
+      hKoskF, hSecbEq, erasePrinOpt_ikAPk, resolveSigPk_erasePrincipalsOptFg, Option.isSome_map,
       Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
     let spkSk := lookupSpkSkTake S P (eraseSpkBundlesFg S bIdx hst.base.spkBundles) st.advKeyPows bundle.spkB
     have hSendNoneInv : ∀ roCache' rootRoCache' fgL' fgRootL',

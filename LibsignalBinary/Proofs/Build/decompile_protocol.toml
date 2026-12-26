@@ -1,0 +1,1063 @@
+# Protocol slice V5 decompilation targets (disjoint companion config; auto-loaded by lakefile.lean).
+
+base_dir = "../../../.GeneratedLean"
+out_dir = "GeneratedLean/VDec"
+max_block_insns = 128
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6accept"
+namespace = "GeneratedLean.VDec.ProtoV5PqxdhAcceptDecomp"
+fn_name = "pqxdhAccept"
+out = "ProtoV5PqxdhAcceptDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5clone"
+namespace = "GeneratedLean.VDec.ProtoV5ChainCloneDecomp"
+fn_name = "protoChainClone"
+out = "ProtoV5ChainCloneDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keys"
+namespace = "GeneratedLean.VDec.ProtoV5ChainKeyMsgKeysDecomp"
+fn_name = "protoChainKeyMsgKeys"
+out = "ProtoV5ChainKeyMsgKeysDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_key"
+namespace = "GeneratedLean.VDec.ProtoV5ChainKeyNextDecomp"
+fn_name = "protoChainKeyNext"
+out = "ProtoV5ChainKeyNextDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE17expand_multi_infoCsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5HkdfExpandMultiDecomp"
+fn_name = "protoHkdfExpandMulti"
+out = "ProtoV5HkdfExpandMultiDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+namespace = "GeneratedLean.VDec.ProtoV5IdentityKeyPairTryFromDecomp"
+fn_name = "protoIdentityKeyPairTryFrom"
+out = "ProtoV5IdentityKeyPairTryFromDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserialize"
+namespace = "GeneratedLean.VDec.ProtoV5PreKeyDeserDecomp"
+fn_name = "protoPreKeyDeser"
+out = "ProtoV5PreKeyDeserDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs0_NtNtNtCs2kXltWtc1W_4core4iter8adapters3mapINtB5_3MapINtNtNtBb_5slice4iter4IterINtNtCshlmZ2E5RoO1_5alloc3vec3VechEENCNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB23_13SessionRecord23previous_session_states0ENtNtNtB9_6traits8iterator8Iterator4nextB27"
+namespace = "GeneratedLean.VDec.ProtoV5RecPrevIterNextDecomp"
+fn_name = "protoRecPrevIterNext"
+out = "ProtoV5RecPrevIterNextDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXNtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB2_16SessionStructureNtNtCs2kXltWtc1W_4core5clone5Clone5clone"
+namespace = "GeneratedLean.VDec.ProtoV5SessionStructCloneDecomp"
+fn_name = "protoSessionStructClone"
+out = "ProtoV5SessionStructCloneDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_state"
+namespace = "GeneratedLean.VDec.ProtoV5TripleApplyDecomp"
+fn_name = "protoTripleApply"
+out = "ProtoV5TripleApplyDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signature"
+namespace = "GeneratedLean.VDec.ProtoV5VerifySigDecomp"
+fn_name = "protoVerifySig"
+out = "ProtoV5VerifySigDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_message"
+namespace = "GeneratedLean.VDec.ProtoV5VerifySigMultipartDecomp"
+fn_name = "protoVerifySigMultipart"
+out = "ProtoV5VerifySigMultipartDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserialize"
+namespace = "GeneratedLean.VDec.ProtoV5SessionRecordDeserDecomp"
+fn_name = "sessionRecordDeser"
+out = "ProtoV5SessionRecordDeserDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_session"
+namespace = "GeneratedLean.VDec.ProtoV5SessionRecordPromoteDecomp"
+fn_name = "sessionRecordPromote"
+out = "ProtoV5SessionRecordPromoteDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5SessionRecordSerDecomp"
+fn_name = "sessionRecordSer"
+out = "ProtoV5SessionRecordSerDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB5_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+namespace = "GeneratedLean.VDec.ProtoV5SessionStructEncodedLenDecomp"
+fn_name = "sessionStructEncodedLen"
+out = "ProtoV5SessionStructEncodedLenDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage11compute_mac"
+namespace = "GeneratedLean.VDec.ProtoV5SignalMsgComputeMacDecomp"
+fn_name = "signalMsgComputeMac"
+out = "ProtoV5SignalMsgComputeMacDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keys"
+namespace = "GeneratedLean.VDec.ProtoV5MsgKeyGenFullDecomp"
+fn_name = "protoMsgKeyGenFull"
+out = "ProtoV5MsgKeyGenFullDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chain"
+namespace = "GeneratedLean.VDec.ProtoV5SessionWithRecvChainDecomp"
+fn_name = "protoSessionWithRecvChain"
+out = "ProtoV5SessionWithRecvChainDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x64, 0x124, 0x3c0, 0x3cc]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addresses"
+namespace = "GeneratedLean.VDec.ProtoV5SignalMsgVerifyMacDecomp"
+fn_name = "signalMsgVerifyMac"
+out = "ProtoV5SignalMsgVerifyMacDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x230, 0x2dc, 0x36c]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShEBV"
+namespace = "GeneratedLean.VDec.ProtoV5ChainMergeDecomp"
+fn_name = "chainMerge"
+out = "ProtoV5ChainMergeDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x9b4, 0x9c0]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainEEB1f"
+namespace = "GeneratedLean.VDec.ProtoV5DropVecChainDecomp"
+fn_name = "dropVecChain"
+out = "ProtoV5DropVecChainDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chain10MessageKeyEEB1h"
+namespace = "GeneratedLean.VDec.ProtoV5DropVecMsgKeyDecomp"
+fn_name = "dropVecMsgKey"
+out = "ProtoV5DropVecMsgKeyDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5DropDecodeErrDecomp"
+fn_name = "dropDecodeErr"
+out = "ProtoV5DropDecodeErrDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureEBG"
+namespace = "GeneratedLean.VDec.ProtoV5DropSessionStructDecomp"
+fn_name = "dropSessionStruct"
+out = "ProtoV5DropSessionStructDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvNtCsaH01afIOROt_18libsignal_protocol6crypto11hmac_sha256"
+namespace = "GeneratedLean.VDec.ProtoV5CryptoHmacSha256Decomp"
+fn_name = "cryptoHmacSha256"
+out = "ProtoV5CryptoHmacSha256Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs9_Cs4IFXlIJsW72_4hmacINtB5_4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCs32TCrVtTVzX_13crypto_common7KeyInit14new_from_sliceCsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5HmacNewFromSliceDecomp"
+fn_name = "hmacNewFromSlice"
+out = "ProtoV5HmacNewFromSliceDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvYINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256ENtCsc8n3Qfw3Ax5_6digest11FixedOutput14finalize_fixedCsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5HmacFinalizeFixedDecomp"
+fn_name = "hmacFinalizeFixed"
+out = "ProtoV5HmacFinalizeFixedDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs5_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve7KeyPairNtB5_12KeyPairSerde23from_public_and_private"
+namespace = "GeneratedLean.VDec.ProtoV5Core01Decomp"
+fn_name = "protoCore01"
+out = "ProtoV5Core01Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Core03Decomp"
+fn_name = "protoCore03"
+out = "ProtoV5Core03Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey19calculate_agreement"
+namespace = "GeneratedLean.VDec.ProtoV5Core04Decomp"
+fn_name = "protoCore04"
+out = "ProtoV5Core04Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB5_10PrivateKey9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Core05Decomp"
+fn_name = "protoCore05"
+out = "ProtoV5Core05Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eq"
+namespace = "GeneratedLean.VDec.ProtoV5Core08Decomp"
+fn_name = "protoCore08"
+out = "ProtoV5Core08Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsam87zzszM7h_14libsignal_core"
+namespace = "GeneratedLean.VDec.ProtoV5Core09Decomp"
+fn_name = "protoCore09"
+out = "ProtoV5Core09Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey15is_same_account"
+namespace = "GeneratedLean.VDec.ProtoV5Core10Decomp"
+fn_name = "protoCore10"
+out = "ProtoV5Core10Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMNtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB2_11IdentityKey6decode"
+namespace = "GeneratedLean.VDec.ProtoV5Core11Decomp"
+fn_name = "protoCore11"
+out = "ProtoV5Core11Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMsi_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_7KeyPair23from_public_and_private"
+namespace = "GeneratedLean.VDec.ProtoV5Core12Decomp"
+fn_name = "protoCore12"
+out = "ProtoV5Core12Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMsj_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_10Ciphertext9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Core13Decomp"
+fn_name = "protoCore13"
+out = "ProtoV5Core13Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs4_NtCsaH01afIOROt_18libsignal_protocol3kemNtB5_6PublicNtB5_7KeyKind10key_length"
+namespace = "GeneratedLean.VDec.ProtoV5Core14Decomp"
+fn_name = "protoCore14"
+out = "ProtoV5Core14Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs6_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtB9_3kem7KeyPairNtB5_12KeyPairSerde23from_public_and_private"
+namespace = "GeneratedLean.VDec.ProtoV5Core15Decomp"
+fn_name = "protoCore15"
+out = "ProtoV5Core15Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+namespace = "GeneratedLean.VDec.ProtoV5Core16Decomp"
+fn_name = "protoCore16"
+out = "ProtoV5Core16Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs7_NtCsam87zzszM7h_14libsignal_core7addressNtB5_9ServiceId28parse_from_service_id_string"
+namespace = "GeneratedLean.VDec.ProtoV5Core17Decomp"
+fn_name = "protoCore17"
+out = "ProtoV5Core17Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize"
+namespace = "GeneratedLean.VDec.ProtoV5Core02Decomp"
+fn_name = "protoCore02"
+out = "ProtoV5Core02Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x30]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMsa_NtCsam87zzszM7h_14libsignal_core5curveNtB5_7KeyPair23from_public_and_private"
+namespace = "GeneratedLean.VDec.ProtoV5Core06Decomp"
+fn_name = "protoCore06"
+out = "ProtoV5Core06Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x4c]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs4_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+namespace = "GeneratedLean.VDec.ProtoV5Core07Decomp"
+fn_name = "protoCore07"
+out = "ProtoV5Core07Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x30]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs3_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_13SignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+namespace = "GeneratedLean.VDec.ProtoV5EncLen01Decomp"
+fn_name = "protoEncLen01"
+out = "ProtoV5EncLen01Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXsb_NtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chainNtB5_10MessageKeyNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+namespace = "GeneratedLean.VDec.ProtoV5EncLen02Decomp"
+fn_name = "protoEncLen02"
+out = "ProtoV5EncLen02Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXsc_NtNtCsaH01afIOROt_18libsignal_protocol5proto4wireNtB5_19PreKeySignalMessageNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+namespace = "GeneratedLean.VDec.ProtoV5EncLen03Decomp"
+fn_name = "protoEncLen03"
+out = "ProtoV5EncLen03Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pair"
+namespace = "GeneratedLean.VDec.ProtoV5PreKey01Decomp"
+fn_name = "protoPreKey01"
+out = "ProtoV5PreKey01Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs0_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPair9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen01Decomp"
+fn_name = "protoKeygen01"
+out = "ProtoV5Keygen01Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord10public_key"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen02Decomp"
+fn_name = "protoKeygen02"
+out = "ProtoV5Keygen02Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord3new"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen03Decomp"
+fn_name = "protoKeygen03"
+out = "ProtoV5Keygen03Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen04Decomp"
+fn_name = "protoKeygen04"
+out = "ProtoV5Keygen04Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve9PublicKeyNtB5_8KeySerde9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen05Decomp"
+fn_name = "protoKeygen05"
+out = "ProtoV5Keygen05Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs2_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyNtNtCsam87zzszM7h_14libsignal_core5curve10PrivateKeyNtB5_8KeySerde9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen06Decomp"
+fn_name = "protoKeygen06"
+out = "ProtoV5Keygen06Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs3_NtNtCsaH01afIOROt_18libsignal_protocol5state13signed_prekeyINtNtB9_3kem3KeyNtB15_6PublicENtB5_8KeySerde9serialize"
+namespace = "GeneratedLean.VDec.ProtoV5Keygen07Decomp"
+fn_name = "protoKeygen07"
+out = "ProtoV5Keygen07Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3new"
+namespace = "GeneratedLean.VDec.ProtoV5SignalMsgNewDecomp"
+fn_name = "protoSignalMsgNew"
+out = "ProtoV5SignalMsgNewDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x158, 0x4bc, 0x84c, 0x858, 0x864, 0x870, 0x898, 0x8a4]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3new"
+namespace = "GeneratedLean.VDec.ProtoV5PksmNewDecomp"
+fn_name = "protoPksmNew"
+out = "ProtoV5PksmNewDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x5c, 0x108, 0x200, 0x4ec, 0x860, 0x86c]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19remote_identity_key"
+namespace = "GeneratedLean.VDec.ProtoV5SessionRemoteIkDecomp"
+fn_name = "protoSessionRemoteIk"
+out = "ProtoV5SessionRemoteIkDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_slice"
+namespace = "GeneratedLean.VDec.ProtoV5DecodeVarintSliceDecomp"
+fn_name = "protoDecodeVarintSlice"
+out = "ProtoV5DecodeVarintSliceDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x1e8, 0x26c, 0x278, 0x284, 0x290, 0x29c, 0x2a8, 0x2b4]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5ProstBytesMergeVecDecomp"
+fn_name = "protoProstBytesMergeVec"
+out = "ProtoV5ProstBytesMergeVecDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0x11c, 0x308, 0x314, 0x3b4, 0x3c0, 0x3f4, 0x400, 0x40c, 0x418, 0x424, 0x430]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_key"
+namespace = "GeneratedLean.VDec.ProtoV5DrConsumeMsgKeyDecomp"
+fn_name = "drConsumeMsgKey"
+out = "ProtoV5DrConsumeMsgKeyDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_dead_offsets = [0xd0, 0x1a0, 0x2a8, 0x994, 0x9b8, 0x9d0, 0x9dc, 0x9e8, 0x9fc, 0xa10, 0xa1c, 0xa30]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState25find_receiver_chain_index"
+namespace = "GeneratedLean.VDec.ProtoV5FindRecvChainIdxDecomp"
+fn_name = "protoFindRecvChainIdx"
+out = "ProtoV5FindRecvChainIdxDecomp.lean"
+v4_mode = "synth"
+v4_no_tpidr = true
+v4_l2 = true
+v4_expose_hints = true
+v4_expose_cert1 = true
+v4_expose_l1 = true
+v4_expose_l2 = true
+v4_expose_cert2 = true
+v4_cc_id = 0
+v4_cc_entries = [
+  { id = 0, gpr_args = 3, gpr_rets = 2 },
+  { id = 1, gpr_args = 2, gpr_rets = 1 },
+  { id = 2, gpr_args = 2, gpr_rets = 0, sret = true },
+]
+v4_frame_size = 304
+v4_chunks = [
+  "local:0:192", "saved", "pad:8",
+  "saved", "saved", "saved", "saved", "saved", "saved",
+  "saved", "saved", "saved", "saved", "saved", "saved",
+]
+v4_spills = ["0:-304:192"]
+v4_dead_offsets = [0xd0]
+v4_block_undef_locs = [{ off = 0x10c, locs = ["x19"] }]
+v4_callees = [
+  { sym_id = 0, target_kind = "sym", sym = "_RNvXs6_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKeyNtNtCs2kXltWtc1W_4core3cmp9PartialEq2eq", cc_id = 1, stack_need = 0 },
+  { sym_id = 1, target_kind = "sym", sym = "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize", cc_id = 2, stack_need = 0 },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "cst16_off1a0AtomId" },
+  { sym_id = 1, target_kind = "atom", target_name = "cst16_off1b0AtomId" },
+  { sym_id = 2, target_kind = "atom", target_name = "cst8_off38AtomId" },
+  { sym_id = 3, target_kind = "sym", target_name = "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER" },
+  { sym_id = 4, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_178AtomId" },
+  { sym_id = 5, target_kind = "atom", target_name = "str1_1_off4dAtomId" },
+]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocol"
+namespace = "GeneratedLean.VDec.ProtoV5SkipFieldDecomp"
+fn_name = "protoSkipField"
+out = "ProtoV5SkipFieldDecomp.lean"
+v4_mode = "synth"
+v4_no_tpidr = true
+v4_l2 = true
+v4_expose_hints = true
+v4_expose_cert1 = true
+v4_expose_l1 = true
+v4_expose_l2 = true
+v4_expose_cert2 = true
+v4_cc_id = 0
+v4_cc_entries = [
+  { id = 0, gpr_args = 4, gpr_rets = 1 },
+  { id = 1, gpr_args = 3, gpr_rets = 0 },
+  { id = 2, gpr_args = 1, gpr_rets = 2 },
+  { id = 3, gpr_args = 1, gpr_rets = 1 },
+]
+v4_frame_size = 96
+v4_chunks = ["local:0:48", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_spills = ["0:-96:48"]
+v4_dead_offsets = [0x2c8, 0x314]
+v4_callees = [
+  { sym_id = 0, target_kind = "atom", atom_name = "rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtomId", cc_id = 1, stack_need = 0 },
+  { sym_id = 1, target_kind = "atom", atom_name = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 0, stack_need = 0 },
+  { sym_id = 2, target_kind = "sym", sym = "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr", cc_id = 2, stack_need = 0 },
+  { sym_id = 3, target_kind = "sym", sym = "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from", cc_id = 3, stack_need = 0 },
+]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+namespace = "GeneratedLean.VDec.ProtoV5SignalMsgTryFromDecomp"
+fn_name = "signalMsgTryFrom"
+out = "ProtoV5SignalMsgTryFromDecomp.lean"
+v4_mode = "synth"
+v4_no_tpidr = true
+v4_l2 = true
+v4_inline_shards = 4
+v4_expose_hints = true
+v4_expose_cert1 = true
+v4_expose_l1 = true
+v4_expose_l2 = true
+v4_expose_cert2 = true
+v4_cc_id = 0
+v4_cc_entries = [
+  { id = 0, gpr_args = 2, gpr_rets = 0, sret = true },
+  { id = 1, gpr_args = 4, gpr_rets = 1 },
+  { id = 2, gpr_args = 3, gpr_rets = 0 },
+  { id = 3, gpr_args = 3, gpr_rets = 1 },
+  { id = 4, gpr_args = 1, gpr_rets = 2 },
+  { id = 5, gpr_args = 1, gpr_rets = 1 },
+  { id = 6, gpr_args = 5, gpr_rets = 1 },
+  { id = 7, gpr_args = 1, gpr_rets = 0 },
+  { id = 8, gpr_args = 2, gpr_rets = 0, sret = true },
+  { id = 9, gpr_args = 2, gpr_rets = 2 },
+]
+v4_frame_size = 432
+v4_chunks = ["local:0:320", "saved", "local:1:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_spills = ["0:-432:320", "1:-104:8"]
+v4_dead_offsets = [0x778, 0x784]
+v4_block_undef_locs = [
+  { off = 0x4f8, locs = ["x10"] },
+  { off = 0x644, locs = ["x10"] },
+]
+v4_callees = [
+  { sym_id = 4, target_kind = "atom", atom_name = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 5, target_kind = "atom", atom_name = "rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtomId", cc_id = 2, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 6, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 3, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 7, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 3, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 8, target_kind = "sym", sym = "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr", cc_id = 4, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 9, target_kind = "sym", sym = "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from", cc_id = 5, stack_need = 0, addend = 0 },
+  { sym_id = 17, target_kind = "sym", sym = "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push", cc_id = 6, stack_need = 0, addend = 0 },
+  { sym_id = 18, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc", cc_id = 2, stack_need = 0, addend = 0 },
+  { sym_id = 19, target_kind = "atom", atom_name = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 7, stack_need = 0, addend = 0 },
+  { sym_id = 21, target_kind = "atom", atom_name = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtomId", cc_id = 5, stack_need = 0, addend = 0 },
+  { sym_id = 22, target_kind = "sym", sym = "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize", cc_id = 8, stack_need = 0, addend = 0 },
+  { sym_id = 23, target_kind = "atom", atom_name = "rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE16into_boxed_sliceCsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 4, stack_need = 0, addend = 0 },
+  { sym_id = 24, target_kind = "atom", atom_name = "rNvMs1_NtCshlmZ2E5RoO1_5alloc5boxedINtB5_3BoxShE21try_clone_from_ref_inCsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 9, stack_need = 0, addend = 0 },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "cst16_off520AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 1, target_kind = "atom", target_name = "cst16_off510AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 2, target_kind = "atom", target_name = "cst16_off500AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 3, target_kind = "atom", target_name = "cst8_offa8AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 20, target_kind = "atom", target_name = "cst16_off4f0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 10, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_59AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_63AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 12, target_kind = "atom", target_name = "cst16_off640AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 13, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_65AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 14, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_60AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 15, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_64AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 16, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_61AtomId", addend = 0, sym_addend = 0 },
+]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+namespace = "GeneratedLean.VDec.ProtoV5PksmTryFromDecomp"
+fn_name = "pksmTryFrom"
+out = "ProtoV5PksmTryFromDecomp.lean"
+v4_mode = "synth"
+v4_no_tpidr = true
+v4_l2 = true
+v4_inline_shards = 6
+v4_expose_hints = true
+v4_expose_cert1 = true
+v4_expose_l1 = true
+v4_expose_l2 = true
+v4_expose_cert2 = true
+v4_cc_id = 0
+v4_cc_entries = [
+  { id = 0, gpr_args = 2, gpr_rets = 0, sret = true },
+  { id = 1, gpr_args = 3, gpr_rets = 1 },
+  { id = 2, gpr_args = 3, gpr_rets = 0 },
+  { id = 3, gpr_args = 4, gpr_rets = 1 },
+  { id = 4, gpr_args = 1, gpr_rets = 2 },
+  { id = 5, gpr_args = 1, gpr_rets = 1 },
+  { id = 6, gpr_args = 5, gpr_rets = 0 },
+  { id = 7, gpr_args = 1, gpr_rets = 0 },
+  { id = 8, gpr_args = 2, gpr_rets = 0, sret = true },
+  { id = 9, gpr_args = 0, gpr_rets = 0 },
+  { id = 10, gpr_args = 2, gpr_rets = 1 },
+  { id = 11, gpr_args = 2, gpr_rets = 2 },
+]
+v4_frame_size = 608
+v4_chunks = ["local:0:496", "saved", "local:1:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_spills = ["0:-608:496", "1:-104:8"]
+v4_dead_offsets = [0xae4, 0xaf0, 0xafc, 0xb08]
+v4_block_undef_locs = [
+  { off = 0x61c, locs = ["x10"] },
+  { off = 0x820, locs = ["x10"] },
+]
+v4_callees = [
+  { sym_id = 4, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 5, target_kind = "atom", atom_name = "rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtomId", cc_id = 2, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 6, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 7, target_kind = "atom", atom_name = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 3, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 8, target_kind = "sym", sym = "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr", cc_id = 4, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 9, target_kind = "sym", sym = "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from", cc_id = 5, stack_need = 0, addend = 0 },
+  { sym_id = 19, target_kind = "sym", sym = "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push", cc_id = 6, stack_need = 0, addend = 0 },
+  { sym_id = 20, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc", cc_id = 2, stack_need = 0, addend = 0 },
+  { sym_id = 21, target_kind = "atom", atom_name = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCslxaXlBbp2xk_5prost5error11DecodeErrorECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 7, stack_need = 0, addend = 0 },
+  { sym_id = 23, target_kind = "atom", atom_name = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtomId", cc_id = 5, stack_need = 0, addend = 0 },
+  { sym_id = 24, target_kind = "sym", sym = "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize", cc_id = 8, stack_need = 0, addend = 0 },
+  { sym_id = 25, target_kind = "atom", atom_name = "rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE16into_boxed_sliceCsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 4, stack_need = 0, addend = 0 },
+  { sym_id = 26, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2", cc_id = 9, stack_need = 0, addend = 0 },
+  { sym_id = 27, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc", cc_id = 10, stack_need = 0, addend = 0 },
+  { sym_id = 30, target_kind = "sym", sym = "_RNvXs_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB4_11IdentityKeyINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from", cc_id = 8, stack_need = 0, addend = 0 },
+  { sym_id = 31, target_kind = "sym", sym = "_RNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from", cc_id = 8, stack_need = 0, addend = 0 },
+  { sym_id = 32, target_kind = "atom", atom_name = "rNvMs1_NtCshlmZ2E5RoO1_5alloc5boxedINtB5_3BoxShE21try_clone_from_ref_inCsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 11, stack_need = 0, addend = 0 },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "cst16_off590AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 1, target_kind = "atom", target_name = "cst16_off5a0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 2, target_kind = "atom", target_name = "cst16_off580AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 3, target_kind = "atom", target_name = "cst8_offc8AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 22, target_kind = "atom", target_name = "cst16_off560AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 29, target_kind = "atom", target_name = "cst16_off570AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 10, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_119AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_79AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 12, target_kind = "atom", target_name = "cst16_off680AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 13, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_99AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 14, target_kind = "atom", target_name = "cst8_off100AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 15, target_kind = "atom", target_name = "cst16_off670AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 16, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_97AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 17, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_121AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 18, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_120AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 28, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_573AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 33, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_572AtomId", addend = 0, sym_addend = 0 },
+]
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+atom = "rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBa"
+namespace = "GeneratedLean.VDec.ProtoV5SessionStructMergeFieldDecomp"
+fn_name = "sessionStructMergeField"
+out = "ProtoV5SessionStructMergeFieldDecomp.lean"
+v4_mode = "synth"
+v4_no_tpidr = true
+v4_l2 = true
+v4_inline_shards = 6
+v4_expose_hints = true
+v4_expose_cert1 = true
+v4_expose_l1 = true
+v4_expose_l2 = true
+v4_expose_cert2 = true
+v4_cc_id = 0
+v4_cc_entries = [
+  { id = 0, gpr_args = 5, gpr_rets = 1 },
+  { id = 1, gpr_args = 3, gpr_rets = 1 },
+  { id = 2, gpr_args = 4, gpr_rets = 1 },
+  { id = 3, gpr_args = 3, gpr_rets = 0 },
+  { id = 4, gpr_args = 1, gpr_rets = 0 },
+  { id = 5, gpr_args = 1, gpr_rets = 1 },
+  { id = 6, gpr_args = 1, gpr_rets = 2 },
+  { id = 7, gpr_args = 5, gpr_rets = 0 },
+]
+v4_frame_size = 240
+v4_chunks = ["local:0:160", "saved", "pad:8", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_spills = ["0:-240:160"]
+v4_dead_offsets = [0xaa0]
+v4_callees = [
+  { sym_id = 1, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 4, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 9, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShEBVAtomId", cc_id = 2, stack_need = 0, addend = 0 },
+  { sym_id = 12, target_kind = "atom", atom_name = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 2, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 15, target_kind = "sym", sym = "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc", cc_id = 3, stack_need = 0, addend = 0 },
+  { sym_id = 16, target_kind = "atom", atom_name = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCshlmZ2E5RoO1_5alloc3vec3VecNtNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chain10MessageKeyEEB1hAtomId", cc_id = 4, stack_need = 0, addend = 0 },
+  { sym_id = 19, target_kind = "sym", sym = "_RNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from", cc_id = 5, stack_need = 0, addend = 0 },
+  { sym_id = 21, target_kind = "atom", atom_name = "rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtomId", cc_id = 3, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 23, target_kind = "sym", sym = "_RINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr", cc_id = 6, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 25, target_kind = "sym", sym = "_RNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push", cc_id = 7, stack_need = 0, addend = 0 },
+  { sym_id = 27, target_kind = "atom", atom_name = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6uint645mergeQRShECsaH01afIOROt_18libsignal_protocolAtomId", cc_id = 1, stack_need = 0, addend = 0, preserve_d_regs = [8] },
+  { sym_id = 28, target_kind = "sym", sym = "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBU_", cc_id = 4, stack_need = 0, addend = 0 },
+]
+v4_data_refs = [
+  { sym_id = 8, target_kind = "atom", target_name = "cst16_off0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 26, target_kind = "atom", target_name = "cst8_off0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 0, target_kind = "atom", target_name = "libsignal_protocol_rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 2, target_kind = "atom", target_name = "cst16_off6d0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 3, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_152AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 5, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_160AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 6, target_kind = "atom", target_name = "cst16_off640AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 7, target_kind = "atom", target_name = "cst16_off6e0AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 10, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_155AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "atom", target_name = "cst8_off110AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 13, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_153AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 14, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_162AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 17, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_159AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 18, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_158AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 20, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_156AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 22, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_161AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 24, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_157AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 29, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_129AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 30, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_97AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 31, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_63AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 32, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_96AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 33, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_100AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 34, target_kind = "atom", target_name = "cst8_off100AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 35, target_kind = "atom", target_name = "lanon_c518ed943afc4d1f65a73b0e5cb56628_99AtomId", addend = 0, sym_addend = 0 },
+  { sym_id = 135, target_kind = "atom", target_name = "rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBaAtomId", addend = 0, sym_addend = 0 },
+]
+v4_jump_tables = [
+  { off = 0x3c, self_sym = 135, shift = 0, scrut_loc = "x8", is_stride = false, arm_offsets = [0x40, 0x24c, 0x220, 0x1c0, 0xa4, 0x108, 0x278, 0x1f8, 0x31c, 0x3a0, 0x374, 0x1f8, 0x6c, 0x174, 0xd0] },
+]
+no_dwarf = true

@@ -30,14 +30,14 @@ namespace Proofs.SignalPqxdh.Security
 
 /-- One-key `pqxdhAuthWithProvImpl`: `.initPrin` from `pqxdhAuthImpl1Key`. -/
 @[expose] def pqxdhAuthWithProvImpl1Key (S : Setup) (P : Primitives) (provFn : ProvFnType) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => pqxdhAuthImpl1Key S P (.initPrin u)
   | q => pqxdhAuthWithProvImpl S P provFn q
 
 theorem pqxdhAuthWithProvImpl1Key_checkBundleProvenance (S : Setup) (P : Primitives) :
     pqxdhAuthWithProvImpl1Key S P (checkBundleProvenance P) = pqxdhAuthImpl1Key S P := by
-  funext q
+  apply QueryImpl.ext; intro q
   cases q <;> rfl
 
 theorem pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin (S : Setup) (P : Primitives)
@@ -64,11 +64,9 @@ theorem pqxdhAuthWithProvImpl1Key_commutes_mapAuthSessions (S : Setup) (P : Prim
     dsimp only [mapAuthSessions]
     repeat (first
       | apply CommutesRel.pure
-      | (rw [pure_bind, pure_bind])
       | (apply CommutesRel.liftM_bind; intro _)
       | (apply CommutesRel.set_bind; rfl)
-      | apply CommutesRel.ite
-      | split)
+      | apply CommutesRel.ite)
   · have hne : ∀ u, q ≠ .initPrin u := fun u h => hq ⟨u, h⟩
     rw [pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin S P prov1 q hne,
       pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin S P prov2 q hne]

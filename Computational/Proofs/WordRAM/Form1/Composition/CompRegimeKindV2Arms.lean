@@ -81,7 +81,7 @@ import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Native.SessAnsBridge
 import Computational.Proofs.WordRAM.Native.SessLay
 import Computational.Proofs.WordRAM.Native.SessQuerySer
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unified V2 DR, Stage, Ch-Arm, & TR-Arm Certificates (`CompRegimeKindV2Arms`)

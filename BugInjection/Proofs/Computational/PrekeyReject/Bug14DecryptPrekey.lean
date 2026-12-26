@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
@@ -91,7 +91,7 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded RODataAtomLoaded StackBelow Reaches regsOwn
-  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries
+  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsTreeOwn
   emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right sepExists_mono
 )
 open AtomSep.ObjLink (CodeAtom LinkPlacement)
@@ -201,23 +201,15 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   handshakeDecPrekeyPhys handshakeDecPrekeySlots handshakeDecPrekeyStack
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
-  MdpArgs simdV10To15Eq_upd split_tail40_for_exit
+  MdpArgs split_tail40_for_exit sepImp_mp_swap
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
   MdpArgsBlock regIdWord ptsToU32_regIds_eq Words96At
   readSlice8_leBytes32_pair word32_leBytes32_pair_0 word32_leBytes32_pair_4
-  reaches_forget_at unpack_rustVecU8_nonempty repack_vec_nonempty
+  unpack_rustVecU8_nonempty repack_vec_nonempty
   protoChain_peek_cap pksm_peek_msgVer ClonedOptPpkParts ClonedOptPkpParts
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1 (
-  reaches_forget_argsBlock repack_tail36_3558
-)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (split_vec24_4_16_4)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  regs_eq_of_fields readSlice16_leBytes64_pair word64_leBytes64_pair_0
-  word64_leBytes64_pair_8 reaches_pers_extract reaches_bupd_sub
-  reaches_with_fut_vt sepImp_mp_swap
-)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (MdpPko20Match)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyOuter (
   MdpWakerCtxOwn MdpEnvOwn messageDecryptPrekeyClosureStack
@@ -229,6 +221,9 @@ open BugInjection.Proofs.Computational.SynOpk.MdpCommon (
 )
 open BugInjection.Proofs.Computational.SynOpk.OuterDecryptPrekey (mdpClosureSpecFor)
 open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  simdV10To15Eq_upd reaches_forget_at reaches_forget_argsBlock repack_tail36_3558
+  regs_eq_of_fields readSlice16_leBytes64_pair word64_leBytes64_pair_0 word64_leBytes64_pair_8
+  reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
   MdpArgsValid80 MdpFutAtClone MdpFutTailAtStore MdpFutDone
   mdp_vt_save_id mdp_vt_mark_kpk mdp_vt_store_session
   mdp_with_maxLog mdp_free_stack mdp_simd_after_call
@@ -1068,7 +1063,7 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
     (m : MallocngIface onExit pl) (a : MdpArgs) {abortEnv Frame : SepProp}
     (sdeps : CliExtStoresSpqr onExit pl ctx m realCrypto.F realPqxdhPrims.K synOpkProtocolOps cliStoresSpqrOps abortEnv)
     {rb0 r3444 : MachineRegs} {rem pa sa : Nat} {dqCt dqR dqFs : Dfrac}
-    {entries : FsPath → Option FsEntry} {pm : PreKeySignalMessage} {kp : KyberPayload}
+    {tree : FsTree} {pm : PreKeySignalMessage} {kp : KyberPayload}
     {innerAddrs : Option (List (BitVec 8))} {rName : List (BitVec 8)} {rDev : BitVec 8}
     {chIdPeers chKpkOt chKpkLr chKpkOt' chKpkLr' : DirChanges}
     {pko20 pt : List (BitVec 8)} {post : BitVec 64 → SepProp}
@@ -1080,12 +1075,12 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
     (hrem : 128 + m.mallocStackNeed + m.freeStackNeed + cliStoresSpqrOps.pollStack ≤ rem)
     (hrn : rName.length ≤ 8180) (hch_peers : chIdPeers.length ≤ 64)
     (hch_ot : chKpkOt.length ≤ 64) (hch_lr : chKpkLr.length ≤ 64)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hpeer : evalPeerIdentity entries chIdPeers rName = some none)
-    (hv_ot : DirValidRead entries oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat))
-    (hv_lr_bk : DirValidRead entries lastResortKyberDirBytes chKpkLr
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hpeer : evalPeerIdentity tree.entries chIdPeers rName = some none)
+    (hv_ot : DirValidRead tree oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat))
+    (hv_lr_bk : DirValidRead tree lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat ++ baseKeysSuffixBytes))
-    (hmark_ok : evalMarkKyberUsed entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId pm.baseKey =
+    (hmark_ok : evalMarkKyberUsed tree.entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId pm.baseKey =
       (true, chKpkOt', chKpkLr'))
     (hpko_match : MdpPko20Match (some (kp.preKeyId, pm.signedPreKeyId)) none pko20)
     (hpa : mallocPhysCost 32 + cliStoresSpqrOps.pollPhys +
@@ -1126,7 +1121,7 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chKpkOt' ∗
           DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr' ∗
-          openatCap ∗ fsEntries dqFs entries ∗ m.Heap paK saK ∗ Frame) post) :
+          openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap paK saK ∗ Frame) post) :
     let spF := rb0.sp - 0xd00#64
     Reaches onExit (pl.atomAddr bug14MdpAtom.id + 0x3444#64)
       (ctx ∗ regsOwn r3444 ∗ StackBelow spF rem ∗
@@ -1152,7 +1147,7 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chKpkOt ∗
         DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame) post := by
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xd00#64
   have hsret_48 : a.pollSretPtr.toNat + 48 ≤ 2 ^ 64 := ha.1.2.2.1
   have hfut_bnd : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.1.2.2.2.2.2.1
@@ -1227,7 +1222,7 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
     (nextPc := (shiftAtomPl pl bug14MdpAtom.id b14Win0000Atom.id 0x0000).atomAddr b14Win0000Atom.id + 0x70#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win0000Atom 0x0000
       (sdeps.poll_save_identity_ok (spF + 0x400#64) futS a.identityStorePtr a.remoteAddrPtr
-        (a.ctPtr + 0xc8#64) dqR dqCt dqFs entries chIdPeers rName rDev pm.identityKey
+        (a.ctPtr + 0xc8#64) dqR dqCt dqFs tree chIdPeers rName rDev pm.identityKey
         (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)))
     hspF_al rfl (by dsimp [saveIdentityPollSpec]; omega)
     (by dsimp only [rPollS, saveIdentityPollSpec]
@@ -1348,7 +1343,7 @@ private theorem b14_stage4a_save_id_mark_kpk_ok {onExit : ProcessOutcome → Pro
     (nextPc := (shiftAtomPl pl bug14MdpAtom.id b14Win0160Atom.id 0x0160).atomAddr b14Win0160Atom.id + 0x10#64)
     (liftSubAtomOk bug14MdpAtom.id b14Win0160Atom 0x0160
       (sdeps.poll_mark_kpk_ok (spF + 0x400#64) futK a.kyberPreKeyStorePtr (a.ctPtr + 0xa8#64)
-        kp.preKeyId pm.signedPreKeyId dqCt dqFs entries chKpkOt chKpkLr pm.baseKey
+        kp.preKeyId pm.signedPreKeyId dqCt dqFs tree chKpkOt chKpkLr pm.baseKey
         (paS - mallocPhysCost 32) (saS - mallocSlotsCost 32)))
     hspF_al rfl (by dsimp [markKyberPreKeyUsedPollSpec]; omega)
     (by dsimp only [rPollK, markKyberPreKeyUsedPollSpec]
@@ -1667,13 +1662,13 @@ private theorem b14_stage4b_store_and_ret_ok {onExit : ProcessOutcome → Prop}
 /-- Every input in `v3DecPrekeyDom` evaluates to `.ok`, so `v3Hops.decPrekeyEval` never
 panics on domain inputs. -/
 theorem v3Hops_decPrekeyEval_not_panic_of_dom
-    {entries : FsPath → Option FsEntry} {pm : PreKeySignalMessage}
+    {tree : FsTree} {pm : PreKeySignalMessage}
     {rName : List (BitVec 8)} {rDev : BitVec 8} {lName : List (BitVec 8)} {lDev : BitVec 8}
     {chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges}
     {tape : List (BitVec 8)}
-    (hdom : v3Hops.decPrekeyDom entries pm rName rDev lName lDev
+    (hdom : v3Hops.decPrekeyDom tree pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape) :
-    (v3Hops.decPrekeyEval entries pm rName rDev lName lDev
+    (v3Hops.decPrekeyEval tree.entries pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape).isPanic = false := by
   rcases hdom with ⟨_, _, _, _, _, _, _, _, _, _, _, _,
     _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
@@ -1714,7 +1709,7 @@ theorem bug14_mdp_closure_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (dropGlueSessionStructureSpec m.Heap m.Block ptr sd pa sa m.freeStackNeed))
     (pollSretPtr futPtr cxPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr
       csprngPtr wakerVt nextPtr : BitVec 64)
-    (dqCt dqR dqL dqSpk dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (dqCt dqR dqL dqSpk dqFs dqTape : Dfrac) (tree : FsTree)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
@@ -1722,7 +1717,7 @@ theorem bug14_mdp_closure_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     AbiCallOk onExit (pl.atomAddr bug14MdpAtom.id) ctx
       (mdpClosureSpecFor m synOpkProtocolOps cliStoresSpqrOps v3Hops abortEnv
         pollSretPtr futPtr cxPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr
-        csprngPtr wakerVt nextPtr dqCt dqR dqL dqSpk dqFs dqTape entries pm innerAddrs
+        csprngPtr wakerVt nextPtr dqCt dqR dqL dqSpk dqFs dqTape tree pm innerAddrs
         rName rDev lName lDev chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape
         physAvail slotsAvail) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [mdpClosureSpecFor]
@@ -1738,7 +1733,7 @@ theorem bug14_mdp_closure_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ⟨⟨hp0, hp1, hp2, hf0, hf1, hf2, hx0, hx1, hx2, hc0, hc1, hc2,
       hr0, hr1, hl0, hl1, hs0, hs1, hi0, hi1, ho0, ho1, hspA0, hspA1, hk0, hk1, hcs0⟩,
      hi80, hk80⟩
-  change v3DecPrekeyDom entries pm rName rDev lName lDev
+  change v3DecPrekeyDom tree pm rName rDev lName lDev
     chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape at hdom
   rcases hdom with ⟨hrn, _, _, _, _, _, _, _, _, _, hct_le_ser, _,
     hdvr_s, hdvr_p, hdvr_id, hdvr_reg, hdvr_spk, hb_spk,
@@ -1749,7 +1744,7 @@ theorem bug14_mdp_closure_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     hspk, hspk_kp, hkp, _, _, hv_ot, hb_ot, hv_lr, hb_lr, hv_lr_bk,
     hkpk, hkpk_kp, hterm, hopk, hid_kp,
     hbob, hreg, hver_eq, hready, hshape, htry_ok, hmark_ok, hser_bnd, hser_ok⟩
-  have heval : v3Hops.decPrekeyEval entries pm rName rDev lName lDev
+  have heval : v3Hops.decPrekeyEval tree.entries pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape =
       .ok (pt, chIdOwn, dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize,
         chKpkOt', chKpkLr', chOpk, dirUpsert chSess (addressTextBytes rName rDev) serBs) :=
@@ -1946,7 +1941,7 @@ theorem bug14_decrypt_prekey_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (dropGlueSessionStructureSpec m.Heap m.Block ptr sd pa sa m.freeStackNeed))
     (hstack : handshakeDecPrekeyStack m synOpkProtocolOps cliStoresSpqrOps ≤ v3Hops.hrmStack)
     (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr : BitVec 64)
-    (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (entries : FsPath → Option FsEntry)
+    (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac) (tree : FsTree)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
@@ -1954,12 +1949,12 @@ theorem bug14_decrypt_prekey_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     AbiCallOk onExit (pl.symAddr handshakeDecryptPrekeySym) ctx
       (handshakeDecryptPrekeySpec m v3Hops abortEnv
         sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr
-        dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+        dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail) :=
   mdp_outer_564_of_closure_ok m v3Hops abortEnv bug14OuterAtom bug14MdpAtom bug14WakerVtId
     cleanHsWakerVtId bug14OuterRemap bug14OuterAtom_twin_ok (by decide) (by decide) (by decide)
     hsym houter hno_ven rfl sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr
-    nextPtr dqCt dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+    nextPtr dqCt dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
     chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail
     (by dsimp only [v3Hops, BugInjection.Proofs.Computational.SynOpk.Ops.mkSynOpkHops,
           LibsignalBinary.Proofs.Cli.MainBridge8.defaultHrmModelOps,
@@ -1972,7 +1967,7 @@ theorem bug14_decrypt_prekey_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         hdropSpe hdropSpeJt hcst20 hcst30 hlan88 hrtMod hvt hlog hm pext sdeps hpool
         htry_dec hdrop_ss pollSretPtr futPtr cxPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr
         spkPtr kpkPtr csprngPtr (pl.atomAddr bug14WakerVtId) nextPtr
-        dqCt dqR dqL dqSpk dqFs dqTape entries pm innerAddrs rName rDev lName lDev
+        dqCt dqR dqL dqSpk dqFs dqTape tree pm innerAddrs rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail
 
 end BugInjection.Proofs.Computational.PrekeyReject.Bug14DecryptPrekey

@@ -137,7 +137,28 @@ abbrev AnswersFitLe {ι : Type} {spec : OracleSpec ι}
     {ansBudget : spec.Domain → ℕ} {impl : QueryImpl spec ProbComp}
     (hFit : AnswersFitAt ansBudget impl) :
     QueryImpl (specAnsAt spec ansBudget) ProbComp :=
-  fun q => (fun x => ⟨x.1, hFit q x.1 x.2⟩) <$> MonadAttach.attach (impl q)
+  QueryImpl.mk fun q => (fun x => ⟨x.1, hFit q x.1 x.2⟩) <$> MonadAttach.attach (impl q)
+
+private theorem implAnsAt_apply {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    {ansBudget : spec.Domain → ℕ} {impl : QueryImpl spec ProbComp}
+    (hFit : AnswersFitAt ansBudget impl) (q : (specAnsAt spec ansBudget).Domain) :
+    implAnsAt hFit q = (fun x => ⟨x.1, hFit q x.1 x.2⟩) <$> MonadAttach.attach (impl q) := rfl
+
+private theorem restrictAnsAt_inl {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (u : unifSpec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inl u) =
+      (query (spec := unifSpec + specAnsAt spec ansBudget) (.inl u) :
+        OracleComp (unifSpec + specAnsAt spec ansBudget) (unifSpec.Range u)) := rfl
+
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + specAnsAt spec ansBudget) (.inr q) :
+        OracleComp (unifSpec + specAnsAt spec ansBudget)
+          { a : spec.Range q // ShortAnsAt spec ansBudget q a }) := rfl
 
 theorem simulateQ_implAnsAt_restrictAnsAt {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -151,12 +172,12 @@ theorem simulateQ_implAnsAt_restrictAnsAt {ι : Type} {spec : OracleSpec ι}
   | pure a => simp
   | query_bind t mx ih =>
     rcases t with u | q
-    · simp [restrictAnsAt]
+    · simp [restrictAnsAt_inl]
       exact bind_congr fun x => by simpa using ih x
     · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
-        restrictAnsAt, QueryImpl.add_apply_inr]
+        restrictAnsAt_inr, QueryImpl.add_apply_inr]
       rw [simulateQ_bind]
-      simp [implAnsAt]
+      simp [implAnsAt_apply]
       have h1 : (do let a ← MonadAttach.attach (impl q)
                     simulateQ (QueryImpl.id' unifSpec + implAnsAt hFit)
                       (simulateQ (restrictAnsAt ansBudget) (mx a.1))) =
@@ -209,9 +230,17 @@ abbrev AnswersFitLeStateful {ι σ : Type} {spec : OracleSpec ι}
     {ansBudget : spec.Domain → ℕ} {impl : QueryImpl spec (StateT σ ProbComp)}
     (hFit : AnswersFitAtStateful ansBudget impl) :
     QueryImpl (specAnsAt spec ansBudget) (StateT σ ProbComp) :=
-  fun q => StateT.mk fun s₀ =>
+  QueryImpl.mk fun q => StateT.mk fun s₀ =>
     (fun x => (⟨x.1.1, hFit q s₀ x.1.1 x.1.2 x.2⟩, x.1.2)) <$>
       MonadAttach.attach ((impl q).run s₀)
+
+private theorem statefulImplAnsAt_apply {ι σ : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    {ansBudget : spec.Domain → ℕ} {impl : QueryImpl spec (StateT σ ProbComp)}
+    (hFit : AnswersFitAtStateful ansBudget impl) (q : (specAnsAt spec ansBudget).Domain) :
+    statefulImplAnsAt hFit q = StateT.mk fun s₀ =>
+      (fun x => (⟨x.1.1, hFit q s₀ x.1.1 x.1.2 x.2⟩, x.1.2)) <$>
+        MonadAttach.attach ((impl q).run s₀) := rfl
 
 theorem statefulSimulateQ_implAnsAt_restrictAnsAt {ι σ : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -227,12 +256,12 @@ theorem statefulSimulateQ_implAnsAt_restrictAnsAt {ι σ : Type} {spec : OracleS
   | pure a => simp
   | query_bind t mx ih =>
     rcases t with u | q
-    · simp [restrictAnsAt]
+    · simp [restrictAnsAt_inl]
       exact bind_congr fun x => by simpa using ih x s₀
     · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
-        restrictAnsAt, QueryImpl.add_apply_inr, StateT.run_bind]
+        restrictAnsAt_inr, QueryImpl.add_apply_inr, StateT.run_bind]
       rw [simulateQ_bind]
-      simp [statefulImplAnsAt]
+      simp [statefulImplAnsAt_apply]
       have h1 : (do let a ← MonadAttach.attach ((impl q).run s₀)
                     (simulateQ (QueryImpl.liftTarget (StateT σ ProbComp) (QueryImpl.id' unifSpec) +
                       statefulImplAnsAt hFit) (simulateQ (restrictAnsAt ansBudget) (mx a.1.1))).run a.1.2) =
@@ -2156,7 +2185,7 @@ theorem mprimKeyIndSharedImpl_eq_of_evalHkdfOrRo_eq (ℓ : ℕ) (Pt : Type)
     (h : evalHkdfOrRo false MP.P = evalHkdfOrRo true MP.P)
     (hKi : pqxdhKeyIndImpl1KeyReal S MP.P = pqxdhKeyIndImpl1KeyRo S MP.P) :
     mprimKeyIndSharedImpl ℓ Pt false S MP = mprimKeyIndSharedImpl ℓ Pt true S MP := by
-  funext q
+  apply QueryImpl.ext; intro q
   rcases q with (p | p) | kq
   · simp only [mprimKeyIndSharedImpl]
     split_ifs
@@ -2351,7 +2380,7 @@ theorem pqxdhKeyInd1KeyRoMPrimSharedExp_eq_routeRoExp (ℓ : ℕ) (Pt : Type)
           (simulateQ (routeMPrimHkdfToRo ℓ Pt S MP) oa) := by
     rw [← QueryImpl.simulateQ_compose]
     congr 1
-    funext q
+    apply QueryImpl.ext; intro q
     rcases q with u | ((p | p) | kq)
     · simp [QueryImpl.compose, routeMPrimHkdfToRo]
     · cases p with

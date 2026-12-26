@@ -9,9 +9,9 @@ limitations under the License.
 
 module
 
-public import ProofLib.Process.FastElf
+public import ProofLib.Arm64.Process.FastElf
 public import BugInjection.Framework.DirectElfCompat
-import ProofLib.Pure.Bytes
+import ProofLib.Core.Pure.Bytes
 
 /-!
 # Single-Pass `.symtab` + `.strtab` Resolver Check for `CliElfAddrs` (`FastElfSymtab`)

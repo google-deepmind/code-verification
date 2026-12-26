@@ -15,6 +15,7 @@ public import BugInjection.Mutants.Natural.Bug31.Witness
 public import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.DefsI0 -- proof-setup: allow-public-import
 meta import LibsignalBinary.Proofs.Common.RflKernel
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 import LibsignalBinary.Specifications.CryptoGames.DH.X25519
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.CliBridge
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealX25519
@@ -44,10 +45,10 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.RecordCodecs
   (IdentityKeyPairStructure PreKeyRecordStructure SignedPreKeyRecordStructure)
 open CryptoVerification.SignalSession
-  (Address CliElfAddrs Cmd Inputs Outcome PublicBundle addressFile baseKeysFile
+  (Address CliElfAddrs Cmd FsTreeWf Inputs NoFiles Outcome PublicBundle addressFile baseKeysFile
    bundleDir cliRunElf coinsFile filesOf fsView identityFile identityKeyPairFile
-   lastResortKyberPreKeyFile le32 oneTimePreKeyFile partyDirs registrationIdFile sessionFile
-   signedPreKeyFile stdioPaths)
+   initFsState_entries lastResortKyberPreKeyFile le32 oneTimePreKeyFile partyDirs
+   registrationIdFile sessionFile signedPreKeyFile stdioPaths)
 open DY (Participant)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (CliEvent RunEvent)
@@ -586,28 +587,45 @@ private def entryFileBytes : Option FsEntry → Option HwBytes
   | some (.file bs) => some bs
   | _ => none
 
-private def fsStepFile (fs : FsState) (x : String × HwBytes) : FsState :=
-  (((FsPath.nonEmptyPrefixes (normalizePath x.1)).dropLast).foldl
-    (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile x.1 (some (.file x.2))
+private def fsStepFile (fs : FsState) : String × HwBytes → FsState
+  | (p, bs) =>
+    let norm := normalizePath p
+    if norm.isEmpty then fs
+    else
+      (((FsPath.nonEmptyPrefixes norm).dropLast).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry norm (some (.file bs))
+
+private theorem fsTreeWf_fsStepFile {fs : FsState} (hwf : FsTreeWf fs.tree) (x : String × HwBytes) :
+    FsTreeWf (fsStepFile fs x).tree := by
+  rcases x with ⟨p, bs⟩
+  unfold fsStepFile
+  dsimp only
+  split
+  · exact hwf
+  · exact (hwf.foldl_dir _).setEntry _ _
 
 private theorem setDir_foldl_nonFile {ancs : List FsPath} {np : FsPath} (fs : FsState)
-    (h0 : entryFileBytes (fs.entries np) = none) :
+    (hwf : FsTreeWf fs.tree) (h0 : entryFileBytes (fs.entries np) = none) :
     entryFileBytes ((ancs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries np) = none := by
   induction ancs generalizing fs with
   | nil => exact h0
-  | cons _ _ ih => apply ih; unfold FsState.setEntry; dsimp only; split <;> [rfl; exact h0]
+  | cons a rest ih =>
+    apply ih _ (hwf.setEntry a (some .dir))
+    rw [hwf.state_entries_setEntry]
+    split <;> [rfl; exact h0]
 
 private theorem setDir_foldl_outside {ancs : List FsPath} {np : FsPath} (fs : FsState)
+    (hwf : FsTreeWf fs.tree)
     (hancs : ∀ pref ∈ ancs, pref ∈ cliDirPaths) (hnp : np ∉ cliDirPaths) :
     (ancs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries np = fs.entries np := by
   induction ancs generalizing fs with
   | nil => rfl
   | cons a rest ih =>
     have ha : a ∈ cliDirPaths := hancs a (List.mem_cons_self ..)
-    have hne : (np == a) = false := beq_eq_false_iff_ne.mpr (fun h => hnp (h ▸ ha))
+    have hne : np ≠ a := fun h => hnp (h ▸ ha)
     have hstep : (fs.setEntry a (some .dir)).entries np = fs.entries np := by
-      unfold FsState.setEntry; dsimp only; rw [hne]; rfl
-    rw [List.foldl_cons, ih _ (fun p hp => hancs p (List.mem_cons_of_mem a hp)), hstep]
+      rw [hwf.state_entries_setEntry]; simp only [hne, ↓reduceIte]
+    rw [List.foldl_cons, ih _ (hwf.setEntry a (some .dir)) (fun p hp => hancs p (List.mem_cons_of_mem a hp)), hstep]
 
 private theorem isCliFilePath_props {p : String} (h : isCliFilePath p = true) :
     normalizePath p ≠ [] ∧ normalizePath p ∉ stdioPaths.map normalizePath ∧
@@ -620,6 +638,7 @@ private theorem isCliFilePath_props {p : String} (h : isCliFilePath p = true) :
   exact ⟨(fun hemp => by rw [hemp] at h; cases h.1.1.1.1.1), h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 private theorem foldl_fsStepFile_nonFile {l : FileList} {np : FsPath} (fs : FsState)
+    (hwf : FsTreeWf fs.tree)
     (hl : ∀ x ∈ l, isCliFilePath x.1 = true) (hnp : np = [] ∨ np ∈ cliDirPaths)
     (h0 : entryFileBytes (fs.entries np) = none) :
     entryFileBytes ((l.foldl fsStepFile fs).entries np) = none := by
@@ -627,24 +646,41 @@ private theorem foldl_fsStepFile_nonFile {l : FileList} {np : FsPath} (fs : FsSt
   | nil => exact h0
   | cons x rest ih =>
     obtain ⟨hne_nil, _, hnot_dir, _⟩ := isCliFilePath_props (hl x (List.mem_cons_self ..))
-    have hne : (np == normalizePath x.1) = false := beq_eq_false_iff_ne.mpr fun heq =>
+    have hne : np ≠ normalizePath x.1 := fun heq =>
       hnp.elim (fun h => hne_nil (heq.symm.trans h)) (fun hdir => hnot_dir (heq ▸ hdir))
-    apply ih _ (fun y hy => hl y (List.mem_cons_of_mem x hy))
-    unfold fsStepFile FsState.setFile; rw [FsState.setEntry]; dsimp only; rw [hne]
-    exact setDir_foldl_nonFile fs h0
+    have hemp : (normalizePath x.1).isEmpty = false := by
+      cases h : normalizePath x.1 with | nil => exact absurd h hne_nil | cons _ _ => rfl
+    apply ih _ (fsTreeWf_fsStepFile hwf x) (fun y hy => hl y (List.mem_cons_of_mem x hy))
+    rcases x with ⟨px, bsx⟩
+    unfold fsStepFile
+    simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    rw [(hwf.foldl_dir _).state_entries_setEntry]
+    simp only [hne, ↓reduceIte]
+    exact setDir_foldl_nonFile fs hwf h0
 
 private theorem foldl_fsStepFile_file {l : FileList} {np : FsPath} (fs : FsState) (acc : Option HwBytes)
+    (hwf : FsTreeWf fs.tree)
     (hl : ∀ x ∈ l, isCliFilePath x.1 = true) (hnot_dir : np ∉ cliDirPaths)
     (h0 : entryFileBytes (fs.entries np) = acc) :
     entryFileBytes ((l.foldl fsStepFile fs).entries np) = l.foldl (foldStep np) acc := by
   induction l generalizing fs acc with
   | nil => exact h0
   | cons x rest ih =>
-    have hanc_eq := setDir_foldl_outside fs (isCliFilePath_props (hl x (List.mem_cons_self ..))).2.2.2.1 hnot_dir
+    obtain ⟨hne_nil, _, _, hancs, _, _⟩ := isCliFilePath_props (hl x (List.mem_cons_self ..))
+    have hanc_eq := setDir_foldl_outside fs hwf hancs hnot_dir
+    have hemp : (normalizePath x.1).isEmpty = false := by
+      cases h : normalizePath x.1 with | nil => exact absurd h hne_nil | cons _ _ => rfl
     have hstep : entryFileBytes ((fsStepFile fs x).entries np) = foldStep np acc x := by
-      unfold fsStepFile FsState.setFile; rw [FsState.setEntry]; dsimp only; unfold foldStep
-      split <;> [rfl; rw [hanc_eq, h0]]
-    exact ih (fsStepFile fs x) _ (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
+      rcases x with ⟨px, bsx⟩
+      unfold fsStepFile foldStep
+      simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+      rw [(hwf.foldl_dir _).state_entries_setEntry]
+      by_cases heq : np = normalizePath px
+      · simp only [heq, beq_self_eq_true, ↓reduceIte]; rfl
+      · have hbeq : (np == normalizePath px) = false := beq_eq_false_iff_ne.mpr heq
+        simp only [heq, hbeq, Bool.false_eq_true, ↓reduceIte]
+        rw [hanc_eq, h0]
+    exact ih (fsStepFile fs x) _ (fsTreeWf_fsStepFile hwf x) (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
 
 private theorem foldStep_eq_none_of_not_match {l : FileList} {np : FsPath}
     (h : ∀ x ∈ l, (np == normalizePath x.1) = false) : l.foldl (foldStep np) none = none := by
@@ -657,8 +693,8 @@ private theorem foldStep_eq_none_of_not_match {l : FileList} {np : FsPath}
 theorem filesOf_eq_evalFileList {l : FileList}
     (hl : l.all (fun x => isCliFilePath x.1) = true) (p : String) : filesOf l p = evalFileList l p := by
   have hall : ∀ x ∈ l, isCliFilePath x.1 = true := fun x hx => List.all_eq_true.mp hl x hx
-  unfold filesOf fsView Arm64.Process.initFsState evalFileList
-  dsimp only [FsState.files, FsState.getEntry, FsState.setFd]
+  unfold filesOf fsView evalFileList
+  dsimp only [FsState.files, FsState.getEntry, Arm64.FsTree.getEntry]
   by_cases hstd : normalizePath p ∈ stdioPaths.map normalizePath
   · simp only [hstd, ↓reduceIte]; exact (foldStep_eq_none_of_not_match fun x hx =>
       beq_eq_false_iff_ne.mpr fun heq => (isCliFilePath_props (hall x hx)).2.1 (heq ▸ hstd)).symm
@@ -667,17 +703,17 @@ theorem filesOf_eq_evalFileList {l : FileList}
       exact (foldStep_eq_none_of_not_match fun x hx =>
         beq_eq_false_iff_ne.mpr fun heq => (isCliFilePath_props (hall x hx)).1 (heq.symm.trans hnil)).symm
     · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-      have hempty_init : entryFileBytes (({} : FsState).entries (normalizePath p)) = none := by
-        show entryFileBytes (if (normalizePath p).isEmpty then some .dir else none) = none
-        simp [hemp, entryFileBytes]
+      change entryFileBytes ((Arm64.Process.initFsState { files := l }).entries (normalizePath p)) = _
+      rw [initFsState_entries { files := l } (normalizePath p) hstd]
+      change entryFileBytes ((l.foldl fsStepFile ({} : FsState)).entries (normalizePath p)) = _
+      have hempty_init : entryFileBytes (({} : FsState).entries (normalizePath p)) = none :=
+        NoFiles.base (normalizePath p)
       by_cases hdir : normalizePath p ∈ cliDirPaths
-      · have lhs_none := foldl_fsStepFile_nonFile ({} : FsState) hall (Or.inr hdir) hempty_init
+      · have lhs_none := foldl_fsStepFile_nonFile ({} : FsState) FsTreeWf.base hall (Or.inr hdir) hempty_init
         have rhs_none := foldStep_eq_none_of_not_match fun x hx =>
           beq_eq_false_iff_ne.mpr fun heq => (isCliFilePath_props (hall x hx)).2.2.1 (heq ▸ hdir)
-        change entryFileBytes ((l.foldl fsStepFile ({} : FsState)).entries (normalizePath p)) = _
         rw [lhs_none, rhs_none]
-      · change entryFileBytes ((l.foldl fsStepFile ({} : FsState)).entries (normalizePath p)) = _
-        exact foldl_fsStepFile_file ({} : FsState) none hall hdir hempty_init
+      · exact foldl_fsStepFile_file ({} : FsState) none FsTreeWf.base hall hdir hempty_init
 
 private theorem validFileList_paths {l : FileList} (h : validFileList l = true) :
     l.all (fun x => isCliFilePath x.1) = true :=
@@ -953,9 +989,8 @@ private theorem textBytes_eq_fast (s : String) : textBytes s = textBytesFast s :
   conv_lhs => rw [← String.ofList_toList (s := s)]
   unfold textBytes CryptoVerification.Wire.utf8 textBytesFast
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have hba : ∀ l : List UInt8, l.toByteArray.toList = l := fun l => by
-    have h1 : l.toByteArray = ⟨l.toArray⟩ := by ext1; exact List.data_toByteArray
-    rw [ByteArray.toList.eq_1, h1, byteArray_loop_eq]; simp
+  have hba : ∀ l : List UInt8, (ByteArray.mk { toList := l }).toList = l := fun l => by
+    rw [ByteArray.toList.eq_1, byteArray_loop_eq]; simp
   rw [hba]
 
 private theorem nat_repr_one : Nat.repr 1 = "1" := by

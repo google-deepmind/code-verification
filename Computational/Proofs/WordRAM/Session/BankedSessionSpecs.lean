@@ -1696,6 +1696,62 @@ theorem ambEnvLiftQB_l2Coin {ιP : Type} (Prim : OracleSpec.{0, 0} ιP)
     AmbEnvLiftQB (ambEnv_l2Coin Prim bPrim) :=
   fun _ hP hG => ⟨hP, hG⟩
 
+private theorem restrictAnsAt_inl {ιW : Type} {W : OracleSpec.{0, 0} ιW}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    {ansW : W.Domain → ℕ} (u : unifSpec.Domain) :
+    restrictAnsAt (spec := W) ansW (.inl u) =
+      liftM ((unifSpec + specAnsAt W ansW).query (.inl u)) := rfl
+
+private theorem restrictAnsAt_inr {ιW : Type} {W : OracleSpec.{0, 0} ιW}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    {ansW : W.Domain → ℕ} (q : W.Domain) :
+    restrictAnsAt (spec := W) ansW (.inr q) =
+      Subtype.val <$> liftM ((unifSpec + specAnsAt W ansW).query (.inr q)) := rfl
+
+private theorem restrictHonest_inl {ι : Type} {W : OracleSpec ι}
+    (H : (q : W.Domain) → W.Range q → Prop) (u : unifSpec.Domain) :
+    restrictHonest (spec := W) H (.inl u) =
+      liftM ((unifSpec + specHonest W H).query (.inl u)) := rfl
+
+private theorem restrictHonest_inr {ι : Type} {W : OracleSpec ι}
+    (H : (q : W.Domain) → W.Range q → Prop) (q : W.Domain) :
+    restrictHonest (spec := W) H (.inr q) =
+      Subtype.val <$> liftM ((unifSpec + specHonest W H).query (.inr q)) := rfl
+
+private theorem narrowHonest_inl {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    (ansW : W.Domain → ℕ) (H : (q : W.Domain) → W.Range q → Prop) (u : unifSpec.Domain) :
+    narrowHonest (W := W) ansW H (.inl u) =
+      liftM ((unifSpec + specHonest W (fun q a => H q a ∧ ShortAnsAt W ansW q a)).query (.inl u)) := rfl
+
+private theorem narrowHonest_inr {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    (ansW : W.Domain → ℕ) (H : (q : W.Domain) → W.Range q → Prop) (q : W.Domain) :
+    narrowHonest (W := W) ansW H (.inr q) =
+      (fun s : { a : W.Range q // H q a ∧ ShortAnsAt W ansW q a } =>
+        (⟨s.1, s.2.2⟩ : { a : W.Range q // ShortAnsAt W ansW q a })) <$>
+      liftM ((unifSpec + specHonest W (fun q a => H q a ∧ ShortAnsAt W ansW q a)).query (.inr q)) := rfl
+
+private theorem simPrimAdv_inl {ιP ιW : Type} {Prim : OracleSpec ιP}
+    (primImpl : QueryImpl Prim ProbComp) (W : OracleSpec ιW) (u : unifSpec.Domain) :
+    simPrimAdv primImpl W (.inl u) = liftM ((unifSpec + W).query (.inl u)) := rfl
+
+private theorem simPrimAdv_inr_inl {ιP ιW : Type} {Prim : OracleSpec ιP}
+    (primImpl : QueryImpl Prim ProbComp) (W : OracleSpec ιW) (p : Prim.Domain) :
+    simPrimAdv primImpl W (.inr (.inl p)) = liftM (primImpl p) := rfl
+
+private theorem simPrimAdv_inr_inr {ιP ιW : Type} {Prim : OracleSpec ιP}
+    (primImpl : QueryImpl Prim ProbComp) (W : OracleSpec ιW) (t : W.Domain) :
+    simPrimAdv primImpl W (.inr (.inr t)) = liftM ((unifSpec + W).query (.inr t)) := rfl
+
+private theorem simPrimCoin_inl {ιP : Type} {Prim : OracleSpec ιP}
+    (primImpl : QueryImpl Prim ProbComp) (u : unifSpec.Domain) :
+    simPrimCoin primImpl (.inl u) = liftM (unifSpec.query u) := rfl
+
+private theorem simPrimCoin_inr {ιP : Type} {Prim : OracleSpec ιP}
+    (primImpl : QueryImpl Prim ProbComp) (p : Prim.Domain) :
+    simPrimCoin primImpl (.inr p) = primImpl p := rfl
+
 private theorem qb_restrictAnsAt_unif_inv {ιW : Type} {W : OracleSpec.{0, 0} ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     {ansW : W.Domain → ℕ} {α : Type}
@@ -1707,7 +1763,7 @@ private theorem qb_restrictAnsAt_unif_inv {ιW : Type} {W : OracleSpec.{0, 0} ι
       pQ q) :
     ∀ r, IsQueryBoundP (simulateQ (restrictAnsAt (spec := W) ansW) (mx r)) pQ q := by
   let S := unifSpec + specAnsAt W ansW
-  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt] at hQB
+  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inl] at hQB
   change IsQueryBoundP ((OracleSpec.query (spec := S) (.inl u) : OracleComp S _) >>= _) pQ q at hQB
   obtain ⟨_, rQB⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
   exact fun r => by simpa [hpU] using rQB r
@@ -2553,11 +2609,22 @@ end LiftAndRestrictHelpers
 
 private def mapSubImpl {ι : Type} {W : OracleSpec ι}
     {P₁ P₂ : (q : W.Domain) → W.Range q → Prop} (hImp : ∀ q a, P₁ q a → P₂ q a) :
-    QueryImpl (unifSpec + specHonest W P₂) (OracleComp (unifSpec + specHonest W P₁))
+    QueryImpl (unifSpec + specHonest W P₂) (OracleComp (unifSpec + specHonest W P₁)) where
+  toFun
   | .inl u => liftM ((unifSpec + specHonest W P₁).query (.inl u))
   | .inr q =>
       (fun s : { a : W.Range q // P₁ q a } => (⟨s.1, hImp q s.1 s.2⟩ : { a : W.Range q // P₂ q a })) <$>
       liftM ((unifSpec + specHonest W P₁).query (.inr q))
+
+private theorem mapSubImpl_inl {ι : Type} {W : OracleSpec ι}
+    {P₁ P₂ : (q : W.Domain) → W.Range q → Prop} (hImp : ∀ q a, P₁ q a → P₂ q a) (u : unifSpec.Domain) :
+    mapSubImpl hImp (.inl u) = liftM ((unifSpec + specHonest W P₁).query (.inl u)) := rfl
+
+private theorem mapSubImpl_inr {ι : Type} {W : OracleSpec ι}
+    {P₁ P₂ : (q : W.Domain) → W.Range q → Prop} (hImp : ∀ q a, P₁ q a → P₂ q a) (q : W.Domain) :
+    mapSubImpl hImp (.inr q) =
+      (fun s : { a : W.Range q // P₁ q a } => (⟨s.1, hImp q s.1 s.2⟩ : { a : W.Range q // P₂ q a })) <$>
+      liftM ((unifSpec + specHonest W P₁).query (.inr q)) := rfl
 
 private theorem simulateQ_mapSubImpl {ι : Type} {W : OracleSpec ι}
     {P₁ P₂ : (q : W.Domain) → W.Range q → Prop} (hImp : ∀ q a, P₁ q a → P₂ q a) {α : Type}
@@ -2565,8 +2632,8 @@ private theorem simulateQ_mapSubImpl {ι : Type} {W : OracleSpec ι}
     simulateQ (mapSubImpl hImp) (simulateQ (restrictHonest P₂) X) =
       simulateQ (restrictHonest P₁) X :=
   (simulateQ_restrictSub_factor (restrictHonest P₂) (restrictHonest P₁) (mapSubImpl hImp)
-    (fun | .inl _ => by simp [restrictHonest, mapSubImpl]
-         | .inr _ => by simp [restrictHonest, mapSubImpl]) X).symm
+    (fun | .inl _ => by simp [restrictHonest_inl, mapSubImpl_inl]
+         | .inr _ => by simp [restrictHonest_inr, mapSubImpl_inr]) X).symm
 
 private def simPrimAdvSubImpl {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀}
     {W_leaf : OracleSpec.{0, 0} ιW}
@@ -2575,7 +2642,8 @@ private def simPrimAdvSubImpl {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀
     (s0Impl : QueryImpl S₀ ProbComp)
     (hL : ∀ pq a, a ∈ support (s0Impl pq) → PS (.inl pq) a)
     (hR : ∀ wq a, PW wq a → PS (.inr wq) a) :
-    QueryImpl (unifSpec + specHonest (S₀ + W_leaf) PS) (OracleComp (unifSpec + specHonest W_leaf PW))
+    QueryImpl (unifSpec + specHonest (S₀ + W_leaf) PS) (OracleComp (unifSpec + specHonest W_leaf PW)) where
+  toFun
   | .inl u => liftM ((unifSpec + specHonest W_leaf PW).query (.inl u))
   | .inr (.inl pq) =>
       (fun x : { a : S₀.Range pq // a ∈ support (s0Impl pq) } =>
@@ -2585,6 +2653,40 @@ private def simPrimAdvSubImpl {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀
       (fun a : { x : W_leaf.Range wq // PW wq x } =>
         (⟨a.1, hR wq a.1 a.2⟩ : { x : (S₀ + W_leaf).Range (.inr wq) // PS (.inr wq) x })) <$>
         liftM ((unifSpec + specHonest W_leaf PW).query (.inr wq))
+
+private theorem simPrimAdvSubImpl_inl {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+    {W_leaf : OracleSpec.{0, 0} ιW}
+    {PW : (wq : W_leaf.Domain) → W_leaf.Range wq → Prop}
+    {PS : (q : (S₀ + W_leaf).Domain) → (S₀ + W_leaf).Range q → Prop}
+    (s0Impl : QueryImpl S₀ ProbComp)
+    (hL : ∀ pq a, a ∈ support (s0Impl pq) → PS (.inl pq) a)
+    (hR : ∀ wq a, PW wq a → PS (.inr wq) a) (u : unifSpec.Domain) :
+    simPrimAdvSubImpl (PW := PW) (PS := PS) s0Impl hL hR (.inl u) =
+      liftM ((unifSpec + specHonest W_leaf PW).query (.inl u)) := rfl
+
+private theorem simPrimAdvSubImpl_inr_inl {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+    {W_leaf : OracleSpec.{0, 0} ιW}
+    {PW : (wq : W_leaf.Domain) → W_leaf.Range wq → Prop}
+    {PS : (q : (S₀ + W_leaf).Domain) → (S₀ + W_leaf).Range q → Prop}
+    (s0Impl : QueryImpl S₀ ProbComp)
+    (hL : ∀ pq a, a ∈ support (s0Impl pq) → PS (.inl pq) a)
+    (hR : ∀ wq a, PW wq a → PS (.inr wq) a) (pq : S₀.Domain) :
+    simPrimAdvSubImpl (PW := PW) (PS := PS) s0Impl hL hR (.inr (.inl pq)) =
+      (fun x : { a : S₀.Range pq // a ∈ support (s0Impl pq) } =>
+        (⟨x.1, hL pq x.1 x.2⟩ : { a : (S₀ + W_leaf).Range (.inl pq) // PS (.inl pq) a })) <$>
+        liftM (MonadAttach.attach (s0Impl pq)) := rfl
+
+private theorem simPrimAdvSubImpl_inr_inr {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+    {W_leaf : OracleSpec.{0, 0} ιW}
+    {PW : (wq : W_leaf.Domain) → W_leaf.Range wq → Prop}
+    {PS : (q : (S₀ + W_leaf).Domain) → (S₀ + W_leaf).Range q → Prop}
+    (s0Impl : QueryImpl S₀ ProbComp)
+    (hL : ∀ pq a, a ∈ support (s0Impl pq) → PS (.inl pq) a)
+    (hR : ∀ wq a, PW wq a → PS (.inr wq) a) (wq : W_leaf.Domain) :
+    simPrimAdvSubImpl (PW := PW) (PS := PS) s0Impl hL hR (.inr (.inr wq)) =
+      (fun a : { x : W_leaf.Range wq // PW wq x } =>
+        (⟨a.1, hR wq a.1 a.2⟩ : { x : (S₀ + W_leaf).Range (.inr wq) // PS (.inr wq) x })) <$>
+        liftM ((unifSpec + specHonest W_leaf PW).query (.inr wq)) := rfl
 
 /-- Honest-answer counterpart of `eqOnAnsAt_simPrimAdv_of_short`. -/
 theorem eqOnHonest_simPrimAdv_of_honest {ι₀ ιW : Type} {S₀ : OracleSpec.{0, 0} ι₀}
@@ -2613,16 +2715,18 @@ theorem eqOnHonest_simPrimAdv_of_honest {ι₀ ιW : Type} {S₀ : OracleSpec.{0
         simulateQ impl (simulateQ (restrictHonest (fun q a =>
           (match q with | .inl _ => True | .inr wq => honestW wq a) ∧
           ShortAnsAt (S₀ + W_leaf) (ansBudgetSum bS₀ ansW) q a)) X) := fun X => by
-    rw [← simulateQ_restrictSub_factor (simPrimAdv s0Impl W_leaf) _ _ (fun _ => rfl)]
+    rw [← simulateQ_restrictSub_factor (simPrimAdv s0Impl W_leaf)
+      (QueryImpl.mk fun q => simulateQ (restrictHonest H_W) (simPrimAdv s0Impl W_leaf q)) _ (fun _ => rfl)]
     refine simulateQ_restrictSub_factor _ _ _ (fun q => ?_) X
     rcases q with u | (pq | wq)
-    · simp [simPrimAdv, restrictHonest, impl, simPrimAdvSubImpl]
-    · simp only [simPrimAdv, restrictHonest, impl, simPrimAdvSubImpl, simulateQ_map, simulateQ_spec_query]
+    · simp [simPrimAdv_inl, restrictHonest_inl, impl, simPrimAdvSubImpl_inl]
+    · simp only [simPrimAdv_inr_inl, restrictHonest_inr, impl, simPrimAdvSubImpl_inr_inl,
+        simulateQ_map, simulateQ_spec_query]
       conv_lhs =>
         rw [← WeaklyLawfulMonadAttach.map_attach (x := s0Impl pq), liftM_map, simulateQ_map,
           simulateQ_liftM_of_inl _ (fun _ => rfl)]
       rw [Functor.map_map]; rfl
-    · simp [simPrimAdv, restrictHonest, impl, simPrimAdvSubImpl]
+    · simp [simPrimAdv_inr_inr, restrictHonest_inr, impl, simPrimAdvSubImpl_inr_inr]
   unfold eqOnHonest at hEq ⊢
   rw [hFactor oa₁, hFactor oa₂]; exact congrArg _ hEq
 
@@ -2731,7 +2835,7 @@ theorem sessAmbAdvSem_l3Adv {ιB ιP ιW : Type}
     (hBaseShort : ∀ bq a, a ∈ support (baseImpl bq) → ShortAnsAt Base bBase bq a)
     (hPrimShort : ∀ pq a, a ∈ support (primImpl pq) → ShortAnsAt Prim bPrim pq a) :
     SessAmbAdvSem (ambEnv_l3Adv Base Prim W_leaf bBase bPrim bChal) primImpl
-      (fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
+      (QueryImpl.mk fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
   ⟨ambEnvLiftQB_l3Adv Base Prim W_leaf bBase bPrim bChal, shortAnsAt_sum_elim hBaseShort hPrimShort,
    hPrimShort, simulateQ_simPrimAdv_ambEval1_l3 baseImpl primImpl,
    simulateQ_simPrimAdv_ambEval2_l3 baseImpl primImpl⟩
@@ -2745,7 +2849,7 @@ theorem sessAmbAdvSem_l3Coin {ιB ιP : Type}
     (hBaseShort : ∀ bq a, a ∈ support (baseImpl bq) → ShortAnsAt Base bBase bq a)
     (hPrimShort : ∀ pq a, a ∈ support (primImpl pq) → ShortAnsAt Prim bPrim pq a) :
     SessAmbAdvSem (ambEnv_l3Coin Base Prim bBase bPrim) primImpl
-      (fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
+      (QueryImpl.mk fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
   ⟨ambEnvLiftQB_l3Coin Base Prim bBase bPrim, shortAnsAt_sum_elim hBaseShort hPrimShort,
    hPrimShort, simulateQ_simPrimAdv_ambEval1_l3 baseImpl primImpl,
    simulateQ_simPrimAdv_ambEval2_l3 baseImpl primImpl⟩
@@ -2806,7 +2910,7 @@ theorem sessCoinTopSem_l3 {ιB ιP : Type}
     (hBaseShort : ∀ bq a, a ∈ support (baseImpl bq) → ShortAnsAt Base bBase bq a)
     (hPrimShort : ∀ pq a, a ∈ support (primImpl pq) → ShortAnsAt Prim bPrim pq a) :
     SessCoinTopSem (coinTopEnv_l3 Base Prim bBase bPrim) primImpl
-      (fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
+      (QueryImpl.mk fun q => match q with | .inl bq => baseImpl bq | .inr pq => primImpl pq) :=
   { liftQB := coinTopEnvLiftQB_l3 Base Prim bBase bPrim
     ambSem := sessAmbAdvSem_l3Coin Base Prim bBase bPrim baseImpl primImpl hBaseShort hPrimShort
     sim_ambCoinEval1 := fun R wd M ws A x qFuel =>
@@ -2961,18 +3065,18 @@ theorem eqOnHonest_clampGameAdv {ιG : Type} {G : OracleSpec.{0, 0} ιG}
   | pure _ => rfl
   | query_bind q _ ih =>
       rcases q with u | gq
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictHonest] at hQB hFit ⊢
+      · simp only [simulateQ_bind, simulateQ_spec_query, restrictHonest_inl] at hQB hFit ⊢
         obtain ⟨_, rQB⟩ := (isQueryBoundP_query_bind_iff (spec := S_H) _ _ _ _).1 hQB
         dsimp only [clampGameAdv]
-        simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictHonest]
+        simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictHonest_inl]
         exact bind_congr fun r => ih r (by simpa using rQB r) (hFit r)
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictHonest, bind_map_left] at hQB hFit ⊢
+      · simp only [simulateQ_bind, simulateQ_spec_query, restrictHonest_inr, bind_map_left] at hQB hFit ⊢
         obtain ⟨hPos, rQB⟩ := (isQueryBoundP_query_bind_iff (spec := S_H) _ _ _ _).1 hQB
         obtain ⟨st', rfl⟩ : ∃ st', fuel = st' + 1 := ⟨fuel - 1, by have := hPos.resolve_left (by simp); omega⟩
         obtain ⟨hqP, hgqLen, rFit⟩ := hFit
         dsimp only [clampGameAdv]
         simp only [OracleComp.construct_query_bind, hqP, hgqLen, and_self, ↓reduceIte,
-          simulateQ_bind, simulateQ_spec_query, restrictHonest, bind_map_left]
+          simulateQ_bind, simulateQ_spec_query, restrictHonest_inr, bind_map_left]
         exact bind_congr fun s => ih s.1 (by simpa using rQB s) (rFit s)
 
 theorem isQueryBoundP_restrictHonest_of_restrictAnsAt {ιG : Type} {G : OracleSpec.{0, 0} ιG}
@@ -2991,10 +3095,10 @@ theorem isQueryBoundP_restrictHonest_of_restrictAnsAt {ιG : Type} {G : OracleSp
   | query_bind q _ ih =>
       obtain ⟨hP, rN⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 h
       rcases q with u | gq
-      · simp only [simulateQ_bind, simulateQ_spec_query, narrowHonest]
+      · simp only [simulateQ_bind, simulateQ_spec_query, narrowHonest_inl]
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inl (by simp), fun r => ih r (by simpa using rN r)⟩
-      · simp only [simulateQ_bind, simulateQ_spec_query, narrowHonest, bind_map_left]
+      · simp only [simulateQ_bind, simulateQ_spec_query, narrowHonest_inr, bind_map_left]
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inr (hP.resolve_left (by simp)), fun s => by simpa using ih ⟨s.1, s.2.2⟩ (by simpa using rN ⟨s.1, s.2.2⟩)⟩
 
@@ -3021,22 +3125,22 @@ theorem isQueryBoundP_simPrimAdv_of_restrictAnsAt {ι₀ ιW : Type}
   | query_bind q _ ih =>
       rcases q with u | (pq | wq)
       · have rN := qb_restrictAnsAt_unif_inv (by simp) h
-        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv, restrictAnsAt]
+        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv_inl, restrictAnsAt_inl]
         change IsQueryBoundP ((OracleSpec.query (spec := S_W) (.inl u) : OracleComp S_W _) >>= _) _ fuel
         rw [isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp), fun r => ih r (rN r)⟩
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, bind_map_left] at h
+      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr, bind_map_left] at h
         change IsQueryBoundP ((OracleSpec.query (spec := S_1) (.inr (.inl pq)) : OracleComp S_1 _) >>= _) _ fuel at h
         obtain ⟨_, rN⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 h
-        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv,
+        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv_inr_inl,
           simulateQ_liftM_of_inl (restrictAnsAt (spec := W) ansW) (fun _ => rfl)]
         exact liftM_probComp_bind_prop (fun c => IsQueryBoundP c (fun q => q.isRight = true) fuel)
           (fun _ _ hk => by rw [isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp), hk⟩)
           (s0Impl pq) _ fun a ha =>
             ih a (by simpa using rN ⟨a, (shortAnsAt_sum_inl_iff _ _ bS₀ ansW pq a).2 (hShort pq a ha)⟩)
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, bind_map_left] at h
+      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr, bind_map_left] at h
         change IsQueryBoundP ((OracleSpec.query (spec := S_1) (.inr (.inr wq)) : OracleComp S_1 _) >>= _) _ fuel at h
         obtain ⟨hP, rN⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 h
-        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv, restrictAnsAt, bind_map_left]
+        simp only [simulateQ_bind, simulateQ_spec_query, simPrimAdv_inr_inr, restrictAnsAt_inr, bind_map_left]
         change IsQueryBoundP ((OracleSpec.query (spec := S_W) (.inr wq) : OracleComp S_W _) >>= _) _ fuel
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inr (hP.resolve_left (by simp)), fun s => by
@@ -3457,19 +3561,19 @@ theorem eval2Kernel_restrictAnsAt_congr {ιT : Type} {T : OracleSpec.{0, 0} ιT}
     | query_bind q mx ih =>
         intro f₁ sn hFitY hI; rcases q with u | gq
         · simp only [runRAMStage1Loop, OracleComp.construct_query_bind, bind_assoc, simulateQ_bind,
-            simulateQ_spec_query, restrictHonest, preY]
+            simulateQ_spec_query, restrictHonest_inl, preY]
           exact bind_congr fun r => by simp only [← simulateQ_bind]; exact ih r f₁ sn (allHonest_unif_inv hFitY r) hI
         · cases f₁ with
           | zero =>
               simp only [runRAMStage1Loop, OracleComp.construct_query_bind, bind_assoc, simulateQ_bind,
                 simulateQ_pure, pure_bind, TwoStageRAMTransducer.eval2Kernel, simulateQ_spec_query,
-                restrictHonest, bind_map_left, preY]
+                restrictHonest_inr, bind_map_left, preY]
               exact hCDFinEq tC_v tF_v hTC hTF 0 sn ws.cAOut.defaultVal hI
           | succ f₁' =>
               obtain ⟨hqP, hgq, hFitNext⟩ := allHonest_game_inv hFitY
               have hHPre := hPre f₁' sn hI gq hqP hgq
               simp only [runRAMStage1Loop, OracleComp.construct_query_bind, bind_assoc, simulateQ_bind,
-                simulateQ_spec_query, restrictHonest, bind_map_left]
+                simulateQ_spec_query, restrictHonest_inr, bind_map_left]
               rw [evalRAMPhase_restrictAnsAt_eq_of_halts_le hHPre (hTPr gq hqP hgq),
                 ← WeaklyLawfulMonadAttach.attach_bind_val (x := simP R.handlePreP tPre sn (ws.game.encQ gq))]
               conv_rhs => dsimp only [preY]; rw [OracleComp.construct_query_bind]
@@ -3639,12 +3743,30 @@ private def simPrimCoinResImplLocal {ι₀ : Type} {S₀ : OracleSpec.{0, 0} ι�
     (s0Impl : QueryImpl S₀ ProbComp)
     (hShort : ∀ (pq : S₀.Domain) (a : S₀.Range pq),
       a ∈ support (s0Impl pq) → ShortAnsAt S₀ bS₀ pq a) :
-    QueryImpl (unifSpec + specAnsAt S₀ bS₀) (OracleComp unifSpec)
+    QueryImpl (unifSpec + specAnsAt S₀ bS₀) (OracleComp unifSpec) where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec) u : OracleComp unifSpec (unifSpec.Range u))
   | .inr pq =>
       (fun x =>
         (⟨x.1, hShort pq x.1 x.2⟩ : { a : S₀.Range pq // ShortAnsAt S₀ bS₀ pq a })) <$>
         MonadAttach.attach (s0Impl pq)
+
+private theorem simPrimCoinResImplLocal_inl {ι₀ : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+    {bS₀ : S₀.Domain → ℕ} (s0Impl : QueryImpl S₀ ProbComp)
+    (hShort : ∀ (pq : S₀.Domain) (a : S₀.Range pq),
+      a ∈ support (s0Impl pq) → ShortAnsAt S₀ bS₀ pq a) (u : unifSpec.Domain) :
+    simPrimCoinResImplLocal s0Impl hShort (.inl u) = liftM (unifSpec.query u) := rfl
+
+private theorem simPrimCoinResImplLocal_inr {ι₀ : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+    {bS₀ : S₀.Domain → ℕ} (s0Impl : QueryImpl S₀ ProbComp)
+    (hShort : ∀ (pq : S₀.Domain) (a : S₀.Range pq),
+      a ∈ support (s0Impl pq) → ShortAnsAt S₀ bS₀ pq a) (pq : S₀.Domain) :
+    simPrimCoinResImplLocal s0Impl hShort (.inr pq) =
+      (fun x =>
+        (⟨x.1, hShort pq x.1 x.2⟩ : { a : S₀.Range pq // ShortAnsAt S₀ bS₀ pq a })) <$>
+        MonadAttach.attach (s0Impl pq) := rfl
 
 private theorem isQueryBoundP_bind_liftM_probComp_inv {ιW : Type} {W : OracleSpec.{0, 0} ιW}
     {α β : Type} (u : ProbComp β) (k : β → OracleComp (unifSpec + W) α) {m : ℕ}
@@ -3683,7 +3805,7 @@ private theorem simulateQ_restrictAnsAt_simPrimAdv_eq {ι₀ ιW α : Type}
     (s0Impl : QueryImpl S₀ ProbComp) (ansW : W.Domain → ℕ)
     (Z : OracleComp (unifSpec + (S₀ + W)) α) :
     simulateQ (restrictAnsAt (spec := W) ansW) (simulateQ (simPrimAdv s0Impl W) Z) =
-      simulateQ (fun q => simulateQ (restrictAnsAt (spec := W) ansW) (simPrimAdv s0Impl W q)) Z :=
+      simulateQ (QueryImpl.mk fun q => simulateQ (restrictAnsAt (spec := W) ansW) (simPrimAdv s0Impl W q)) Z :=
   (simulateQ_restrictSub_factor (simPrimAdv s0Impl W) _ (restrictAnsAt (spec := W) ansW) (fun _ => rfl) Z).symm
 
 private theorem cntSim_restrictAnsAt_factor {ιW ιOut α : Type}
@@ -3748,7 +3870,7 @@ private theorem simResAdv_eq_map_resImpl {ι₀ ιW : Type}
     rw [simulateQ_restrictAnsAt_liftM_probComp, Functor.map_map]
     change (liftM (s0Impl pq) : OracleComp _ _) = Subtype.val <$> liftM (MonadAttach.attach (s0Impl pq))
     rw [← liftM_map, WeaklyLawfulMonadAttach.map_attach]
-  · simp [simPrimAdv, restrictAnsAt, simPrimAdvResImplLocal, simPrimAdvSubImpl]
+  · simp [simPrimAdv_inr_inr, restrictAnsAt_inr, simPrimAdvResImplLocal, simPrimAdvSubImpl_inr_inr]
 
 private theorem eval12_unifBridge_eq {ι : Type} {W : OracleSpec.{0, 0} ι} {ιG ιT In : Type}
     {G_in : OracleSpec.{0, 0} ιG} {T : OracleSpec.{0, 0} ιT}
@@ -3795,13 +3917,14 @@ theorem simPrimAdv_eqOnAnsAt_capQ {ℓ : ℕ} {Pt : Type}
   let S_W := unifSpec + specAnsAt G_out ansG_out
   let ansB := ansBudgetSum (W₁ := sessPrimSpec ℓ Pt) (W₂ := G_out) bPrim ansG_out
   have hSimAdvEq : P.simAdv G_out = simPrimAdv P.impl G_out := by
-    funext q; rcases q with u | (p | t) <;> rfl
+    apply QueryImpl.ext; intro q; rcases q with u | (p | t) <;> rfl
   let simResAdv : QueryImpl (unifSpec + (sessPrimSpec ℓ Pt + G_out)) (OracleComp S_W) :=
-    fun q => simulateQ (restrictAnsAt (spec := G_out) ansG_out) (simPrimAdv P.impl G_out q)
+    QueryImpl.mk fun q => simulateQ (restrictAnsAt (spec := G_out) ansG_out) (simPrimAdv P.impl G_out q)
   have hCntFactor := fun ps (Z : OracleComp (unifSpec + (sessPrimSpec ℓ Pt + G_out)) Bool) =>
     cntSim_restrictAnsAt_factor (W := sessPrimSpec ℓ Pt + G_out) ansB ps
       simResAdv (simPrimAdvResImplLocal P.impl hPrimShort)
-      (fun _ => by simp [simResAdv, simPrimAdv, restrictAnsAt, simPrimAdvResImplLocal, simPrimAdvSubImpl])
+      (fun _ => by simp [simResAdv, simPrimAdv_inl, restrictAnsAt_inl,
+        simPrimAdvResImplLocal, simPrimAdvSubImpl_inl])
       (simResAdv_eq_map_resImpl P.impl hPrimShort) Z
   have hEqSim := eqOnAnsAt_simPrimAdv_of_short P.impl hPrimShort hEqK
   have hSimAdv0 : ∀ (Z : OracleComp (unifSpec + (sessPrimSpec ℓ Pt + G_out)) Bool) (s m : ℕ),
@@ -3816,7 +3939,7 @@ theorem simPrimAdv_eqOnAnsAt_capQ {ℓ : ℕ} {Pt : Type}
         obtain ⟨r, hr, hz'⟩ := hz
         rcases q with u | (pq | wq)
         · have hL : simResAdv (.inl u) = (OracleSpec.query (spec := S_W) (.inl u) : OracleComp S_W _) := by
-            simp [simResAdv, simPrimAdv, restrictAnsAt]
+            simp [simResAdv, simPrimAdv_inl, restrictAnsAt_inl]
           simp only [simulateQ_bind, simulateQ_spec_query, hL] at hQBZ
           exact ih r s m (by simpa using ((isQueryBoundP_query_bind_iff _ _ _ _).1 hQBZ).2 r) z hz'
         · have hL : simResAdv (.inr (.inl pq)) = (liftM (P.impl pq) : OracleComp S_W _) :=
@@ -3826,7 +3949,7 @@ theorem simPrimAdv_eqOnAnsAt_capQ {ℓ : ℕ} {Pt : Type}
           exact ih r s m (isQueryBoundP_bind_liftM_probComp_inv (P.impl pq) _ hQBZ r
             (mem_support_of_liftM_probComp _ r hr)) z hz'
         · have hL : simResAdv (.inr (.inr wq)) = Subtype.val <$> liftM (S_W.query (.inr wq)) := by
-            simp [simResAdv, simPrimAdv, restrictAnsAt]
+            simp [simResAdv, simPrimAdv_inr_inr, restrictAnsAt_inr]
           simp only [simulateQ_bind, simulateQ_spec_query, hL, bind_map_left] at hQBZ
           obtain ⟨hPos, rQB⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQBZ
           have hmPos : 0 < m := hPos.resolve_left (by simp)
@@ -3934,13 +4057,13 @@ theorem simPrimCoin_eq_capQ {ℓ : ℕ} {Pt : Type}
     simulateQ (simPrimCoin P.impl) X_R' =
       simulateQ P.simCoin (capQ (coinCls ℓ Pt) ![c_map] (coinDflt ℓ Pt) X_R) := by
   let simCoinOC : QueryImpl (unifSpec + sessPrimSpec ℓ Pt) (OracleComp unifSpec) := simPrimCoin P.impl
-  have hSimCoinEq : P.simCoin = simCoinOC := by funext q; rcases q with u | p <;> rfl
+  have hSimCoinEq : P.simCoin = simCoinOC := by apply QueryImpl.ext; intro q; rcases q with u | p <;> rfl
   have hCntFactor := fun ps (Z : OracleComp (unifSpec + sessPrimSpec ℓ Pt) Bool) =>
     cntSim_restrictAnsAt_factor (W := sessPrimSpec ℓ Pt) bPrim ps
       simCoinOC (simPrimCoinResImplLocal P.impl hPrimShort)
-      (fun _ => by simp [simCoinOC, simPrimCoin, simPrimCoinResImplLocal])
+      (fun _ => by simp [simCoinOC, simPrimCoin_inl, simPrimCoinResImplLocal_inl])
       (fun pq => by
-        dsimp only [simCoinOC, simPrimCoin, simPrimCoinResImplLocal]
+        dsimp only [simCoinOC]; rw [simPrimCoin_inr, simPrimCoinResImplLocal_inr]
         rw [Functor.map_map]; exact WeaklyLawfulMonadAttach.map_attach.symm) Z
   have hSimBnd : ∀ j : Fin 1, SimBound X_R simCoinOC (coinCls ℓ Pt j) (![c_map] j) := by
     intro j z hz
@@ -4075,16 +4198,17 @@ private theorem eqOnAnsAt_simPrimAdv_ambEval2Shared_eq_ambEval2 {ιT : Type} {T 
   let S_W := unifSpec + specAnsAt G_out ansG_out
   let S_in := unifSpec + specAnsAt G_in ansG_in
   let simResOut : QueryImpl (unifSpec + (Prim_amb + G_out)) (OracleComp S_W) :=
-    fun q => simulateQ (restrictAnsAt (spec := G_out) ansG_out) (simPrimAdv ambImpl G_out q)
+    QueryImpl.mk fun q => simulateQ (restrictAnsAt (spec := G_out) ansG_out) (simPrimAdv ambImpl G_out q)
   let simResIn : QueryImpl (unifSpec + (Prim_amb + G_in)) (OracleComp S_in) :=
-    fun q => simulateQ (restrictAnsAt (spec := G_in) ansG_in) (simPrimAdv ambImpl G_in q)
+    QueryImpl.mk fun q => simulateQ (restrictAnsAt (spec := G_in) ansG_in) (simPrimAdv ambImpl G_in q)
   have hPhaseSupp : ∀ {α : Type} (X : OracleComp (unifSpec + (sessPrimSpec ℓ Pt + G_out)) α) (p : α),
       p ∈ support (simulateQ simResOut (AE.liftComp G_out X)) →
         p ∈ support (simulateQ (restrictAnsAt (spec := sessPrimSpec ℓ Pt + G_out)
           (ansBudgetSum bPrim ansG_out)) X) := fun X p hp => by
     rw [simulateQ_restrictAnsAt_factor (W := Prim_amb + G_out) (ansBudgetSum bAmb ansG_out)
       simResOut (simPrimAdvResImplLocal ambImpl hSem.ambShort)
-      (fun _ => by simp [simResOut, simPrimAdv, restrictAnsAt, simPrimAdvResImplLocal, simPrimAdvSubImpl])
+      (fun _ => by simp [simResOut, simPrimAdv_inl, restrictAnsAt_inl,
+        simPrimAdvResImplLocal, simPrimAdvSubImpl_inl])
       (simResAdv_eq_map_resImpl ambImpl hSem.ambShort)] at hp
     exact S.hLiftSupp.1 X (support_simulateQ_subset _ _ hp)
   let S_dom := unifSpec + (Prim_amb + G_in)
@@ -4117,7 +4241,7 @@ private theorem eqOnAnsAt_simPrimAdv_ambEval2Shared_eq_ambEval2 {ιT : Type} {T 
         intro q_r st hSh hQB hI
         rcases q with u | (pa | gq)
         · have hInU : simResIn (.inl u) = (OracleSpec.query (spec := S_in) (.inl u) : OracleComp S_in _) := by
-            simp [simResIn, simPrimAdv, restrictAnsAt]
+            simp [simResIn, simPrimAdv_inl, restrictAnsAt_inl]
           simp only [AllGameQueriesShortWhere, OracleComp.construct_query_bind] at hSh
           simp only [simulateQ_bind, simulateQ_spec_query, hInU] at hQB; rw [hPL.1, hPR.1]
           exact bind_congr fun r => ih r q_r st (hSh r)
@@ -4131,7 +4255,7 @@ private theorem eqOnAnsAt_simPrimAdv_ambEval2Shared_eq_ambEval2 {ιT : Type} {T 
           exact ih a q_r st (hSh a (hSem.ambShort pa a haS))
             (isQueryBoundP_bind_liftM_probComp_inv (ambImpl pa) _ hQB a haS) hI
         · have hInGQ : simResIn (.inr (.inr gq)) = Subtype.val <$> liftM (S_in.query (.inr gq)) := by
-            simp [simResIn, simPrimAdv, restrictAnsAt]
+            simp [simResIn, simPrimAdv_inr_inr, restrictAnsAt_inr]
           simp only [simulateQ_bind, simulateQ_spec_query, hInGQ, bind_map_left] at hQB
           obtain ⟨hPos, rQB⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
           simp only [AllGameQueriesShortWhere, OracleComp.construct_query_bind] at hSh
@@ -4589,6 +4713,13 @@ private def narrowAnsImpl {b₁ b₂ : spec.Domain → ℕ} (hb : ∀ q, b₁ q 
   mapSubImpl (P₁ := ShortAnsAt spec b₁) (P₂ := ShortAnsAt spec b₂)
     fun q _ h => le_trans h (Nat.add_le_add_left (hb q) _)
 
+private theorem narrowAnsImpl_inr {b₁ b₂ : spec.Domain → ℕ} (hb : ∀ q, b₁ q ≤ b₂ q) (q : spec.Domain) :
+    narrowAnsImpl hb (.inr q) =
+      (fun s : { a : spec.Range q // ShortAnsAt spec b₁ q a } =>
+        (⟨s.1, le_trans s.2 (Nat.add_le_add_left (hb q) _)⟩ :
+          { a : spec.Range q // ShortAnsAt spec b₂ q a })) <$>
+      liftM ((unifSpec + specAnsAt spec b₁).query (.inr q)) := rfl
+
 private theorem simulateQ_narrowAnsImpl {b₁ b₂ : spec.Domain → ℕ} (hb : ∀ q, b₁ q ≤ b₂ q) {α : Type}
     (X : OracleComp (unifSpec + spec) α) :
     simulateQ (narrowAnsImpl hb) (simulateQ (restrictAnsAt (spec := spec) b₂) X) =
@@ -4765,7 +4896,7 @@ theorem refuseCorrB0_step1Spec_at
               handleProg_pass_exec (bPrim := bPrim) M hB snap hInv gq hgq (Bool.eq_false_iff.2 hRef) c₀ hLoad
             have hSim_n := congrArg (simulateQ (narrowAnsImpl hNarrow)) hSim_u
             rw [simulateQ_narrowAnsImpl hNarrow] at hSim_n
-            simp only [simulateQ_bind, simulateQ_spec_query, narrowAnsImpl, mapSubImpl,
+            simp only [simulateQ_bind, simulateQ_spec_query, narrowAnsImpl_inr,
               bind_map_left, simulateQ_pure] at hSim_n
             rw [supportAnsAt, hSim_n, mem_support_bind_iff] at ho'
             obtain ⟨sub₁, _, hoSub⟩ := ho'
@@ -4796,7 +4927,7 @@ theorem refuseCorrB0_step1Spec_at
           rw [simulateQ_narrowAnsImpl hNarrow, simulateQ_pure] at hPure'; rw [hPure']; trivial
         · have hQry' := congrArg (simulateQ (narrowAnsImpl hNarrow)) hQry
           rw [simulateQ_narrowAnsImpl hNarrow] at hQry'
-          simp only [simulateQ_bind, simulateQ_spec_query, narrowAnsImpl, mapSubImpl,
+          simp only [simulateQ_bind, simulateQ_spec_query, narrowAnsImpl_inr,
             bind_map_left, simulateQ_pure] at hQry'
           rw [hQry']; exact ⟨le_rfl, fun _ => trivial⟩
       hFin := fun fuel snap hInv b => by
@@ -4832,13 +4963,26 @@ theorem refuseCorrB0_step1Spec [Inhabited Pt]
     (fun _ => hB.nAns_pos) (fun _ => le_rfl) G_geom hB sub hSlotN hInitP0Pres hSubAInLen
     hQFit hQSm hTStepBank hwTStep
 
+private theorem liftSessToPrim_inl {ιP : Type} (Prim : OracleSpec.{0, 0} ιP) (ℓ' : ℕ)
+    (u : unifSpec.Domain) :
+    liftSessToPrim Prim ℓ' (.inl u) =
+      liftM ((unifSpec + (Prim + SessG ℓ')).query (.inl u)) := rfl
+
+private theorem liftSessToPrim_inr {ιP : Type} (Prim : OracleSpec.{0, 0} ιP) (ℓ' : ℕ)
+    (gq : (SessG ℓ').Domain) :
+    liftSessToPrim Prim ℓ' (.inr gq) =
+      liftM ((unifSpec + (Prim + SessG ℓ')).query (.inr (.inr gq))) := rfl
+
 private theorem simulateQ_simPrimAdv_liftSessToPrim {ιP : Type} {Prim : OracleSpec.{0, 0} ιP}
     {ℓ' : ℕ} (primImpl : QueryImpl Prim ProbComp) {α : Type}
     (X : OracleComp (unifSpec + SessG ℓ') α) :
     simulateQ (simPrimAdv primImpl (SessG ℓ')) (simulateQ (liftSessToPrim Prim ℓ') X) = X := by
   induction X using OracleComp.inductionOn with
   | pure a => simp
-  | query_bind q _ ih => rcases q with u | gq <;> simp [liftSessToPrim, simPrimAdv, ih]
+  | query_bind q _ ih =>
+      rcases q with u | gq
+      · simp only [simulateQ_bind, simulateQ_spec_query, liftSessToPrim_inl, simPrimAdv_inl, ih]
+      · simp only [simulateQ_bind, simulateQ_spec_query, liftSessToPrim_inr, simPrimAdv_inr_inr, ih]
 
 section RefuseSim
 

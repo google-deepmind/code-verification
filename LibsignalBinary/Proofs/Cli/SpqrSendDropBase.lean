@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
-public import ProofLib.ABI.V2
+public import ProofLib.Arm64
+public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
@@ -20,18 +20,15 @@ public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
-public import ProofLib.IPM -- proof-setup: allow-public-import
-public import ProofLib.VDec.V2 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.VDecIpmBase -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.VDecIpmTactics -- proof-setup: allow-public-import
+public import ProofLib.Arm64.IPM -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Spqr.ProtoDropBase
 import LibsignalBinary.Proofs.Spqr.ProtoDropPb
 import LibsignalBinary.Proofs.Spqr.ProtoDropStates
 
 /-!
-# `libsignal_cli_ratchet` SPQR Drop-Glue Specs & V2 Reclamation Helpers (`Cli.SpqrSendDropBase`)
+# `libsignal_cli_ratchet` SPQR Drop-Glue Specs & Reclamation Helpers (`Cli.SpqrSendDropBase`)
 
-Defines the `AbiSpec` and V2 `CallSpec` contracts (`freeBlockNoRefundSpec`, `dropGlueFixedSpec`,
+Defines the `AbiSpec` and `CallSpec` contracts (`freeBlockNoRefundSpec`, `dropGlueFixedSpec`,
 `dropSliceChainEpochFixedSpec`, `dropSliceChainEpochEmptySpec`), `RuntimeSatisfiesModule` no-refund
 deallocation bridges, and IPM-friendly ownership/reclamation lemmas shared across
 `Cli.SpqrSendDrop*` for [LibsignalBinary](../../../README.md).
@@ -55,7 +52,6 @@ open AtomSep.ABI.V2 (
   fnSpecAt_of_abiCallOk_conseq
 )
 open AtomSep.IPM (ptsToU64_to_uninit ptsTo_reclaim_len ptsToUninit_merge ptsToUninit_merge_at)
-open VDec.Lift (FrameLayout)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (Poly Point ChainEpoch)
@@ -273,9 +269,9 @@ theorem dropSlotReady_open (block : BitVec 64 → Nat → SepProp) (elemSize : N
         (if cap = 0 then emp else ptsToUninit bufPtr (cap * elemSize) ∗ block bufPtr (cap * elemSize)) :=
   Entails.rfl
 
-/-- Modus ponens cut helper for structuring linear V2 IPM slot-drop steps. -/
+/-- Modus ponens cut helper for structuring linear IPM slot-drop steps. -/
 theorem ipm_cut_step (K G : SepProp) : ((K -∗ G) ∗ K) ⊢ G := by
-  iStart as [hfg hk]; iApply hfg; iExact hk
+  ipm enter as [hfg, hk]; ipm goal apply hyp hfg; ipm goal exact hk
 
 /-- Unpack a non-empty `DropSliceReady` head slot and tail for IPM destructuring. -/
 theorem dropSliceReady_cons (block : BitVec 64 → Nat → SepProp) (elemSize : Nat)
@@ -295,13 +291,13 @@ theorem dropSliceReady_cons_at {block : BitVec 64 → Nat → SepProp} {elemSize
 theorem vecHdr24_to_uninit (p w0 w1 w2 : BitVec 64) :
     (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ⊢
       |==> ptsToUninit p 24 := by
-  iStart as [h0 [h1 h2]]
-  iMod (ptsToU64_to_uninit p w0) with [h0] as hu0
-  iMod (ptsToU64_to_uninit (p + 8#64) w1) with [h1] as hu1
-  iMod (ptsToU64_to_uninit (p + 16#64) w2) with [h2] as hu2
-  iDestruct (ptsToUninit_merge (addr := p) (m := 8) (n := 8)) with [hu0 hu1] as hu16
-  iDestruct (ptsToUninit_merge (addr := p) (m := 16) (n := 8)) with [hu16 hu2] as hu24
-  iModIntro; iExact hu24
+  ipm enter as [h0, h1, h2]
+  ipm update hu0 consuming h0 by ptsToU64_to_uninit p w0
+  ipm update hu1 consuming h1 by ptsToU64_to_uninit (p + 8#64) w1
+  ipm update hu2 consuming h2 by ptsToU64_to_uninit (p + 16#64) w2
+  ipm have hu16 consuming [hu0, hu1] by ptsToUninit_merge (addr := p) (m := 8) (n := 8)
+  ipm have hu24 consuming [hu16, hu2] by ptsToUninit_merge (addr := p) (m := 16) (n := 8)
+  ipm update intro; ipm goal exact hu24
 
 /-- Offset-normalized variant of `vecHdr24_to_uninit` for `base + off`, `base + (off + 8)`, `base + (off + 16)`. -/
 theorem vecHdr24_to_uninit_off (base : BitVec 64) (off : Nat) (w0 w1 w2 : BitVec 64) :
@@ -322,11 +318,11 @@ theorem pair_u32_pad4_to_uninit8 (ptr : BitVec 64) (w : BitVec 32)
 theorem niche_to_uninit (p : BitVec 64) (sz tlen : Nat) (ht : 8 + tlen = sz)
     (tail : List (BitVec 8)) (hl : tail.length = tlen) :
     (ptsToU64 p .full vecNoneNicheWord ∗ ptsTo (p + 8#64) .full tail) ⊢ |==> ptsToUninit p sz := by
-  iStart as [h0 h1]
-  iMod (ptsToU64_to_uninit p vecNoneNicheWord) with [h0] as hu0
-  iMod (ptsTo_reclaim_len tlen hl) with [h1] as hu1
-  iDestruct (ptsToUninit_merge (addr := p) (m := 8) (n := tlen)) with [hu0 hu1] as huAll
-  rw [ht]; iModIntro; iExact huAll
+  ipm enter as [h0, h1]
+  ipm update hu0 consuming h0 by ptsToU64_to_uninit p vecNoneNicheWord
+  ipm update hu1 consuming h1 by ptsTo_reclaim_len tlen hl
+  ipm have huAll consuming [hu0, hu1] by ptsToUninit_merge (addr := p) (m := 8) (n := tlen)
+  rw [ht]; ipm update intro; ipm goal exact huAll
 
 theorem cap_ofNat64_eq_zero_iff {cap : Nat} (hcap : cap < 2 ^ 63) :
     (BitVec.ofNat 64 cap == 0#64) = true ↔ cap = 0 :=
@@ -369,148 +365,5 @@ theorem bv_cap_mul112 {cap : Nat} (h : cap * 112 < 2 ^ 63) :
     Nat.mod_eq_of_lt h1, show (2 : Nat) ^ 7 = 128 by decide, show (2 : Nat) ^ 4 = 16 by decide,
     Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt h3, Nat.mod_eq_of_lt (by omega : cap * 112 < 2 ^ 64)]
   omega
-
-/-! ## 3. Shared V2 Drop-Glue Macros -/
-
--- Lift a `dropGlueFixedSpec` `AbiCallOk` goal to a V2 IPM block goal and unpack `x0 = ptr`.
-set_option hygiene false in
-macro "wp_drop_glue_start " atom:ident "," cfg:ident "," hints:ident "," ir:ident ","
-    sz:term "," ownP:term "," sn:term "," mcs:term "," hdec:ident : tactic =>
-  `(tactic| (
-    have hcode : ctx ⊢ CodeAtomLoaded $atom pl :=
-      Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
-    refine VDec.V2.liftFn_abiCallOk_decompiled_withMaxCalleeStack
-      $atom $cfg $hints $ir
-      (dropGlueCallSpec m.Heap ptr $sz $ownP physAvail slotsAvail $sn)
-      $mcs hcode (atomVeneers_of_placement $atom hpl) $hdec ?_
-      (hstack := by
-        dsimp only [dropGlueCallSpec, CallSpec.fn1_void, CallSig.c, $hints:ident]; try omega)
-      (hchkShape := by dsimp only [dropGlueCallSpec, CallSpec.fn1_void, CallSig.c]; decide)
-    v2_start as [#hctx hpre]
-    dsimp only [dropGlueCallSpec, CallSpec.fn1_void, CallSpec.a64, CallSpec.listGetD,
-      AtomSep.ABI.V2.AbiVal.as64]
-    iDestruct hpre as [%hx0 [hown hheap]]
-    subst a0))
-
--- Non-tail V2 call to `__rust_dealloc(bufV, reqV, _)` consuming `[hbu hblk hheap]`.
-set_option hygiene false in
-macro "wp_dealloc_call " bufV:term "," reqV:term : tactic =>
-  `(tactic| (
-    iDestruct (dealloc_no_refund_fnSpecAt m $bufV $reqV physAvail slotsAvail deallocSN hdealloc)
-      with [#hctx] as #hfree
-    wp_call (freeBlockNoRefundCallSpec m.Heap m.Block $bufV $reqV physAvail slotsAvail deallocSN)
-    try (dsimp only [freeBlockNoRefundCallSpec, CallSpec.fn3_void, CallSig.c]; omega)
-    dsimp only [freeBlockNoRefundCallSpec, CallSpec.fn3_void, CallSpec.a64, CallSpec.listGetD,
-      AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL [hbu hblk hheap]
-    · iFrame!
-    iIntros hheap; iClear hfree))
-
--- Tail V2 call to `__rust_dealloc(bufV, reqV, _)` consuming `[hbu hblk hheap]`.
-set_option hygiene false in
-macro "wp_dealloc_tail " bufV:term "," reqV:term "," hintsId:ident "," irId:ident : tactic =>
-  `(tactic| (
-    iDestruct (dealloc_no_refund_fnSpecAt m $bufV $reqV physAvail slotsAvail deallocSN hdealloc)
-      with [#hctx] as #hfree
-    wp_tail_call
-      (freeBlockNoRefundCallSpec m.Heap m.Block $bufV $reqV physAvail slotsAvail deallocSN)
-    · dsimp only [freeBlockNoRefundCallSpec, CallSpec.fn3_void, CallSig.c, $hintsId:ident]; omega
-    · dsimp only [freeBlockNoRefundCallSpec, CallSpec.fn3_void, CallSpec.a64, CallSpec.listGetD,
-        AtomSep.ABI.V2.AbiVal.as64, $irId:ident]
-      iSplitL [hbu hblk hheap]
-      · iFrame!
-      · iSplitL []
-        · iFrame!
-        · iIntros %_rv hheap; iModIntro; iFrame!))
-
--- Finish an already-opened `DropSlotReady` (`hcap hbuf hlen htail`) and jump to `hk_slot`.
-set_option hygiene false in
-macro "wp_finish_slot " reqExpr:term "," capV:ident "," bufV:ident ","
-    hcapV:ident "," callPre:tactic "," hdrZero:tactic "," hdrPos:tactic : tactic =>
-  `(tactic| (
-    wp_branch hcbz
-    · rcases (cap_ofNat64_eq_zero_iff $hcapV).mp hcbz with rfl
-      $hdrZero
-      iClear htail; (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk_slot; iFrame!
-    · have hc_ne : $capV ≠ 0 := by rintro rfl; simp at hcbz
-      simp only [hc_ne, ↓reduceIte]; try simp only [Nat.mul_one]
-      iDestruct htail as [hbu hblk]
-      wp_steps; $callPre
-      wp_dealloc_call $bufV, $reqExpr
-      $hdrPos
-      wp_steps; wp_jump; (try dsimp only [VDec.V2.CallCfg.ofFn]); iApply hk_slot; iFrame!))
-
--- Linear cut step dropping a `DropSlotReady` at `slotAddr` into `[$huOut hheap]` at `joinGoal`.
-set_option hygiene false in
-macro "wp_drop_slot_gen " hslot:ident "," elemSz:term "," reqExpr:term "," slotAddr:term ","
-    huOut:ipat "," joinGoal:term "," preNorm:tactic "," callPre:tactic ","
-    hdrZero:tactic "," hdrPos:tactic : tactic =>
-  `(tactic| (
-    iApply (ipm_cut_step
-      ((ptsToUninit $slotAddr 24 ∗ m.Heap physAvail slotsAvail) -∗ $joinGoal) _)
-    iSplitL [$hslot hheap]
-    · iIntros hk_slot
-      iRename $hslot to hslot_cur
-      iDestruct (dropSlotReady_open m.Block $elemSz $slotAddr) with [hslot_cur] as
-        ⟨%cap_s, %buf_s, %len_s, [%hp_s [hcap [hbuf [hlen htail]]]]⟩
-      rcases hp_s with ⟨_h24, hcap63, hr63, hne_s⟩
-      dsimp only [ptsToU64]
-      wp_steps; $preNorm
-      wp_finish_slot $reqExpr, cap_s, buf_s, hcap63, $callPre, $hdrZero, $hdrPos
-    iIntros [$huOut hheap]))
-
--- Standard `elemSz = 1` slot drop at arbitrary `slotAddr` with optional `preNorm` / `callNorm`.
-set_option hygiene false in
-macro "wp_drop_slot1 " hslot:ident "," slotAddr:term "," huOut:ipat "," joinGoal:term ","
-    preNorm:tactic "," callNorm:tactic : tactic =>
-  `(tactic| (
-    wp_drop_slot_gen $hslot, 1, cap_s, $slotAddr, $huOut, $joinGoal, $preNorm, $callNorm,
-      (try simp only [BitVec.ofNat_add, ← BitVec.add_assoc]
-       iMod (vecHdr24_to_uninit $slotAddr 0#64 buf_s len_s) with [hcap hbuf hlen] as hu_s),
-      (try simp only [BitVec.ofNat_add, ← BitVec.add_assoc]
-       iMod (vecHdr24_to_uninit $slotAddr (BitVec.ofNat 64 cap_s) buf_s len_s)
-         with [hcap hbuf hlen] as hu_s)))
-
--- Terminal slot drop (`cbz` → `wp_ret` vs non-zero → `wp_dealloc_tail`).
-set_option hygiene false in
-macro "wp_drop_last_slot " hslot:ident "," elemSz:term "," slotAddr:term "," reqExpr:term ","
-    callPre:tactic "," hdrZero:tactic "," hdrPos:tactic "," mergeTac:tactic ","
-    hintsId:ident "," irId:ident : tactic =>
-  `(tactic| (
-    iRename $hslot to hslot_last
-    iDestruct (dropSlotReady_open m.Block $elemSz $slotAddr) with [hslot_last] as
-      ⟨%cap_l, %buf_l, %len_l, [%hp_l [hcap [hbuf [hlen htail]]]]⟩
-    rcases hp_l with ⟨_h24, hcap_l, hr_l, hne_l⟩
-    dsimp only [ptsToU64]
-    wp_steps; wp_branch hcbz_l
-    · rcases (cap_ofNat64_eq_zero_iff hcap_l).mp hcbz_l with rfl
-      $hdrZero
-      iClear htail
-      $mergeTac
-      wp_steps; wp_ret
-    · have hc_l : cap_l ≠ 0 := by rintro rfl; simp at hcbz_l
-      simp only [hc_l, ↓reduceIte]; try simp only [Nat.mul_one]
-      iDestruct htail as [hbu hblk]
-      wp_steps; $callPre
-      $hdrPos
-      $mergeTac
-      wp_dealloc_tail buf_l, $reqExpr, $hintsId, $irId))
-
--- Niche `Option::None` arm: check `vecNoneNicheWord`, reclaim to `ptsToUninit`, and finish.
-set_option hygiene false in
-macro "wp_drop_opt_none " hown:ident "," ownDef:ident "," addr:term "," sz:term "," tlen:term ","
-    preTac:tactic "," finishTac:tactic : tactic =>
-  `(tactic| (
-    dsimp only [$ownDef:ident]
-    iDestruct $hown as ⟨%ntail, [%np [nw ntailH]]⟩
-    rcases np with ⟨_, ntlen⟩
-    dsimp only [ptsToU64]
-    wp_steps; $preTac
-    wp_branch hneq
-    · try simp only [BitVec.ofNat_add, ← BitVec.add_assoc]
-      iMod (niche_to_uninit $addr $sz $tlen rfl ntail ntlen) with [nw ntailH] as huNone
-      $finishTac
-    · exfalso; simp only [AtomSep.conditionHolds_EQ_addPState, vecNoneNicheWord] at hneq
-      simp at hneq))
 
 end LibsignalBinary.Proofs.Cli.SpqrSendDropBase

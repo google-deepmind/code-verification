@@ -233,7 +233,7 @@ attribute [local irreducible] CryptoGames.MLKEM.kyber1024KeyPair
 theorem bug01_send_exec_and_ne :
     let fs0 := initFsState (cliProcessInputs bug01SendInp)
     let cmd := Cmd.send (partyAddress .B)
-    cliExecPre (cliRunDom bug01Hops) (cliRunEval bug01Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug01Hops) (cliRunEval bug01Hops) cmd fs0.tree
       bug01SendSeed.toList bug01Plaintext ∧
     cliExecEval (cliRunEval bug01Hops) cmd fs0 bug01SendSeed.toList bug01Plaintext ≠
       pqxdhExpectedOutcome realPEParams bug01SendInp

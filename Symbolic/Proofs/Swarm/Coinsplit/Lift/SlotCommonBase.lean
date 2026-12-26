@@ -1060,7 +1060,8 @@ private theorem session_cut_decrypt_info {interp' : ExternInterpretation} {r : P
     · cases hget : (runTraceMoves r (ms'_pre ++ pre)).getMessageSentAt mIdx with
       | some t_rep => exact ⟨mIdx, rfl, t_rep, hget⟩
       | none =>
-        rw [Move.vis, hexp_nil, List.append_nil] at hv0
+        dsimp only [Move.vis] at hv0
+        rw [hexp_nil, List.append_nil] at hv0
         simp [decVis, hget, rngEntry] at hv0
         rcases hv0 with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases hv0k
   exact ⟨pre, m, post, msgIdx, t_rep, rfl, hpre, hpost, hm_dec, hτ₂_dich, hm_idx, hget_rep,

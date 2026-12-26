@@ -439,8 +439,10 @@ theorem byteSpecs_hmacWith_eq (F : ShaCompress) (k m : HwBytes) :
 
 theorem hmacPureFast_eq (k m : HwBytes) :
     hmacPureFast k m = hmacSha256Fast k m := by
-  unfold hmacPureFast hmacSha256Fast
+  rw [Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_eq_hmacWith]
+  unfold hmacPureFast
   simp only [forceListBV8_eq, id_eq]
+  change _ = CryptoGames.HMAC.hmacWith sha256CompressFast k m
   unfold CryptoGames.HMAC.hmacWith
   simp only [sha256PureFast_eq]
   have hxor36 : (fun b => xorByteFast b 0x36#8) = (· ^^^ 0x36#8) := by
@@ -456,8 +458,6 @@ theorem hmacPureFast_eq (k m : HwBytes) :
 
 theorem hmacPureFast_eq_byteSpecs (k m : HwBytes) :
     hmacPureFast k m = ByteSpecs.hmacWith sha256CompressFast k m := by
-  rw [hmacPureFast_eq]
-  unfold hmacSha256Fast
-  simp [forceListBV8_eq]
+  rw [hmacPureFast_eq, Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_eq_hmacWith]
 
 end Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.RealShaNat

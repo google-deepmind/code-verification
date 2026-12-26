@@ -27,7 +27,7 @@ public import LibsignalBinary.Proofs.Protocol.SessionEncode -- proof-setup: allo
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc3a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.PoolAlloc2a
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Pooled `SessionRecord::serialize` (`P060`) in `128 MiB / 16,384 Slots` (`Protocol.PoolAlloc3`)

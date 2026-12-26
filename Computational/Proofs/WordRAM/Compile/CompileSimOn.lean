@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Compile.CompileSim  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompCompileOn  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.CompLoops
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Tag- and op-relativized `RedGenOK1` (`CompileSimOn`) -/
 

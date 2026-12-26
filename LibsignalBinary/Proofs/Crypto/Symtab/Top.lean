@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Spec
-import ProofLib.Process.FastElf
-import ProofLib.Pure.Bytes
+import ProofLib.Arm64.Process.FastElf
+import ProofLib.Core.Pure.Bytes
 import Mathlib.Tactic.Set
 
 /-!

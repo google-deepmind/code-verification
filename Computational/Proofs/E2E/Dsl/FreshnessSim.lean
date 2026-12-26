@@ -11,8 +11,10 @@ module
 
 public import Computational.Proofs.E2E.Dsl.E2EStateRepr -- proof-setup: allow-public-import
 public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds  -- proof-setup: allow-public-import
+import Computational.Proofs.E2E.Dsl.M2Interfaces
+import Computational.Proofs.E2E.Dsl.PqxdhSimTypes
+import Computational.Proofs.E2E.Dsl.TablesHonest
 import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers
-import Computational.Proofs.E2E.Dsl.ClampsLossless
 
 /-!
 # Session Freshness and End-of-Game Win Decisions in `ReductionDsl`
@@ -24,34 +26,31 @@ Defines bounded `ReductionDsl` expressions and computations for `bhE2EDrvWon`,
 public section
 
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
 
 namespace Computational.Proofs.E2E.Dsl.FreshnessSim
 
-open OracleSpec OracleComp
-open ReductionDsl (Ty Var Env Ops Iface Expr Comp UniformSamplerTag)
-open CryptoGames.CBC (Plain)
-open CryptoGames.SM (GameState)
-open CryptoGames.LibsignalSession (Crypto PublicKey GhostState)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open CryptoVerification.E2E (Bytes BHModelInst BHE2EDrvState bhE2EDrvWon allTestedSessionsFresh
-  bhShallowFinishPrefix)
-open CryptoVerification.E2E.Costed (e2eSig PB E2EPureOp E2ECryptoOp e2eCryptoOps e2eOps hdrV)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp eval_e2ePureOp cost_e2ePureOp
-  size_e2ePureOp e2eCryptoOp eval_e2eCryptoOp cost_e2eCryptoOp size_e2eCryptoOp)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (e2eCryptoOps_eval_pow8_lossless)
-open Computational.Proofs.E2E.Dsl.M2Interfaces (e2eGsTy e2eGsEnc)
-open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (Ext v eLet eCaseOpt eFind eAny
-  orE eval_orE isNoneE eval_isNoneE stepAIface liftP_bind liftP_pure
-  e2ePrincipalEntryTy e2ePrincipalEntryToVal e2eSpkBundleEntryTy e2eSpkBundleEntryToVal
-  e2eInitiatorEntryTy e2eInitiatorEntryToVal e2eRespEntryTy e2eRespEntryToVal
-  e2eKeyIndStateTy e2eKeyIndStateToVal KeyIndSetupBounded
-  peIkPk peCorr beSpkPk beRev hdrIkA hdrEkA hdrKemCt
-  iePeerIk iePeerSpk iePeerOpk iePeerPq ieSpkHon ieOpkHon ieFresh ieHdr ieTested ieRev
-  reIk reSpk reOpk rePq reHdr reSendHon reTested reRev
-  stPrin stSpk stSess stResp)
-open Computational.Proofs.E2E.Dsl.E2EStateRepr (e2eModelInstTy e2eModelInstEnc
-  e2eDrvStateTy e2eDrvStateEnc drvInsts drvSt drvB drvPaused miGs)
+open _root_.Computational.Proofs.E2E.Dsl.E2EStateRepr
+  (drvB drvInsts drvPaused drvSt e2eDrvStateEnc e2eDrvStateTy e2eModelInstEnc miGs)
+open _root_.Computational.Proofs.E2E.Dsl.M2Interfaces (e2eGsEnc e2eGsTy)
+open _root_.Computational.Proofs.E2E.Dsl.PqxdhSimTypes
+  (Ext KeyIndSetupBounded beRev beSpkPk e2eInitiatorEntryToVal e2eInitiatorEntryTy
+   e2eKeyIndStateToVal e2eKeyIndStateTy e2ePrincipalEntryToVal e2ePrincipalEntryTy e2eRespEntryToVal
+   e2eRespEntryTy e2eSpkBundleEntryToVal e2eSpkBundleEntryTy eAny eCaseOpt eFind eLet
+   eval_e2eCryptoOp_pow8 eval_isNoneE eval_orE hdrEkA hdrIkA hdrKemCt ieFresh ieHdr ieOpkHon
+   iePeerIk iePeerOpk iePeerPq iePeerSpk ieRev ieSpkHon ieTested isNoneE liftP_bind liftP_pure orE
+   peCorr peIkPk reHdr reIk reOpk rePq reRev reSendHon reSpk reTested stPrin stResp stSess stSpk
+   stepAIface take_map_le v)
+open _root_.Computational.Proofs.E2E.Dsl.TablesHonest
+  (cost_e2eCryptoOp cost_e2ePureOp e2eCryptoOp e2ePureOp eval_e2ePureOp size_e2eCryptoOp
+   size_e2ePureOp)
+open _root_.CryptoGames.CBC (Plain)
+open _root_.CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
+open _root_.CryptoGames.SM (GameState)
+open _root_.CryptoVerification.E2E
+  (BHE2EDrvState Bytes allTestedSessionsFresh bhE2EDrvWon bhShallowFinishPrefix)
+open _root_.CryptoVerification.E2E.Costed (E2ECryptoOp E2EPureOp PB e2eOps e2eSig hdrV)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
+open _root_.ReductionDsl (Comp Env Expr Iface Ops Ty UniformSamplerTag)
 
 section GenericHelpers
 
@@ -126,9 +125,6 @@ local notation "ePure" => e2ePureOp (ℓ := ℓ) (P := P) (C := C) (K := K) (dec
 local notation "eCrypt" =>
   e2eCryptoOp (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
 
-@[simp] private theorem pnat32_val : (32 : ℕ+).val = 32 := rfl
-@[simp] private theorem pnat1568_val : (1568 : ℕ+).val = 1568 := rfl
-
 @[expose] def drvWonCost (qStart : ℕ) : ℕ := 24 * qStart + 12
 
 /-- Bounded local-instance win predicate `bhE2EDrvWon σ b`. -/
@@ -144,28 +140,24 @@ theorem eval_drvWonE (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
     (hInsts : σ.insts.length ≤ qStart) :
     (drvWonE qStart σE bE).eval ρ = bhE2EDrvWon σ (bE.eval ρ) := by
-  have hInsts' : (σ.insts.map (e2eModelInstEnc (ℓ := ℓ))).length ≤ qStart := by simp [hInsts]
-  set ρ0 : Env ((e2eDrvStateTy S ℓ).prod .bool :: Γ) :=
-    .cons (e2eDrvStateEnc σ, bE.eval ρ) ρ with hρ0
-  have hb0 : (ρ0.get .zero).2 = bE.eval ρ := rfl
-  have hInsts0 :
-      (drvInsts (O := e2eOps ℓ P C K decT encT) (.fst (.var .zero))).eval ρ0 =
-        σ.insts.map e2eModelInstEnc := rfl
-  simp only [drvWonE, bhE2EDrvWon, eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, hσ, ← hρ0]
-  dsimp only [eAny, Expr.eval]
-  simp only [hInsts0, List.take_of_length_le hInsts', List.any_map]
+  simp only [drvWonE, bhE2EDrvWon, drvInsts, e2eDrvStateEnc, eLet, eAny, v, Ext.wk,
+    Expr.eval, Env.get, hσ, take_map_le _ hInsts, List.any_map]
   apply List.any_congr rfl
   intro d
-  rcases hgs : d.gs with _ | gs <;>
+  cases hgs : d.gs with
+  | none =>
+    simp only [Function.comp_apply, eCaseOpt, miGs, e2eModelInstEnc, Expr.eval, Env.get,
+      hgs, Option.map]
+  | some gs =>
     simp only [Function.comp_apply, eCaseOpt, miGs, gsB, gsWin, e2eModelInstEnc, e2eGsEnc,
-      eval_boolEqE, Expr.eval, Env.get, hb0, hgs, Option.map]
+      eval_boolEqE, Expr.eval, Env.get, hgs, Option.map]
 
 theorem cost_drvWonE (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (bE : E2EExpr Γ .bool) :
     (drvWonE qStart σE bE).cost ≤ σE.cost + bE.cost + drvWonCost qStart := by
   simp only [drvWonE, drvWonCost, drvInsts, miGs, gsB, gsWin, cost_boolEqE,
-    eLet, eAny, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step, Expr.cost,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
+    eLet, eAny, eCaseOpt, v, Ext.wk, Expr.cost, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte,
+    Nat.reduceAdd]
   omega
 
 @[expose] def drvWonC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -187,7 +179,8 @@ theorem cost_drvWonC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) 
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (bE : E2EExpr Γ .bool) :
     (drvWonC I₀ qStart σE bE).cost ≤ σE.cost + bE.cost + drvWonCost qStart + 1 := by
   have h := cost_drvWonE qStart σE bE
-  simp only [drvWonC, Comp.cost]; omega
+  simp only [drvWonC, Comp.cost]
+  omega
 
 @[simp] theorem queries_drvWonC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
     (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -211,23 +204,18 @@ theorem eval_finishKindE (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     {σ : BHE2EDrvState S ℓ} (hσ : σE.eval ρ = e2eDrvStateEnc σ)
     (hInsts : σ.insts.length ≤ qStart) :
     (finishKindE qStart σE b'E).eval ρ = (b'E.eval ρ == σ.b || bhE2EDrvWon σ σ.b) := by
-  set ρ0 : Env ((e2eDrvStateTy S ℓ).prod .bool :: Γ) :=
-    .cons (e2eDrvStateEnc σ, b'E.eval ρ) ρ with hρ0
-  have hσ0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      e2eDrvStateEnc σ := rfl
-  have hb'0 : (ρ0.get .zero).2 = b'E.eval ρ := rfl
-  have hdrvB : (drvB (O := e2eOps ℓ P C K decT encT) (.fst (.var .zero))).eval ρ0 = σ.b := rfl
-  simp only [finishKindE, eLet, v, Ext.wk, Ext.refl, Expr.eval, eval_orE, eval_boolEqE,
-    hσ, ← hρ0, hb'0, hdrvB, eval_drvWonE qStart _ _ ρ0 hσ0 hInsts]
+  simp only [finishKindE, eLet, v, Ext.wk, Expr.eval, eval_orE, eval_boolEqE, hσ]
+  rw [eval_drvWonE (σ := σ) qStart _ _ _ rfl hInsts]
+  rfl
 
 theorem cost_finishKindE (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (b'E : E2EExpr Γ .bool) :
     (finishKindE qStart σE b'E).cost ≤ σE.cost + b'E.cost + finishKindCost qStart := by
-  let Δ0 := (e2eDrvStateTy S ℓ).prod .bool :: Γ
-  have hw := cost_drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) qStart (.fst (.var .zero)) (drvB (.fst (.var .zero)))
+  have hw := cost_drvWonE qStart
+    (.fst (.var .zero) : E2EExpr ((e2eDrvStateTy S ℓ).prod .bool :: Γ) _)
+    (drvB (.fst (.var .zero)))
   simp only [finishKindE, finishKindCost, drvB, cost_orE, cost_boolEqE,
-    eLet, v, Ext.wk, Ext.refl, Expr.cost, Nat.reduceAdd] at hw ⊢
+    eLet, v, Ext.wk, Expr.cost] at hw ⊢
   omega
 
 @[expose] def finishKindC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -250,7 +238,8 @@ theorem cost_finishKindC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig �
     (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (b'E : E2EExpr Γ .bool) :
     (finishKindC I₀ qStart σE b'E).cost ≤ σE.cost + b'E.cost + finishKindCost qStart + 1 := by
   have h := cost_finishKindE qStart σE b'E
-  simp only [finishKindC, Comp.cost]; omega
+  simp only [finishKindC, Comp.cost]
+  omega
 
 @[simp] theorem queries_finishKindC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
     (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -271,6 +260,10 @@ attribute [local irreducible] finishKindE finishKindC
       (.bool false)
       (fun pe => .not (peCorr (.snd (v pe))))
 
+private theorem e2ePureOp_eval_pbytesEq {ℓ : ℕ} {m n : ℕ+}
+    (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ (.pbytesEq m n) p = (p.1 == p.2) := rfl
+
 theorem eval_isHonestUncorruptedPeerSomeE (nId : ℕ)
     (hP : SignalPqxdh.WellFormedPrimitivesδ P) {Γ : List (Ty (e2eSig ℓ))}
     (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
@@ -280,30 +273,26 @@ theorem eval_isHonestUncorruptedPeerSomeE (nId : ℕ)
     (hpk : pkE.eval ρ = pk) (hlen : principals.length ≤ nId) :
     (isHonestUncorruptedPeerSomeE nId principalsE pkE).eval ρ =
       (SignalPqxdh.isHonestUncorruptedPeer P principals pk).isSome := by
-  have hpowPk := e2eCryptoOps_eval_pow8_lossless ℓ hP C K pk
-  dsimp only [e2eCryptoOps] at hpowPk
-  have hlen' : (principals.map (Prod.map id (e2ePrincipalEntryToVal (ℓ := ℓ)))).length ≤ nId := by
-    simp [hlen]
   simp only [isHonestUncorruptedPeerSomeE, SignalPqxdh.isHonestUncorruptedPeer,
     SignalPqxdh.findHonestPrincipal, eLet, eCaseOpt, eFind, peIkPk, peCorr,
-    v, Ext.wk, Ext.refl, Ext.step, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    eval_e2eCryptoOp, Env.get, hp, hpk, hpowPk, List.take_of_length_le hlen', List.find?_map]
+    v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_pbytesEq,
+    eval_e2eCryptoOp_pow8 hP, Env.get, hp, hpk, take_map_le _ hlen, List.find?_map]
   have hfind :
-      principals.find? ((fun x =>
-        P.pow8 pk ==
-          (e2eCryptoOps ℓ P C K).eval .pow8 x.2.2.1) ∘
-          Prod.map id (e2ePrincipalEntryToVal (ℓ := ℓ))) =
+      principals.find? ((fun x => P.pow8 pk == P.pow8 x.2.2.1) ∘
+        Prod.map id (e2ePrincipalEntryToVal (ℓ := ℓ))) =
       principals.find? (fun x => P.pow8 pk == P.pow8 x.2.ikAPk) := by
-    congr 1; funext ⟨k, entry⟩
-    have hpowE := e2eCryptoOps_eval_pow8_lossless ℓ hP C K entry.ikAPk
-    dsimp only [e2eCryptoOps] at hpowE
-    simp only [Function.comp_apply, Prod.map_apply, id_eq, e2ePrincipalEntryToVal, hpowE]
+    apply List.find?_congr rfl
+    intro x _
+    rfl
   rw [hfind]
-  rcases hf : principals.find? (fun x => P.pow8 pk == P.pow8 x.2.ikAPk) with
-    _ | ⟨k, entry⟩
-  · rw [hf]; rfl
-  · rw [hf]; simp only [Option.map, Prod.map_apply, id_eq, e2ePrincipalEntryToVal]
-    cases entry.corrupted <;> rfl
+  cases principals.find? (fun x => P.pow8 pk == P.pow8 x.2.ikAPk) with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨k, entry⟩
+    simp only [Option.map, Prod.map, id, e2ePrincipalEntryToVal]
+    cases entry.corrupted with
+    | false => rfl
+    | true => rfl
 
 theorem cost_isHonestUncorruptedPeerSomeE (nId : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
@@ -311,9 +300,8 @@ theorem cost_isHonestUncorruptedPeerSomeE (nId : ℕ) {Γ : List (Ty (e2eSig ℓ
     (isHonestUncorruptedPeerSomeE nId principalsE pkE).cost ≤
       principalsE.cost + pkE.cost + 96 * nId + 32 := by
   simp only [isHonestUncorruptedPeerSomeE, peIkPk, peCorr, eLet, eCaseOpt, eFind,
-    v, Ext.wk, Ext.refl, Ext.step, Expr.cost,
-    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost,
-    pnat32_val, Nat.reduceAdd]
+    v, Ext.wk, Expr.cost,
+    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost, PNat.val_ofNat]
   omega
 
 attribute [local irreducible] isHonestUncorruptedPeerSomeE
@@ -336,19 +324,12 @@ theorem eval_isSpkRevealedE (nSpk : ℕ)
     (hpk : pkE.eval ρ = pk) (hlen : spkBundles.length ≤ nSpk) :
     (isSpkRevealedE nSpk spkBundlesE pkE).eval ρ =
       SignalPqxdh.isSpkRevealed P spkBundles pk := by
-  have hpowPk := e2eCryptoOps_eval_pow8_lossless ℓ hP C K pk
-  dsimp only [e2eCryptoOps] at hpowPk
-  have hlen' :
-      (spkBundles.map (Prod.map id (e2eSpkBundleEntryToVal (ℓ := ℓ)))).length ≤ nSpk := by
-    simp [hlen]
   simp only [isSpkRevealedE, SignalPqxdh.isSpkRevealed, eLet, eAny, beRev, beSpkPk,
-    v, Ext.wk, Ext.refl, Ext.step, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    eval_e2eCryptoOp, Env.get, hb, hpk, hpowPk, List.take_of_length_le hlen', List.any_map]
+    v, Ext.wk, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_pbytesEq,
+    eval_e2eCryptoOp_pow8 hP, Env.get, hb, hpk, take_map_le _ hlen, List.any_map]
   apply List.any_congr rfl
-  rintro ⟨_, b⟩
-  have hpowB := e2eCryptoOps_eval_pow8_lossless ℓ hP C K b.spkPk
-  dsimp only [e2eCryptoOps] at hpowB
-  simp only [Function.comp_apply, Prod.map_apply, id_eq, e2eSpkBundleEntryToVal, hpowB]
+  rintro ⟨_, _⟩
+  rfl
 
 theorem cost_isSpkRevealedE (nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (spkBundlesE : E2EExpr Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
@@ -356,9 +337,8 @@ theorem cost_isSpkRevealedE (nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (isSpkRevealedE nSpk spkBundlesE pkE).cost ≤
       spkBundlesE.cost + pkE.cost + 104 * nSpk + 24 := by
   simp only [isSpkRevealedE, beRev, beSpkPk, eLet, eAny,
-    v, Ext.wk, Ext.refl, Ext.step, Expr.cost,
-    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost,
-    pnat32_val, Nat.reduceAdd]
+    v, Ext.wk, Expr.cost,
+    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost, PNat.val_ofNat]
   omega
 
 attribute [local irreducible] isSpkRevealedE
@@ -390,32 +370,13 @@ theorem eval_keyIndInitCorrClauseE (nId nSpk : ℕ)
     (hId : principals.length ≤ nId) (hSpk : spkBundles.length ≤ nSpk) :
     (keyIndInitCorrClauseE nId nSpk principalsE spkBundlesE sE).eval ρ =
       SignalPqxdh.keyIndInitCorruptionClause P true principals spkBundles s := by
-  set ρ0 : Env
-      ((Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-        ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
-          (e2eInitiatorEntryTy ℓ S)) :: Γ) :=
-    .cons (principals.map (Prod.map id e2ePrincipalEntryToVal),
-      (spkBundles.map (Prod.map id e2eSpkBundleEntryToVal),
-       e2eInitiatorEntryToVal s)) ρ with hρ0
-  have hp0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-  have hb0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd (.var .zero))).eval ρ0 =
-      spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-  have hFresh0 : (ieFresh (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var .zero)))).eval ρ0 = s.fresh := rfl
-  have hPeerIk0 : (iePeerIk (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var .zero)))).eval ρ0 = s.peerIkPk := rfl
-  have hPeerSpk0 : (iePeerSpk (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var .zero)))).eval ρ0 = s.peerSpkPk := rfl
-  have hSpkHon0 : (ieSpkHon (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var .zero)))).eval ρ0 = s.spkHonest := rfl
-  have hOpkHon0 : (ieOpkHon (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var .zero)))).eval ρ0 = s.opkHonest := rfl
   simp only [keyIndInitCorrClauseE, SignalPqxdh.keyIndInitCorruptionClause, ↓reduceIte,
-    eLet, v, Ext.wk, Ext.refl, Expr.eval, eval_orE, hp, hb, hs, ← hρ0,
-    hFresh0, hSpkHon0, hOpkHon0,
-    eval_isHonestUncorruptedPeerSomeE nId hP _ _ ρ0 hp0 hPeerIk0 hId,
-    eval_isSpkRevealedE nSpk hP _ _ ρ0 hb0 hPeerSpk0 hSpk]
+    eLet, v, Ext.wk, Expr.eval, eval_orE, hp, hb, hs]
+  rw [eval_isHonestUncorruptedPeerSomeE (principals := principals) (pk := s.peerIkPk)
+      nId hP _ _ _ rfl rfl hId,
+    eval_isSpkRevealedE (spkBundles := spkBundles) (pk := s.peerSpkPk)
+      nSpk hP _ _ _ rfl rfl hSpk]
+  rfl
 
 theorem cost_keyIndInitCorrClauseE (nId nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
@@ -427,14 +388,12 @@ theorem cost_keyIndInitCorrClauseE (nId nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))
     (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
       ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
         (e2eInitiatorEntryTy ℓ S)) :: Γ
-  have h1 := cost_isHonestUncorruptedPeerSomeE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nId
-    (.fst (.var .zero)) (iePeerIk (.snd (.snd (.var .zero))))
-  have h2 := cost_isSpkRevealedE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nSpk
-    (.fst (.snd (.var .zero))) (iePeerSpk (.snd (.snd (.var .zero))))
+  have h1 := cost_isHonestUncorruptedPeerSomeE nId
+    (.fst (.var .zero) : E2EExpr Δ0 _) (iePeerIk (.snd (.snd (.var .zero))))
+  have h2 := cost_isSpkRevealedE nSpk
+    (.fst (.snd (.var .zero)) : E2EExpr Δ0 _) (iePeerSpk (.snd (.snd (.var .zero))))
   simp only [keyIndInitCorrClauseE, ieFresh, iePeerIk, iePeerSpk, ieSpkHon, ieOpkHon,
-    cost_orE, eLet, v, Ext.wk, Ext.refl, Expr.cost, Nat.reduceAdd] at h1 h2 ⊢
+    cost_orE, eLet, v, Ext.wk, Expr.cost] at h1 h2 ⊢
   omega
 
 attribute [local irreducible] keyIndInitCorrClauseE
@@ -452,24 +411,24 @@ theorem eval_optPow8EqE (hP : SignalPqxdh.WellFormedPrimitivesδ P) {Γ : List (
     (aE bE : E2EExpr Γ (.opt (PB 32))) (ρ : Env Γ) :
     (optPow8EqE aE bE).eval ρ =
       ((aE.eval ρ).map P.pow8 == (bE.eval ρ).map P.pow8) := by
-  simp only [optPow8EqE, eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step,
-    Expr.eval, eval_isNoneE, eval_e2ePureOp, E2EPureOp.eval, eval_e2eCryptoOp, Env.get]
-  rcases aE.eval ρ with _ | a <;> rcases bE.eval ρ with _ | b
-  · rfl
-  · rfl
-  · rfl
-  · have ha := e2eCryptoOps_eval_pow8_lossless ℓ hP C K a
-    have hb := e2eCryptoOps_eval_pow8_lossless ℓ hP C K b
-    dsimp only [e2eCryptoOps] at ha hb
-    dsimp only [Option.map]
-    rw [ha, hb]; rfl
+  simp only [optPow8EqE, eLet, eCaseOpt, v, Ext.wk,
+    Expr.eval, eval_isNoneE, eval_e2ePureOp, e2ePureOp_eval_pbytesEq, eval_e2eCryptoOp_pow8 hP,
+    Env.get]
+  cases aE.eval ρ with
+  | none =>
+    cases bE.eval ρ with
+    | none => rfl
+    | some _ => rfl
+  | some _ =>
+    cases bE.eval ρ with
+    | none => rfl
+    | some _ => rfl
 
 theorem cost_optPow8EqE {Γ : List (Ty (e2eSig ℓ))}
     (aE bE : E2EExpr Γ (.opt (PB 32))) :
     (optPow8EqE aE bE).cost ≤ aE.cost + bE.cost + 96 := by
-  simp only [optPow8EqE, cost_isNoneE, eLet, eCaseOpt, v, Ext.wk, Ext.refl, Ext.step,
-    Expr.cost, cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost,
-    pnat32_val, Nat.reduceAdd]
+  simp only [optPow8EqE, cost_isNoneE, eLet, eCaseOpt, v, Ext.wk,
+    Expr.cost, cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost, PNat.val_ofNat]
   omega
 
 attribute [local irreducible] optPow8EqE
@@ -509,34 +468,24 @@ theorem eval_keyIndPartnerE (hP : SignalPqxdh.WellFormedPrimitivesδ P)
     (hs : sE.eval ρ = e2eInitiatorEntryToVal s)
     (hr : rE.eval ρ = e2eRespEntryToVal r) :
     (keyIndPartnerE sE rE).eval ρ = SignalPqxdh.keyIndPartner P s r := by
-  have hp1 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K s.hdr.ikAPk
-  have hp2 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K r.hdr.ikAPk
-  have hp3 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K s.peerIkPk
-  have hp4 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K r.respIkPk
-  have hp5 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K s.peerSpkPk
-  have hp6 := e2eCryptoOps_eval_pow8_lossless ℓ hP C K r.spkPk
-  dsimp only [e2eCryptoOps] at hp1 hp2 hp3 hp4 hp5 hp6
   simp only [keyIndPartnerE, SignalPqxdh.keyIndPartner, eLet,
     ieHdr, iePeerIk, iePeerSpk, iePeerOpk, iePeerPq,
     reHdr, reIk, reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt, hdrV,
     e2eInitiatorEntryToVal, e2eRespEntryToVal,
-    v, Ext.wk, Ext.refl, Expr.eval, eval_optPow8EqE hP,
-    eval_e2ePureOp, E2EPureOp.eval, eval_e2eCryptoOp, Env.get,
-    hs, hr, hp1, hp2, hp3, hp4, hp5, hp6]
+    v, Ext.wk, Expr.eval, eval_optPow8EqE hP,
+    eval_e2ePureOp, e2ePureOp_eval_pbytesEq, eval_e2eCryptoOp_pow8 hP, Env.get, hs, hr]
 
 theorem cost_keyIndPartnerE {Γ : List (Ty (e2eSig ℓ))}
     (sE : E2EExpr Γ (e2eInitiatorEntryTy ℓ S))
     (rE : E2EExpr Γ (e2eRespEntryTy ℓ S)) :
     (keyIndPartnerE sE rE).cost ≤ sE.cost + rE.cost + 6900 := by
   let Δ0 := (e2eInitiatorEntryTy ℓ S).prod (e2eRespEntryTy ℓ S) :: Γ
-  have hopk := cost_optPow8EqE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0)
-    (iePeerOpk (.fst (.var .zero))) (reOpk (.snd (.var .zero)))
+  have hopk := cost_optPow8EqE
+    (iePeerOpk (.fst (.var .zero)) : E2EExpr Δ0 _) (reOpk (.snd (.var .zero)))
   simp only [keyIndPartnerE, ieHdr, iePeerIk, iePeerSpk, iePeerOpk, iePeerPq,
     reHdr, reIk, reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt,
-    eLet, v, Ext.wk, Ext.refl, Expr.cost,
-    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost,
-    pnat32_val, pnat1568_val, Nat.reduceAdd] at hopk ⊢
+    eLet, v, Ext.wk, Expr.cost,
+    cost_e2ePureOp, E2EPureOp.cost, cost_e2eCryptoOp, E2ECryptoOp.cost, PNat.val_ofNat] at hopk ⊢
   omega
 
 attribute [local irreducible] keyIndPartnerE
@@ -575,42 +524,17 @@ theorem eval_isKeyIndInitStillFreshE (nId nSpk nResp : ℕ)
     (hResp : respSessions.length ≤ nResp) :
     (isKeyIndInitStillFreshE nId nSpk nResp principalsE spkBundlesE respE sE).eval ρ =
       SignalPqxdh.isKeyIndInitStillFresh P true principals spkBundles respSessions s := by
-  have hResp' : (respSessions.map (e2eRespEntryToVal (ℓ := ℓ))).length ≤ nResp := by simp [hResp]
-  set ρ0 : Env
-      ((Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-        ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
-          ((Ty.list (e2eRespEntryTy ℓ S)).prod (e2eInitiatorEntryTy ℓ S))) :: Γ) :=
-    .cons (principals.map (Prod.map id e2ePrincipalEntryToVal),
-      (spkBundles.map (Prod.map id e2eSpkBundleEntryToVal),
-       (respSessions.map e2eRespEntryToVal, e2eInitiatorEntryToVal s))) ρ with hρ0
-  have hp0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-  have hb0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd (.var .zero))).eval ρ0 =
-      spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-  have hr0 : (ρ0.get .zero).2.2.1 = respSessions.map e2eRespEntryToVal := rfl
-  have hs0 : (Expr.snd (O := e2eOps ℓ P C K decT encT) (.snd (.snd (.var .zero)))).eval ρ0 =
-      e2eInitiatorEntryToVal s := rfl
-  have hRev0 : (ieRev (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.snd (.var .zero))))).eval ρ0 = s.revealed := rfl
   simp only [isKeyIndInitStillFreshE, SignalPqxdh.isKeyIndInitStillFresh, list_all_eq_not_any_not,
-    eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, hp, hb, hr, hs, ← hρ0, hRev0,
-    eval_keyIndInitCorrClauseE nId nSpk hP _ _ _ ρ0 hp0 hb0 hs0 hId hSpk]
-  dsimp only [eAny, Expr.eval]
-  simp only [hr0, List.take_of_length_le hResp', List.any_map]
-  congr 2
+    eLet, eAny, v, Ext.wk, Expr.eval, Env.get, hp, hb, hr, hs, take_map_le _ hResp, List.any_map]
+  rw [eval_keyIndInitCorrClauseE (principals := principals) (spkBundles := spkBundles) (s := s)
+      nId nSpk hP _ _ _ _ rfl rfl rfl hId hSpk]
+  congr 1
+  congr 1
   apply List.any_congr rfl
   intro r
-  have hs1 : (Expr.snd (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.var (.succ .zero))))).eval (.cons (e2eRespEntryToVal r) ρ0) =
-      e2eInitiatorEntryToVal s := rfl
-  have hr1 : (Expr.var (O := e2eOps ℓ P C K decT encT) .zero).eval
-      (.cons (e2eRespEntryToVal r) ρ0) = e2eRespEntryToVal r := rfl
-  have hSendHon1 : (reSendHon (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
-      (.cons (e2eRespEntryToVal r) ρ0) = r.senderHonest := rfl
-  have hReRev1 : (reRev (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
-      (.cons (e2eRespEntryToVal r) ρ0) = r.revealed := rfl
-  simp only [Function.comp_apply, Expr.eval, eval_orE,
-    eval_keyIndPartnerE hP _ _ _ hs1 hr1, hSendHon1, hReRev1]
+  simp only [Function.comp_apply, Expr.eval, eval_orE]
+  rw [eval_keyIndPartnerE (s := s) (r := r) hP _ _ _ rfl rfl]
+  rfl
 
 theorem cost_isKeyIndInitStillFreshE (nId nSpk nResp : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
@@ -624,28 +548,14 @@ theorem cost_isKeyIndInitStillFreshE (nId nSpk nResp : ℕ) {Γ : List (Ty (e2eS
     (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
       ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
         ((Ty.list (e2eRespEntryTy ℓ S)).prod (e2eInitiatorEntryTy ℓ S))) :: Γ
-  let Δ1 := e2eRespEntryTy ℓ S :: Δ0
-  have hc := cost_keyIndInitCorrClauseE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nId nSpk
-    (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero))))
-  have hp := cost_keyIndPartnerE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ1)
-    (.snd (.snd (.snd (.var (.succ .zero))))) (.var .zero)
-  simp only [Expr.cost, Nat.reduceAdd] at hc hp
+  have hc := cost_keyIndInitCorrClauseE nId nSpk
+    (.fst (.var .zero) : E2EExpr Δ0 _) (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero))))
+  have hp := cost_keyIndPartnerE
+    (.snd (.snd (.snd (.var (.succ .zero)))) : E2EExpr (e2eRespEntryTy ℓ S :: Δ0) _) (.var .zero)
+  simp only [Expr.cost] at hc hp
   unfold isKeyIndInitStillFreshE
-  simp only [ieRev, reSendHon, reRev, cost_orE, eLet, eAny,
-    v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Nat.reduceAdd]
-  have hpB :
-      (keyIndPartnerE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δ1)
-        (.snd (.snd (.snd (.var (.succ .zero))))) (.var .zero)).cost + 1 +
-      21 + 4 + 1 + 1 ≤ 7000 := by omega
-  have hpM :
-      nResp * ((keyIndPartnerE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δ1)
-        (.snd (.snd (.snd (.var (.succ .zero))))) (.var .zero)).cost + 1 +
-      21 + 4 + 1 + 1) ≤ 7000 * nResp := by
-    rw [Nat.mul_comm 7000 nResp]; exact Nat.mul_le_mul_left nResp hpB
+  simp only [ieRev, reSendHon, reRev, cost_orE, eLet, eAny, v, Ext.wk, Expr.cost, Nat.mul_add]
+  have hpM := Nat.mul_le_mul_left nResp hp
   omega
 
 attribute [local irreducible] isKeyIndInitStillFreshE
@@ -668,29 +578,6 @@ attribute [local irreducible] isKeyIndInitStillFreshE
                 (ieOpkHon (.var (.succ .zero)))))))
         (.snd (.var (.succ (.succ .zero))))))
 
-private theorem eval_respPartnerStepE (hP : SignalPqxdh.WellFormedPrimitivesδ P)
-    {Γ : List (Ty (e2eSig ℓ))}
-    (ρ' : Env (.prod (.list (e2eInitiatorEntryTy ℓ S))
-      (.prod (e2eRespEntryTy ℓ S) (.prod .bool .bool)) :: Γ))
-    {r : SignalPqxdh.KeyIndRespEntry S} {a b : Bool}
-    (hr : (ρ'.get .zero).2.1 = e2eRespEntryToVal r) (ha : (ρ'.get .zero).2.2.1 = a)
-    (hb : (ρ'.get .zero).2.2.2 = b)
-    (s : SignalPqxdh.KeyIndInitiatorEntry S) (acc : Bool × Bool) :
-    (respPartnerStepE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)).eval
-        (.cons (e2eInitiatorEntryToVal s) (.cons (t := .prod .bool .bool) acc ρ')) =
-      (SignalPqxdh.keyIndPartner P s r || acc.1,
-       (!SignalPqxdh.keyIndPartner P s r ||
-          (!s.revealed && (s.fresh && ((a || (s.spkHonest && b)) || s.opkHonest)))) && acc.2) := by
-  have hs1 : (Expr.var (O := e2eOps ℓ P C K decT encT) .zero).eval
-      (Env.cons (e2eInitiatorEntryToVal s) (Env.cons (t := .prod .bool .bool) acc ρ')) =
-      e2eInitiatorEntryToVal s := rfl
-  have hr1 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd (.var (.succ (.succ .zero))))).eval
-      (Env.cons (e2eInitiatorEntryToVal s) (Env.cons (t := .prod .bool .bool) acc ρ')) =
-      e2eRespEntryToVal r := hr
-  simp only [respPartnerStepE, Expr.eval, eval_orE, eval_keyIndPartnerE hP _ _ _ hs1 hr1]
-  simp only [ieRev, ieFresh, ieSpkHon, ieOpkHon, Expr.eval, Env.get, e2eInitiatorEntryToVal,
-    ha, hb]
-
 private theorem foldr_respPartnerStepE (hP : SignalPqxdh.WellFormedPrimitivesδ P)
     {Γ : List (Ty (e2eSig ℓ))}
     (ρ' : Env (.prod (.list (e2eInitiatorEntryTy ℓ S))
@@ -707,21 +594,20 @@ private theorem foldr_respPartnerStepE (hP : SignalPqxdh.WellFormedPrimitivesδ 
          (!s.revealed && (s.fresh && ((a || (s.spkHonest && b)) || s.opkHonest)))))
   | [] => rfl
   | s :: ss => by
-    rw [List.map_cons, List.foldr_cons, foldr_respPartnerStepE hP ρ' hr ha hb ss,
-      eval_respPartnerStepE hP ρ' hr ha hb]
-    rfl
+    rw [List.map_cons, List.foldr_cons, foldr_respPartnerStepE hP ρ' hr ha hb ss]
+    simp only [respPartnerStepE, Expr.eval, eval_orE]
+    rw [eval_keyIndPartnerE (s := s) (r := r) hP _ _ _ rfl (by simp only [Expr.eval, Env.get, hr])]
+    simp only [ieRev, ieFresh, ieSpkHon, ieOpkHon, Expr.eval, Env.get,
+      e2eInitiatorEntryToVal, ha, hb, List.any_cons, List.all_cons]
 
 theorem cost_respPartnerStepE {Γ : List (Ty (e2eSig ℓ))} :
     (respPartnerStepE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       (Γ := Γ)).cost ≤ 7090 := by
-  have hp := cost_keyIndPartnerE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (Γ := e2eInitiatorEntryTy ℓ S :: .prod .bool .bool ::
-      .prod (.list (e2eInitiatorEntryTy ℓ S)) (.prod (e2eRespEntryTy ℓ S) (.prod .bool .bool)) :: Γ)
-    (.var .zero) (.fst (.snd (.var (.succ (.succ .zero)))))
-  simp only [Expr.cost, Nat.reduceAdd] at hp
-  simp only [respPartnerStepE, ieRev, ieFresh, ieSpkHon, ieOpkHon, cost_orE, Expr.cost,
-    Nat.reduceAdd]
+  let Δ := e2eInitiatorEntryTy ℓ S :: .prod .bool .bool ::
+    .prod (.list (e2eInitiatorEntryTy ℓ S)) (.prod (e2eRespEntryTy ℓ S) (.prod .bool .bool)) :: Γ
+  have hp := cost_keyIndPartnerE
+    (.var .zero : E2EExpr Δ _) (.fst (.snd (.var (.succ (.succ .zero)))))
+  simp only [respPartnerStepE, ieRev, ieFresh, ieSpkHon, ieOpkHon, cost_orE, Expr.cost] at hp ⊢
   omega
 
 @[expose] def respPartnerFoldE (nInit : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -744,9 +630,7 @@ theorem eval_respPartnerFoldE (nInit : ℕ) (hP : SignalPqxdh.WellFormedPrimitiv
       (sessions.any (fun s => SignalPqxdh.keyIndPartner P s r),
        sessions.all (fun s => !SignalPqxdh.keyIndPartner P s r ||
          (!s.revealed && (s.fresh && ((a || (s.spkHonest && b)) || s.opkHonest))))) := by
-  have hInit' : (sessions.map (e2eInitiatorEntryToVal (ℓ := ℓ))).length ≤ nInit := by
-    simp [hInit]
-  simp only [respPartnerFoldE, Expr.eval, Env.get, hi, List.take_of_length_le hInit']
+  simp only [respPartnerFoldE, Expr.eval, Env.get, hi, take_map_le _ hInit]
   exact foldr_respPartnerStepE hP _ (by simp only [Env.get, hr]) (by simp only [Env.get, ha])
     (by simp only [Env.get, hb]) sessions
 
@@ -758,7 +642,7 @@ theorem cost_respPartnerFoldE (nInit : ℕ) {Γ : List (Ty (e2eSig ℓ))}
   have hs := cost_respPartnerStepE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
     (decT := decT) (encT := encT) (Γ := Γ)
   have hM := Nat.mul_le_mul_left nInit (Nat.add_le_add_right hs 1)
-  simp only [respPartnerFoldE, Expr.cost, Nat.reduceAdd] at hM ⊢
+  simp only [respPartnerFoldE, Expr.cost] at hM ⊢
   omega
 
 attribute [local irreducible] respPartnerFoldE
@@ -804,41 +688,18 @@ theorem eval_isKeyIndRespStillFreshE (nId nSpk nInit : ℕ)
     (hInit : sessions.length ≤ nInit) :
     (isKeyIndRespStillFreshE nId nSpk nInit principalsE spkBundlesE initE rE).eval ρ =
       SignalPqxdh.isKeyIndRespStillFresh P true principals spkBundles sessions r := by
-  have hInit' : (sessions.map (e2eInitiatorEntryToVal (ℓ := ℓ))).length ≤ nInit := by simp [hInit]
-  set ρ0 : Env
-      ((Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-        ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
-          ((Ty.list (e2eInitiatorEntryTy ℓ S)).prod (e2eRespEntryTy ℓ S))) :: Γ) :=
-    .cons (principals.map (Prod.map id e2ePrincipalEntryToVal),
-      (spkBundles.map (Prod.map id e2eSpkBundleEntryToVal),
-       (sessions.map e2eInitiatorEntryToVal, e2eRespEntryToVal r))) ρ with hρ0
-  have hp0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-  have hb0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd (.var .zero))).eval ρ0 =
-      spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-  have hi0 : (ρ0.get .zero).2.2.1 = sessions.map e2eInitiatorEntryToVal := rfl
-  have hReRev0 : (reRev (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.snd (.var .zero))))).eval ρ0 = r.revealed := rfl
-  have hSendHon0 : (reSendHon (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.snd (.var .zero))))).eval ρ0 = r.senderHonest := rfl
-  have hHdrIk0 : (hdrIkA (O := e2eOps ℓ P C K decT encT)
-      (reHdr (.snd (.snd (.snd (.var .zero)))))).eval ρ0 = r.hdr.ikAPk := rfl
-  have hReSpk0 : (reSpk (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.snd (.var .zero))))).eval ρ0 = r.spkPk := rfl
-  have hReIk0 : (reIk (O := e2eOps ℓ P C K decT encT)
-      (.snd (.snd (.snd (.var .zero))))).eval ρ0 = r.respIkPk := rfl
   simp only [isKeyIndRespStillFreshE, SignalPqxdh.isKeyIndRespStillFresh, Bool.true_and,
-    eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, hp, hb, hi, hr, ← hρ0, hReRev0, hSendHon0,
-    eval_isHonestUncorruptedPeerSomeE nId hP _ _ ρ0 hp0 hReIk0 hId,
-    eval_isHonestUncorruptedPeerSomeE nId hP _ _ ρ0 hp0 hHdrIk0 hId,
-    eval_isSpkRevealedE nSpk hP _ _ ρ0 hb0 hReSpk0 hSpk]
-  rw [eval_respPartnerFoldE nInit hP _ _ _ _ _ (sessions := sessions) (r := r)
-    (a := (SignalPqxdh.isHonestUncorruptedPeer P principals r.respIkPk).isSome)
-    (b := !SignalPqxdh.isSpkRevealed P spkBundles r.spkPk) ?hi1 ?hr1 ?ha1 ?hb1 hInit]
-  case hi1 => rfl
-  case hr1 => rfl
-  case ha1 => rfl
-  case hb1 => rfl
+    eLet, v, Ext.wk, Expr.eval, hp, hb, hi, hr]
+  rw [eval_isHonestUncorruptedPeerSomeE (principals := principals) (pk := r.respIkPk)
+      nId hP _ _ _ rfl rfl hId,
+    eval_isHonestUncorruptedPeerSomeE (principals := principals) (pk := r.hdr.ikAPk)
+      nId hP _ _ _ rfl rfl hId,
+    eval_isSpkRevealedE (spkBundles := spkBundles) (pk := r.spkPk)
+      nSpk hP _ _ _ rfl rfl hSpk,
+    eval_respPartnerFoldE (sessions := sessions) (r := r)
+      (a := (SignalPqxdh.isHonestUncorruptedPeer P principals r.respIkPk).isSome)
+      (b := !SignalPqxdh.isSpkRevealed P spkBundles r.spkPk)
+      nInit hP _ _ _ _ _ rfl rfl rfl rfl hInit]
   have hall :
       sessions.all (fun s => !SignalPqxdh.keyIndPartner P s r ||
         (!s.revealed && (s.fresh &&
@@ -849,20 +710,15 @@ theorem eval_isKeyIndRespStillFreshE (nId nSpk nInit : ℕ)
         (!s.revealed && SignalPqxdh.keyIndInitCorruptionClause P true principals spkBundles s)) := by
     apply List.all_congr rfl
     intro s
-    cases hps : SignalPqxdh.keyIndPartner P s r
-    · rfl
-    · simp only [SignalPqxdh.keyIndPartner, Bool.and_eq_true, beq_iff_eq] at hps
-      have hIk : P.pow8 s.peerIkPk = P.pow8 r.respIkPk := hps.1.1.1.1.1.2
-      have hSpkEq : P.pow8 s.peerSpkPk = P.pow8 r.spkPk := hps.1.1.1.1.2
-      have h1 : SignalPqxdh.isHonestUncorruptedPeer P principals s.peerIkPk =
-          SignalPqxdh.isHonestUncorruptedPeer P principals r.respIkPk := by
-        simp only [SignalPqxdh.isHonestUncorruptedPeer, SignalPqxdh.findHonestPrincipal, hIk]
-      have h2 : SignalPqxdh.isSpkRevealed P spkBundles s.peerSpkPk =
-          SignalPqxdh.isSpkRevealed P spkBundles r.spkPk := by
-        simp only [SignalPqxdh.isSpkRevealed, hSpkEq]
-      simp only [SignalPqxdh.keyIndInitCorruptionClause, ↓reduceIte, h1, h2]
+    cases hps : SignalPqxdh.keyIndPartner P s r with
+    | false => rfl
+    | true =>
+      simp only [SignalPqxdh.keyIndPartner, Bool.and_eq_true, beq_iff_eq] at hps
+      simp only [SignalPqxdh.keyIndInitCorruptionClause, ↓reduceIte,
+        SignalPqxdh.isHonestUncorruptedPeer, SignalPqxdh.findHonestPrincipal,
+        SignalPqxdh.isSpkRevealed, hps.1.1.1.1.1.2, hps.1.1.1.1.2]
   rw [hall]
-  simp only [Env.get]
+  rfl
 
 theorem cost_isKeyIndRespStillFreshE (nId nSpk nInit : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
@@ -877,23 +733,18 @@ theorem cost_isKeyIndRespStillFreshE (nId nSpk nInit : ℕ) {Γ : List (Ty (e2eS
       ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
         ((Ty.list (e2eInitiatorEntryTy ℓ S)).prod (e2eRespEntryTy ℓ S))) :: Γ
   let Δ1 := ((Ty.bool : Ty (e2eSig ℓ)).prod (Ty.prod .bool .bool)) :: Δ0
-  have hh1 := cost_isHonestUncorruptedPeerSomeE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nId
-    (.fst (.var .zero)) (reIk (.snd (.snd (.snd (.var .zero)))))
-  have hh2 := cost_isHonestUncorruptedPeerSomeE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nId
-    (.fst (.var .zero)) (hdrIkA (reHdr (.snd (.snd (.snd (.var .zero))))))
-  have hspk := cost_isSpkRevealedE (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nSpk
-    (.fst (.snd (.var .zero))) (reSpk (.snd (.snd (.snd (.var .zero)))))
-  have hf := cost_respPartnerFoldE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ1) nInit
-    (.fst (.snd (.snd (.var (.succ .zero))))) (.snd (.snd (.snd (.var (.succ .zero)))))
-    (.fst (.var .zero)) (.fst (.snd (.var .zero)))
-  simp only [reHdr, hdrIkA, reSpk, reIk, Expr.cost, Nat.reduceAdd] at hh1 hh2 hspk hf
+  have hh1 := cost_isHonestUncorruptedPeerSomeE nId
+    (.fst (.var .zero) : E2EExpr Δ0 _) (reIk (.snd (.snd (.snd (.var .zero)))))
+  have hh2 := cost_isHonestUncorruptedPeerSomeE nId
+    (.fst (.var .zero) : E2EExpr Δ0 _) (hdrIkA (reHdr (.snd (.snd (.snd (.var .zero))))))
+  have hspk := cost_isSpkRevealedE nSpk
+    (.fst (.snd (.var .zero)) : E2EExpr Δ0 _) (reSpk (.snd (.snd (.snd (.var .zero)))))
+  have hf := cost_respPartnerFoldE nInit
+    (.fst (.snd (.snd (.var (.succ .zero)))) : E2EExpr Δ1 _)
+    (.snd (.snd (.snd (.var (.succ .zero))))) (.fst (.var .zero)) (.fst (.snd (.var .zero)))
   unfold isKeyIndRespStillFreshE
   simp only [reRev, reSendHon, reHdr, hdrIkA, reSpk, reIk,
-    eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Nat.reduceAdd]
+    eLet, v, Ext.wk, Expr.cost] at hh1 hh2 hspk hf ⊢
   omega
 
 attribute [local irreducible] isKeyIndRespStillFreshE
@@ -933,78 +784,26 @@ theorem eval_allTestedSessionsFreshBoundedE (nInit nResp nId nSpk : ℕ)
     (hId : st.principals.length ≤ nId) (hSpk : st.spkBundles.length ≤ nSpk) :
     (allTestedSessionsFreshBoundedE nInit nResp nId nSpk stE).eval ρ =
       allTestedSessionsFresh P st := by
-  have hInit' : (st.sessions.map (e2eInitiatorEntryToVal (ℓ := ℓ))).length ≤ nInit := by
-    simp [hInit]
-  have hResp' : (st.respSessions.map (e2eRespEntryToVal (ℓ := ℓ))).length ≤ nResp := by
-    simp [hResp]
-  set ρ0 : Env (e2eKeyIndStateTy ℓ S :: Γ) := .cons (e2eKeyIndStateToVal st) ρ with hρ0
-  have hSess0 : (stSess (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      st.sessions.map e2eInitiatorEntryToVal := rfl
-  have hResp0 : (stResp (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      st.respSessions.map e2eRespEntryToVal := rfl
   simp only [allTestedSessionsFreshBoundedE, allTestedSessionsFresh, list_all_eq_not_any_not,
-    eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, hst, ← hρ0]
-  dsimp only [eAny, Expr.eval]
-  simp only [hSess0, hResp0, List.take_of_length_le hInit', List.take_of_length_le hResp',
-    List.any_map]
-  have hanyInit :
-      st.sessions.any ((fun x =>
-        !((!(ieTested (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval (.cons x ρ0)) ||
-          (isKeyIndInitStillFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            nId nSpk nResp
-            (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-            (stResp (.var (.succ .zero))) (.var .zero)).eval (.cons x ρ0))) ∘
-        e2eInitiatorEntryToVal) =
-      st.sessions.any (fun s =>
-        !(!s.tested ||
-          SignalPqxdh.isKeyIndInitStillFresh P true st.principals st.spkBundles
-            st.respSessions s)) := by
+    stSess, stResp, e2eKeyIndStateToVal, eLet, eAny, v, Ext.wk, Expr.eval, Env.get, hst,
+    take_map_le _ hInit, take_map_le _ hResp, List.any_map]
+  congr 1
+  · congr 1
     apply List.any_congr rfl
     intro s
-    dsimp only [Function.comp_apply]
-    set ρs : Env (e2eInitiatorEntryTy ℓ S :: e2eKeyIndStateTy ℓ S :: Γ) :=
-      .cons (e2eInitiatorEntryToVal s) ρ0
-    have hp1 : (stPrin (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-    have hb1 : (stSpk (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-    have hr1 : (stResp (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.respSessions.map e2eRespEntryToVal := rfl
-    have hs1 : (Expr.var (O := e2eOps ℓ P C K decT encT) .zero).eval ρs =
-        e2eInitiatorEntryToVal s := rfl
-    have ht1 : (ieTested (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρs = s.tested := rfl
-    simp only [ht1,
-      eval_isKeyIndInitStillFreshE nId nSpk nResp hP _ _ _ _ ρs hp1 hb1 hr1 hs1 hId hSpk hResp]
-  have hanyResp :
-      st.respSessions.any ((fun x =>
-        !((!(reTested (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval (.cons x ρ0)) ||
-          (isKeyIndRespStillFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            nId nSpk nInit
-            (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-            (stSess (.var (.succ .zero))) (.var .zero)).eval (.cons x ρ0))) ∘
-        e2eRespEntryToVal) =
-      st.respSessions.any (fun r =>
-        !(!r.tested ||
-          SignalPqxdh.isKeyIndRespStillFresh P true st.principals st.spkBundles
-            st.sessions r)) := by
+    simp only [Function.comp_apply, Expr.eval, eval_orE]
+    rw [eval_isKeyIndInitStillFreshE (principals := st.principals) (spkBundles := st.spkBundles)
+      (respSessions := st.respSessions) (s := s) nId nSpk nResp hP _ _ _ _ _
+      rfl rfl rfl rfl hId hSpk hResp]
+    rfl
+  · congr 1
     apply List.any_congr rfl
     intro r
-    dsimp only [Function.comp_apply]
-    set ρr : Env (e2eRespEntryTy ℓ S :: e2eKeyIndStateTy ℓ S :: Γ) :=
-      .cons (e2eRespEntryToVal r) ρ0
-    have hp1 : (stPrin (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρr =
-        st.principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-    have hb1 : (stSpk (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρr =
-        st.spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-    have hi1 : (stSess (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρr =
-        st.sessions.map e2eInitiatorEntryToVal := rfl
-    have hr1 : (Expr.var (O := e2eOps ℓ P C K decT encT) .zero).eval ρr =
-        e2eRespEntryToVal r := rfl
-    have ht1 : (reTested (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρr = r.tested := rfl
-    simp only [ht1,
-      eval_isKeyIndRespStillFreshE nId nSpk nInit hP _ _ _ _ ρr hp1 hb1 hi1 hr1 hId hSpk hInit]
-  simp only [eval_orE, Expr.eval]
-  rw [hanyInit, hanyResp]
+    simp only [Function.comp_apply, Expr.eval, eval_orE]
+    rw [eval_isKeyIndRespStillFreshE (principals := st.principals) (spkBundles := st.spkBundles)
+      (sessions := st.sessions) (r := r) nId nSpk nInit hP _ _ _ _ _
+      rfl rfl rfl rfl hId hSpk hInit]
+    rfl
 
 theorem cost_allTestedSessionsFreshBoundedE (nInit nResp nId nSpk : ℕ)
     {Γ : List (Ty (e2eSig ℓ))}
@@ -1012,52 +811,19 @@ theorem cost_allTestedSessionsFreshBoundedE (nInit nResp nId nSpk : ℕ)
     (allTestedSessionsFreshBoundedE nInit nResp nId nSpk stE).cost ≤
       stE.cost + allTestedSessionsFreshBoundedCost nInit nResp nId nSpk := by
   let Δ0 := e2eKeyIndStateTy ℓ S :: Γ
-  let Δs := e2eInitiatorEntryTy ℓ S :: Δ0
-  let Δr := e2eRespEntryTy ℓ S :: Δ0
-  have hs := cost_isKeyIndInitStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δs) nId nSpk nResp
-    (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-    (stResp (.var (.succ .zero))) (.var .zero)
-  have hr := cost_isKeyIndRespStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δr) nId nSpk nInit
-    (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-    (stSess (.var (.succ .zero))) (.var .zero)
-  simp only [stPrin, stSpk, stSess, stResp, Expr.cost, Nat.reduceAdd] at hs hr
+  have hs := cost_isKeyIndInitStillFreshE nId nSpk nResp
+    (stPrin (.var (.succ .zero)) : E2EExpr (e2eInitiatorEntryTy ℓ S :: Δ0) _)
+    (stSpk (.var (.succ .zero))) (stResp (.var (.succ .zero))) (.var .zero)
+  have hr := cost_isKeyIndRespStillFreshE nId nSpk nInit
+    (stPrin (.var (.succ .zero)) : E2EExpr (e2eRespEntryTy ℓ S :: Δ0) _)
+    (stSpk (.var (.succ .zero))) (stSess (.var (.succ .zero))) (.var .zero)
   unfold allTestedSessionsFreshBoundedE allTestedSessionsFreshBoundedCost
+    initStillFreshStepCost respStillFreshStepCost
   simp only [stSess, stResp, stPrin, stSpk, ieTested, reTested, cost_orE,
-    eLet, eAny, v, Ext.wk, Ext.refl, Ext.step, Expr.cost, Nat.reduceAdd]
-  have hsB :
-      17 +
-      (isKeyIndInitStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δs) nId nSpk nResp
-        (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.snd (.snd (.var (.succ .zero)))))))) (.var .zero)).cost +
-      4 + 1 + 1 ≤ initStillFreshStepCost nId nSpk nResp := by
-    simp only [initStillFreshStepCost]; omega
-  have hsM :
-      nInit * (17 +
-      (isKeyIndInitStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δs) nId nSpk nResp
-        (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.snd (.snd (.var (.succ .zero)))))))) (.var .zero)).cost +
-      4 + 1 + 1) ≤ nInit * initStillFreshStepCost nId nSpk nResp :=
-    Nat.mul_le_mul_left nInit hsB
-  have hrB :
-      12 +
-      (isKeyIndRespStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δr) nId nSpk nInit
-        (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))) (.var .zero)).cost +
-      4 + 1 + 1 ≤ respStillFreshStepCost nId nSpk nInit := by
-    simp only [respStillFreshStepCost]; omega
-  have hrM :
-      nResp * (12 +
-      (isKeyIndRespStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δr) nId nSpk nInit
-        (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))) (.var .zero)).cost +
-      4 + 1 + 1) ≤ nResp * respStillFreshStepCost nId nSpk nInit :=
-    Nat.mul_le_mul_left nResp hrB
+    eLet, eAny, v, Ext.wk, Expr.cost, Nat.mul_add] at hs hr ⊢
+  have hsM := Nat.mul_le_mul_left nInit hs
+  have hrM := Nat.mul_le_mul_left nResp hr
+  simp only [Nat.mul_add] at hsM hrM
   omega
 
 attribute [local irreducible] allTestedSessionsFreshBoundedE
@@ -1102,7 +868,8 @@ theorem cost_allTestedSessionsFreshC {ι : Type} {T : OracleSpec ι} (I₀ : Ifa
     (stE : E2EExpr Γ (e2eKeyIndStateTy ℓ S)) :
     (allTestedSessionsFreshC I₀ stE).cost ≤ stE.cost + allTestedSessionsFreshCost S + 1 := by
   have h := cost_allTestedSessionsFreshE stE
-  simp only [allTestedSessionsFreshC, Comp.cost]; omega
+  simp only [allTestedSessionsFreshC, Comp.cost]
+  omega
 
 @[simp] theorem queries_allTestedSessionsFreshC {ι : Type} {T : OracleSpec ι}
     (I₀ : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
@@ -1134,24 +901,76 @@ attribute [local irreducible] allTestedSessionsFreshE allTestedSessionsFreshC
               (.fst (.snd .v0))))
           (.snd (.snd .v0))))))
 
-private theorem expr_eval_ite_cond {Γ : List (Ty (e2eSig ℓ))} {τ : Ty (e2eSig ℓ)}
-    (c : E2EExpr Γ .bool) (a b : E2EExpr Γ τ) (ρ : Env Γ) :
-    (Expr.ite c a b).eval ρ = cond (c.eval ρ) (a.eval ρ) (b.eval ρ) := by
-  simp only [Expr.eval]; cases c.eval ρ <;> rfl
+private theorem eval_finishPrefix_core {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
+    (nWon : ℕ) {Γ : List (Ty (e2eSig ℓ))}
+    (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (b'E flipE : E2EExpr Γ .bool)
+    (freshE : E2EExpr ((e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ) .bool)
+    (ρ : Env Γ) (σ : BHE2EDrvState S ℓ)
+    (hσ : σE.eval ρ = e2eDrvStateEnc σ)
+    (hInsts : σ.insts.length ≤ nWon)
+    (hFresh : freshE.eval (.cons (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) ρ) =
+      allTestedSessionsFresh P σ.st) :
+    (Comp.bind (.ret (.pair σE (.pair b'E flipE)))
+      (.ite (.not (drvPaused (.fst .v0)))
+        (.ret (.bool false))
+        (.ite (.not freshE)
+          (.bind (.sample (I := stepAIface ℓ I₀) UniformSamplerTag.bool .unit)
+            (.ret (boolXorE .v0 (.snd (.snd .v1)))))
+          (.ret (boolXorE
+            (.ite (drvWonE nWon (.fst .v0) (.bool true))
+              (.bool true)
+              (.ite (drvWonE nWon (.fst .v0) (.bool false))
+                (.bool false)
+                (.fst (.snd .v0))))
+            (.snd (.snd .v0))))))).eval ρ =
+      (stepAIface ℓ I₀).liftP (bhShallowFinishPrefix P σ (b'E.eval ρ) (flipE.eval ρ)) := by
+  simp only [Comp.eval, Expr.eval, pure_bind, hσ, bhShallowFinishPrefix]
+  cases hp : σ.paused with
+  | false =>
+    simp only [drvPaused, e2eDrvStateEnc, Expr.v0, Expr.eval, Env.get, hp,
+      Bool.not_false, ↓reduceIte, liftP_pure]
+  | true =>
+    have hp' :
+        (drvPaused (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval
+          (.cons (t := (e2eDrvStateTy S ℓ).prod (.prod .bool .bool))
+            (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) ρ) = true := by
+      simp only [drvPaused, e2eDrvStateEnc, Expr.v0, Expr.eval, Env.get, hp]
+    simp only [hp', Bool.not_true, Bool.false_eq_true, ↓reduceIte, hFresh]
+    cases hf : allTestedSessionsFresh P σ.st with
+    | false =>
+      simp only [Bool.not_false, ↓reduceIte, Expr.v0, Expr.v1, Expr.eval, Env.get,
+        eval_boolXorE, liftP_bind, liftP_pure]
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, liftP_pure,
+        eval_boolXorE, Expr.v0, Expr.eval, Env.get]
+      rw [eval_drvWonE (σ := σ) nWon _ _ _ rfl hInsts,
+        eval_drvWonE (σ := σ) nWon _ _ _ rfl hInsts]
+      rfl
 
-private theorem comp_eval_ite_cond {ι : Type} {T : OracleSpec ι}
-    {I : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))} {τ : Ty (e2eSig ℓ)}
-    (c : E2EExpr Γ .bool)
-    (a b : Comp (e2eOps ℓ P C K decT encT) I Γ τ) (ρ : Env Γ) :
-    (Comp.ite c a b).eval ρ = cond (c.eval ρ) (a.eval ρ) (b.eval ρ) := by
-  simp only [Comp.eval]; cases c.eval ρ <;> rfl
-
-private theorem comp_eval_bind_ret {ι : Type} {T : OracleSpec ι}
-    {I : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))} {α β : Ty (e2eSig ℓ)}
-    (x : E2EExpr Γ α)
-    (k : Comp (e2eOps ℓ P C K decT encT) I (α :: Γ) β) (ρ : Env Γ) :
-    (Comp.bind (.ret x) k).eval ρ = k.eval (.cons (x.eval ρ) ρ) := by
-  simp only [Comp.eval, pure_bind]
+private theorem cost_finishPrefix_core {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
+    (nWon freshBound : ℕ) {Γ : List (Ty (e2eSig ℓ))}
+    (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (b'E flipE : E2EExpr Γ .bool)
+    (freshE : E2EExpr ((e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ) .bool)
+    (hFresh : freshE.cost ≤ freshBound) :
+    (Comp.bind (.ret (.pair σE (.pair b'E flipE)))
+      (.ite (.not (drvPaused (.fst .v0)))
+        (.ret (.bool false))
+        (.ite (.not freshE)
+          (.bind (.sample (I := stepAIface ℓ I₀) UniformSamplerTag.bool .unit)
+            (.ret (boolXorE .v0 (.snd (.snd .v1)))))
+          (.ret (boolXorE
+            (.ite (drvWonE nWon (.fst .v0) (.bool true))
+              (.bool true)
+              (.ite (drvWonE nWon (.fst .v0) (.bool false))
+                (.bool false)
+                (.fst (.snd .v0))))
+            (.snd (.snd .v0))))))).cost ≤
+      σE.cost + b'E.cost + flipE.cost + freshBound + 2 * drvWonCost nWon + 50 := by
+  let Δ0 := (e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ
+  have hwT := cost_drvWonE nWon (.fst .v0 : E2EExpr Δ0 _) (.bool true)
+  have hwF := cost_drvWonE nWon (.fst .v0 : E2EExpr Δ0 _) (.bool false)
+  simp only [drvPaused, cost_boolXorE, Expr.v0, Expr.v1, Comp.cost, Expr.cost] at hwT hwF ⊢
+  omega
 
 theorem eval_finishPrefixBoundedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
     (qStart nInit nResp nId nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -1169,53 +988,9 @@ theorem eval_finishPrefixBoundedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface 
     (hSpk : σ.st.spkBundles.length ≤ nSpk) :
     (finishPrefixBoundedC I₀ qStart nInit nResp nId nSpk σE b'E flipE).eval ρ =
       (stepAIface ℓ I₀).liftP
-        (bhShallowFinishPrefix P σ (b'E.eval ρ) (flipE.eval ρ)) := by
-  set ρ0 : Env ((e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ) :=
-    .cons (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) ρ with hρ0
-  have hpair0 :
-      (Expr.pair σE (.pair b'E flipE)).eval ρ =
-        (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) := by
-    simp only [Expr.eval, hσ]
-  have hσ0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) Expr.v0).eval ρ0 =
-      e2eDrvStateEnc σ := rfl
-  have hPaused0 :
-      (Expr.not (O := e2eOps ℓ P C K decT encT) (drvPaused (.fst Expr.v0))).eval ρ0 =
-        !σ.paused := rfl
-  have hSt0 : (drvSt (O := e2eOps ℓ P C K decT encT) (.fst Expr.v0)).eval ρ0 =
-      e2eKeyIndStateToVal σ.st := rfl
-  have hb'0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd Expr.v0)).eval ρ0 =
-      b'E.eval ρ := rfl
-  have hflip0 : (Expr.snd (O := e2eOps ℓ P C K decT encT) (.snd Expr.v0)).eval ρ0 =
-      flipE.eval ρ := rfl
-  have hsamp : (stepAIface ℓ I₀).smp.samp UniformSamplerTag.bool () = ($ᵗ Bool) := rfl
-  unfold finishPrefixBoundedC
-  rw [comp_eval_bind_ret, hpair0, ← hρ0, comp_eval_ite_cond, hPaused0]
-  cases hp : σ.paused
-  · simp only [bhShallowFinishPrefix, hp, Bool.not_false, cond, ↓reduceIte, Comp.eval, Expr.eval,
-      liftP_pure]
-  · simp only [Bool.not_true, cond]
-    rw [comp_eval_ite_cond]
-    have hnotFresh :
-        (Expr.not (O := e2eOps ℓ P C K decT encT)
-          (allTestedSessionsFreshBoundedE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            nInit nResp nId nSpk (drvSt (.fst .v0)))).eval
-          ρ0 = !(allTestedSessionsFresh P σ.st) := by
-      simp only [Expr.eval,
-        eval_allTestedSessionsFreshBoundedE nInit nResp nId nSpk hP _ ρ0 hSt0 hInit hResp hId hSpk]
-    rw [hnotFresh]
-    cases hf : allTestedSessionsFresh P σ.st
-    · simp only [bhShallowFinishPrefix, hp, hf, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-        cond, ↓reduceIte, Comp.eval, Expr.eval, hsamp, liftP_bind, liftP_pure, eval_boolXorE]
-      congr 1
-    · simp only [bhShallowFinishPrefix, hp, hf, Bool.not_true, Bool.false_eq_true, cond, ↓reduceIte,
-        Comp.eval, liftP_pure, eval_boolXorE, hflip0]
-      rw [expr_eval_ite_cond, expr_eval_ite_cond,
-          eval_drvWonE qStart _ _ ρ0 hσ0 hInsts,
-          eval_drvWonE qStart _ _ ρ0 hσ0 hInsts, hb'0]
-      have hbt : (Expr.bool (O := e2eOps ℓ P C K decT encT) true).eval ρ0 = true := rfl
-      have hbf : (Expr.bool (O := e2eOps ℓ P C K decT encT) false).eval ρ0 = false := rfl
-      rw [hbt, hbf]
-      cases bhE2EDrvWon σ true <;> cases bhE2EDrvWon σ false <;> rfl
+        (bhShallowFinishPrefix P σ (b'E.eval ρ) (flipE.eval ρ)) :=
+  eval_finishPrefix_core I₀ qStart σE b'E flipE _ ρ σ hσ hInsts
+    (eval_allTestedSessionsFreshBoundedE nInit nResp nId nSpk hP _ _ rfl hInit hResp hId hSpk)
 
 theorem cost_finishPrefixBoundedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
     (qStart nInit nResp nId nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -1224,17 +999,16 @@ theorem cost_finishPrefixBoundedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface 
     (finishPrefixBoundedC I₀ qStart nInit nResp nId nSpk σE b'E flipE).cost ≤
       σE.cost + b'E.cost + flipE.cost + finishPrefixBoundedCost qStart nInit nResp nId nSpk := by
   let Δ0 := (e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ
-  have hf := cost_allTestedSessionsFreshBoundedE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInit nResp nId nSpk (drvSt (.fst .v0))
-  have hwT := cost_drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) qStart (.fst .v0) (.bool true)
-  have hwF := cost_drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) qStart (.fst .v0) (.bool false)
-  have hsCost : (stepAIface ℓ I₀).smp.sCost UniformSamplerTag.bool = 1 := rfl
-  simp only [drvSt, Expr.v0, Expr.cost, Nat.reduceAdd] at hf hwT hwF
+  have hst : (drvSt (.fst .v0) : E2EExpr Δ0 _).cost ≤ 14 := by
+    simp [drvSt, Expr.v0, Expr.cost]
+  have hf :
+      (allTestedSessionsFreshBoundedE nInit nResp nId nSpk (drvSt (.fst .v0) : E2EExpr Δ0 _)).cost ≤
+        allTestedSessionsFreshBoundedCost nInit nResp nId nSpk + 14 := by
+    have h0 := cost_allTestedSessionsFreshBoundedE nInit nResp nId nSpk
+      (drvSt (.fst .v0) : E2EExpr Δ0 _)
+    omega
+  have hc := cost_finishPrefix_core I₀ qStart _ σE b'E flipE _ hf
   unfold finishPrefixBoundedC finishPrefixBoundedCost
-  simp only [drvPaused, drvSt, cost_boolXorE, Expr.v0, Expr.v1, Comp.cost, Expr.cost,
-    hsCost, Nat.reduceAdd]
   omega
 
 @[simp] theorem queries_finishPrefixBoundedC {ι : Type} {T : OracleSpec ι}
@@ -1358,48 +1132,23 @@ attribute [local irreducible] finishPrefixC
   simp [finishPrefixClampedC, Comp.queries]
 
 private theorem foldr_ieTested_filter {Γ : List (Ty (e2eSig ℓ))}
-    (ρ0 : Env (e2eKeyIndStateTy ℓ S :: Γ))
-    (xs : List (SignalPqxdh.KeyIndInitiatorEntry S)) :
-    (xs.map (e2eInitiatorEntryToVal (ℓ := ℓ))).foldr
-      (fun x (acc : (Ty.list (e2eInitiatorEntryTy ℓ S)).denote) =>
-        if (ieTested (O := e2eOps ℓ P C K decT encT) Expr.v0).eval
-            (Env.cons (t := e2eInitiatorEntryTy ℓ S) x
-              (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc ρ0)) = true then
-          (Expr.v0 (O := e2eOps ℓ P C K decT encT)).eval
-              (Env.cons (t := e2eInitiatorEntryTy ℓ S) x
-                (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc ρ0)) ::
-            (Expr.v1 (O := e2eOps ℓ P C K decT encT)).eval
-              (Env.cons (t := e2eInitiatorEntryTy ℓ S) x
-                (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc ρ0))
-        else (Expr.v1 (O := e2eOps ℓ P C K decT encT)).eval
-            (Env.cons (t := e2eInitiatorEntryTy ℓ S) x
-              (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc ρ0)))
-      ([] : (Ty.list (e2eInitiatorEntryTy ℓ S)).denote) =
-    (xs.filter (·.tested)).map (e2eInitiatorEntryToVal (ℓ := ℓ)) := by
-  induction xs with
-  | nil => rfl
-  | cons s rest ih =>
-    let acc0 : (Ty.list (e2eInitiatorEntryTy ℓ S)).denote :=
-      (rest.filter (·.tested)).map (e2eInitiatorEntryToVal (ℓ := ℓ))
-    have ht : (ieTested (O := e2eOps ℓ P C K decT encT) Expr.v0).eval
-        (Env.cons (t := e2eInitiatorEntryTy ℓ S) (e2eInitiatorEntryToVal (ℓ := ℓ) s)
-          (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc0 ρ0)) = s.tested := rfl
-    have hv0 : (Expr.v0 (O := e2eOps ℓ P C K decT encT)).eval
-        (Env.cons (t := e2eInitiatorEntryTy ℓ S) (e2eInitiatorEntryToVal (ℓ := ℓ) s)
-          (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc0 ρ0)) =
-        e2eInitiatorEntryToVal (ℓ := ℓ) s := rfl
-    have hv1 : (Expr.v1 (O := e2eOps ℓ P C K decT encT)).eval
-        (Env.cons (t := e2eInitiatorEntryTy ℓ S) (e2eInitiatorEntryToVal (ℓ := ℓ) s)
-          (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc0 ρ0)) = acc0 := rfl
-    simp only [List.map_cons, List.foldr_cons]
-    change (if (ieTested (O := e2eOps ℓ P C K decT encT) Expr.v0).eval _ = true then _ else _) = _
-    rw [ih]
-    change (if (ieTested (O := e2eOps ℓ P C K decT encT) Expr.v0).eval
-        (Env.cons (t := e2eInitiatorEntryTy ℓ S) (e2eInitiatorEntryToVal (ℓ := ℓ) s)
-          (Env.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc0 ρ0)) = true then _ else _) = _
-    rw [ht, hv0, hv1]
-    simp only [acc0, List.filter_cons]
-    cases s.tested <;> rfl
+    (ρ0 : Env (e2eKeyIndStateTy ℓ S :: Γ)) :
+    ∀ xs : List (SignalPqxdh.KeyIndInitiatorEntry S),
+      (xs.map (e2eInitiatorEntryToVal (ℓ := ℓ))).foldr
+        (fun x (acc : (Ty.list (e2eInitiatorEntryTy ℓ S)).denote) =>
+          if (ieTested (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
+              (.cons x (.cons (t := .list (e2eInitiatorEntryTy ℓ S)) acc ρ0)) = true then
+            x :: acc
+          else acc)
+        [] =
+      (xs.filter (·.tested)).map (e2eInitiatorEntryToVal (ℓ := ℓ))
+  | [] => rfl
+  | s :: rest => by
+    rw [List.map_cons, List.foldr_cons, foldr_ieTested_filter ρ0 rest]
+    simp only [Expr.eval, ieTested, Env.get, e2eInitiatorEntryToVal, List.filter_cons]
+    cases h : s.tested with
+    | false => rfl
+    | true => simp [e2eInitiatorEntryToVal, h]
 
 private theorem filter_tested_any_not_eq {α : Type} (t : α → Bool) (Q : α → Bool) :
     ∀ xs : List α,
@@ -1407,7 +1156,11 @@ private theorem filter_tested_any_not_eq {α : Type} (t : α → Bool) (Q : α �
   | [] => rfl
   | s :: rest => by
     simp only [List.filter_cons, List.any_cons]
-    cases t s <;> simp [filter_tested_any_not_eq t Q rest]
+    cases t s with
+    | false =>
+      simp [filter_tested_any_not_eq t Q rest]
+    | true =>
+      simp [filter_tested_any_not_eq t Q rest]
 
 theorem eval_testedInitSessionsFreshE (nInst nSend nId nSpk nRecv : ℕ)
     (hP : SignalPqxdh.WellFormedPrimitivesδ P) {Γ : List (Ty (e2eSig ℓ))}
@@ -1421,43 +1174,30 @@ theorem eval_testedInitSessionsFreshE (nInst nSend nId nSpk nRecv : ℕ)
     (testedInitSessionsFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       nInst nSend nId nSpk nRecv stE).eval ρ =
       allTestedSessionsFresh P st := by
-  have hInit' : (st.sessions.map (e2eInitiatorEntryToVal (ℓ := ℓ))).length ≤ nSend := by
-    simp [hInit]
-  have hTested' : ((st.sessions.filter (·.tested)).map (e2eInitiatorEntryToVal (ℓ := ℓ))).length ≤
-      nInst := by
-    simp [hTested]
-  set ρ0 : Env (e2eKeyIndStateTy ℓ S :: Γ) := .cons (e2eKeyIndStateToVal st) ρ with hρ0
-  have hSess0 : (stSess (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval ρ0 =
-      st.sessions.map e2eInitiatorEntryToVal := rfl
   simp only [testedInitSessionsFreshE, allTestedSessionsFresh, list_all_eq_not_any_not,
-    eLet, v, Ext.wk, Ext.refl, Ext.step, Expr.eval, hst, ← hρ0]
-  dsimp only [eAny, Expr.eval]
-  rw [hSess0, List.take_of_length_le hInit', foldr_ieTested_filter,
-    List.take_of_length_le hTested', List.any_map]
+    eLet, eAny, v, Ext.wk, Expr.eval, Expr.v0, Expr.v1, Env.get, hst]
+  have hSess0 :
+      (stSess (O := e2eOps ℓ P C K decT encT) (.var .zero)).eval
+        (.cons (e2eKeyIndStateToVal st) ρ) =
+      st.sessions.map e2eInitiatorEntryToVal := rfl
+  rw [hSess0, take_map_le _ hInit, foldr_ieTested_filter, take_map_le _ hTested, List.any_map]
   have hanyInit :
       (st.sessions.filter (·.tested)).any ((fun x =>
         !((isKeyIndInitStillFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
             nId nSpk nRecv
             (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-            (stResp (.var (.succ .zero))) (.var .zero)).eval (.cons x ρ0))) ∘
+            (stResp (.var (.succ .zero))) (.var .zero)).eval
+              (.cons x (.cons (e2eKeyIndStateToVal st) ρ)))) ∘
         e2eInitiatorEntryToVal) =
       (st.sessions.filter (·.tested)).any (fun s =>
         !(SignalPqxdh.isKeyIndInitStillFresh P true st.principals st.spkBundles
             st.respSessions s)) := by
     apply List.any_congr rfl
     intro s
-    dsimp only [Function.comp_apply]
-    set ρs : Env (e2eInitiatorEntryTy ℓ S :: e2eKeyIndStateTy ℓ S :: Γ) :=
-      .cons (e2eInitiatorEntryToVal s) ρ0
-    have hp1 : (stPrin (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.principals.map (Prod.map id e2ePrincipalEntryToVal) := rfl
-    have hb1 : (stSpk (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.spkBundles.map (Prod.map id e2eSpkBundleEntryToVal) := rfl
-    have hr1 : (stResp (O := e2eOps ℓ P C K decT encT) (.var (.succ .zero))).eval ρs =
-        st.respSessions.map e2eRespEntryToVal := rfl
-    have hs1 : (Expr.var (O := e2eOps ℓ P C K decT encT) .zero).eval ρs =
-        e2eInitiatorEntryToVal s := rfl
-    simp only [eval_isKeyIndInitStillFreshE nId nSpk nRecv hP _ _ _ _ ρs hp1 hb1 hr1 hs1 hId hSpk hResp]
+    simp only [Function.comp_apply]
+    rw [eval_isKeyIndInitStillFreshE (principals := st.principals) (spkBundles := st.spkBundles)
+      (respSessions := st.respSessions) (s := s) nId nSpk nRecv hP _ _ _ _ _
+      rfl rfl rfl rfl hId hSpk hResp]
   have hanyResp :
       st.respSessions.any (fun r =>
         !(!r.tested ||
@@ -1477,136 +1217,15 @@ theorem cost_testedInitSessionsFreshE (nInst nSend nId nSpk nRecv : ℕ)
     (testedInitSessionsFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       nInst nSend nId nSpk nRecv stE).cost ≤
       stE.cost + 24 * nSend + nInst * initStillFreshStepCost nId nSpk nRecv + 32 := by
-  let Δ0 := e2eKeyIndStateTy ℓ S :: Γ
-  let Δs := e2eInitiatorEntryTy ℓ S :: Δ0
-  have hs := cost_isKeyIndInitStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δs) nId nSpk nRecv
-    (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
+  let Δs := e2eInitiatorEntryTy ℓ S :: e2eKeyIndStateTy ℓ S :: Γ
+  have hs := cost_isKeyIndInitStillFreshE nId nSpk nRecv
+    (stPrin (.var (.succ .zero)) : E2EExpr Δs _) (stSpk (.var (.succ .zero)))
     (stResp (.var (.succ .zero))) (.var .zero)
-  simp only [stPrin, stSpk, stResp, Expr.cost, Nat.reduceAdd] at hs
-  unfold testedInitSessionsFreshE
-  simp only [stSess, stPrin, stSpk, stResp, ieTested,
-    eLet, eAny, v, Ext.wk, Ext.refl, Ext.step, Expr.v0, Expr.v1, Expr.cost, Nat.reduceAdd]
-  have hm : max 3 1 = 3 := rfl
-  rw [hm]
-  have hsB :
-      (isKeyIndInitStillFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-        (decT := decT) (encT := encT) (Γ := Δs) nId nSpk nRecv
-        (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.snd (.snd (.var (.succ .zero)))))))) (.var .zero)).cost +
-      1 + 1 ≤ initStillFreshStepCost nId nSpk nRecv := by
-    simp only [initStillFreshStepCost]; omega
-  have hsM := Nat.mul_le_mul_left nInst hsB
-  omega
-
-@[simp] private theorem size_v_aux {Γ Δ : List (Ty (e2eSig ℓ))} {τ : Ty (e2eSig ℓ)} [Ext Γ Δ]
-    (x : Var Γ τ) :
-    (v (O := e2eOps ℓ P C K decT encT) (Δ := Δ) x).size = 1 := rfl
-
-private theorem size_drvWonE_aux (qStart : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (σE : E2EExpr Γ (e2eDrvStateTy S ℓ)) (bE : E2EExpr Γ .bool) :
-    (drvWonE (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qStart σE bE).size ≤
-      σE.size + bE.size + ReductionDsl.bits qStart + 40 := by
-  unfold drvWonE
-  simp only [drvInsts, miGs, gsB, gsWin, boolEqE, eLet, eAny, eCaseOpt, size_v_aux, Expr.size]
-  omega
-
-private theorem size_isHonestUncorruptedPeerSomeE_aux (nId : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
-    (pkE : E2EExpr Γ (PB 32)) :
-    (isHonestUncorruptedPeerSomeE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nId principalsE pkE).size ≤
-      principalsE.size + pkE.size + ReductionDsl.bits nId + 50 := by
-  unfold isHonestUncorruptedPeerSomeE
-  simp only [peIkPk, peCorr, size_e2ePureOp, E2EPureOp.opSize, size_e2eCryptoOp,
-    eLet, eCaseOpt, eFind, size_v_aux, Expr.size]
-  omega
-
-private theorem size_isSpkRevealedE_aux (nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (spkBundlesE : E2EExpr Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
-    (pkE : E2EExpr Γ (PB 32)) :
-    (isSpkRevealedE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nSpk spkBundlesE pkE).size ≤
-      spkBundlesE.size + pkE.size + ReductionDsl.bits nSpk + 50 := by
-  unfold isSpkRevealedE
-  simp only [beRev, beSpkPk, size_e2ePureOp, E2EPureOp.opSize, size_e2eCryptoOp,
-    eLet, eAny, size_v_aux, Expr.size]
-  omega
-
-private theorem size_keyIndInitCorrClauseE_aux (nId nSpk : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
-    (spkBundlesE : E2EExpr Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
-    (sE : E2EExpr Γ (e2eInitiatorEntryTy ℓ S)) :
-    (keyIndInitCorrClauseE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nId nSpk principalsE spkBundlesE sE).size ≤
-      principalsE.size + spkBundlesE.size + sE.size +
-        ReductionDsl.bits nId + ReductionDsl.bits nSpk + 180 := by
-  let Δ := (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-    ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
-      (e2eInitiatorEntryTy ℓ S)) :: Γ
-  have h1 := size_isHonestUncorruptedPeerSomeE_aux (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nId (Γ := Δ)
-    (.fst (.var .zero)) (iePeerIk (.snd (.snd (.var .zero))))
-  have h2 := size_isSpkRevealedE_aux (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nSpk (Γ := Δ)
-    (.fst (.snd (.var .zero))) (iePeerSpk (.snd (.snd (.var .zero))))
-  simp only [iePeerIk, iePeerSpk, Expr.size, Nat.reduceAdd] at h1 h2
-  unfold keyIndInitCorrClauseE
-  dsimp only [v, Ext.wk]
-  simp only [ieFresh, ieSpkHon, ieOpkHon, iePeerIk, iePeerSpk, orE,
-    eLet, Expr.size, Nat.reduceAdd]
-  omega
-
-private theorem size_optPow8EqE_aux {Γ : List (Ty (e2eSig ℓ))}
-    (aE bE : E2EExpr Γ (.opt (PB 32))) :
-    (optPow8EqE (P := P) (C := C) (K := K) (decT := decT) (encT := encT) aE bE).size ≤
-      aE.size + bE.size + 40 := by
-  unfold optPow8EqE
-  simp only [isNoneE, size_e2ePureOp, E2EPureOp.opSize, size_e2eCryptoOp,
-    eLet, eCaseOpt, size_v_aux, Expr.size]
-  omega
-
-private theorem size_keyIndPartnerE_aux {Γ : List (Ty (e2eSig ℓ))}
-    (sE : E2EExpr Γ (e2eInitiatorEntryTy ℓ S))
-    (rE : E2EExpr Γ (e2eRespEntryTy ℓ S)) :
-    (keyIndPartnerE (P := P) (C := C) (K := K) (decT := decT) (encT := encT) sE rE).size ≤
-      sE.size + rE.size + 220 := by
-  let Δ := (e2eInitiatorEntryTy ℓ S).prod (e2eRespEntryTy ℓ S) :: Γ
-  have hopk := size_optPow8EqE_aux (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ)
-    (iePeerOpk (.fst (.var .zero))) (reOpk (.snd (.var .zero)))
-  simp only [iePeerOpk, reOpk, Expr.size, Nat.reduceAdd] at hopk
-  unfold keyIndPartnerE
-  dsimp only [v, Ext.wk]
-  simp only [ieHdr, iePeerIk, iePeerSpk, iePeerOpk, iePeerPq,
-    reHdr, reIk, reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt,
-    size_e2ePureOp, E2EPureOp.opSize, size_e2eCryptoOp,
-    eLet, Expr.size, Nat.reduceAdd]
-  omega
-
-private theorem size_isKeyIndInitStillFreshE_aux (nId nSpk nResp : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExpr Γ (.list (.prod .nat e2ePrincipalEntryTy)))
-    (spkBundlesE : E2EExpr Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
-    (respE : E2EExpr Γ (.list (e2eRespEntryTy ℓ S)))
-    (sE : E2EExpr Γ (e2eInitiatorEntryTy ℓ S)) :
-    (isKeyIndInitStillFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nId nSpk nResp principalsE spkBundlesE respE sE).size ≤
-      principalsE.size + spkBundlesE.size + respE.size + sE.size +
-        ReductionDsl.bits nId + ReductionDsl.bits nSpk + ReductionDsl.bits nResp + 500 := by
-  let Δ := (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-    ((Ty.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).prod
-      ((Ty.list (e2eRespEntryTy ℓ S)).prod
-        (e2eInitiatorEntryTy ℓ S))) :: Γ
-  have hc := size_keyIndInitCorrClauseE_aux (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nId nSpk (Γ := Δ)
-    (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero))))
-  have hp := size_keyIndPartnerE_aux (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := e2eRespEntryTy ℓ S :: Δ)
-    (.snd (.snd (.snd (.var (.succ .zero))))) (.var .zero)
-  simp only [Expr.size, Nat.reduceAdd] at hc hp
-  unfold isKeyIndInitStillFreshE
-  dsimp only [v, Ext.wk]
-  simp only [ieRev, reSendHon, reRev, orE, eLet, eAny, Expr.size, Nat.reduceAdd]
+  unfold testedInitSessionsFreshE initStillFreshStepCost
+  simp only [stSess, stPrin, stSpk, stResp, ieTested, eLet, eAny, v, Ext.wk, Expr.v0, Expr.v1,
+    Expr.cost, Nat.mul_add, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd] at hs ⊢
+  have hsM := Nat.mul_le_mul_left nInst hs
+  simp only [Nat.mul_add] at hsM
   omega
 
 theorem size_testedInitSessionsFreshE (nInst nSend nId nSpk nRecv : ℕ)
@@ -1616,17 +1235,13 @@ theorem size_testedInitSessionsFreshE (nInst nSend nId nSpk nRecv : ℕ)
       nInst nSend nId nSpk nRecv stE).size ≤
       stE.size + ReductionDsl.bits nInst + ReductionDsl.bits nSend +
         ReductionDsl.bits nId + ReductionDsl.bits nSpk + ReductionDsl.bits nRecv + 600 := by
-  let Δ0 := e2eKeyIndStateTy ℓ S :: Γ
-  let Δs := e2eInitiatorEntryTy ℓ S :: Δ0
-  have hs := size_isKeyIndInitStillFreshE_aux (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nId nSpk nRecv (Γ := Δs)
-    (stPrin (.var (.succ .zero))) (stSpk (.var (.succ .zero)))
-    (stResp (.var (.succ .zero))) (.var .zero)
-  simp only [stPrin, stSpk, stResp, Expr.size, Nat.reduceAdd] at hs
-  unfold testedInitSessionsFreshE
-  dsimp only [v, Ext.wk]
-  simp only [stSess, stPrin, stSpk, stResp, ieTested,
-    eLet, eAny, Expr.v0, Expr.v1, Expr.size, Nat.reduceAdd]
+  unfold testedInitSessionsFreshE isKeyIndInitStillFreshE keyIndInitCorrClauseE
+    isHonestUncorruptedPeerSomeE isSpkRevealedE keyIndPartnerE optPow8EqE
+  simp only [stSess, stPrin, stSpk, stResp, ieTested, ieRev, ieFresh, ieSpkHon, ieOpkHon,
+    ieHdr, iePeerIk, iePeerSpk, iePeerOpk, iePeerPq, peIkPk, peCorr, beRev, beSpkPk,
+    reSendHon, reRev, reHdr, reIk, reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt,
+    orE, isNoneE, eLet, eAny, eCaseOpt, eFind, v, Ext.wk,
+    Expr.v0, Expr.v1, Expr.size, size_e2ePureOp, E2EPureOp.opSize, size_e2eCryptoOp]
   omega
 
 theorem size_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -1642,17 +1257,13 @@ theorem size_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface 
   let nSend := min nAdv S.N_send_tot
   let nRecv := min nAdv S.N_recv_tot
   let nInst := min qStart nSend
-  have hf := size_testedInitSessionsFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst nSend nId nSpk nRecv (drvSt (.fst .v0))
-  have hwT := size_drvWonE_aux (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst (.fst .v0) (.bool true)
-  have hwF := size_drvWonE_aux (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst (.fst .v0) (.bool false)
-  simp only [drvSt, Expr.v0, Expr.size, Nat.reduceAdd] at hf hwT hwF
-  dsimp only [nId, nSpk, nSend, nRecv, nInst] at hf hwT hwF
-  unfold finishPrefixClampedC finishPrefixClampedSize
-  dsimp only
-  simp only [drvPaused, drvSt, boolXorE, Expr.v0, Expr.v1, Comp.size, Expr.size, Nat.reduceAdd]
+  have hf := size_testedInitSessionsFreshE nInst nSend nId nSpk nRecv
+    (drvSt (.fst .v0) : E2EExpr Δ0 _)
+  unfold finishPrefixClampedC finishPrefixClampedSize drvWonE
+  dsimp only [nId, nSpk, nSend, nRecv, nInst] at hf ⊢
+  simp only [drvPaused, drvSt, drvInsts, miGs, gsB, gsWin, boolEqE, boolXorE,
+    eLet, eAny, eCaseOpt, v, Ext.wk, Expr.v0, Expr.v1,
+    Comp.size, Expr.size] at hf ⊢
   omega
 
 theorem cost_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -1667,19 +1278,17 @@ theorem cost_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface 
   let nSend := min nAdv S.N_send_tot
   let nRecv := min nAdv S.N_recv_tot
   let nInst := min qStart nSend
-  have hf := cost_testedInitSessionsFreshE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst nSend nId nSpk nRecv (drvSt (.fst .v0))
-  have hwT := cost_drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst (.fst .v0) (.bool true)
-  have hwF := cost_drvWonE (ℓ := ℓ) (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Δ0) nInst (.fst .v0) (.bool false)
-  have hsCost : (stepAIface ℓ I₀).smp.sCost UniformSamplerTag.bool = 1 := rfl
-  simp only [drvSt, Expr.v0, Expr.cost, Nat.reduceAdd] at hf hwT hwF
-  dsimp only [nId, nSpk, nSend, nRecv, nInst] at hf hwT hwF
+  have hst : (drvSt (.fst .v0) : E2EExpr Δ0 _).cost ≤ 14 := by
+    simp [drvSt, Expr.v0, Expr.cost]
+  have hf :
+      (testedInitSessionsFreshE nInst nSend nId nSpk nRecv (drvSt (.fst .v0) : E2EExpr Δ0 _)).cost ≤
+        24 * nSend + nInst * initStillFreshStepCost nId nSpk nRecv + 46 := by
+    have h0 := cost_testedInitSessionsFreshE nInst nSend nId nSpk nRecv
+      (drvSt (.fst .v0) : E2EExpr Δ0 _)
+    omega
+  have hc := cost_finishPrefix_core I₀ nInst _ σE b'E flipE _ hf
   unfold finishPrefixClampedC finishPrefixClampedCost
-  dsimp only
-  simp only [drvPaused, drvSt, cost_boolXorE, Expr.v0, Expr.v1, Comp.cost, Expr.cost,
-    hsCost, Nat.reduceAdd]
+  dsimp only [nId, nSpk, nSend, nRecv, nInst] at hc ⊢
   omega
 
 theorem eval_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T)
@@ -1698,59 +1307,10 @@ theorem eval_finishPrefixClampedC {ι : Type} {T : OracleSpec ι} (I₀ : Iface 
     (hRespUntested : ∀ r ∈ σ.st.respSessions, r.tested = false) :
     (finishPrefixClampedC I₀ qStart nAdv σE b'E flipE).eval ρ =
       (stepAIface ℓ I₀).liftP
-        (bhShallowFinishPrefix P σ (b'E.eval ρ) (flipE.eval ρ)) := by
-  let nId := min nAdv S.N_id
-  let nSpk := min nAdv S.N_spk_tot
-  let nSend := min nAdv S.N_send_tot
-  let nRecv := min nAdv S.N_recv_tot
-  let nInst := min qStart nSend
-  set ρ0 : Env ((e2eDrvStateTy S ℓ).prod (.prod .bool .bool) :: Γ) :=
-    .cons (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) ρ with hρ0
-  have hpair0 :
-      (Expr.pair σE (.pair b'E flipE)).eval ρ =
-        (e2eDrvStateEnc σ, (b'E.eval ρ, flipE.eval ρ)) := by
-    simp only [Expr.eval, hσ]
-  have hσ0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) Expr.v0).eval ρ0 =
-      e2eDrvStateEnc σ := rfl
-  have hPaused0 :
-      (Expr.not (O := e2eOps ℓ P C K decT encT) (drvPaused (.fst Expr.v0))).eval ρ0 =
-        !σ.paused := rfl
-  have hSt0 : (drvSt (O := e2eOps ℓ P C K decT encT) (.fst Expr.v0)).eval ρ0 =
-      e2eKeyIndStateToVal σ.st := rfl
-  have hb'0 : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd Expr.v0)).eval ρ0 =
-      b'E.eval ρ := rfl
-  have hflip0 : (Expr.snd (O := e2eOps ℓ P C K decT encT) (.snd Expr.v0)).eval ρ0 =
-      flipE.eval ρ := rfl
-  have hsamp : (stepAIface ℓ I₀).smp.samp UniformSamplerTag.bool () = ($ᵗ Bool) := rfl
-  unfold finishPrefixClampedC
-  dsimp only
-  rw [comp_eval_bind_ret, hpair0, ← hρ0, comp_eval_ite_cond, hPaused0]
-  cases hp : σ.paused
-  · simp only [bhShallowFinishPrefix, hp, Bool.not_false, cond, ↓reduceIte, Comp.eval, Expr.eval,
-      liftP_pure]
-  · simp only [Bool.not_true, cond]
-    rw [comp_eval_ite_cond]
-    have hnotFresh :
-        (Expr.not (O := e2eOps ℓ P C K decT encT)
-          (testedInitSessionsFreshE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            nInst nSend nId nSpk nRecv (drvSt (.fst .v0)))).eval
-          ρ0 = !(allTestedSessionsFresh P σ.st) := by
-      simp only [Expr.eval,
-        eval_testedInitSessionsFreshE nInst nSend nId nSpk nRecv hP _ ρ0 hSt0 hTested hInit hResp hId hSpk hRespUntested]
-    rw [hnotFresh]
-    cases hf : allTestedSessionsFresh P σ.st
-    · simp only [bhShallowFinishPrefix, hp, hf, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-        cond, ↓reduceIte, Comp.eval, Expr.eval, hsamp, liftP_bind, liftP_pure, eval_boolXorE]
-      congr 1
-    · simp only [bhShallowFinishPrefix, hp, hf, Bool.not_true, Bool.false_eq_true, cond, ↓reduceIte,
-        Comp.eval, liftP_pure, eval_boolXorE, hflip0]
-      rw [expr_eval_ite_cond, expr_eval_ite_cond,
-          eval_drvWonE nInst _ _ ρ0 hσ0 hInsts,
-          eval_drvWonE nInst _ _ ρ0 hσ0 hInsts, hb'0]
-      have hbt : (Expr.bool (O := e2eOps ℓ P C K decT encT) true).eval ρ0 = true := rfl
-      have hbf : (Expr.bool (O := e2eOps ℓ P C K decT encT) false).eval ρ0 = false := rfl
-      rw [hbt, hbf]
-      cases bhE2EDrvWon σ true <;> cases bhE2EDrvWon σ false <;> rfl
+        (bhShallowFinishPrefix P σ (b'E.eval ρ) (flipE.eval ρ)) :=
+  eval_finishPrefix_core I₀ (min qStart (min nAdv S.N_send_tot)) σE b'E flipE _ ρ σ hσ hInsts
+    (eval_testedInitSessionsFreshE _ _ _ _ _ hP _ _ rfl hTested hInit hResp hId hSpk
+      hRespUntested)
 
 end FreshnessAndWin
 

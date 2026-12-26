@@ -27,13 +27,13 @@ import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
 import Computational.Proofs.ReductionDsl.SM.Engine
 import Computational.Proofs.E2E.SessionAuthQueries
 import Computational.Proofs.HeadlineV1.Stage2RouterHelpers
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.MacroLift
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 import Computational.Proofs.ReductionDsl.SessionIoFacts
-meta import Lean
 
 public section
 
@@ -94,113 +94,6 @@ open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (
   fsMultiSampMacro fsMultiPureAuxBundle compileFsMultiAtomic compileFsMultiDFAtomic)
 
 namespace Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB
-
-section PmOmega
-open Lean Meta Elab Tactic
-
-private meta def isArithType (e : Expr) : Bool :=
-  !e.isForall &&
-  (e.isAppOf ``Eq || e.isAppOf ``Ne || e.isAppOf ``LE.le || e.isAppOf ``LT.lt ||
-   e.isAppOf ``GE.ge || e.isAppOf ``GT.gt || e.isAppOf ``And || e.isAppOf ``Or ||
-   e.isAppOf ``Not || e.isAppOf ``False)
-
-private meta partial def collectArithAtoms (e : Expr) (acc : Std.HashSet Expr := {}) : Std.HashSet Expr :=
-  if e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``HSub.hSub 6 ||
-     e.isAppOfArity ``HMul.hMul 6 || e.isAppOfArity ``HDiv.hDiv 6 ||
-     e.isAppOfArity ``HMod.hMod 6 || e.isAppOfArity ``Max.max 4 ||
-     e.isAppOfArity ``Min.min 4 || e.isAppOfArity ``LE.le 4 ||
-     e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``GE.ge 4 ||
-     e.isAppOfArity ``GT.gt 4 || e.isAppOfArity ``Eq 3 ||
-     e.isAppOfArity ``Ne 3 || e.isAppOfArity ``And 2 || e.isAppOfArity ``Or 2 ||
-     e.isAppOfArity ``Nat.add 2 || e.isAppOfArity ``Nat.sub 2 ||
-     e.isAppOfArity ``Nat.mul 2 || e.isAppOfArity ``Nat.div 2 ||
-     e.isAppOfArity ``Nat.mod 2 then
-    collectArithAtoms e.appArg! (collectArithAtoms e.appFn!.appArg! acc)
-  else if e.isAppOfArity ``Not 1 || e.isAppOfArity ``Nat.succ 1 || e.isAppOfArity ``Int.ofNat 1 then
-    collectArithAtoms e.appArg! acc
-  else if e.isAppOf ``OfNat.ofNat || e.isConstOf ``Nat.zero || e.isLit then
-    acc
-  else
-    acc.insert e
-
-private meta def exprSetInter (a b : Std.HashSet Expr) : Bool :=
-  a.fold (init := false) fun acc k => acc || b.contains k
-
-private meta def exprSetSubset (a b : Std.HashSet Expr) : Bool :=
-  !a.isEmpty && a.fold (init := true) fun acc k => acc && b.contains k
-
-private meta def collectFVars (e : Expr) : Std.HashSet FVarId :=
-  (Lean.collectFVars {} e).fvarIds.foldl (init := {}) fun s id => s.insert id
-
-private meta def tryPrunedOmega (keep : Std.HashSet FVarId) : TacticM Bool := do
-  let s ← saveState
-  try
-    let g ← getMainGoal
-    let lctx ← g.withContext getLCtx
-    let mut toClear : Array FVarId := #[]
-    for ldecl in lctx do
-      if !ldecl.isImplementationDetail && !keep.contains ldecl.fvarId then
-        toClear := toClear.push ldecl.fvarId
-    let g' ← g.tryClearMany toClear
-    replaceMainGoal [g']
-    evalTactic (← `(tactic| omega))
-    return true
-  catch _ =>
-    restoreState s
-    return false
-
-private meta def pmOmegaCore : TacticM Unit := do
-  let g ← getMainGoal
-  let (seedFVs, seedAtoms, allArith) ← g.withContext do
-    let tgt ← instantiateMVars (← g.getType)
-    let seedFVs := collectFVars tgt
-    let seedAtoms := collectArithAtoms tgt
-    let lctx ← getLCtx
-    let mut allArith : Array (FVarId × Std.HashSet Expr × Std.HashSet FVarId) := #[]
-    for ldecl in lctx do
-      if !ldecl.isImplementationDetail then
-        let ty ← instantiateMVars ldecl.type
-        if isArithType ty then
-          allArith := allArith.push (ldecl.fvarId, collectArithAtoms ty, collectFVars ty)
-    return (seedFVs, seedAtoms, allArith)
-  if seedAtoms.isEmpty then
-    let s ← saveState
-    try
-      evalTactic (← `(tactic| decide))
-      return
-    catch _ =>
-      restoreState s
-  if ← tryPrunedOmega seedFVs then return
-  let mut k1 := seedFVs
-  for (id, atoms, fvs) in allArith do
-    if exprSetSubset atoms seedAtoms then
-      k1 := k1.insert id
-      for v in fvs do k1 := k1.insert v
-  if ← tryPrunedOmega k1 then return
-  let mut k2 := k1
-  let mut a2 := seedAtoms
-  for (id, atoms, fvs) in allArith do
-    if exprSetInter atoms seedAtoms then
-      k2 := k2.insert id
-      for v in fvs do k2 := k2.insert v
-      for a in atoms do a2 := a2.insert a
-  if ← tryPrunedOmega k2 then return
-  let mut k3 := k2
-  for (id, atoms, fvs) in allArith do
-    if exprSetInter atoms a2 then
-      k3 := k3.insert id
-      for v in fvs do k3 := k3.insert v
-  if ← tryPrunedOmega k3 then return
-  let mut kAll := seedFVs
-  for (id, _, fvs) in allArith do
-    kAll := kAll.insert id
-    for v in fvs do kAll := kAll.insert v
-  if ← tryPrunedOmega kAll then return
-  evalTactic (← `(tactic| omega))
-
-end PmOmega
-
-local elab "pm_omega" : tactic => pmOmegaCore
 
 local macro "unfold_hyb_vars" : tactic =>
   `(tactic| try dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7])

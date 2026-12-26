@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.Hash.Keccak
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastKeccak -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Exact Equivalence Proofs for `FastKeccak`

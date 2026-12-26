@@ -151,7 +151,6 @@ public import Computational.Proofs.E2E.ComposedPrefixHelpers
 public import Computational.Proofs.E2E.ComposedPrefixTagSync
 public import Computational.Proofs.E2E.CompositionHaltedKindReal
 public import Computational.Proofs.E2E.Dsl.AtomicLift
-public import Computational.Proofs.E2E.Dsl.BinaryHarnessCostedRedsHonest
 public import Computational.Proofs.E2E.Dsl.ClampsLossless
 public import Computational.Proofs.E2E.Dsl.CliAdapterCosted
 public import Computational.Proofs.E2E.Dsl.CliAdapterTblByKind
@@ -184,7 +183,6 @@ public import Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl
 public import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs
 public import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux
 public import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim
-public import Computational.Proofs.E2E.Dsl.KeyInd1RealRedsHonest
 public import Computational.Proofs.E2E.Dsl.KindRedHalted
 public import Computational.Proofs.E2E.Dsl.KindRedHaltedEval
 public import Computational.Proofs.E2E.Dsl.KindRedHaltedInst
@@ -206,7 +204,6 @@ public import Computational.Proofs.E2E.Dsl.PrefixRedHalted
 public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind
 public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval
 public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedInst
-public import Computational.Proofs.E2E.Dsl.PrefixRedsHonest
 public import Computational.Proofs.E2E.Dsl.RedsHaltedHandleCostLB
 public import Computational.Proofs.E2E.Dsl.RedsHaltedHandleCostLBDl
 public import Computational.Proofs.E2E.Dsl.RedsHaltedHandleCostLBKi
@@ -229,7 +226,6 @@ public import Computational.Proofs.E2E.HaltedSpkHop2Init
 public import Computational.Proofs.E2E.HaltedSpkHop2InitAux
 public import Computational.Proofs.E2E.HaltedSpkHop2Lemmas
 public import Computational.Proofs.E2E.HaltedSpkHop2Phase0
-public import Computational.Proofs.E2E.HaltedSpkHop2Phase1
 public import Computational.Proofs.E2E.HaltedSpkHop2Phase2Last
 public import Computational.Proofs.E2E.HaltedSpkSession
 public import Computational.Proofs.E2E.HeadlineComposed
@@ -268,7 +264,6 @@ public import Computational.Proofs.E2E.SpkHop1Phases01B
 public import Computational.Proofs.E2E.SpkHop2
 public import Computational.Proofs.E2E.SpkHop2A
 public import Computational.Proofs.E2E.SpkHop2Red
-public import Computational.Proofs.E2E.SpkLeakIoFacts
 public import Computational.Proofs.E2E.SpkLeakRedModel
 public import Computational.Proofs.E2E.TagSync1KeyReal
 public import Computational.Proofs.E2E.UniformStartHop
@@ -390,6 +385,10 @@ public import Computational.Proofs.Hndl.CompCli.Headline
 public import Computational.Proofs.Hndl.CompCli.HndlBadKemBound
 public import Computational.Proofs.Hndl.CompCli.HndlLazy1Key
 public import Computational.Proofs.Hndl.CompCli.HndlOomHopA
+public import Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge
+public import Computational.Proofs.Hndl.CompCli.KeygenHndlDirBridge
+public import Computational.Proofs.Hndl.CompCli.KeygenHndlHonestCoins
+public import Computational.Proofs.Hndl.CompCli.KeygenHndlOom
 public import Computational.Proofs.Hndl.CompCli.ZeroDdhSession
 public import Computational.Proofs.Hndl.Glue.GameEquivBase
 public import Computational.Proofs.Hndl.Glue.Headline
@@ -411,6 +410,7 @@ public import Computational.Proofs.Hndl.Spqr.ClassicalAndHybridMin
 public import Computational.Proofs.Hndl.Spqr.Defs
 public import Computational.Proofs.Hndl.Spqr.PcsHealing
 public import Computational.Proofs.Hndl.Spqr.SingleUseBase
+public import Computational.Proofs.Hndl.WordRAM.CompCli.ClampDhGadget
 public import Computational.Proofs.Hndl.WordRAM.CompCli.EndToEndHeadline
 public import Computational.Proofs.Hndl.WordRAM.CompCli.HeadlineClosed
 public import Computational.Proofs.Hndl.WordRAM.CompCli.HndlAdapterEq
@@ -436,6 +436,8 @@ public import Computational.Proofs.Hndl.WordRAM.CompCli.HndlPrefixRevDh
 public import Computational.Proofs.Hndl.WordRAM.CompCli.HndlPrefixWrapCoup
 public import Computational.Proofs.Hndl.WordRAM.CompCli.HndlPrefixWrapCoup1
 public import Computational.Proofs.Hndl.WordRAM.CompCli.HndlPrefixWrapProg
+public import Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlHop1Wrap
+public import Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks
 public import Computational.Proofs.Hndl.WordRAM.CompCli.MultiSessLift
 public import Computational.Proofs.Hndl.WordRAM.CompCli.RamGadgets
 public import Computational.Proofs.Hndl.WordRAM.CompCli.RamGadgetsExec
@@ -451,19 +453,12 @@ public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveHops4
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveHops4Base
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveProgs
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveStateBounds
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CanonKiHonAt
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CanonKiShcrHon32
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ClampResp
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.ClampRespBase
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileActiveCore
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileBase
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileHkdfPrf
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileKemCca
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileShared
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.CtCollNat
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.DhRespSer
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.HeadlineClosed
-public import Computational.Proofs.Hndl.WordRAM.Pqxdh.HybridClassical
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.Link1
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.Link1At
 public import Computational.Proofs.Hndl.WordRAM.Pqxdh.Link2At
@@ -567,7 +562,6 @@ public import Computational.Proofs.LibsignalCli.Oom.Faithful
 public import Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun
 public import Computational.Proofs.LibsignalCli.Oom.PatchRun
 public import Computational.Proofs.LibsignalCli.Oom.Transfer
-public import Computational.Proofs.LibsignalCli.PerSessionCoinLogCoupling
 public import Computational.Proofs.LibsignalCli.PqFirstMessageRoundtrip
 public import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
 public import Computational.Proofs.LibsignalCli.PqSteadyRefine
@@ -680,7 +674,6 @@ public import Computational.Proofs.SessionCostedHalt
 public import Computational.Proofs.SignalPqxdh.AtomicLift
 public import Computational.Proofs.SignalPqxdh.CostedTablesCompat
 public import Computational.Proofs.SignalPqxdh.CwfPrimitives
-public import Computational.Proofs.SignalPqxdh.Delta.Auth.CorrAt
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyFinal
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyHeadline
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyHop
@@ -705,7 +698,6 @@ public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyCoupling
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyDefs
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyGapDh
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyStatements
-public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyStop
 public import Computational.Proofs.SignalPqxdh.Delta.KeyIndDefs
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq
@@ -867,7 +859,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthGapDhSt
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshake
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeGapDh
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeGapDhProofs
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeGapDhWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoist
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoistRefine
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeProofs
@@ -878,11 +869,8 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandsha
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrLoop
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrProofs
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrStep
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSig
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSigEval
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSigStep
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeSigWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfBase
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCk
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost
@@ -896,7 +884,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHmacRun
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHmacSend
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHmacShallow
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHmacWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoist
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoistCost
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoistRefine
@@ -935,7 +922,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhProofsInit
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhStep
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhStepInit
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndHoist
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndHoistBounds
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndHoistCost
@@ -947,7 +933,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigEv
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigKem
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigKemBounds
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigKemProofs
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndSigWire
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCkCpaKHRefine
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms
@@ -979,11 +964,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimCpa
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimCpaBase
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrf
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfBase
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfHm
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfInt
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfMk
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimRo
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimShcr
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
@@ -1049,7 +1030,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendFix
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendH
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendHCost
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendHFix
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendHRefine
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendSim
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlot
@@ -1058,7 +1038,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotFix
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotH
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotHCost
-public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotHFix
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotHRefine
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotSim
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotSimBase
@@ -1161,8 +1140,6 @@ public import Computational.Proofs.SpecLemmas.Composition.ModelLazyCond
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers
 public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore
 public import Computational.Proofs.SpecLemmas.Game.StatementPq
-public import Computational.Proofs.SpecLemmas.LibsignalSpqrV1.AssembleLemmas
-public import Computational.Proofs.SpecLemmas.Pqxdh.Security.AuthGameLemmas
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.Headline
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
@@ -1367,6 +1344,7 @@ public import Computational.Proofs.WordRAM.Compile.NatRangeUnifTac
 public import Computational.Proofs.WordRAM.Compile.NativeAnsFinite
 public import Computational.Proofs.WordRAM.Compile.Phase
 public import Computational.Proofs.WordRAM.Compile.PhaseSim
+public import Computational.Proofs.WordRAM.Compile.PmOmega
 public import Computational.Proofs.WordRAM.Compile.PqAuthMFTable
 public import Computational.Proofs.WordRAM.Compile.PqCodecFits
 public import Computational.Proofs.WordRAM.Compile.PqCodecSzChk
@@ -1451,6 +1429,7 @@ public import Computational.Proofs.WordRAM.Compile.Templates.ListMap
 public import Computational.Proofs.WordRAM.Compile.Templates.ListSearch
 public import Computational.Proofs.WordRAM.Compile.Templates.Lists
 public import Computational.Proofs.WordRAM.Compile.Templates.Loop
+public import Computational.Proofs.WordRAM.Compile.Templates.PmCsym
 public import Computational.Proofs.WordRAM.Compile.Templates.PreKeyParse
 public import Computational.Proofs.WordRAM.Compile.Templates.Scalar
 public import Computational.Proofs.WordRAM.Compile.Templates.SignalMsgOut
@@ -1740,7 +1719,6 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthElimClosed
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGapDhReach
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGapDhReach  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGapDhReach -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhInitSplit
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthGdhReach2
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthKernelSim
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5GdhRecvCert
@@ -1810,11 +1788,13 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2ShcrOkCertsC2
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2ShcrOkCertsD
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2ShcrOkCertsD2
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2ShcrOkDef
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2ShcrOkFastBase
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhCerts
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhClose
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDX
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXBase
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXCore
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXFastBase
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXGdh
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXRo
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXSig
@@ -1863,6 +1843,11 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSplitCosts
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalAtBase
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalBase
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalGdh
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalHooks
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqFastEvalLegBase
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqSigDdhQueryXTight
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqxdhHeadlineClosed
@@ -1871,7 +1856,6 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.WireIso
 public import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
 public import Computational.Proofs.WordRAM.Form1.QueryCapTransfer2
-public import Computational.Proofs.WordRAM.Form1.QueryCapTransfer2Shared
 public import Computational.Proofs.WordRAM.Form1.QueryCapTransferPrim
 public import Computational.Proofs.WordRAM.Form1.QueryCapTransferPrimS
 public import Computational.Proofs.WordRAM.Form1.QueryCapTransferS
@@ -2018,6 +2002,7 @@ public import Computational.Proofs.WordRAM.Session.DynSessionRAMRedsTightStatic
 public import Computational.Proofs.WordRAM.Session.DynSessionRAMRedsTightStaticAll
 public import Computational.Proofs.WordRAM.Session.DynSessionSlices
 public import Computational.Proofs.WordRAM.Session.DynSimCaps
+public import Computational.Proofs.WordRAM.Session.DynSpkFlatCostBase
 public import Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight
 public import Computational.Proofs.WordRAM.Session.DynSpkRegimeEngine
 public import Computational.Proofs.WordRAM.Session.DynSpkRegimeEngineDF
@@ -2072,7 +2057,6 @@ public import Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK
 public import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
 public import Computational.Proofs.WordRAM.Session.Fig8RedNodes
 public import Computational.Proofs.WordRAM.Session.Fig8RedNodesCka
-public import Computational.Proofs.WordRAM.Session.Fig8RedNodesSim
 public import Computational.Proofs.WordRAM.Session.Fig8RedParamsInst
 public import Computational.Proofs.WordRAM.Session.Fig8RegimeQueryCerts
 public import Computational.Proofs.WordRAM.Session.Fig8RegimeSimCommon
@@ -2371,10 +2355,12 @@ public import Computational.Specifications.Complexity.TwoClause
 public import Computational.Specifications.Composition.AbstractInSec
 public import Computational.Proofs.IntermediateSpecs.Composition.CoinLoggedSemantics
 public import Computational.Specifications.Composition.HeadlineClean
+public import Computational.Specifications.Composition.HndlAbstractInSec
 public import Computational.Specifications.Game.GenericGame
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Specifications.Game.StatementPq
 public import Computational.Specifications.Game.StatementPqKeygen
+public import Computational.Specifications.Game.StatementPqKeygenHndl
 public import Computational.Specifications.Game.StatementPqOomFlag
 public import Computational.Specifications.Game.StatementPqOomGame
 public import Computational.Specifications.LibsignalCli.CliBudgetsCommon
@@ -2383,6 +2369,7 @@ public import Computational.Specifications.LibsignalCli.ConcreteProfiles
 public import Computational.Specifications.LibsignalCli.ConcreteProfilesPreKeygen
 public import Computational.Specifications.LibsignalCli.HeadlineClean
 public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
+public import Computational.Specifications.LibsignalCli.HndlKeygenBudgets
 public import Computational.Specifications.LibsignalCli.KeygenBudgets
 public import Computational.Specifications.LibsignalCli.Kyber1024Delta
 public import Computational.Specifications.LibsignalCli.RealUnreachedPrims

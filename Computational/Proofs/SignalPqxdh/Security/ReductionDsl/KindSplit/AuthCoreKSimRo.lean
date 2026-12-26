@@ -140,6 +140,14 @@ private theorem not_mem_fst_of_find?_isNone {K V : Type} [BEq K] [LawfulBEq K]
   have hFalse := List.find?_eq_none.mp hFind (k', v) hIn
   simp at hFalse
 
+private theorem atomicPureOp_eval_pbytesToBytes (w : ℕ+) (x : _root_.SignalPqxdh.Bytes) :
+    _root_.ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesToBytes w) x =
+      CryptoVerification.E2E.ofU8 x := rfl
+
+private theorem atomicPureOp_eval_pbytesEq (m n : ℕ+)
+    (x : _root_.SignalPqxdh.Bytes × _root_.SignalPqxdh.Bytes) :
+    _root_.ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesEq m n) x = (x.1 == x.2) := rfl
+
 private theorem syncRoHeadB192C_sim {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} (cap : ℕ)
     (l l' : roListAtomicTy.denote) (tbl : roAvlTy.denote)
@@ -163,7 +171,7 @@ private theorem syncRoHeadB192C_sim {ι : Type} {T : OracleSpec ι} {I : Iface p
     | nil => exact ⟨tbl, rfl, hValid, hNodup⟩
     | cons hd tl =>
       rcases hd with ⟨sec, dk⟩
-      simp only [List.head?, _root_.ReductionDsl.AtomicPureOp.eval, Expr.eval, Env.get,
+      simp only [List.head?, atomicPureOp_eval_pbytesToBytes, Expr.eval, Env.get,
         Expr.v1]
       obtain ⟨path, hSearch, _⟩ :=
         avlSearchInsertB192_spec (I := I) cap (.fst (.var .zero)) (.fst (.snd (.var .zero)))
@@ -180,7 +188,7 @@ private theorem syncRoHeadB192C_sim {ι : Type} {T : OracleSpec ι} {I : Iface p
       exact ⟨tbl, rfl, hValid, hNodup⟩
   · rw [hEq] at hRoE hCap ⊢
     simp only [syncRoHeadB192C, Comp.eval, Expr.eval, hRoE, hTblE, pure_bind, listHeadOptE_eval,
-      Env.get, Expr.v0, List.head?, _root_.ReductionDsl.AtomicPureOp.eval, Expr.v1]
+      Env.get, Expr.v0, List.head?, atomicPureOp_eval_pbytesToBytes, Expr.v1]
     obtain ⟨path, hSearch, hIns⟩ :=
       avlSearchInsertB192_spec (I := I) cap (.fst (.var .zero)) (.fst (.snd (.var .zero)))
         (.cons (tbl, (CryptoVerification.E2E.ofU8 sec, dk))
@@ -223,7 +231,7 @@ private theorem syncRoHeadPair32C_sim {ι : Type} {T : OracleSpec ι} {I : Iface
     | nil => exact ⟨tbl, rfl, hValid, hNodup⟩
     | cons hd tl =>
       rcases hd with ⟨⟨rk, dh⟩, rkCk⟩
-      simp only [List.head?, _root_.ReductionDsl.AtomicPureOp.eval, Expr.eval, Env.get,
+      simp only [List.head?, atomicPureOp_eval_pbytesToBytes, Expr.eval, Env.get,
         Expr.v1]
       obtain ⟨path, hSearch, _⟩ :=
         avlSearchInsertPair32_spec (I := I) cap (.fst (.var .zero)) (.fst (.snd (.var .zero)))
@@ -242,7 +250,7 @@ private theorem syncRoHeadPair32C_sim {ι : Type} {T : OracleSpec ι} {I : Iface
       exact ⟨tbl, rfl, hValid, hNodup⟩
   · rw [hEq] at hRootE hCap ⊢
     simp only [syncRoHeadPair32C, Comp.eval, Expr.eval, hRootE, hTblE, pure_bind, listHeadOptE_eval,
-      Env.get, Expr.v0, List.head?, _root_.ReductionDsl.AtomicPureOp.eval, Expr.v1]
+      Env.get, Expr.v0, List.head?, atomicPureOp_eval_pbytesToBytes, Expr.v1]
     obtain ⟨path, hSearch, hIns⟩ :=
       avlSearchInsertPair32_spec (I := I) cap (.fst (.var .zero)) (.fst (.snd (.var .zero)))
         (.cons (tbl, ((CryptoVerification.E2E.ofU8 rk, CryptoVerification.E2E.ofU8 dh), rkCk))
@@ -391,7 +399,7 @@ theorem roShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
       q.2.1.length ≤ roList.length + 1 ∧
       AvlB192Valid cap q.2.2 q.2.1 ∧
       (q.2.1.map Prod.fst).Nodup := by
-  simp only [roShadowStepC, _root_.ReductionDsl.AtomicPureOp.eval, Comp.eval, Expr.eval,
+  simp only [roShadowStepC, atomicPureOp_eval_pbytesToBytes, Comp.eval, Expr.eval,
     hRoE, hTblE, hSecE, pure_bind]
   obtain ⟨path, hSearch, hIns⟩ :=
     avlSearchInsertB192_spec (I := A.toIface) cap
@@ -457,7 +465,7 @@ theorem roRootShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T
       AvlPair32Valid cap q.2.2 q.2.1 ∧
       (q.2.1.map Prod.fst).Nodup := by
   rcases inp with ⟨rk, dh⟩
-  simp only [roRootShadowStepC, _root_.ReductionDsl.AtomicPureOp.eval, Comp.eval, Expr.eval,
+  simp only [roRootShadowStepC, atomicPureOp_eval_pbytesToBytes, Comp.eval, Expr.eval,
     Env.get, Expr.v0, hRootE, hTblE, hInpE, pure_bind]
   obtain ⟨path, hSearch, hIns⟩ :=
     avlSearchInsertPair32_spec (I := A.toIface) cap
@@ -588,7 +596,7 @@ theorem roBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
         _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.caseOptV, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eFind,
         _root_.ReductionDsl.Comp.letC, _root_.ReductionDsl.Expr.findBounded,
         _root_.ReductionDsl.Expr.bytesBeq, _root_.ReductionDsl.Expr.listCons,
-        _root_.ReductionDsl.Comp.sampleDrKey96, _root_.ReductionDsl.AtomicPureOp.eval,
+        _root_.ReductionDsl.Comp.sampleDrKey96, atomicPureOp_eval_pbytesEq,
         embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp,
         Comp.eval, Expr.eval, Env.get, Expr.v0, atomRoCache, ↓reduceIte, pure_bind,
         hTake, aDrKeyAtomicE, baseSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
@@ -680,7 +688,7 @@ theorem roRootBaseShadowArmC_sim (S : Setup) (b : QueryBudget)
         _root_.ReductionDsl.Comp.letC, _root_.ReductionDsl.Expr.findBounded,
         _root_.ReductionDsl.Expr.bytesBeq, _root_.ReductionDsl.Expr.boolAnd,
         _root_.ReductionDsl.Expr.listCons, _root_.ReductionDsl.Comp.sampleBytes32,
-        _root_.ReductionDsl.AtomicPureOp.eval, embedVar, mapComp, mapExpr, mapOpExpr,
+        atomicPureOp_eval_pbytesEq, embedVar, mapComp, mapExpr, mapOpExpr,
         mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get, Expr.v0, atomRootRoCache,
         pure_bind, hTake, aRootKdfAtomicE, baseSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
       split
@@ -952,7 +960,7 @@ theorem roFixedShadowArmC_sim_prim (S : Setup) (b : QueryBudget) {nOn nRo nRoot 
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
@@ -991,7 +999,7 @@ theorem roRootFixedShadowArmC_sim_prim (S : Setup) (b : QueryBudget) {nOn nRo nR
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
@@ -1028,7 +1036,7 @@ theorem roFixedShadowArmC_sim_mk (S : Setup) (b : QueryBudget) {nOn nRo nRoot : 
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
@@ -1068,7 +1076,7 @@ theorem roRootFixedShadowArmC_sim_mk (S : Setup) (b : QueryBudget) {nOn nRo nRoo
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
@@ -1105,7 +1113,7 @@ theorem roFixedShadowArmC_sim_hmac (S : Setup) (b : QueryBudget) {nOn nRo nRoot 
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRoCache, pure_bind, aDrKeyAtomicE, fixedSetRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1
@@ -1145,7 +1153,7 @@ theorem roRootFixedShadowArmC_sim_hmac (S : Setup) (b : QueryBudget) {nOn nRo nR
     asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
     asUsedSendSessions, asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples,
     asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
-    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, _root_.ReductionDsl.AtomicPureOp.eval,
+    asRoCache, asRootRoCache, asAdvKeys, samplePrim, liftPrimComp, atomicPureOp_eval_pbytesEq,
     embedVar, mapComp, mapExpr, mapOpExpr, mapSampCast, mapSampH, castLegacySamp, Comp.eval, Expr.eval, Env.get,
     Expr.v0, atomRootRoCache, pure_bind, aRootKdfAtomicE, fixedSetRootRoCacheE, liftExpr1_eval, liftExpr2_eval]
   cases fs.1.1.1.2.1

@@ -1330,7 +1330,9 @@ private theorem aeadEncExpr_gpost (hans : PrimAnsOk C K Dh encPt encT decT lam I
   dsimp only [aeadEncExpr]
   refine GPost.liftReE_letE gpT (GPost.liftReE_letE (GPost.liftReE_op_sym .signalMsgEncode _ fun _ x y _ hy => hans.sigEnc_len x y hy) (gpEq _ rfl fun ρ'' hp'' => ?_))
   rcases ρ'' with _ | ⟨raw, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; have hraw : raw.length ≤ sessOpByteCap ℓ := hp''.2
-  simp only [Expr.eval, Env.get, opPure_eval, AtomicPureOp.eval]; exact (List.length_take_le _ _).trans ((Nat.sub_le _ _).trans hraw)
+  simp only [Expr.eval, Env.get, opPure_eval]
+  dsimp only [AtomicPureOp.eval]
+  exact (List.length_take_le _ _).trans ((Nat.sub_le _ _).trans hraw)
 
 private theorem fsSendExpr_gpost (hans : PrimAnsOk C K Dh encPt encT decT lam I hw0 A (sessOpByteCap ℓ) (sessOpByteCap ℓ)) :
     GPostRe A (fun _ => True) (liftReE C K Dh encPt encT decT lam I hw0 (fsSendExpr ℓ Pt C Dh encPt encT lam)) (fun _ out => out.2.2.1.1.length ≤ sessOpByteCap ℓ) := by

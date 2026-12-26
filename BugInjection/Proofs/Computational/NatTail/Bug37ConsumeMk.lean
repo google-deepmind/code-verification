@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantAtoms
 public meta import GeneratedLean.BugInjectionMutant

@@ -81,7 +81,7 @@ open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveEval (ActiveCoreState ActiveI
 - `roMode = false`: `.roQuery` returns `.noneResp`; `roMode = true`: `.roQuery` returns `P.hkdfDerive96`.
 - `allowRevealDh = true`: `.revealDhSecrets` exposes all X25519 scalars; `false`: returns `.noneResp`. -/
 @[expose] def hndlModeImpl (S : Setup) (P : Primitives) (roMode allowRevealDh : Bool) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets =>
       if allowRevealDh then pqxdhKeyIndImpl false S P .revealDhSecrets else pure .noneResp
@@ -119,7 +119,7 @@ open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveEval (ActiveCoreState ActiveI
 
 theorem hndlModeImpl_eq_keyInd1KeyHndl (S : Setup) (P : Primitives) :
     hndlModeImpl S P false true = pqxdhKeyIndImpl1KeyHndl S P := by
-  funext q; cases q <;> rfl
+  apply QueryImpl.ext; intro q; cases q <;> rfl
 
 theorem hndlModeExp_eq_keyInd1KeyHndl (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
     hndlModeExp S P false true false A = pqxdhKeyInd1KeyHndlExp S P A := by
@@ -128,7 +128,7 @@ theorem hndlModeExp_eq_keyInd1KeyHndl (S : Setup) (P : Primitives) (A : KeyIndAd
 
 theorem hndlModeImpl_eq_keyInd1KeyReal (S : Setup) (P : Primitives) :
     hndlModeImpl S P true false = pqxdhKeyIndImpl1KeyReal S P := by
-  funext q; cases q <;> rfl
+  apply QueryImpl.ext; intro q; cases q <;> rfl
 
 theorem hndlModeExp_eq_keyInd1KeyHybrid (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
     hndlModeExp S P true false true A = pqxdhKeyInd1KeyHybridExp S P A := by
@@ -138,7 +138,7 @@ theorem hndlModeExp_eq_keyInd1KeyHybrid (S : Setup) (P : Primitives) (A : KeyInd
 theorem hndlModeImpl_eq_compCliHndl (S : Setup) (P : Primitives) :
     hndlModeImpl S P true true =
       Computational.Proofs.Hndl.CompCli.Defs.pqxdhKeyIndImpl1KeyHndl S P := by
-  funext q; cases q <;> rfl
+  apply QueryImpl.ext; intro q; cases q <;> rfl
 
 theorem hndlModeExp_eq_compCliHndl (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
     hndlModeExp S P true true false A =
@@ -309,7 +309,7 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
       (∀ u i bu, q ≠ .initiateNoOPK u i bu) → p.2.sessions = []) := by
   cases q with
   | initPrin u | genOPK u j o =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       split at hp
       · simp only [StateT.run_pure, mem_support_pure_iff] at hp; subst hp
@@ -319,13 +319,13 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
         rcases hp with ⟨_, _, rfl⟩
         exact ⟨id, fun h _ => h, fun h _ _ => h⟩
   | corruptIK u | registerKey sk =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       split at hp <;>
         (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
           mem_support_pure_iff] at hp; subst hp; exact ⟨id, fun h _ => h, fun h _ _ => h⟩)
   | genSPK u j =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       have hSame : p.2.sessions = st.sessions ∧ p.2.respSessions = st.respSessions := by
         split at hp
@@ -339,7 +339,7 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
       exact ⟨fun hT => by simpa [anyTestedState, hSame.1, hSame.2] using hT,
         fun _ hNe => absurd rfl (hNe u j), fun hNil _ _ => hSame.1.trans hNil⟩
   | initiateOPK u i bu | initiateNoOPK u i bu =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       split at hp
       · simp only [StateT.run_pure, mem_support_pure_iff] at hp; subst hp
@@ -347,7 +347,7 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
       · obtain ⟨h1, h2⟩ := runKeyIndInitiate_preserves P _ u bu st p hp
         exact ⟨h1, fun h _ => h2 h, fun _ ha hb => by first | exact absurd rfl (ha u i bu) | exact absurd rfl (hb u i bu)⟩
   | acceptOPK k j o hdr | acceptNoOPK k j o hdr =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       repeat (
         split at hp
@@ -362,9 +362,9 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
         simp only [StateT.run_pure, mem_support_pure_iff] at hp; subst hp
         exact ⟨hT, fun ⟨h1, h2⟩ _ => ⟨hSpk ▸ h1, hSess ▸ h2⟩, fun h _ _ => hSess ▸ h⟩
   | revealSessionKey sid | testSession sid =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
-      all_goals (split at hp; swap; split at hp)
+      split at hp; swap; split at hp
       all_goals try split at hp
       all_goals try (
         simp only [StateT.run_pure, mem_support_pure_iff] at hp; subst hp
@@ -382,7 +382,7 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
           | exact fun s hs => by
               rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩; split_ifs <;> exact h2 s0 hs0
   | revealSpkSk u j =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at hp
       split at hp
       · simp only [StateT.run_pure, mem_support_pure_iff] at hp; subst hp
@@ -392,13 +392,13 @@ private theorem hndlModeImpl_step_preserves {S : Setup} (P : Primitives)
         exact ⟨id, fun ⟨h1, h2⟩ _ => ⟨by simp [h1], h2⟩, fun h _ _ => h⟩
   | roQuery _ =>
       cases roMode <;>
-        (simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, evalHkdfOrRo, Bool.false_eq_true,
+        (simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, QueryImpl.mk_apply, evalHkdfOrRo, Bool.false_eq_true,
           Bool.not_false, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_monadLift,
           monadLift_self, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
          subst hp; exact ⟨id, fun h _ => h, fun h _ _ => h⟩)
   | revealDhSecrets =>
       cases allowRevealDh <;>
-        (simp only [hndlModeImpl, pqxdhKeyIndImpl, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+        (simp only [hndlModeImpl, pqxdhKeyIndImpl, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
           StateT.run_get, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
          subst hp; exact ⟨id, fun h _ => h, fun h _ _ => h⟩)
 
@@ -445,17 +445,17 @@ private theorem hndlModeImpl_secb_indep {S : Setup} (P : Primitives)
       ((hndlModeImpl S P roMode allowRevealDh q).run st >>= fun p => pure (p.1, { p.2 with secb := sb })) := by
   cases q with
   | initPrin u | genOPK u j o =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind]
       split <;>
         simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
           StateT.run_pure, bind_assoc, pure_bind]
   | corruptIK u | revealSpkSk u _ | registerKey _ =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind] at *
       split <;> simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]
   | genSPK u j =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind]
       split
       · simp only [StateT.run_pure, pure_bind]
@@ -463,13 +463,13 @@ private theorem hndlModeImpl_secb_indep {S : Setup} (P : Primitives)
           simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
             StateT.run_pure, bind_assoc, pure_bind]
   | initiateOPK u i bu | initiateNoOPK u i bu =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind]
       split
       · simp only [StateT.run_pure, pure_bind]
       · exact runKeyIndInitiate_secb_indep P _ u bu st sb
   | acceptOPK k j o hdr | acceptNoOPK k j o hdr =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind]
       repeat (split; all_goals try simp only [StateT.run_pure, pure_bind])
       all_goals
@@ -479,7 +479,7 @@ private theorem hndlModeImpl_secb_indep {S : Setup} (P : Primitives)
         simp only [StateT.run_pure, bind_assoc, pure_bind]
   | testSession sid => exact absurd rfl (hNe sid)
   | revealSessionKey sid =>
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, StateT.run_bind,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_bind,
         StateT.run_get, pure_bind]
       cases st.sessions.find? fun s => s.sid == sid with
       | some e =>
@@ -495,12 +495,12 @@ private theorem hndlModeImpl_secb_indep {S : Setup} (P : Primitives)
                   StateT.run_pure, pure_bind]
   | roQuery _ =>
       cases roMode <;>
-        simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, evalHkdfOrRo, Bool.false_eq_true,
+        simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, QueryImpl.mk_apply, evalHkdfOrRo, Bool.false_eq_true,
           Bool.not_false, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_monadLift,
           monadLift_self, StateT.run_set, StateT.run_pure, pure_bind]
   | revealDhSecrets =>
       cases allowRevealDh <;>
-        simp only [hndlModeImpl, pqxdhKeyIndImpl, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+        simp only [hndlModeImpl, pqxdhKeyIndImpl, QueryImpl.mk_apply, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
           StateT.run_get, StateT.run_pure, pure_bind]
 
 private def modeOutcome (S : Setup) (P : Primitives) (roMode allowRevealDh hybridCheck : Bool)
@@ -596,7 +596,7 @@ private theorem modeOutcome_secb_indep {S : Setup} (P : Primitives)
           · rcases hTest with ⟨sid, rfl⟩
             simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map,
               QueryImpl.add_apply_inr, StateT.run_bind, hndlModeImpl, pqxdhKeyIndImpl1KeyReal,
-              pqxdhKeyIndImpl, StateT.run_get, pure_bind]
+              pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run_get, pure_bind]
             have hTestEq : isKeyIndSessionTestable { st with secb := sb } sid =
                 isKeyIndSessionTestable st sid := rfl
             rw [hTestEq]
@@ -658,7 +658,7 @@ private theorem isQueryBoundP_zero_of_imp {ι : Type} {G : OracleSpec ι} {α : 
     (hImp : ∀ q, P q → Q q) (oa : OracleComp G α) (hQ : oa.IsQueryBoundP Q 0) :
     oa.IsQueryBoundP P 0 := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind q k ih =>
       obtain ⟨hNotQ, hRest⟩ := isQueryBoundP_zero_step hQ
       have hNotP : ¬ P q := fun h => hNotQ (hImp q h)
@@ -669,7 +669,7 @@ private theorem isQueryBoundP_zero_of_false {ι : Type} {G : OracleSpec ι} {α 
     {P : ι → Prop} [DecidablePred P] (hFalse : ∀ q, ¬ P q) (oa : OracleComp G α) :
     oa.IsQueryBoundP P 0 := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind q k ih =>
       rw [isQueryBoundP_query_bind_iff]
       exact ⟨Or.inl (hFalse q), fun r => by simp only [hFalse q, ↓reduceIte]; exact ih r⟩
@@ -798,7 +798,7 @@ theorem hndlMode_boolBias_eq_zero_of_M_eq_zero {S : Setup} {P : Primitives} {b :
     (roMode allowRevealDh : Bool) (kCutoff : Nat) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) +
-    (fun q => StateT.mk fun st => activeKemHybridStep P M_send roMode allowRevealDh kCutoff q st :
+    (QueryImpl.mk fun q => StateT.mk fun st => activeKemHybridStep P M_send roMode allowRevealDh kCutoff q st :
       QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
 
 /-- Creation-order KEM hybrid experiment `H_k` (`kCutoff ∈ [0, M]`). -/
@@ -873,7 +873,7 @@ keyed by `(bIdx, sMin, dhTuple)` stored in `st.prfCache`. -/
     (roMode allowRevealDh : Bool) (kCutoff : Nat) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) +
-    (fun q => StateT.mk fun st => activePrfHybridStep P M_send roMode allowRevealDh kCutoff q st :
+    (QueryImpl.mk fun q => StateT.mk fun st => activePrfHybridStep P M_send roMode allowRevealDh kCutoff q st :
       QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
 
 /-- Creation-order HKDF-PRF hybrid experiment `F_k` (`kCutoff ∈ [0, M]`). -/
@@ -1386,40 +1386,40 @@ private theorem irrel_init_step {S : Setup} (P : Primitives) (M_send : Nat)
       | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
       | some uPair =>
           dsimp only
-          all_goals try (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
-          all_goals
-            simp only [stateT_run_lift_unit, StateT.run_bind, bind_assoc, pure_bind]
-            congr 1; funext ekASk
-            rcases spksAgreeFrom_find? hA.spkBundles (fun p => bu.pqspkB == p.2.pqPk)
-              (fun _ _ e => by simp [e.pqPk]) with ⟨hN1, hN2⟩ | ⟨p1, p2, hF1, hF2, hE⟩
-            · rw [hN1, hN2]; simp only [stateT_run_lift_unit, StateT.run_bind, bind_assoc, pure_bind]
-              congr 1; funext coins
-              cases P.kemEncaps bu.pqspkB coins with
-              | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
-              | some pair =>
-                  simp only [stateT_run_lift_unit, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
-                  cases st₂.respSessions.find? _ with
-                  | none =>
-                      congr 1; funext dkR
-                      cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
-                        (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
-                  | some _ =>
-                      cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
-                        (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
-            · rw [hF1, hF2]; dsimp only; rw [hE.slots st₂.sendCnt (le_of_eq hA.sendCnt)]
-              cases p2.2.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
-              | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
-              | some slot =>
-                  simp only [activeFirstSlotBelow_zero, stateT_run_lift_unit, StateT.run_bind,
-                    StateT.run_pure, bind_assoc, pure_bind]
-                  cases st₂.respSessions.find? _ with
-                  | none =>
-                      congr 1; funext dkR
-                      cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
-                        (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
-                  | some _ =>
-                      cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
-                        (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk')))
+          first
+          | (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
+          | (simp only [stateT_run_lift_unit, StateT.run_bind, bind_assoc, pure_bind]
+             congr 1; funext ekASk
+             rcases spksAgreeFrom_find? hA.spkBundles (fun p => bu.pqspkB == p.2.pqPk)
+               (fun _ _ e => by simp [e.pqPk]) with ⟨hN1, hN2⟩ | ⟨p1, p2, hF1, hF2, hE⟩
+             · rw [hN1, hN2]; simp only [stateT_run_lift_unit, StateT.run_bind, bind_assoc, pure_bind]
+               congr 1; funext coins
+               cases P.kemEncaps bu.pqspkB coins with
+               | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
+               | some pair =>
+                   simp only [stateT_run_lift_unit, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
+                   cases st₂.respSessions.find? _ with
+                   | none =>
+                       congr 1; funext dkR
+                       cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
+                         (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
+                   | some _ =>
+                       cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
+                         (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
+             · rw [hF1, hF2]; dsimp only; rw [hE.slots st₂.sendCnt (le_of_eq hA.sendCnt)]
+               cases p2.2.revSlots.find? fun sl => sl.sIdx == st₂.sendCnt with
+               | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
+               | some slot =>
+                   simp only [activeFirstSlotBelow_zero, stateT_run_lift_unit, StateT.run_bind,
+                     StateT.run_pure, bind_assoc, pure_bind]
+                   cases st₂.respSessions.find? _ with
+                   | none =>
+                       congr 1; funext dkR
+                       cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
+                         (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))
+                   | some _ =>
+                       cases activeFindHonestPrin st₂.principals (P.pow8 bu.ikB) <;>
+                         (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ (by agree_h0 hA; exact hSpk'))))
 
 private theorem irrel_accept_step {S : Setup} (P : Primitives) (M_send : Nat)
     (isOpk : Bool) (sid : SessionId S) (kB : Fin S.N_id) (jB : Fin S.N_recv) (ol : Nat)
@@ -1437,9 +1437,8 @@ private theorem irrel_accept_step {S : Setup} (P : Primitives) (M_send : Nat)
     · rw [hN1, hN2]; simp only [stateT_run_ite]
       split_ifs
       all_goals try (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
-      all_goals
-        cases st₂.principals.find? fun p => p.1 == kB.val <;>
-          (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
+      cases st₂.principals.find? fun p => p.1 == kB.val <;>
+        (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
     · rw [hF1, hF2]; dsimp only; rw [hE.spkSk, hE.spkPkP8, hE.pqSk, hE.pqPk]
       simp only [stateT_run_ite]
       split_ifs
@@ -1449,25 +1448,25 @@ private theorem irrel_accept_step {S : Setup} (P : Primitives) (M_send : Nat)
         | none => simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA
         | some _ =>
             dsimp only
-            all_goals try (split <;> try (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA))
-            all_goals try (simp only [stateT_run_ite]; split_ifs)
-            all_goals try (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
-            all_goals
-              simp only [StateT.run_bind, bind_assoc]
-              cases P.kemDecaps p2.2.pqSk hdr.kemCt with
-              | none =>
-                  simp only [StateT.run_pure, pure_bind]
-                  exact hk _ _ _ (by agree_h0 hA)
-              | some _ =>
-                  simp only [stateT_run_lift_unit, StateT.run_bind, StateT.run_pure,
-                    bind_assoc, pure_bind]
-                  cases st₂.sessions.find? _ with
-                  | none =>
-                      congr 1; funext dkR
-                      exact hk _ _ _ (by agree_h0 hA)
-                  | some _ =>
-                      simp only [pure_bind]
-                      exact hk _ _ _ (by agree_h0 hA))
+            try (split <;> try (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA))
+            try (simp only [stateT_run_ite]; split_ifs)
+            all_goals first
+              | (simp only [StateT.run_pure, pure_bind]; exact hk _ _ _ hA)
+              | (simp only [StateT.run_bind, bind_assoc]
+                 cases P.kemDecaps p2.2.pqSk hdr.kemCt with
+                 | none =>
+                     simp only [StateT.run_pure, pure_bind]
+                     exact hk _ _ _ (by agree_h0 hA)
+                 | some _ =>
+                     simp only [stateT_run_lift_unit, StateT.run_bind, StateT.run_pure,
+                       bind_assoc, pure_bind]
+                     cases st₂.sessions.find? _ with
+                     | none =>
+                         congr 1; funext dkR
+                         exact hk _ _ _ (by agree_h0 hA)
+                     | some _ =>
+                         simp only [pure_bind]
+                         exact hk _ _ _ (by agree_h0 hA)))
 
 private theorem activeKemHybrid0_irrel_slots {S : Setup} (P : Primitives) (M_send : Nat)
     (roMode allowRevealDh hybridCheck : Bool)
@@ -1952,7 +1951,7 @@ private theorem hndlModeImpl_preserves_secb {S : Setup} (P : Primitives)
       rcases hStep with ⟨⟨_, _⟩, _, hP⟩; rw [mem_support_pure_iff] at hP
       injection hP with _ hSt1; cases hSt1; rfl
     · push Not at hT; rcases hT with ⟨sid, rfl⟩
-      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, stateT_run_ite,
+      simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, stateT_run_ite,
         StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind] at hStep
       split_ifs at hStep
       · rw [mem_support_pure_iff] at hStep; injection hStep with _ hS; exact hS ▸ rfl
@@ -1972,7 +1971,7 @@ private theorem activeKemHybridImpl_preserves_secb {S : Setup} (P : Primitives) 
     ∀ st b' st', (b', st') ∈ support ((simulateQ
       (activeKemHybridImpl P M_send roMode allowRevealDh kCutoff) oa).run st) → st'.secb = st.secb :=
   simulateQ_stateT_preserves (f := ActiveCoreState.secb)
-    (fun q => StateT.mk fun st => activeKemHybridStep P M_send roMode allowRevealDh kCutoff q st)
+    (QueryImpl.mk fun q => StateT.mk fun st => activeKemHybridStep P M_send roMode allowRevealDh kCutoff q st)
     (fun kq st r st1 hStep => by
       simp only [StateT.run_mk, activeKemHybridStep, mem_support_bind_iff, mem_support_pure_iff] at hStep
       rcases hStep with ⟨⟨⟨_, _⟩, _⟩, hD, hEq⟩; injection hEq with _ hSt1; cases hSt1
@@ -1994,7 +1993,7 @@ private theorem hop0_step_genSPK {S : Setup} {P : Primitives} {M_send : Nat}
     (sampleAllFutureSlots P M_send st.sessions.length st.spkBundles >>= fun ss =>
       activeKemHybridStep P M_send roMode allowRevealDh 0 (.genSPK u j) (liftActiveState P st ss) >>=
         fun (r, st') => kH r st') := by
-  simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+  simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
     stateT_run_ite, activeDispatch, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
   have hAnyEq : ∀ ss, (liftActiveState P st ss).spkBundles.any (fun p => p.1 == (u.val, j.val)) =
       st.spkBundles.any (fun p => p.1 == (u.val, j.val)) :=
@@ -2728,7 +2727,7 @@ private theorem hop0_step_acceptOPK {S : Setup} {P : Primitives} {M_send : Nat}
     (sampleAllFutureSlots P M_send st.sessions.length st.spkBundles >>= fun ss =>
       activeKemHybridStep P M_send roMode allowRevealDh 0 (.acceptOPK k j o hdr) (liftActiveState P st ss) >>=
         fun (r, st') => kH r st') := by
-  simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+  simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
     activeDispatch, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
   refine hop0_accept_guards true (.recvOPK k j o) k j o.val hdr st hWf
     (hdr.opkId? == some (UInt32.ofNat o.val)) st.usedRecvOPK rfl rfl _
@@ -2772,8 +2771,8 @@ private theorem hop0_step_acceptOPK {S : Setup} {P : Primitives} {M_send : Nat}
             opks' (fun ss' => by simpa using hOpkMap ss') hWfOpk hWf kR kH hIH
           simp only [hCons, Bool.false_eq_true, ↓reduceIte] at hBody ⊢
           cases hAcc : SignalPqxdh.Model.acceptKeys P _ <;>
-            (try cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt) <;>
-            (try cases hFH : findHonestPrincipal P st.principals hdr.ikAPk) <;>
+            cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt <;>
+            cases hFH : findHonestPrincipal P st.principals hdr.ikAPk <;>
             simpa only [hAcc, hDec, hFH] using hBody
 
 /-- **Hop 0 (`hndlModeExp =ᵈ activeKemHybridExp ... 0`):**
@@ -2868,7 +2867,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                   (fun r => runR (cont r)) (fun r => runH (cont r)) hIrrel hIHSame
             | initiateOPK u i bu =>
                 obtain ⟨hLtM, hIncLe⟩ := hSendInfo trivial
-                simpa only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simpa only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, StateT.run_bind, StateT.run_get, Bool.false_eq_true, ↓reduceIte,
                   bind_assoc, pure_bind] using
                   hop0_step_init hP true (.sendOPK u i) u bu st hWf hLtM
@@ -2878,7 +2877,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                       (hBOn.2 r) (hBTot.2 r) (hBSend.2 r) hWf hIncLe)
             | initiateNoOPK u i bu =>
                 obtain ⟨hLtM, hIncLe⟩ := hSendInfo trivial
-                simpa only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simpa only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, StateT.run_bind, StateT.run_get, Bool.false_eq_true, ↓reduceIte,
                   bind_assoc, pure_bind] using
                   hop0_step_init hP false (.sendNoOPK u i) u bu st hWf hLtM
@@ -2891,7 +2890,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                   (fun r => runR (cont r)) (fun r => runH (cont r))
                   (fun r st' hW' hLen hSpk => by simpa [hLen, hSpk] using hIHSame r st' hW' hLen)
             | acceptNoOPK k j l hdr =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 refine hop0_accept_guards false (.recvNoOPK k j l) k j l.val hdr st hWf
                   (hdr.opkId? == none) st.usedRecvNoOPK rfl rfl _
@@ -2904,11 +2903,11 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                   (fun r st' hW' hLen hSpk => by simpa [hLen, hSpk] using hIHSame r st' hW' hLen)
                 simp only [Bool.false_eq_true, ↓reduceIte] at hBody ⊢
                 cases hAcc : SignalPqxdh.Model.acceptKeys P _ <;>
-                  (try cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt) <;>
-                  (try cases hFH : findHonestPrincipal P st.principals hdr.ikAPk) <;>
+                  cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt <;>
+                  cases hFH : findHonestPrincipal P st.principals hdr.ikAPk <;>
                   simpa only [hAcc, hDec, hFH] using hBody
             | initPrin u =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, activeKemHybridStep, stateT_run_ite,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, QueryImpl.mk_apply, activeKemHybridStep, stateT_run_ite,
                   activeDispatch, liftActiveState, list_any_map_eq, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 split_ifs
                 · simp only [StateT.run_pure, pure_bind]; exact hIHSame .noneResp st hWf rfl
@@ -2923,7 +2922,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                           · exact hWf.1 x hx', hWf.2.1, hWf.2.2.1, hWf.2.2.2⟩ rfl).trans
                     (evalDistEq_bind_bind_swap _ sampleBytes32 _).symm
             | corruptIK u =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, liftActiveState, list_find?_map_eq, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 cases hF : st.principals.find? fun p => p.1 == u.val with
                 | none => simp only [Option.map_none, StateT.run_pure, pure_bind]; exact hIHSame .noneResp st hWf rfl
@@ -2939,7 +2938,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                       rcases List.mem_map.mp hx with ⟨⟨idx, e⟩, hy, rfl⟩; dsimp only; split_ifs <;> exact hWf.1 (idx, e) hy,
                       hWf.2.1, hWf.2.2.1, hWf.2.2.2⟩ rfl
             | genOPK u j o =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   stateT_run_ite, activeDispatch, liftActiveState, list_any_map_eq, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 split_ifs
                 · simp only [StateT.run_pure, pure_bind]; exact hIHSame .noneResp st hWf rfl
@@ -2954,7 +2953,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                           · exact hWf.2.2.1 x hx', hWf.2.2.2⟩ rfl).trans
                     (evalDistEq_bind_bind_swap _ sampleBytes32 _).symm
             | testSession sid =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, liftActiveState, isKeyIndSessionTestable, list_find?_map_eq,
                   StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 have hMapS : (st.sessions.map (liftInitSess P)).map (fun s => if s.sid == sid then { s with tested := true } else s) =
@@ -2986,25 +2985,25 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                           hIHSame _ { st with sessions := st.sessions.map fun s => if s.sid == sid then { s with tested := true } else s } hWf (List.length_map _)
             | roQuery _ =>
                 cases roMode <;>
-                  (simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, evalHkdfOrRo, Bool.false_eq_true,
+                  (simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, QueryImpl.mk_apply, evalHkdfOrRo, Bool.false_eq_true,
                     Bool.not_false, activeKemHybridStep, activeDispatch, ↓reduceIte, StateT.run_bind,
                     StateT.run_get, StateT.run_pure, pure_bind]; exact hIHSame _ st hWf rfl)
             | revealDhSecrets =>
                 cases allowRevealDh with
                 | false =>
-                    simp only [hndlModeImpl, activeKemHybridStep, activeDispatch, Bool.false_eq_true,
+                    simp only [hndlModeImpl, QueryImpl.mk_apply, activeKemHybridStep, activeDispatch, Bool.false_eq_true,
                       ↓reduceIte, StateT.run_pure, pure_bind]; exact hIHSame .noneResp st hWf rfl
                 | true =>
                     have hSpkSks : ∀ ss, (zipSpks P st.spkBundles ss).map (fun p => p.2.spkSk) =
                         st.spkBundles.map (fun p => p.2.spkSk) := fun ss => by
                       induction st.spkBundles generalizing ss with
                       | nil => rfl | cons hd tl ihL => rcases hd with ⟨k, b⟩; cases ss <;> simp [zipSpks, ihL]
-                    simp only [hndlModeImpl, pqxdhKeyIndImpl, Bool.false_eq_true, activeKemHybridStep,
+                    simp only [hndlModeImpl, pqxdhKeyIndImpl, QueryImpl.mk_apply, Bool.false_eq_true, activeKemHybridStep,
                       activeDispatch, liftActiveState, ↓reduceIte, StateT.run_bind, StateT.run_get,
                       StateT.run_pure, pure_bind, List.map_map, hSpkSks]
                     exact hIHSame _ st hWf rfl
             | revealSessionKey sid =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, liftActiveState, list_find?_map_eq, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 have hFS_eq : (st.sessions.find? fun x => (liftInitSess P x).sid == sid) = (st.sessions.find? fun s => s.sid == sid) := rfl
                 have hFR_eq : (st.respSessions.find? fun x => (liftRespSess P x).sid == sid) = (st.respSessions.find? fun r => r.sid == sid) := rfl
@@ -3039,7 +3038,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                               hIHSame _ { st with respSessions := st.respSessions.map fun x => if x.sid == sid then { x with revealed := true } else x }
                                 hWf rfl
             | registerKey sk =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, registerAdvKey,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, registerAdvKey,
                   activeKemHybridStep, stateT_run_ite, activeDispatch, liftActiveState,
                   StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 cases hL : (sk.length == 32) with
@@ -3054,7 +3053,7 @@ theorem evalDist_hndlModeExp_eq_activeKemHybrid0 {S : Setup} {P : Primitives} {b
                     exact hIHSame _ _ ⟨hWf.1, hWf.2.1, hWf.2.2.1, fun x hx =>
                       (List.mem_cons.mp hx).elim (fun h => h ▸ ⟨hLen32, rfl⟩) (hWf.2.2.2 x)⟩ rfl
             | revealSpkSk u j =>
-                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, activeKemHybridStep,
+                simp only [hndlModeImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl, QueryImpl.mk_apply, activeKemHybridStep,
                   activeDispatch, StateT.run_bind, StateT.run_get, bind_assoc, pure_bind]
                 cases hFB : st.spkBundles.find? fun p => p.1 == (u.val, j.val) with
                 | none =>

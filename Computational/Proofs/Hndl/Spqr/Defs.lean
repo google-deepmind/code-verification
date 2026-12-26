@@ -401,7 +401,7 @@ secret `ssReal`; `b = true` supplies an independent uniform `ss* ← $ᵗ MlKemS
   | none => ($ᵗ Bool : ProbComp Bool)
   | some (ctStar, ssReal) =>
     let ssStar ← if b then ($ᵗ MlKemSS : ProbComp MlKemSS) else pure ssReal
-    let decImpl : QueryImpl mlkemDecapsSpec ProbComp := fun ct =>
+    let decImpl : QueryImpl mlkemDecapsSpec ProbComp := QueryImpl.mk fun ct =>
       if ct == ctStar then pure none else pure (some (mlkemDecaps K dk ct))
     simulateQ (QueryImpl.ofLift unifSpec ProbComp + decImpl) (B pk ctStar ssStar)
 
@@ -507,7 +507,7 @@ variable {Sc Pt CKey : Type}
 @[expose] def liftCkaImpl {ι : Type} {S : OracleSpec ι}
     (impl : QueryImpl S
       (StateT (CryptoGames.CKA.GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp)) :
-    QueryImpl S (StateT (RevealDhState Sc Pt) ProbComp) := fun q => do
+    QueryImpl S (StateT (RevealDhState Sc Pt) ProbComp) := QueryImpl.mk fun q => do
   let s : RevealDhState Sc Pt ← get
   let (a, b') ← liftM ((impl q).run s.base)
   set ({ s with base := b' } : RevealDhState Sc Pt)
@@ -518,7 +518,7 @@ records `challCt := some out.2.1.2.2` when epoch `t*` fires. -/
 @[expose] def revealDhChallImpl [Zero Pt] [SampleableType Sc] [SampleableType CKey]
     (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlKemSS → CKey) (tStar : ℕ) :
     QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) ProbComp) := fun P => do
+      (StateT (RevealDhState Sc Pt) ProbComp) := QueryImpl.mk fun P => do
   let s : RevealDhState Sc Pt ← get
   if !(s.base.canSend P) || s.base.epoch P + 1 != tStar then return none
   let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
@@ -533,7 +533,7 @@ records `challCt := some out.2.1.2.2` when epoch `t*` fires. -/
 
 /-- Unconditional classical DH exposure oracle: returns `(s.base.st P).1` at ANY epoch. -/
 @[expose] def revealDhExposureImpl :
-    QueryImpl (Party →ₒ State Sc Pt) (StateT (RevealDhState Sc Pt) ProbComp) := fun P => do
+    QueryImpl (Party →ₒ State Sc Pt) (StateT (RevealDhState Sc Pt) ProbComp) := QueryImpl.mk fun P => do
   let s : RevealDhState Sc Pt ← get
   return (s.base.st P).1
 
@@ -543,7 +543,7 @@ queries on the challenge `dk*` before `chall` or with `T.2.2 = ct*`. -/
 @[expose] def revealDhProbeImpl [Zero Pt]
     (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlKemSS → CKey) (tStar : ℕ) :
     QueryImpl ((Party × HybridMsg Pt) →ₒ Option CKey)
-      (StateT (RevealDhState Sc Pt) ProbComp) := fun ⟨P, T⟩ => do
+      (StateT (RevealDhState Sc Pt) ProbComp) := QueryImpl.mk fun ⟨P, T⟩ => do
   let s : RevealDhState Sc Pt ← get
   match (s.base.st P).2 with
   | .ek _ => return none
@@ -615,7 +615,7 @@ theorem revealDhAdvantage_eq_boolDist [Zero Pt] [SampleableType Sc] [SampleableT
     (A : CryptoGames.CKA.AdversaryComp (HybridState Sc Pt) (HybridCoins Sc) (HybridMsg Pt) CKey α) :
     OracleComp (unifSpec + RevealDhSpec Sc Pt CKey) α :=
   simulateQ
-    (fun
+    (QueryImpl.mk fun
       | .inl u => query (spec := unifSpec + RevealDhSpec Sc Pt CKey) (.inl u)
       | .inr c => query (spec := unifSpec + RevealDhSpec Sc Pt CKey) (.inr (.inl (.inl c))))
     A
@@ -672,7 +672,7 @@ are refused. -/
   let cka := hybridCkaScheme D K kdf
   let sendEp : QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
       (StateT (CryptoGames.CKA.GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp) :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let s : CryptoGames.CKA.GameState (HybridState Sc Pt) (HybridMsg Pt) ← get
       let nextEp := s.epoch P + 1
       if !(s.canSend P) || decide (q_ep < nextEp) then return none
@@ -686,7 +686,7 @@ are refused. -/
         return some out.2
   let revDh : QueryImpl (Party →ₒ State Sc Pt)
       (StateT (CryptoGames.CKA.GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp) :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let s : CryptoGames.CKA.GameState (HybridState Sc Pt) (HybridMsg Pt) ← get
       return (s.st P).1
   sendEp + CryptoGames.CKA.receiveImpl cka + revDh
@@ -734,7 +734,7 @@ theorem multiEpochRevealDhAdvantage_eq_boolDist [Zero Pt] [SampleableType Sc]
     (A : OracleComp (unifSpec + MultiEpochHybridSpec Pt CKey) α) :
     OracleComp (unifSpec + MultiEpochRevealDhSpec Sc Pt CKey) α :=
   simulateQ
-    (fun
+    (QueryImpl.mk fun
       | .inl u => query (spec := unifSpec + MultiEpochRevealDhSpec Sc Pt CKey) (.inl u)
       | .inr c => query (spec := unifSpec + MultiEpochRevealDhSpec Sc Pt CKey) (.inr (.inl c)))
     A
@@ -792,7 +792,7 @@ update `rootStep : RKey → CKey → RKey × OutKey` at corruption epoch `t_corr
   let cka := hybridCkaScheme D K kdf
   let tHeal := t_corr + 2
   let sendStep : QueryImpl (Party →ₒ Option (HybridMsg Pt × RKey × OutKey))
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun P => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsRootHealState Sc Pt RKey ← get
     if !(s.cka.canSend P) || decide (tHeal ≤ s.cka.epoch P + 1) then return none
     let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
@@ -801,7 +801,7 @@ update `rootStep : RKey → CKey → RKey × OutKey` at corruption epoch `t_corr
     set ({ cka := s.cka.afterSend P out.1 out.2.1, rk := rk' } : PcsRootHealState Sc Pt RKey)
     return some (out.2.1, rk', ok)
   let sendAdvStep : QueryImpl ((Party × HybridCoins Sc) →ₒ Option (HybridMsg Pt × RKey × OutKey))
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun ⟨P, r⟩ => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun ⟨P, r⟩ => do
     let s : PcsRootHealState Sc Pt RKey ← get
     if !(s.cka.canSend P) || !decide (s.cka.epoch P + 1 ≤ t_corr) then return none
     let out := cka.send (s.cka.st P) r
@@ -809,7 +809,7 @@ update `rootStep : RKey → CKey → RKey × OutKey` at corruption epoch `t_corr
     set ({ cka := s.cka.afterSend P out.1 out.2.1, rk := rk' } : PcsRootHealState Sc Pt RKey)
     return some (out.2.1, rk', ok)
   let recvStep : QueryImpl (Party →ₒ Option Unit)
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun P => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsRootHealState Sc Pt RKey ← get
     if !(s.cka.canReceive P) then return none
     match s.cka.lastMsg with
@@ -819,17 +819,17 @@ update `rootStep : RKey → CKey → RKey × OutKey` at corruption epoch `t_corr
         PcsRootHealState Sc Pt RKey)
       return some ()
   let corruptSess : QueryImpl (Unit →ₒ Option (RKey × HybridState Sc Pt × HybridState Sc Pt))
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun _ => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun _ => do
     let s : PcsRootHealState Sc Pt RKey ← get
     if decide (max (s.cka.epoch .A) (s.cka.epoch .B) ≤ t_corr) then
       return some (s.rk, s.cka.st .A, s.cka.st .B)
     else return none
   let revDh : QueryImpl (Party →ₒ State Sc Pt)
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun P => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsRootHealState Sc Pt RKey ← get
     return (s.cka.st P).1
   let challHeal : QueryImpl (Party →ₒ Option (HybridMsg Pt × RKey × OutKey))
-      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := fun P => do
+      (StateT (PcsRootHealState Sc Pt RKey) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsRootHealState Sc Pt RKey ← get
     if !(s.cka.canSend P) || s.cka.epoch P + 1 != tHeal then return none
     let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
@@ -938,7 +938,7 @@ classical `revealDh` exposure at every epoch. -/
   let cka := hybridCkaScheme D K kdf
   let tHeal := t_corr + 2
   let sendStep : QueryImpl (Party →ₒ Option (HybridMsg Pt × OutKey))
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun P => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     if !(s.cka.canSend P) || decide (tHeal ≤ s.cka.epoch P + 1) then return none
     let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
@@ -947,7 +947,7 @@ classical `revealDh` exposure at every epoch. -/
     set ({ cka := s.cka.afterSend P out.1 out.2.1, σ := σ' } : PcsPrfPrngState Sc Pt RState)
     return some (out.2.1, ok)
   let sendAdvStep : QueryImpl ((Party × HybridCoins Sc) →ₒ Option (HybridMsg Pt × OutKey))
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun ⟨P, r⟩ => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun ⟨P, r⟩ => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     if !(s.cka.canSend P) || !decide (s.cka.epoch P + 1 ≤ t_corr) then return none
     let out := cka.send (s.cka.st P) r
@@ -955,7 +955,7 @@ classical `revealDh` exposure at every epoch. -/
     set ({ cka := s.cka.afterSend P out.1 out.2.1, σ := σ' } : PcsPrfPrngState Sc Pt RState)
     return some (out.2.1, ok)
   let recvStep : QueryImpl (Party →ₒ Option Unit)
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun P => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     if !(s.cka.canReceive P) then return none
     match s.cka.lastMsg with
@@ -965,17 +965,17 @@ classical `revealDh` exposure at every epoch. -/
         PcsPrfPrngState Sc Pt RState)
       return some ()
   let corruptSess : QueryImpl (Unit →ₒ Option (RState × HybridState Sc Pt × HybridState Sc Pt))
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun _ => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun _ => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     if decide (max (s.cka.epoch .A) (s.cka.epoch .B) ≤ t_corr) then
       return some (s.σ, s.cka.st .A, s.cka.st .B)
     else return none
   let revDh : QueryImpl (Party →ₒ State Sc Pt)
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun P => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     return (s.cka.st P).1
   let challPostHeal : QueryImpl (Party →ₒ Option (HybridMsg Pt × OutKey))
-      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := fun P => do
+      (StateT (PcsPrfPrngState Sc Pt RState) ProbComp) := QueryImpl.mk fun P => do
     let s : PcsPrfPrngState Sc Pt RState ← get
     if !(s.cka.canSend P) || !decide (tHeal ≤ s.cka.epoch P + 1) then return none
     let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))

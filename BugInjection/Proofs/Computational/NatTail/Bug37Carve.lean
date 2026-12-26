@@ -13,7 +13,7 @@ public import GeneratedLean.BugInjectionMutant -- proof-setup: allow-public-impo
 public meta import GeneratedLean.BugInjectionMutant -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantPlacement -- proof-setup: allow-public-import
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64.Process.StaticCarve
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec -- proof-setup: allow-public-import

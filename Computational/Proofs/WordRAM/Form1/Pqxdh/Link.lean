@@ -239,17 +239,18 @@ theorem primBaseImpl_inl (P : Primitives) (n : ℕ) :
   rfl
 
 theorem coinUnif_primBaseImpl (P : Primitives) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec) (Sum.inl n)) (liftImpl (primBaseImpl P)) := by
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec) (Sum.inl n))
+      (liftImpl (primBaseImpl P)) := by
   intro n s
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   rw [run_liftImpl, simulateQ_query_eq, primBaseImpl_inl]
 
 theorem coinUnif_gdhReal (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (sc : Bytes) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + sigAndDdhSpec) (Sum.inl (Sum.inl n)))
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + sigAndDdhSpec) (Sum.inl (Sum.inl n)))
       (liftImpl (gdhReal P isValidDhTriple sc)) := by
   intro n s
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   rw [run_liftImpl, simulateQ_query_eq]
   change ((fun x => (x, s)) <$> primBaseImpl P (Sum.inl n)) =ᵈ _
   rw [primBaseImpl_inl]
@@ -257,10 +258,10 @@ theorem coinUnif_gdhReal (P : Primitives) (isValidDhTriple : Bytes → Bytes →
 
 theorem coinUnif_liftTarget_add (P : Primitives) {ιX : Type} {X : OracleSpec.{0, 0} ιX}
     {σ : Type} (Y : QueryImpl X (StateT σ ProbComp)) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n)))
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n)))
       ((primBaseImpl P).liftTarget (StateT σ ProbComp) + Y) := by
   intro n s
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   rw [simulateQ_query_eq, QueryImpl.add_apply_inl, QueryImpl.liftTarget_apply, primBaseImpl_inl]
   change (StateT.lift ($[0..n] : ProbComp _)).run s =ᵈ _
   rw [StateT.run_lift]
@@ -269,17 +270,17 @@ theorem coinUnif_liftTarget_add (P : Primitives) {ιX : Type} {X : OracleSpec.{0
 
 theorem coinUnif_sigReal (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (sk : Bytes) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + sigAndDdhSpec) (Sum.inl (Sum.inl n)))
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + sigAndDdhSpec) (Sum.inl (Sum.inl n)))
       (sigReal P isValidDhTriple sk) :=
   coinUnif_liftTarget_add P _
 
 theorem coinUnif_mkReal (P : Primitives) (b : Bool) (mkSeed : Bytes) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + prfMsgKeysSpec) (Sum.inl (Sum.inl n)))
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + prfMsgKeysSpec) (Sum.inl (Sum.inl n)))
       (mkReal P b mkSeed) :=
   coinUnif_liftTarget_add P _
 
 theorem coinUnif_intReal (P : Primitives) (b : Bool) (key : Bytes) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + prfHmacSpec) (Sum.inl (Sum.inl n)))
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + prfHmacSpec) (Sum.inl (Sum.inl n)))
       (intReal P b key) :=
   coinUnif_liftTarget_add P _
 
@@ -780,7 +781,7 @@ theorem runEqD_reSampR {ιG ιT : Type} {G : OracleSpec.{0, 0} ιG} {T : OracleS
     (Rd : CostedReduction pqAtomicOps I G Cd rIn .unit .bool out)
     (oa : OracleComp (unifSpec + G) Bool) (x : rIn.denote) {Good : ImplClass T}
     (hGood : ∀ σ (chal : QueryImpl T (StateT σ ProbComp)) s, Good σ chal s →
-      CoinUnif (fun m => (reSampI I f).fwdU m) chal) :
+      CoinUnif (QueryImpl.mk fun m => (reSampI I f).fwdU m) chal) :
     RunEqD Good ((reSampR f Rd).eval (fun _ => oa) x) (Rd.eval (fun _ => oa) x) :=
   RunEqD.of_DEqS (eval_reSampR f hf Rd (fun _ => oa) x) hGood
 

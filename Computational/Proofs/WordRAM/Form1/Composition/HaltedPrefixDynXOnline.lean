@@ -42,7 +42,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Online `exactX` Assembly & `PrefixTrackAInv` Reachability Bridge (`HaltedPrefixDynXOnline`, #67)

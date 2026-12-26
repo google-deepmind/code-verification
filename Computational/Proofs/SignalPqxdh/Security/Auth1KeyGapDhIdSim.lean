@@ -35,12 +35,14 @@ namespace Proofs.SignalPqxdh.Security
 /-! ## Reference `.g3` simulation -/
 
 @[expose] def pqxdhAuthFgImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftAuthFgBase (pqxdhAuthImpl1Key S P (.initPrin u))
   | q => pqxdhAuthFgImpl S P q
 
 @[expose] def pqxdhAuthFgLatchedImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftAuthFgBase (pqxdhAuthImpl1Key S P (.initPrin u))
   | q => pqxdhAuthFgLatchedImpl S P q
 

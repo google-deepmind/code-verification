@@ -643,8 +643,7 @@ theorem ofByteArray_toUTF8_eq (s : String) :
     ofByteArray s.toUTF8 = utf8HwBytes s := by
   unfold ofByteArray utf8HwBytes
   conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
 
 @[expose] def ff32Bytes : HwBytes := List.replicate 32 0xff#8
 @[expose] def zeroSaltBytes : HwBytes := List.replicate 32 0x00#8
@@ -1677,14 +1676,13 @@ theorem inDag_core38 (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatc
     rcases s with ⟨l, hl⟩
     simp [CryptoGames.HMAC.toBEBytes, List.length_flatMap]
   have hakCk_len : akCkFast.length = 32 := by
-    unfold akCkFast hkdfBlock1Fast hmacSha256Fast
-    simp only [forceListBV8_eq, id_eq]
-    exact hhmac32 _ _
+    unfold akCkFast hkdfBlock1Fast
+    exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length _ _
   have hakIv_len : 16 ≤ akIvFast.length := by
     have h32 : akIvFast.length = 32 := by
-      unfold akIvFast hkdfBlock3Fast hmacSha256Fast
-      simp only [forceListBV8_eq, id_eq]
-      exact hhmac32 _ _
+      unfold akIvFast hkdfBlock3Fast
+      rw [forceListBV8_eq]
+      exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length _ _
     omega
   have dEncCip0 := inDag_symEnc hReal dAkCk0 dAkIv0 dRPt hakCk_len hakIv_len rfl (fun _ => rfl)
     (mem_allDag_single 37 rfl)
@@ -1987,7 +1985,7 @@ theorem trStateProxyRoots_sub_proxyRoots38 (tr₁ tr₂ : ExecTrace) (cl : Nat)
   · intro p hp
     unfold trStateProxyRoots at hp
     dsimp only [stateAnchorPair, canonicalStA, CompPrefixInvAlice.iniAliceStartState,
-      List.getLast?] at hp
+      List.getLast?, List.getLast] at hp
     rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.slowString_serialize_eq "alice",
         Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.slowString_serialize_eq "bob"]
       at hp
@@ -2023,7 +2021,7 @@ theorem trStateProxyRoots_sub_proxyRoots38 (tr₁ tr₂ : ExecTrace) (cl : Nat)
     intro p hp
     unfold trStateProxyRoots at hp
     dsimp only [stateAnchorPair, CompPrefixInvEnc.encSt, canonicalStA,
-      CompPrefixInvAlice.iniAliceStartState, List.getLast?] at hp
+      CompPrefixInvAlice.iniAliceStartState, List.getLast?, List.getLast] at hp
     have hns1 : (0 : UInt32) + 1 = 1 := rfl
     rw [hns1,
         Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.slowString_serialize_eq "alice",
@@ -2592,7 +2590,6 @@ theorem aliceDone_split38_pin_full {r : ProtocolSetup} (hNe : r.alice ≠ r.bob)
   have htr_eq : runTraceMoves r (pre ++ m₀ :: mid ++ m₁ :: post) =
       (runMoves post (m₁.next tr₂)).1 := by
     rw [Symbolic.Swarm.CREF.xpl_runTrace_eq]
-    change (runMoves ((pre ++ m₀ :: mid) ++ m₁ :: post) (setupTrace r)).1 = _
     rw [CompPrefixInvStruct.runMoves_append_fst, CompPrefixInvStruct.runMoves_append_fst,
         runMoves, runMoves]
   rw [htr_eq, CompPrefixInvBundle.eventLoggedAt_of_movesFrom_invisibleNoEffect hpost, henc] at hEv
@@ -2750,7 +2747,7 @@ private theorem exists_aliceDone_of_pendingPreKey' {tr₀ tr : ExecTrace} {state
         rw [heq_evs]; simp
       unfold DY.Libsignal.Composed.Refinement.sessionHandshakeEvents at hev_mem
       obtain ⟨i, _, hcev_ev⟩ := List.mem_filterMap.mp hev_mem
-      split at hcev_ev <;> try simp at hcev_ev
+      split at hcev_ev <;> simp at hcev_ev
       rename_i s d hcev
       obtain ⟨_, hcev_ev⟩ := hcev_ev
       cases ev <;> simp at hmatch

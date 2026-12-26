@@ -67,14 +67,14 @@ for the Signal Protocol" (ePrint 2018/1037, version 2020-02-21).
 | `SignalMessage`, `PreKeySignalMessage` | `libsignal`'s wire message types; the second wraps the first with handshake data |
 | `SessionRecord` | `libsignal`'s serialized session state |
 | prost | Rust protobuf library used by `libsignal`; `protoSignalCodec` is its Lean model |
-| X3DH, PQXDH | extended Diffie–Hellman handshake; Signal's hybrid X25519 + Kyber-1024 successor. The nine theorems in `Computational/Theorems/` are classical only ([DEV-PQ19](DEVIATIONS.md#dev-pq19)) |
+| X3DH, PQXDH | extended Diffie–Hellman handshake; Signal's hybrid X25519 + Kyber-1024 successor. Lemmas 1–3, Theorems 2a–2b, and the benchmarks are classical (`-D DH`, [DEV-PQ19](DEVIATIONS.md#dev-pq19)); Theorem 2c (`libsignal_cli_pq_secure_post_quantum_hndl` in `Main.lean`) proves standard-model post-quantum HNDL (`-D KEM`) security |
 | SPQR | Sparse Post-Quantum Ratchet, `libsignal`'s third ratchet (V1 with incremental ML-KEM-768, active in the verified `libsignal-cli` ELF) |
 | HKDF, HMAC, MAC | HMAC-based key derivation; hash-based message authentication code; MAC |
 | AES-256-CBC, PKCS#7 | block cipher in cipher block chaining mode, and its padding |
 | X25519 | Curve25519 Diffie–Hellman function |
 | Kyber-1024 | Round-3 Kyber-1024 (not FIPS 203 ML-KEM-1024, [DEV-PQ2](DEVIATIONS.md#dev-pq2)): 1568-byte pk, 1568-byte ct, 32-byte shared secret |
 | XEdDSA | Signal's signature scheme reusing a Curve25519 key pair for Edwards25519 signatures over `SPK_B` and `PQSPK_B` |
-| HNDL (harvest-now-decrypt-later) | Post-quantum security against an adversary given all X25519 secrets (`revealDhSecrets`); specifications and proofs exist separately (`Assumptions/HndlAssumptions.lean`, `Pqxdh/Security/HeadlineHndlClean.lean`, `Proofs/Hndl/`), outside the classical theorems in `Computational/Theorems/` ([DEV-PQ19](DEVIATIONS.md#dev-pq19)) |
+| HNDL (harvest-now-decrypt-later) | Post-quantum security against an adversary given all X25519 secrets (`revealDhSecrets`); promoted at the `keygen`-backed binary level in Theorem 2c (`CliSecurePostQuantumHndl` / `libsignal_cli_pq_secure_post_quantum_hndl` in `Main.lean`, backed by `StatementPqKeygenHndl.lean`, `HndlAssumptions.lean`, `HndlInSec.lean`, `HndlAbstractInSec.lean`, `HndlKeygenBudgets.lean`, and `Proofs/Hndl/`; [DEV-PQ19](DEVIATIONS.md#dev-pq19)) |
 
 ## 3. Lean, VCVio, and Mathlib Notation
 
@@ -97,12 +97,12 @@ for the Signal Protocol" (ePrint 2018/1037, version 2020-02-21).
 
 | Name | Meaning |
 |---|---|
-| `T` | the 34 statement files (`defaultStatementFiles` in `scripts/TrustedClosure.lean`): Tier 1 of the trusted base, read in full ([`TRUSTED_BASE.md`](TRUSTED_BASE.md) §1–§2) |
-| theorem file | `Computational/Theorems/Lemmas.lean` or `Main.lean`: states the nine computational theorems, delegating each proof to `Computational/Proofs/` |
+| `T` | the 35 statement files (`defaultStatementFiles` in `scripts/TrustedClosure.lean`): Tier 1 of the trusted base, read in full ([`TRUSTED_BASE.md`](TRUSTED_BASE.md) §1–§2) |
+| theorem file | `Computational/Theorems/Lemmas.lean` or `Main.lean`: states the ten computational theorems, delegating each proof to `Computational/Proofs/` |
 | `PqxdhCorrectReadable`, `PqxdhKeyIndReadable`, `PqxdhAuthReadable` | Lemma 1's correctness, one-key RO-HKDF `KeyInd`, and one-key first-message `Auth` statements (`Pqxdh/Security/ReadableHeadline.lean`) |
 | `SessionSecureReadable` | Lemma 2's single-session Double Ratchet + SPQR V1 security statement (`Session/ReadableHeadline.lean`) |
 | `ModelSecureStandardModelReadable`, `ModelSecureRandomOracleReadable` | Lemma 3's standard-model and shared-RO multi-session composition statements (`Composition/ReadableHeadline.lean`) |
-| `CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, `CliProcessWellBehaved` | Theorems 2a–2b: end-to-end `keygen`-backed ELF security and process well-behavedness (`LibsignalCli/ReadableHeadlines.lean`, `ReadableCommon.lean`) |
+| `CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, `CliSecurePostQuantumHndl`, `CliProcessWellBehaved` | Theorems 2a–2c: end-to-end `keygen`-backed ELF security (classical standard model, shared-RO HKDF, and FS-only standard-model post-quantum HNDL) and process well-behavedness (`LibsignalCli/ReadableHeadlines.lean`, `ReadableCommon.lean`) |
 | `CliBinaryBenchmarkClause1`, `CliBinaryBenchmarkClause2`, `ConcreteCliGuarantee` | Concrete `T_A = 2^64` benchmark corollaries (`LibsignalCli/ConcreteBenchmark.lean`) |
 | `CliPqxdhBinaryCorrect`, `cliRun`, `cliElfBytes` | Lemma 4's whole-process ELF refinement statement, hook-free `Program.pureMem` execution relation, and SHA-256-pinned ELF bytes (`CliBinaryPq.lean`, `CliElf.lean`) |
 | `Kyber1024KemDeltaCorrect`, `KyberNoiseGap` | Concrete Round-3 Kyber-1024 `δ_kem = ε + 2^-112` theorem and CBD-noise idealization hypothesis (`Kyber1024Delta.lean`, `Kyber1024Correct.lean`) |

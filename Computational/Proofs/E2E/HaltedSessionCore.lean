@@ -117,13 +117,13 @@ structure HaltedTracker (Tr Coins C : Type) where
     [SampleableType Coins] (ht : HaltedTracker Tr Coins C)
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) (GenHaltedM Tr St Msg C) :=
-  fun ⟨P, m, r⟩ => sendStepGenHalted ht sm Δ qep cfg P r (fun _ => false) (fun _ _ => m) false
+  QueryImpl.mk fun ⟨P, m, r⟩ => sendStepGenHalted ht sm Δ qep cfg P r (fun _ => false) (fun _ _ => m) false
 
 @[expose] def challRGenHalted {Tr Key St Msg Coins RCoins C : Type}
     [SampleableType Coins] (ht : HaltedTracker Tr Coins C)
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) (GenHaltedM Tr St Msg C) :=
-  fun ⟨P, m₀, m₁, r⟩ =>
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ =>
     sendStepGenHalted ht sm Δ qep cfg P r
       (fun s₁ => !(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
       (fun s s₁ => (cfg.base.challMsg (s₁.epoch P)).getD (if s.b then m₁ else m₀)) true
@@ -132,7 +132,7 @@ structure HaltedTracker (Tr Coins C : Type) where
     [SampleableType RCoins] (ht : HaltedTracker Tr Coins C)
     (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) (GenHaltedM Tr St Msg C) :=
-  fun ⟨Q, w⟩ => do
+  QueryImpl.mk fun ⟨Q, w⟩ => do
     let res ← liftStateT (deliverR sm cfg ⟨Q, w⟩)
     match res with
     | some (.accepted _ _ _) => StateT.lift (modify fun tr => ht.onAccept tr Q w)
@@ -145,9 +145,9 @@ structure HaltedTracker (Tr Coins C : Type) where
     QueryImpl (spec St Msg Coins C) (GenHaltedM Tr St Msg C) :=
   transmitRGenHalted ht sm Δ qep cfg + challRGenHalted ht sm Δ qep cfg +
     deliverRGenHalted ht sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    (QueryImpl.mk (fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) (GenHaltedM Tr St Msg C)) +
-    ((fun P => liftStateT (corrR cfg P)) : QueryImpl (Party →ₒ Option St) (GenHaltedM Tr St Msg C))
+    (QueryImpl.mk (fun P => liftStateT (corrR cfg P)) : QueryImpl (Party →ₒ Option St) (GenHaltedM Tr St Msg C))
 
 @[expose] def runRGenHalted {Tr Key St Msg Coins RCoins C : Type} [DecidableEq Msg] [DecidableEq C]
     [SampleableType Key] [SampleableType Coins] [SampleableType RCoins]
@@ -311,7 +311,9 @@ private theorem refuseCorrB0_genHalted_step_eq
           monadLift_self, bind_assoc, pure_bind]
         refine bind_congr fun rc => ?_
         cases sm.receive (s.st P) c rc with
-        | none => dsimp only []; split_ifs <;> simp [simulateQ_pure]
+        | none =>
+          dsimp only []
+          split_ifs with h <;> (simp only [Bool.and_eq_true] at h; simp [h, simulateQ_pure])
         | some v =>
           rcases v with ⟨st', t', i', m'⟩; dsimp only []
           split_ifs <;> simp [onDeliver_ofGameState_of_inTransit htr st', simulateQ_pure, StateT.run_lift, StateT.run_modify]

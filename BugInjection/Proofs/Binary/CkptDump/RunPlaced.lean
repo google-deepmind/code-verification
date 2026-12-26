@@ -47,7 +47,7 @@ namespace Symbolic.BugInjection.Disproofs.Impl.CkptDump.RunPlaced
 open Arm64 Arm64.Process
 open ProofLib.Core.FastExec (FastFs)
 open ProofLib.Arm64.FastExec (Arm64PartialFastState DecCache checkPartialAbortedNonEmptyStdout
-  checkPartialExitedExcluding checkSignaledWith fastRunExactPartial)
+  checkPartialExitedExcluding checkSignaledWith fastRunExactPartial tryForkCbzPartial)
 open Symbolic.BugInjection.Proofs.CliExec.FastCliInputs (FastCliInputs)
 open Symbolic.BugInjection.Disproofs.Impl.CkptDump.CommonPlaced (ActiveHook ChunkCfg HookDumpData
   LoadedElf MiniJson PartialChunkResult Stage1HookCfg bytesToHexLower ceilLog2 chooseChunkPartial
@@ -374,10 +374,14 @@ def parseHexPcList (raw : String) : Except String (List (BitVec 64)) := do
 
 def extractVisibleOutFiles (ps : Arm64PartialFastState) : List (String × List (BitVec 8)) := Id.run do
   let mut out : Array (String × List (BitVec 8)) := #[]
-  for (p, oe) in ps.fs.fs.entries do
-    if !p.isEmpty && p != ["<stdin>"] && p != ["<stdout>"] && p != ["<stderr>"] then
-      if let some (.file bs) := oe then
-        out := out.push (String.intercalate "/" p, bs)
+  let mut seen : List FsPath := []
+  for (p, ino) in ps.fs.fs.names do
+    if !seen.contains p then
+      seen := p :: seen
+      if !p.isEmpty && p != ["<stdin>"] && p != ["<stdout>"] && p != ["<stderr>"] then
+        if let some (_, some inode) := ps.fs.fs.inodes.find? (fun kv => kv.1 == ino) then
+          if let .file bs := inode.content then
+            out := out.push (String.intercalate "/" p, bs)
   return out.toList
 
 def runAndFormatPlannedCall (le : LoadedElf) (cs : CallSpec)
@@ -522,6 +526,8 @@ partial def probeSingleCallJson (probeInPath elfPath outPath : String) (cfg : Ch
       ps := psNext
       fullSteps := fullSteps + exactSteps
       chunkIdx := chunkIdx + 1
+    | .ok (.forkAt stepsBefore forkPs _ _ _) =>
+      throw (IO.userError s!"PROBE_FORK chunk={chunkIdx} base_step={fullSteps + stepsBefore} pc={fmtBv64Lit forkPs.fs.pc}: --probe does not support branching cbz forks")
     | .ok (.haltedPow2 chosenExp psEnd remSteps _) =>
       totalSteps := fullSteps + remSteps
       let mut rem := remSteps
@@ -615,34 +621,82 @@ def loadStage1HookCfg (hooksJsonOpt stage2aHooksJsonOpt stage2bHooksJsonOpt : Op
       | .error e => throw (IO.userError s!"{p}: {e}")
   return { baseCfg with edwardsMulCompress := s2aSites, stage2b := s2bCfg }
 
-partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
-    (cfg : ChunkCfg := {}) (hcfg : Stage1HookCfg := {})
-    (tracePcs : List (BitVec 64) := []) : IO String := do
-  let t0 ← IO.monoMsNow
-  let ps0 ← match le.initPartialState cs.inp.toProcessInputs with
-    | some s => pure s
-    | none => throw (IO.userError s!"Call {cs.callIdx}: initPartialState returned none")
-  let mut ps := ps0
-  let mut curSrc := "init"
+structure PartialDumpAcc where
+  emitIdx                 : Nat := 0
+  hookSeq                 : Nat := 0
+  totalSteps              : Nat := 0
+  shadowStepsSkipped      : Nat := 0
+  forkCount               : Nat := 0
+  maxMmaps                : Nat := 0
+  dhCount                 : Nat := 0
+  derivePkCount           : Nat := 0
+  verifySigCount          : Nat := 0
+  edwardsMulCompressCount : Nat := 0
+  kyberKeygenCount        : Nat := 0
+  kyberEncapsCount        : Nat := 0
+  kyberDecapsCount        : Nat := 0
+  mlkemFromSeedCount      : Nat := 0
+  mlkemEncaps1Count       : Nat := 0
+  mlkemDecapsCount        : Nat := 0
+  chunkObjs               : Array String := #[]
+  ckptObjs                : Array String := #[]
+  expUsed                 : Array Nat := #[]
+
+def PartialDumpAcc.recordHook (acc : PartialDumpAcc) (hdata : HookDumpData)
+    (hObj hkObj : String) : PartialDumpAcc :=
+  let acc := { acc with
+    emitIdx := acc.emitIdx + 1
+    shadowStepsSkipped := acc.shadowStepsSkipped + hdata.shadowSteps
+    chunkObjs := acc.chunkObjs.push hObj
+    ckptObjs := acc.ckptObjs.push hkObj
+  }
+  match hdata with
+  | .dh .. => { acc with dhCount := acc.dhCount + 1 }
+  | .derivePk .. => { acc with derivePkCount := acc.derivePkCount + 1 }
+  | .verifySig .. => { acc with verifySigCount := acc.verifySigCount + 1 }
+  | .edwardsMulCompress .. => { acc with edwardsMulCompressCount := acc.edwardsMulCompressCount + 1 }
+  | .kyberKeygen .. => { acc with kyberKeygenCount := acc.kyberKeygenCount + 1 }
+  | .kyberEncaps .. => { acc with kyberEncapsCount := acc.kyberEncapsCount + 1 }
+  | .kyberDecaps .. => { acc with kyberDecapsCount := acc.kyberDecapsCount + 1 }
+  | .mlkemFromSeed .. => { acc with mlkemFromSeedCount := acc.mlkemFromSeedCount + 1 }
+  | .mlkemEncaps1 .. => { acc with mlkemEncaps1Count := acc.mlkemEncaps1Count + 1 }
+  | .mlkemDecaps .. => { acc with mlkemDecapsCount := acc.mlkemDecapsCount + 1 }
+
+def mkBranchChunkName (pfx : String) (chunkIdx : Nat) : String :=
+  if pfx.isEmpty then toString chunkIdx else s!"{pfx}c{chunkIdx}"
+
+def mkBranchDstName (pfx : String) (chunkIdx : Nat) : String :=
+  if pfx.isEmpty then toString (chunkIdx + 1) else s!"{pfx}c{chunkIdx + 1}"
+
+def mkBranchSubName (pfx : String) (chunkIdx sub : Nat) : String :=
+  if pfx.isEmpty then s!"{chunkIdx}s{sub}" else s!"{pfx}c{chunkIdx}x{sub}"
+
+def mkBranchPreForkName (pfx : String) (chunkIdx : Nat) : String :=
+  if pfx.isEmpty then s!"{chunkIdx}sp" else s!"{pfx}c{chunkIdx}p"
+
+def mkBranchHookAtPcName (pfx : String) (chunkIdx hookSeq : Nat) : String :=
+  if pfx.isEmpty then s!"{chunkIdx}sh{hookSeq}" else s!"{pfx}c{chunkIdx}h{hookSeq}"
+
+def mkBranchPostHookName (pfx dstName : String) : String :=
+  if pfx.isEmpty then s!"{dstName}sh" else s!"{dstName}h"
+
+def mkBranchForkNames (pfx : String) (chunkIdx : Nat) :
+    String × String × String × String × String :=
+  if pfx.isEmpty then
+    (s!"{chunkIdx}sf", s!"{chunkIdx}sa0", s!"{chunkIdx}sb0", s!"{chunkIdx}sa", s!"{chunkIdx}sb")
+  else
+    (s!"{pfx}c{chunkIdx}f", s!"{pfx}c{chunkIdx}a0", s!"{pfx}c{chunkIdx}b0",
+      s!"{pfx}c{chunkIdx}a", s!"{pfx}c{chunkIdx}b")
+
+partial def runPartialBranch (cs : CallSpec) (ps0 : Arm64PartialFastState)
+    (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (tracePcs : List (BitVec 64))
+    (pfx srcInit : String) (startPs : Arm64PartialFastState)
+    (acc0 : PartialDumpAcc) : IO PartialDumpAcc := do
+  let mut ps := startPs
+  let mut curSrc := srcInit
   let mut chunkIdx : Nat := 0
-  let mut emitIdx : Nat := 0
-  let mut hookSeq : Nat := 0
-  let mut fullSteps : Nat := 0
-  let mut totalSteps : Nat := 0
-  let mut shadowStepsSkipped : Nat := 0
-  let mut dhCount : Nat := 0
-  let mut derivePkCount : Nat := 0
-  let mut verifySigCount : Nat := 0
-  let mut edwardsMulCompressCount : Nat := 0
-  let mut kyberKeygenCount : Nat := 0
-  let mut kyberEncapsCount : Nat := 0
-  let mut kyberDecapsCount : Nat := 0
-  let mut mlkemFromSeedCount : Nat := 0
-  let mut mlkemEncaps1Count : Nat := 0
-  let mut mlkemDecapsCount : Nat := 0
-  let mut chunkObjs : Array String := #[]
-  let mut ckptObjs : Array String := #[]
-  let mut expUsed : Array Nat := #[]
+  let mut branchSteps : Nat := 0
+  let mut acc := acc0
 
   let fireHook := fun (psAtHook : Arm64PartialFastState) (hk : ActiveHook)
       (srcName hookDstName : String) (curEmitIdx : Nat) => do
@@ -659,35 +713,19 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
 
   while chunkIdx < cfg.maxChunks && ps.fs.status == .Running do
     if let some hk := hcfg.matchPc ps.fs.pc then
-      let hookDstName := s!"{chunkIdx}sh{hookSeq}"
-      let (psPost, hdata, hObj, hkObj) ← fireHook ps hk curSrc hookDstName emitIdx
-      chunkObjs := chunkObjs.push hObj
-      ckptObjs := ckptObjs.push hkObj
-      shadowStepsSkipped := shadowStepsSkipped + hdata.shadowSteps
-      match hdata with
-      | .dh .. => dhCount := dhCount + 1
-      | .derivePk .. => derivePkCount := derivePkCount + 1
-      | .verifySig .. => verifySigCount := verifySigCount + 1
-      | .edwardsMulCompress .. => edwardsMulCompressCount := edwardsMulCompressCount + 1
-      | .kyberKeygen .. => kyberKeygenCount := kyberKeygenCount + 1
-      | .kyberEncaps .. => kyberEncapsCount := kyberEncapsCount + 1
-      | .kyberDecaps .. => kyberDecapsCount := kyberDecapsCount + 1
-      | .mlkemFromSeed .. => mlkemFromSeedCount := mlkemFromSeedCount + 1
-      | .mlkemEncaps1 .. => mlkemEncaps1Count := mlkemEncaps1Count + 1
-      | .mlkemDecaps .. => mlkemDecapsCount := mlkemDecapsCount + 1
+      let hookDstName := mkBranchHookAtPcName pfx chunkIdx acc.hookSeq
+      let (psPost, hdata, hObj, hkObj) ← fireHook ps hk curSrc hookDstName acc.emitIdx
+      acc := { (acc.recordHook hdata hObj hkObj) with hookSeq := acc.hookSeq + 1 }
       curSrc := hookDstName
       ps := psPost
-      emitIdx := emitIdx + 1
-      hookSeq := hookSeq + 1
       continue
 
-    let chunkName := toString chunkIdx
+    let chunkName := mkBranchChunkName pfx chunkIdx
     match chooseChunkPartial cfg hcfg chunkIdx ps with
     | .error diag =>
-      throw (IO.userError s!"FIRST_NONE (partial) call={cs.callIdx} chunk={chunkIdx} base_step={fullSteps} {diag}")
+      throw (IO.userError s!"FIRST_NONE (partial) call={cs.callIdx} chunk={chunkName} base_step={branchSteps} {diag}")
     | .ok (.pow2Cont chosenExp psNext dcChunk) =>
-      expUsed := expUsed.push chosenExp
-      let dstName := toString (chunkIdx + 1)
+      let dstName := mkBranchDstName pfx chunkIdx
       let mut traceHit := false
       for va in tracePcs do
         if decCacheHitsPc dcChunk va then
@@ -698,19 +736,22 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
         | .ok res => pure res
         | .error e => throw (IO.userError s!"Call {cs.callIdx} ckpt {dstName}: {e}")
       let cObj :=
-        s!"        \{\"idx\": {emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape chunkName}, \"exp\": {chosenExp}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
+        s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape chunkName}, \"exp\": {chosenExp}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
       let kObj :=
         s!"        \{\"name\": {jsonEscape dstName}, \"mkCkptBody\": {jsonEscape mkBody}}"
-      chunkObjs := chunkObjs.push cObj
-      ckptObjs := ckptObjs.push kObj
+      acc := { acc with
+        emitIdx := acc.emitIdx + 1
+        totalSteps := acc.totalSteps + (2 ^ chosenExp)
+        chunkObjs := acc.chunkObjs.push cObj
+        ckptObjs := acc.ckptObjs.push kObj
+        expUsed := acc.expUsed.push chosenExp
+      }
       curSrc := dstName
       ps := psNext
-      fullSteps := fullSteps + (2 ^ chosenExp)
+      branchSteps := branchSteps + (2 ^ chosenExp)
       chunkIdx := chunkIdx + 1
-      emitIdx := emitIdx + 1
     | .ok (.pow2ToHook chosenExp psAtHook hk dcChunk) =>
-      expUsed := expUsed.push chosenExp
-      let dstName := toString (chunkIdx + 1)
+      let dstName := mkBranchDstName pfx chunkIdx
       let mut traceHit := false
       for va in tracePcs do
         if decCacheHitsPc dcChunk va then
@@ -721,33 +762,23 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
         | .ok res => pure res
         | .error e => throw (IO.userError s!"Call {cs.callIdx} ckpt {dstName}: {e}")
       let cObj :=
-        s!"        \{\"idx\": {emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape chunkName}, \"exp\": {chosenExp}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
+        s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape chunkName}, \"exp\": {chosenExp}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
       let kObj :=
         s!"        \{\"name\": {jsonEscape dstName}, \"mkCkptBody\": {jsonEscape mkBody}}"
-      chunkObjs := chunkObjs.push cObj
-      ckptObjs := ckptObjs.push kObj
-      fullSteps := fullSteps + (2 ^ chosenExp)
-      emitIdx := emitIdx + 1
-      let hookDstName := s!"{dstName}sh"
-      let (psPost, hdata, hObj, hkObj) ← fireHook psAtHook hk dstName hookDstName emitIdx
-      chunkObjs := chunkObjs.push hObj
-      ckptObjs := ckptObjs.push hkObj
-      shadowStepsSkipped := shadowStepsSkipped + hdata.shadowSteps
-      match hdata with
-      | .dh .. => dhCount := dhCount + 1
-      | .derivePk .. => derivePkCount := derivePkCount + 1
-      | .verifySig .. => verifySigCount := verifySigCount + 1
-      | .edwardsMulCompress .. => edwardsMulCompressCount := edwardsMulCompressCount + 1
-      | .kyberKeygen .. => kyberKeygenCount := kyberKeygenCount + 1
-      | .kyberEncaps .. => kyberEncapsCount := kyberEncapsCount + 1
-      | .kyberDecaps .. => kyberDecapsCount := kyberDecapsCount + 1
-      | .mlkemFromSeed .. => mlkemFromSeedCount := mlkemFromSeedCount + 1
-      | .mlkemEncaps1 .. => mlkemEncaps1Count := mlkemEncaps1Count + 1
-      | .mlkemDecaps .. => mlkemDecapsCount := mlkemDecapsCount + 1
+      acc := { acc with
+        emitIdx := acc.emitIdx + 1
+        totalSteps := acc.totalSteps + (2 ^ chosenExp)
+        chunkObjs := acc.chunkObjs.push cObj
+        ckptObjs := acc.ckptObjs.push kObj
+        expUsed := acc.expUsed.push chosenExp
+      }
+      branchSteps := branchSteps + (2 ^ chosenExp)
+      let hookDstName := mkBranchPostHookName pfx dstName
+      let (psPost, hdata, hObj, hkObj) ← fireHook psAtHook hk dstName hookDstName acc.emitIdx
+      acc := acc.recordHook hdata hObj hkObj
       curSrc := hookDstName
       ps := psPost
       chunkIdx := chunkIdx + 1
-      emitIdx := emitIdx + 1
     | .ok (.exactToHook exactSteps psWalkHook hk dcChunk) =>
       let psExact ← match fastRunExactPartial exactSteps ps with
         | some s =>
@@ -756,7 +787,7 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
           pure s
         | none =>
           throw (IO.userError s!"Call {cs.callIdx} chunk {chunkName}: fastRunExactPartial=none at steps={exactSteps}")
-      let dstName := toString (chunkIdx + 1)
+      let dstName := mkBranchDstName pfx chunkIdx
       let mut traceHit := false
       for va in tracePcs do
         if decCacheHitsPc dcChunk va then
@@ -767,38 +798,92 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
         | .ok res => pure res
         | .error e => throw (IO.userError s!"Call {cs.callIdx} ckpt {dstName}: {e}")
       let cObj :=
-        s!"        \{\"idx\": {emitIdx}, \"kind\": \"exact\", \"name\": {jsonEscape chunkName}, \"steps\": {exactSteps}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
+        s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"exact\", \"name\": {jsonEscape chunkName}, \"steps\": {exactSteps}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape dstName}, \"dirtyCount\": {dirtyCount}{traceHitField}}"
       let kObj :=
         s!"        \{\"name\": {jsonEscape dstName}, \"mkCkptBody\": {jsonEscape mkBody}}"
-      chunkObjs := chunkObjs.push cObj
-      ckptObjs := ckptObjs.push kObj
-      fullSteps := fullSteps + exactSteps
-      emitIdx := emitIdx + 1
-      let hookDstName := s!"{dstName}sh"
-      let (psPost, hdata, hObj, hkObj) ← fireHook psExact hk dstName hookDstName emitIdx
-      chunkObjs := chunkObjs.push hObj
-      ckptObjs := ckptObjs.push hkObj
-      shadowStepsSkipped := shadowStepsSkipped + hdata.shadowSteps
-      match hdata with
-      | .dh .. => dhCount := dhCount + 1
-      | .derivePk .. => derivePkCount := derivePkCount + 1
-      | .verifySig .. => verifySigCount := verifySigCount + 1
-      | .edwardsMulCompress .. => edwardsMulCompressCount := edwardsMulCompressCount + 1
-      | .kyberKeygen .. => kyberKeygenCount := kyberKeygenCount + 1
-      | .kyberEncaps .. => kyberEncapsCount := kyberEncapsCount + 1
-      | .kyberDecaps .. => kyberDecapsCount := kyberDecapsCount + 1
-      | .mlkemFromSeed .. => mlkemFromSeedCount := mlkemFromSeedCount + 1
-      | .mlkemEncaps1 .. => mlkemEncaps1Count := mlkemEncaps1Count + 1
-      | .mlkemDecaps .. => mlkemDecapsCount := mlkemDecapsCount + 1
+      acc := { acc with
+        emitIdx := acc.emitIdx + 1
+        totalSteps := acc.totalSteps + exactSteps
+        chunkObjs := acc.chunkObjs.push cObj
+        ckptObjs := acc.ckptObjs.push kObj
+      }
+      branchSteps := branchSteps + exactSteps
+      let hookDstName := mkBranchPostHookName pfx dstName
+      let (psPost, hdata, hObj, hkObj) ← fireHook psExact hk dstName hookDstName acc.emitIdx
+      acc := acc.recordHook hdata hObj hkObj
       curSrc := hookDstName
       ps := psPost
       chunkIdx := chunkIdx + 1
-      emitIdx := emitIdx + 1
+    | .ok (.forkAt stepsBefore forkPs _b0 _b1 dcPre) =>
+      if acc.forkCount >= cfg.maxForks then
+        throw (IO.userError s!"Call {cs.callIdx}: exceeded maxForks={cfg.maxForks} at pc={fmtBv64Lit forkPs.fs.pc} (chunk={chunkName})")
+      let mut curPs := ps
+      if stepsBefore > 0 then
+        let psExact ← match fastRunExactPartial stepsBefore ps with
+          | some s =>
+            if s.fs.pc != forkPs.fs.pc || s.fs.sp != forkPs.fs.sp then
+              throw (IO.userError s!"Call {cs.callIdx} pre-fork {chunkName}: fastRunExactPartial mismatch at steps={stepsBefore}")
+            pure s
+          | none =>
+            throw (IO.userError s!"Call {cs.callIdx} pre-fork {chunkName}: fastRunExactPartial=none at steps={stepsBefore}")
+        let preName := mkBranchPreForkName pfx chunkIdx
+        let mut preTraceHit := false
+        for va in tracePcs do
+          if decCacheHitsPc dcPre va then
+            preTraceHit := true
+            IO.println s!"TRACE_PC call={cs.callIdx} chunk={preName} steps={stepsBefore} dst=some \"{preName}\" hit={fmtBv64Lit va}"
+        let preTraceField := if preTraceHit then ", \"tracePcHit\": true" else ""
+        let (dirtyCount, mkBody) ← match fmtMkPartialCkptBody ps0 psExact 180 with
+          | .ok res => pure res
+          | .error e => throw (IO.userError s!"Call {cs.callIdx} pre-fork ckpt {preName}: {e}")
+        let cObj :=
+          s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"exact\", \"name\": {jsonEscape preName}, \"steps\": {stepsBefore}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape preName}, \"dirtyCount\": {dirtyCount}{preTraceField}}"
+        let kObj :=
+          s!"        \{\"name\": {jsonEscape preName}, \"mkCkptBody\": {jsonEscape mkBody}}"
+        acc := { acc with
+          emitIdx := acc.emitIdx + 1
+          totalSteps := acc.totalSteps + stepsBefore
+          chunkObjs := acc.chunkObjs.push cObj
+          ckptObjs := acc.ckptObjs.push kObj
+        }
+        curSrc := preName
+        curPs := psExact
+      let (fb0, fb1) ← match tryForkCbzPartial curPs with
+        | some pair => pure pair
+        | none =>
+          throw (IO.userError s!"Call {cs.callIdx}: tryForkCbzPartial returned none at {chunkName} after {stepsBefore} pre-fork steps (pc={fmtBv64Lit curPs.fs.pc})")
+      let (forkName, dst0, dst1, pfx0, pfx1) := mkBranchForkNames pfx chunkIdx
+      let (_, mkBody0) ← match fmtMkPartialCkptBody ps0 fb0 180 with
+        | .ok res => pure res
+        | .error e => throw (IO.userError s!"Call {cs.callIdx} fork ckpt {dst0}: {e}")
+      let (_, mkBody1) ← match fmtMkPartialCkptBody ps0 fb1 180 with
+        | .ok res => pure res
+        | .error e => throw (IO.userError s!"Call {cs.callIdx} fork ckpt {dst1}: {e}")
+      let fObj :=
+        s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"fork\", \"name\": {jsonEscape forkName}, \"exp\": 0, \"src\": {jsonEscape curSrc}, \"dst\": null, \"dst0\": {jsonEscape dst0}, \"dst1\": {jsonEscape dst1}}"
+      let kObj0 :=
+        s!"        \{\"name\": {jsonEscape dst0}, \"mkCkptBody\": {jsonEscape mkBody0}}"
+      let kObj1 :=
+        s!"        \{\"name\": {jsonEscape dst1}, \"mkCkptBody\": {jsonEscape mkBody1}}"
+      acc := { acc with
+        emitIdx := acc.emitIdx + 1
+        totalSteps := acc.totalSteps + 1
+        forkCount := acc.forkCount + 1
+        chunkObjs := acc.chunkObjs.push fObj
+        ckptObjs := (acc.ckptObjs.push kObj0).push kObj1
+      }
+      IO.println s!"PARTIAL_FORK call={cs.callIdx} fork={forkName} pc={fmtBv64Lit curPs.fs.pc} -> ({dst0}, {dst1})"
+      acc ← runPartialBranch cs ps0 cfg hcfg tracePcs pfx0 dst0 fb0 acc
+      acc ← runPartialBranch cs ps0 cfg hcfg tracePcs pfx1 dst1 fb1 acc
+      return acc
     | .ok (.haltedPow2 chosenExp psEnd remSteps _dcChunk) =>
-      expUsed := expUsed.push chosenExp
-      totalSteps := fullSteps + remSteps
+      acc := { acc with
+        expUsed := acc.expUsed.push chosenExp
+        totalSteps := acc.totalSteps + remSteps
+      }
+      branchSteps := branchSteps + remSteps
       unless checkPartialCallOutcome psEnd cs do
-        throw (IO.userError s!"FALSIFIED (partial) call={cs.callIdx}: checkPartialCallOutcome = false (expectedExit={reprStr cs.expectedExit}, status={reprStr psEnd.fs.status}, totalSteps={totalSteps})")
+        throw (IO.userError s!"FALSIFIED (partial) call={cs.callIdx}: checkPartialCallOutcome = false (expectedExit={reprStr cs.expectedExit}, status={reprStr psEnd.fs.status}, branchSteps={branchSteps})")
       let mut rem := remSteps
       let mut subPs := ps
       let mut sub : Nat := 0
@@ -809,7 +894,7 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
           match runPow2WithDecCache b subPs with
           | some (subPsNext, subDc) =>
             if subPsNext.fs.status == .Running then
-              let sname := s!"{chunkName}s{sub}"
+              let sname := mkBranchSubName pfx chunkIdx sub
               let mut subTraceHit := false
               for va in tracePcs do
                 if decCacheHitsPc subDc va then
@@ -820,18 +905,20 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
                 | .ok res => pure res
                 | .error e => throw (IO.userError s!"Call {cs.callIdx} ckpt {sname}: {e}")
               let scObj :=
-                s!"        \{\"idx\": {emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape sname}, \"exp\": {b}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape sname}, \"dirtyCount\": {sDirtyCount}{subTraceField}}"
+                s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape sname}, \"exp\": {b}, \"src\": {jsonEscape curSrc}, \"dst\": {jsonEscape sname}, \"dirtyCount\": {sDirtyCount}{subTraceField}}"
               let skObj :=
                 s!"        \{\"name\": {jsonEscape sname}, \"mkCkptBody\": {jsonEscape sMkBody}}"
-              chunkObjs := chunkObjs.push scObj
-              ckptObjs := ckptObjs.push skObj
+              acc := { acc with
+                emitIdx := acc.emitIdx + 1
+                chunkObjs := acc.chunkObjs.push scObj
+                ckptObjs := acc.ckptObjs.push skObj
+              }
               curSrc := sname
               subPs := subPsNext
               rem := rem - (2 ^ b)
               sub := sub + 1
-              emitIdx := emitIdx + 1
           | none => pure ()
-      let finalName := if sub == 0 then chunkName else s!"{chunkName}s{sub}"
+      let finalName := if sub == 0 then chunkName else mkBranchSubName pfx chunkIdx sub
       let finalExp := Nat.max (Nat.min chosenExp 8) (ceilLog2 rem)
       let finDc ← match runPow2WithDecCache finalExp subPs with
         | some (psChk, dcF) =>
@@ -848,25 +935,37 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
       let finTraceField := if finTraceHit then ", \"tracePcHit\": true" else ""
       let dirtyCount := countFastMemDirtyCells psEnd.fs.mem
       let cObj :=
-        s!"        \{\"idx\": {emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape finalName}, \"exp\": {finalExp}, \"src\": {jsonEscape curSrc}, \"dst\": null, \"dirtyCount\": {dirtyCount}{finTraceField}}"
-      chunkObjs := chunkObjs.push cObj
+        s!"        \{\"idx\": {acc.emitIdx}, \"kind\": \"pow2\", \"name\": {jsonEscape finalName}, \"exp\": {finalExp}, \"src\": {jsonEscape curSrc}, \"dst\": null, \"dirtyCount\": {dirtyCount}{finTraceField}}"
+      acc := { acc with
+        emitIdx := acc.emitIdx + 1
+        chunkObjs := acc.chunkObjs.push cObj
+      }
       ps := psEnd
       chunkIdx := chunkIdx + 1
-      emitIdx := emitIdx + 1
 
   if ps.fs.status == .Running then
-    throw (IO.userError s!"Call {cs.callIdx}: exceeded maxChunks={cfg.maxChunks} while still Running (partial)")
+    throw (IO.userError s!"Call {cs.callIdx}: exceeded maxChunks={cfg.maxChunks} while still Running (partial, branch={pfx})")
+  return { acc with maxMmaps := Nat.max acc.maxMmaps ps.mmaps.length }
 
-  let hookTotal := dhCount + derivePkCount + verifySigCount + edwardsMulCompressCount +
-    kyberKeygenCount + kyberEncapsCount + kyberDecapsCount +
-    mlkemFromSeedCount + mlkemEncaps1Count + mlkemDecapsCount
+partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
+    (cfg : ChunkCfg := {}) (hcfg : Stage1HookCfg := {})
+    (tracePcs : List (BitVec 64) := []) : IO String := do
+  let t0 ← IO.monoMsNow
+  let ps0 ← match le.initPartialState cs.inp.toProcessInputs with
+    | some s => pure s
+    | none => throw (IO.userError s!"Call {cs.callIdx}: initPartialState returned none")
+  let acc ← runPartialBranch cs ps0 cfg hcfg tracePcs "" "init" ps0 {}
+  let hookTotal := acc.dhCount + acc.derivePkCount + acc.verifySigCount +
+    acc.edwardsMulCompressCount + acc.kyberKeygenCount + acc.kyberEncapsCount +
+    acc.kyberDecapsCount + acc.mlkemFromSeedCount + acc.mlkemEncaps1Count + acc.mlkemDecapsCount
   let dt := (← IO.monoMsNow) - t0
-  let hist := fmtExpHist expUsed cfg.minExp cfg.maxExp
-  IO.println s!"OK CkptDump.RunPlaced (partial) call={cs.callIdx} ({cs.inpIdent}): outcomeOk=true exp={cfg.minExp}..{cfg.maxExp} hist={hist} totalSteps={totalSteps} shadowStepsSkipped={shadowStepsSkipped} hooks={hookTotal} (dh={dhCount}, derive_pk={derivePkCount}, verify_sig={verifySigCount}, edwards_mul_compress={edwardsMulCompressCount}, kyber_keygen={kyberKeygenCount}, kyber_encaps={kyberEncapsCount}, kyber_decaps={kyberDecapsCount}, mlkem_from_seed={mlkemFromSeedCount}, mlkem_encaps1={mlkemEncaps1Count}, mlkem_decaps={mlkemDecapsCount}) chunks={chunkObjs.size} ckpts={ckptObjs.size} mmaps={ps.mmaps.length} ({dt} ms)"
-  let chunksStr := "[\n" ++ String.intercalate ",\n" chunkObjs.toList ++ "\n      ]"
+  let histLo := acc.expUsed.foldl Nat.min cfg.minExp
+  let hist := fmtExpHist acc.expUsed histLo cfg.maxExp
+  IO.println s!"OK CkptDump.RunPlaced (partial) call={cs.callIdx} ({cs.inpIdent}): outcomeOk=true exp={cfg.minExp}..{cfg.maxExp} hist={hist} totalSteps={acc.totalSteps} shadowStepsSkipped={acc.shadowStepsSkipped} hooks={hookTotal} (dh={acc.dhCount}, derive_pk={acc.derivePkCount}, verify_sig={acc.verifySigCount}, edwards_mul_compress={acc.edwardsMulCompressCount}, kyber_keygen={acc.kyberKeygenCount}, kyber_encaps={acc.kyberEncapsCount}, kyber_decaps={acc.kyberDecapsCount}, mlkem_from_seed={acc.mlkemFromSeedCount}, mlkem_encaps1={acc.mlkemEncaps1Count}, mlkem_decaps={acc.mlkemDecapsCount}) forks={acc.forkCount} chunks={acc.chunkObjs.size} ckpts={acc.ckptObjs.size} mmaps={acc.maxMmaps} ({dt} ms)"
+  let chunksStr := "[\n" ++ String.intercalate ",\n" acc.chunkObjs.toList ++ "\n      ]"
   let ckptsStr :=
-    if ckptObjs.isEmpty then "[]"
-    else "[\n" ++ String.intercalate ",\n" ckptObjs.toList ++ "\n      ]"
+    if acc.ckptObjs.isEmpty then "[]"
+    else "[\n" ++ String.intercalate ",\n" acc.ckptObjs.toList ++ "\n      ]"
   return String.intercalate "\n" [
     "    {",
     s!"      \"call\": {cs.callIdx},",
@@ -875,9 +974,10 @@ partial def runAndFormatPartialCall (le : LoadedElf) (cs : CallSpec)
     s!"      \"exitCode\": {fmtExitCodeJson cs.expectedExit},",
     s!"      \"outStdoutExpr\": {jsonEscape cs.outStdoutExpr},",
     s!"      \"outFilesIdent\": {jsonEscape cs.outFilesIdent},",
-    s!"      \"totalSteps\": {totalSteps},",
-    s!"      \"shadowStepsSkipped\": {shadowStepsSkipped},",
+    s!"      \"totalSteps\": {acc.totalSteps},",
+    s!"      \"shadowStepsSkipped\": {acc.shadowStepsSkipped},",
     s!"      \"hookCount\": {hookTotal},",
+    s!"      \"forkCount\": {acc.forkCount},",
     s!"      \"chunks\": {chunksStr},",
     s!"      \"ckpts\": {ckptsStr}",
     "    }"
@@ -946,7 +1046,8 @@ def runMain (args : List String) : IO Unit := do
   let (expOpt, args3) := extractOptFlag "--exp" args2
   let (budgetOpt, args4) := extractOptFlag "--budget" args3
   let (maxChunksOpt, args5) := extractOptFlag "--max-chunks" args4
-  let (planOpt, args6) := extractOptFlag "--plan" args5
+  let (maxForksOpt, args5b) := extractOptFlag "--max-forks" args5
+  let (planOpt, args6) := extractOptFlag "--plan" args5b
   let (tracePcsOpt, args7) := extractOptFlag "--trace-pcs" args6
   let (hooksJsonOpt, args8) := extractOptFlag "--hooks-json" args7
   let (stage2aHooksJsonOpt, args8b) := extractOptFlag "--stage2a-hooks-json" args8
@@ -968,7 +1069,8 @@ def runMain (args : List String) : IO Unit := do
   let minExp := Nat.min rawMinExp maxExp
   let budget ← parseNatOpt "--budget" 5000 budgetOpt
   let maxChunks ← parseNatOpt "--max-chunks" 8192 maxChunksOpt
-  let cfg : ChunkCfg := { minExp, maxExp, budget, maxChunks }
+  let maxForks ← parseNatOpt "--max-forks" 32 maxForksOpt
+  let cfg : ChunkCfg := { minExp, maxExp, budget, maxChunks, maxForks }
   match probeOpt, posArgs with
   | some probeInPath, [elfPath, outPath] =>
     probeSingleCallJson probeInPath elfPath outPath cfg

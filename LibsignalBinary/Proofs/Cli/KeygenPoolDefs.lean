@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -755,8 +755,8 @@ structure KeygenPoolContracts (onExit : ProcessOutcome → Prop) (pl : LinkPlace
       AbiCallOk onExit (pl.atomAddr cliKemPubSerializeAtom.id) ctx
         (kemPublicKeySerializeDeserSpec γ pl rawPtr dq rawBs gid0 ma0 m0 paF saF rp rs)
   write_file_ok :
-    ∀ pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes,
+    ∀ pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs,
       AbiCallOk onExit (pl.symAddr writeFileSym) ctx
-        (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes)
+        (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs)
 
 end LibsignalBinary.Proofs.Cli.KeygenPoolDefs

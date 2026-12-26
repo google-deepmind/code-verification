@@ -179,7 +179,8 @@ private theorem plainDefaultOp_both [BitCodec Pt] (w B : Nat) (hw : 16 ≤ w) :
       rintro c _ ⟨_, hq, _, hhp, _, _, _, _, hlow, hhpL, hzs⟩ ⟨hq', hfp', hhp', hm'⟩
       refine ⟨hq'.trans hq, hfp', by rw [hhp', hhp]; omega, by rw [hhp', hhp]; omega,
         fun a ha hne => by rw [hm', Function.update_of_ne hne]; exact hlow a ha, ?_⟩
-      rw [hm', Function.update_self, hhp', hhp]; simp only [Interface.Repr, AtomicPureOp.eval, encode_plainDefault ℓ Pt]
+      rw [hm', Function.update_self, hhp', hhp]
+      dsimp only [Interface.Repr, AtomicPureOp.eval]; rw [encode_plainDefault ℓ Pt]
       refine ⟨by omega, by rw [List.length_replicate]; exact fits_mono hfit (by omega),
         by rw [List.length_replicate, Function.update_of_ne (by omega)]; exact hhpL, hbh, by rw [List.length_replicate]; omega, ?_⟩
       rw [unpackWords_eq_iff_sb hw0]; intro i hi; rw [List.length_replicate] at hi; rw [List.getElem_replicate]; unfold sb
@@ -218,7 +219,7 @@ private theorem bytesToPlainOp_both [BitCodec Pt] (w B : Nat) (hw : 16 ≤ w) :
           hfit (by omega) hb0 hbh hB0_gt
           (fun _ ⟨hq, hfp, hhp, hm, _, hu1, _, _, _, hu4⟩ => ⟨hq, hfp, hhp, hm, hu1, hu4⟩) (fun _ _ h => h)
           (fun v hv => by
-            simp only [AtomicPureOp.eval] at hv; split at hv <;> cases hv; rename_i hbs
+            dsimp only [AtomicPureOp.eval] at hv; split at hv <;> cases hv; rename_i hbs
             have hm_eq : m0 x = 9 * ℓ + 1 := by rw [hmx, hhl, hbs]
             have hfit' : Fits w (hp + (44 * ℓ + 50)) := by simpa [B0, btpExtra, hbs] using hfit
             have hB0_eq : B0 = hp + (44 * ℓ + 50) := by simp [B0, btpExtra, hbs]
@@ -238,7 +239,7 @@ private theorem bytesToPlainOp_both [BitCodec Pt] (w B : Nat) (hw : 16 ≤ w) :
                     by omega, by simp [show hp ≠ hp + 1 + 1 by omega], by simp,
                     fun a ha => by simp [show a ≠ hp + 1 + 1 by omega, show a ≠ hp + 1 by omega, show a ≠ hp by omega]⟩⟩⟩)
           (fun hv => by
-            have hne : bs.length ≠ ℓ := fun heq => by simp [AtomicPureOp.eval, heq] at hv
+            have hne : bs.length ≠ ℓ := fun heq => by dsimp only [AtomicPureOp.eval] at hv; simp [heq] at hv
             have hm_ne : m0 x ≠ 9 * ℓ + 1 := by rw [hmx, hhl]; omega
             exact ⟨fun _ ⟨_, _, _, _, _, _, _, hu2, hu3, _⟩ => by simp only [condHolds, hu2, hu3, decide_eq_false_iff_not]; exact hm_ne,
               by simp [btpExtra, hne]⟩)
@@ -251,7 +252,7 @@ private theorem bytesToPlainOp_both [BitCodec Pt] (w B : Nat) (hw : 16 ≤ w) :
             exec_simp [btpNoneFin, InstrsTouchedBelow, InstrTouchedBelow, hq, hfp, hhp, hm]
             refine ⟨⟨fm (by omega), fm (by omega), fm (by omega)⟩, by omega, le_rfl, by omega, fun a _ hne => by rw [ite_eq_right hne], ?_⟩
             rw [hhl] at hfbs; have hne : ¬ bs.length = ℓ := by unfold Fits at hfbs; omega
-            rw [show AtomicPureOp.eval ℓ Pt .bytesToPlain bs = none by simp [AtomicPureOp.eval, hne]]; simp [Interface.Repr]).mono_t
+            rw [show AtomicPureOp.eval ℓ Pt .bytesToPlain bs = none by dsimp only [AtomicPureOp.eval]; simp [hne]]; simp [Interface.Repr]).mono_t
           (by simp [btpExtra, btpNoneFin]; split <;> omega)⟩
 
 private theorem atomicPlainTbl_both [BitCodec Pt] (w B : Nat) (hw : 16 ≤ w) {o : AtomicPureOp}

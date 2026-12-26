@@ -360,7 +360,7 @@ theorem hkdfPrfAdvOf_eq_dslHkdfPrfAdv (S : Setup) (P : Primitives) (b : QueryBud
   refine evalDistEq_bind_right_of_support_loc _ fun bBit _ =>
     evalDistEq_bind_right_of_support_loc _ fun ss _ => ?_
   let implPrf : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-    fun q => do
+    QueryImpl.mk fun q => do
       if bBit then return P.hkdfDerive96 (q.buildIkm ss)
       else
         let cache ← get
@@ -372,7 +372,9 @@ theorem hkdfPrfAdvOf_eq_dslHkdfPrfAdv (S : Setup) (P : Primitives) (b : QueryBud
           return dk
   let chalImplS : QueryImpl (primSpec + hkdfPrfSpec)
       (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-    (fun q₁ => ((primBaseImpl P).liftTarget (StateT (List (HkdfPrfQuery × DRKey)) ProbComp)) (.inr q₁)) +
+    (QueryImpl.mk (fun q₁ =>
+      ((primBaseImpl P).liftTarget (StateT (List (HkdfPrfQuery × DRKey)) ProbComp)) (.inr q₁)) :
+      QueryImpl primSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp)) +
       implPrf
   let fullImpl : QueryImpl (_root_.SignalPqxdh.PrimBaseSpec + hkdfPrfSpec)
       (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
@@ -425,7 +427,8 @@ theorem hkdfPrfAdvOf_eq_dslHkdfPrfAdv (S : Setup) (P : Primitives) (b : QueryBud
     dsimp only [hkdfPrfAdvOf, hndlHkdfPrfWire, OracleRAMTransducer.eval, fullImpl]
     rw [unifAssocBridge_toQueryImpl primSpec hkdfPrfSpec]; unfold capQ₀
     rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-    change (simulateQ ((fun u => ((primBaseImpl P).liftTarget _) (.inl u)) + chalImplS)
+    change (simulateQ ((QueryImpl.mk (fun u => ((primBaseImpl P).liftTarget _) (.inl u)) :
+        QueryImpl unifSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp)) + chalImplS)
       (MainSecurity.capQ (fun j t => (![fun q => q.isRight, isPrimQuery] : Fin 2 → _) j (assocDom t))
         ![hndlHkdfPrfQueryBudget S b, primQueryBudget S b] _
         (R_prf.evalKernel w RAMMacros.none (hndlHkdfPrfWire (keyIndGame S)) (fun _ => A.1.run) () b.q_total))).run [] = _

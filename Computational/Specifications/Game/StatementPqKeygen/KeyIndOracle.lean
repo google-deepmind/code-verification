@@ -314,7 +314,7 @@ def cliDrvKeygenAcceptNoOpkM {M : Type → Type} [Monad M] [MonadLiftT ProbComp 
 def cliDrvKeygenKiM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
     (runM : Inputs → M (Option Outcome)) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (KeygenCliDrvMT S l M) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (KeygenCliDrvMT S l M) := QueryImpl.mk fun q =>
   match q with
   | .testSession _ | .revealDhSecrets => return .noneResp
   | .initPrin u => do

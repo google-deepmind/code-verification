@@ -344,7 +344,7 @@ private theorem runKeyIndInitiate_false_extra {S : SignalPqxdh.Setup} {P : Signa
   by_cases hdup : (st.sessions.any (fun e => e.sid == sid)) = true
   · simp only [hdup, ite_true, support_pure, Set.mem_singleton_iff] at hmem
     subst hmem; exact ⟨rfl, rfl, rfl⟩
-  · simp only [hdup, ite_false] at hmem
+  · simp only [hdup, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
     rcases hfind : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
     · rw [hfind] at hmem; dsimp only at hmem
       simp only [st_run_pure, support_pure, Set.mem_singleton_iff] at hmem
@@ -523,13 +523,13 @@ private theorem pqxdhStep_nonTest_extra {S : SignalPqxdh.Setup} {ℓ : ℕ}
          hdr.ikAPk.length == 32 &&
          hdr.ekAPk.length == 32)) = true
     · simp only [hhdr, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-    · simp only [hhdr, ite_false] at hmem
+    · simp only [hhdr, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
       by_cases hused : (σ.st.usedRecvOPK.contains (k.val, j.val, o.val)) = true
       · simp only [hused, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-      · simp only [hused, ite_false] at hmem
+      · simp only [hused, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
         by_cases hkosk : (!SignalPqxdh.koskSenderOk P σ.st.principals σ.st.advKeys hdr.ikAPk) = true
         · simp only [hkosk, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-        · simp only [hkosk, ite_false] at hmem
+        · simp only [hkosk, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
           rcases hp : σ.st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
           · rw [hp] at hmem; dsimp only at hmem
             simp only [st_run_pure, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
@@ -546,7 +546,7 @@ private theorem pqxdhStep_nonTest_extra {S : SignalPqxdh.Setup} {ℓ : ℕ}
                 simp only [st_run_ite, st_run_pure] at hmem
                 by_cases hcons : oEntry.consumed = true
                 · simp only [hcons, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-                · simp only [hcons, ite_false] at hmem
+                · simp only [hcons, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
                   rcases hacc : SignalPqxdh.Model.acceptKeys P _ with _ | dk0
                   · rw [hacc] at hmem; dsimp only at hmem
                     simp only [st_run_pure, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
@@ -611,13 +611,13 @@ private theorem pqxdhStep_nonTest_extra {S : SignalPqxdh.Setup} {ℓ : ℕ}
          hdr.ikAPk.length == 32 &&
          hdr.ekAPk.length == 32)) = true
     · simp only [hhdr, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-    · simp only [hhdr, ite_false] at hmem
+    · simp only [hhdr, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
       by_cases hused : (σ.st.usedRecvNoOPK.contains (k.val, j.val, l.val)) = true
       · simp only [hused, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-      · simp only [hused, ite_false] at hmem
+      · simp only [hused, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
         by_cases hkosk : (!SignalPqxdh.koskSenderOk P σ.st.principals σ.st.advKeys hdr.ikAPk) = true
         · simp only [hkosk, ite_true, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
-        · simp only [hkosk, ite_false] at hmem
+        · simp only [hkosk, Bool.false_eq_true, ↓reduceIte, ite_false] at hmem
           rcases hp : σ.st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
           · rw [hp] at hmem; dsimp only at hmem
             simp only [st_run_pure, support_pure, Set.mem_singleton_iff] at hmem; exact hId hmem
@@ -689,7 +689,7 @@ private theorem pqxdhStep_nonTest_extra {S : SignalPqxdh.Setup} {ℓ : ℕ}
         · simp only [hrt, ite_true, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
           rcases hmem with ⟨rfl, rfl⟩
           exact ⟨hBundles, rfl, hResp⟩
-        · simp only [hrt, ite_false, st_run_set_bind, st_run_pure,
+        · simp only [hrt, Bool.false_eq_true, ↓reduceIte, ite_false, st_run_set_bind, st_run_pure,
             support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
           rcases hmem with ⟨rfl, rfl⟩
           refine ⟨hNonGen (fun _ _ h => nomatch h) (le_refl _), rfl, ?_⟩
@@ -702,7 +702,7 @@ private theorem pqxdhStep_nonTest_extra {S : SignalPqxdh.Setup} {ℓ : ℕ}
       · simp only [het, ite_true, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
         rcases hmem with ⟨rfl, rfl⟩
         exact ⟨hBundles, rfl, hResp⟩
-      · simp only [het, ite_false, st_run_set_bind, st_run_pure,
+      · simp only [het, Bool.false_eq_true, ↓reduceIte, ite_false, st_run_set_bind, st_run_pure,
           support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
         rcases hmem with ⟨rfl, rfl⟩
         refine ⟨hNonGen (fun _ _ h => nomatch h) (le_refl _), ?_, hResp⟩
@@ -854,7 +854,7 @@ theorem HaltedPrefixSimInvInst.localStartSessionTracked_preserves
       · simp only [htest, ite_true, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h1
         rcases h1 with ⟨_, rfl⟩
         exact ⟨rfl, Nat.le_succ_of_le h.tested_le_start, rfl⟩
-      · simp only [htest, ite_false] at h1
+      · simp only [htest, Bool.false_eq_true, ↓reduceIte, ite_false] at h1
         rcases hs : σ.st.sessions.find? (fun e => e.sid == sid) with _ | e
         · rw [hs] at h1; dsimp only at h1
           rcases hr : σ.st.respSessions.find? (fun r => r.sid == sid) with _ | r

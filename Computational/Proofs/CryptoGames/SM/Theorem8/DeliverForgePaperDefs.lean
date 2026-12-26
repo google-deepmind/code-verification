@@ -39,7 +39,7 @@ variable {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
   !(s.chall.any (fun pos => pos.sender == P.other))
 
 @[expose] def corrImplPaper : QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let s ← get
     if s.win || !(s.corrAllowedPaper P) then return none
     set (s.afterCorr P)
@@ -77,7 +77,7 @@ local notation "EMt" => EM tspec Γv T Sv SSv RSv M E HS
 
 /-- Engine `corr-P` handler using `corrAllowedPaper`. -/
 @[expose] def corrEPaper (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy) :
-    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) EMt := fun P => do
+    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) EMt := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowedPaper P) then return none
   let s₁ := es.g.afterCorr P
@@ -179,7 +179,7 @@ variable {St Msg Coins C : Type}
 local notation "CompDF" => AdversaryCompDF St Msg Coins C
 local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C)
 
-@[expose] def simCorrDFPaper : QueryImpl (Party →ₒ Option St) RedMDF := fun P => do
+@[expose] def simCorrDFPaper : QueryImpl (Party →ₒ Option St) RedMDF := QueryImpl.mk fun P => do
   let s ← get
   if !(s.corrAllowedPaper P) then return none
   let res ← StateT.lift (corrQueryDF (Msg := Msg) (Coins := Coins) (C := C) P)
@@ -210,7 +210,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
 
 @[expose] def simTransmitDF'Paper (Δ qep : ℕ) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) RedMDF :=
-  fun ⟨P, m, _r⟩ => do
+  QueryImpl.mk fun ⟨P, m, _r⟩ => do
     let s ← get
     let res ← StateT.lift (transmitQueryDF (St := St) P m none)
     match res, s.epMgmt Δ qep P false with
@@ -220,7 +220,7 @@ local notation "RedMDF" => StateT (Mirror Msg C) (AdversaryCompDF St Msg Coins C
 
 @[expose] def simChallDF'Paper (Δ qep : ℕ) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) RedMDF :=
-  fun ⟨P, m₀, m₁, _r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, _r⟩ => do
     let s ← get
     match s.epMgmt Δ qep P false with
     | none => return none

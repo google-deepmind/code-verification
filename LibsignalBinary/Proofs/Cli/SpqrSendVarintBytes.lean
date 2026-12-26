@@ -9,16 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.ABI.V2
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import GeneratedLean.VDec.CliSpqrRatchetBytesEncRepDecomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5SpqrRatchetBytesEncRepDecomp
 import LibsignalBinary.Proofs.Cli.SpqrSendVarint
 import LibsignalBinary.Proofs.Spqr.ProtoVarintBytes
 
@@ -27,8 +25,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoVarintBytes
 
 Delegates shared arithmetic/slice/ownership helpers to `LibsignalBinary.Proofs.Spqr.ProtoVarintBytes`
 and proves the `0-sorry` pre-reserved `AbiCallOk` contract `ratchet_bytes_encode_repeated_cap_atom_ok`
-(`prostBytesEncodeRepeatedCapSpec`) for `ratchetBytesEncodeRepeatedAtom` (`59i`) via `ProofLib.VDec.V2`
-in [LibsignalBinary](../../../README.md).
+(`prostBytesEncodeRepeatedCapSpec`) for `ratchetBytesEncodeRepeatedAtom` (`59i`) via
+**ProofLib V5** (`ProofLib.Arm64.V5`, Tier-0 `MidProg`) in [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -39,35 +37,24 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendVarintBytes
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (
-  AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
-  emp ptsTo ptsToU64 ptsToUninit Reaches regsOwn
-)
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs emp ptsTo ptsToU64 ptsToUninit Reaches regsOwn)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (
-  CallSpec CallSig AtomVeneersLoaded atomVeneersLoaded_of_noVeneers fnSpecAt_of_abiCallOk_c
-)
-open VDec.Lift (FrameLayout)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_noVeneers)
+open ProofLib.V4 (Val SymId V4CallSpec)
+open ProofLib.Arm64.V4 (Arm64EnvCtx FrameChunksAbLayout arm64V4Arch)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec matchGprList)
+open ProofLib.Core.V5 (MidProg MidBlockCtx)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add abiCallOk_of_wpProgCall_gpr fnSpecAt_of_abiCallOk_gpr aapcs64GprVals)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
-open CryptoVerification.LibsignalSpqrV1.Proto (
-  WireType encodeVarint encodeKey encodeBytesUncond encodeRepeatedBytes
-)
+open CryptoVerification.LibsignalSpqrV1.Proto (WireType encodeVarint encodeKey encodeBytesUncond encodeRepeatedBytes)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8SliceOwn)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsCodeCtx)
-open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (
-  CliSpqrSendPlacement CliSpqrSendLoadedCtx ratchetEncodeVarintAtom ratchetBytesEncodeRepeatedAtom
-)
+open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (CliSpqrSendPlacement CliSpqrSendLoadedCtx ratchetEncodeVarintAtom ratchetBytesEncodeRepeatedAtom)
 open LibsignalBinary.Proofs.Cli.SpqrSendDefs (SpqrByteVecOwn SpqrByteVecSliceOwn)
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn (SpqrByteVecCapOwn)
-open LibsignalBinary.Proofs.Cli.SpqrSendVarint (
-  prostEncodeVarintCapSpec uninit_split_at ptsTo_append_at encodeVarint_len_pos
-  ratchet_encode_varint_cap_code_ok
-)
-open LibsignalBinary.Proofs.Spqr.ProtoVarintBytes (latch_sub24_eq next_slice_bound)
-open GeneratedLean.VDec.CliSpqrRatchetBytesEncRepDecomp (
-  cliSpqrRatchetBytesEncRepMachCFG cliSpqrRatchetBytesEncRepHints
-  cliSpqrRatchetBytesEncRepIR cliSpqrRatchetBytesEncRep_decompiled
-)
+open LibsignalBinary.Proofs.Cli.SpqrSendVarint (prostEncodeVarintCapSpec uninit_split_at encodeVarint_len_pos ratchet_encode_varint_cap_code_ok)
+open LibsignalBinary.Proofs.Spqr.ProtoVarintBytes (latch_sub24_eq latch_beq24_iff next_slice_bound)
+open GeneratedLean.VDec.CliV5SpqrRatchetBytesEncRepDecomp (cliSpqrRatchetBytesEncRep_ccTable cliSpqrRatchetBytesEncRep_hints cliSpqrRatchetBytesEncRep_l2 cliSpqrRatchetBytesEncRep_lowerSoundWith)
 
 /-! ## 1. `AbiSpec` Contract, `memcpy` Extraction, & Delegated Pure/Ownership Helpers -/
 
@@ -87,20 +74,6 @@ open GeneratedLean.VDec.CliSpqrRatchetBytesEncRepDecomp (
     SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeRepeatedBytes tag vss)
 
 #derive_abi_frames prostBytesEncodeRepeatedCapSpec
-
-private def prostBytesEncodeRepeatedCapCallSpec (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (slicePtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (vss : List (List (BitVec 8))) (cap : Nat) (bs : List (BitVec 8)) : CallSpec :=
-  .fn4 (stackNeed := 128)
-    (pre := fun x0 x1 x2 x3 =>
-      ⌜x0.truncate 32 = tag ∧ x1 = slicePtr ∧ x2 = BitVec.ofNat 64 vss.length ∧
-        x3 = vecPtr ∧ 1 ≤ tag.toNat ∧ tag.toNat < 2 ^ 29 ∧
-        slicePtr.toNat + 24 * vss.length ≤ 2 ^ 64 ∧
-        bs.length + (encodeRepeatedBytes tag vss).length ≤ cap⌝ ∗
-      SpqrByteVecSliceOwn block slicePtr dq vss ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs)
-    (post := fun _ _ _ _ _ =>
-      SpqrByteVecSliceOwn block slicePtr dq vss ∗
-      SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeRepeatedBytes tag vss))
 
 theorem ctx_memcpy_uninit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (srcBs : List (BitVec 8))
@@ -176,234 +149,242 @@ theorem pack_byteVecCapOwn (vecPtr bufPtr : BitVec 64) (cap : Nat) (fullBs : Lis
     SpqrByteVecCapOwn vecPtr bufPtr cap fullBs :=
   LibsignalBinary.Proofs.Spqr.ProtoVarintBytes.pack_byteVecCapOwn vecPtr bufPtr cap fullBs hpos hvec24 hlen h63 hne hbd
 
-/-! ## 2. Pre-Reserved `bytes::encode_repeated` via `ProofLib.VDec.V2` -/
+/-! ## 2. Pre-Reserved `bytes::encode_repeated` via ProofLib V5 (`MidProg`) -/
 
-private theorem unpack_byteVecCapOwn_pos (vecPtr bufPtr : BitVec 64) (cap : Nat)
-    (bs : List (BitVec 8)) (hpos : 1 ≤ cap) :
-    SpqrByteVecCapOwn vecPtr bufPtr cap bs ⊢
-      ⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
-      ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
-      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-      ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) := by
-  have hc0 : cap ≠ 0 := by omega
-  unfold SpqrByteVecCapOwn; simp only [hc0, ↓reduceIte]; exact Entails.rfl
+private def encodeVarintV4Spec (vecPtr bufPtr : BitVec 64) (cap : Nat)
+    (val : BitVec 64) (bs : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 2 2 1
+    (fun
+      | [x0, x1] =>
+        ⌜x0 = val ∧ x1 = vecPtr ∧ bs.length + (encodeVarint val).length ≤ cap⌝ ∗
+        SpqrByteVecCapOwn vecPtr bufPtr cap bs
+      | _ => ⌜False⌝)
+    (fun _ _ => SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeVarint val))
 
-private theorem enc_rep_ir_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (vecPtr bufPtr curSlicePtr : BitVec 64) (dq : Dfrac)
-    (vs : List (List (BitVec 8))) (v curBs : List (BitVec 8)) (cap : Nat)
-    (post tailPost : List VDec.IR.Val → SepProp) (ab : VDec.IR.AllocaId → BitVec 64)
-    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (hfit_elem : curBs.length + (encodeBytesUncond tag v).length ≤ cap) :
-    let keyVal := ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64
-    (ctx ∗ SpqrByteVecOwn block curSlicePtr dq v ∗ SpqrByteVecCapOwn vecPtr bufPtr cap curBs ∗
-      (∀ₛ retVal : BitVec 64,
-        (SpqrByteVecOwn block curSlicePtr dq v ∗
-          SpqrByteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeBytesUncond tag v)) -∗
-        VDec.V2.wpBlock onExit
-          (VDec.V2.CallCfg.ofFn pl cliSpqrRatchetBytesEncRepMachCFG cliSpqrRatchetBytesEncRepHints 48)
-          cliSpqrRatchetBytesEncRepIR ab post 3
-          [.i64 (BitVec.ofNat 64 (24 * (v :: vs).length)), .i64 (curSlicePtr + 16#64),
-           .i64 keyVal, .i64 vecPtr, .i64 retVal] tailPost)) ⊢
-    VDec.V2.wpBlock onExit
-      (VDec.V2.CallCfg.ofFn pl cliSpqrRatchetBytesEncRepMachCFG cliSpqrRatchetBytesEncRepHints 48)
-      cliSpqrRatchetBytesEncRepIR ab post 4
-      [.i64 (curSlicePtr + 16#64), .i64 keyVal, .i64 vecPtr,
-       .i64 (BitVec.ofNat 64 (24 * (v :: vs).length))] tailPost := by
-  intro keyVal
-  have hvarint : ctx ⊢ CodeAtomLoaded ratchetEncodeVarintAtom pl :=
+private def memcpyV4Spec (dq : Dfrac) (srcBs : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 1
+    (fun
+      | [dst, src, len] =>
+        ⌜srcBs.length = len.toNat ∧ dst.toNat + srcBs.length ≤ 2 ^ 64 ∧
+          src.toNat + srcBs.length ≤ 2 ^ 64⌝ ∗
+        ptsToUninit dst srcBs.length ∗ ptsTo src dq srcBs
+      | _ => ⌜False⌝)
+    (fun
+      | [dst, src, _], [r0] => ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ ⌜r0 = dst⌝
+      | _, _ => ⌜False⌝)
+
+private def encRepStackOf : SymId → Nat | 3 => 128 | _ => 48
+
+private def encRepExt (pl : LinkPlacement) (vecPtr bufPtr : BitVec 64)
+    (dq : Dfrac) (cap : Nat) : Arm64EnvCtx where
+  symAddr
+    | 0 => pl.symAddr "memcpy"
+    | 1 => pl.atomAddr ratchetEncodeVarintAtom.id
+    | 2 => pl.atomAddr LibsignalBinary.Generated.Cli.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchetAtomId
+    | 3 => pl.atomAddr ratchetBytesEncodeRepeatedAtom.id
+    | _ => 0#64
+  calls := fun sym cc spec =>
+    (sym = 0 ∧ cc = 1 ∧ ∃ srcBs, spec = memcpyV4Spec dq srcBs) ∨
+    (sym = 1 ∧ cc = 2 ∧ ∃ val curBs, spec = encodeVarintV4Spec vecPtr bufPtr cap val curBs)
+  callsInd := fun _ _ _ => False
+  callConvs := cliSpqrRatchetBytesEncRep_ccTable
+
+private def encRepProg : MidProg :=
+  MidProg.add MidProg.empty 3
+    { fn := cliSpqrRatchetBytesEncRep_l2, cc := 0
+      abPred := FrameChunksAbLayout cliSpqrRatchetBytesEncRep_hints.frameSize
+        cliSpqrRatchetBytesEncRep_hints.chunks }
+
+private theorem encRepExtSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vecPtr bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat)
+    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+    Arm64ExtSound onExit ctx (encRepExt pl vecPtr bufPtr dq cap) encRepStackOf .sysv := by
+  intro _ _ _ _ _ hCall hCc hSig
+  rcases hCall with ⟨rfl, rfl, srcBs, rfl⟩ | ⟨rfl, rfl, val, curBs, rfl⟩
+  · cases Option.some.inj hCc; cases Option.some.inj hSig
+    exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 3) (nRets := 1) (stackNeed := 48)
+      (by simp [memcpyUninitSpec])
+      (fun rb => by
+        dsimp only [memcpyUninitSpec]
+        change (⌜srcBs.length = rb.x2.toNat ∧ rb.x0.toNat + srcBs.length ≤ 2 ^ 64 ∧
+          rb.x1.toNat + srcBs.length ≤ 2 ^ 64⌝ ∗ ptsToUninit rb.x0 srcBs.length ∗ ptsTo rb.x1 dq srcBs) ⊢ _
+        ipm enter as [pure hp, hu, hs]; rcases hp with ⟨hlen, _, _⟩; rw [← hlen]; ipm frame!)
+      (fun _ _ => by dsimp only [aapcs64GprVals, memcpyUninitSpec]; exact Entails.rfl)
+      (ctx_memcpy_uninit_ok (onExit := onExit) dq srcBs hpl hctx)
+  · cases Option.some.inj hCc; cases Option.some.inj hSig
+    have hvarint : ctx ⊢ CodeAtomLoaded ratchetEncodeVarintAtom pl :=
+      Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
+    exact fnSpecAt_of_abiCallOk_gpr (ccId := 2) (nArgs := 2) (nRets := 1) (stackNeed := 48)
+      (by simp [prostEncodeVarintCapSpec])
+      (fun _ => by dsimp only [aapcs64GprVals, prostEncodeVarintCapSpec]; exact Entails.rfl)
+      (fun _ _ => by dsimp only [aapcs64GprVals, prostEncodeVarintCapSpec]; exact Entails.rfl)
+      (ratchet_encode_varint_cap_code_ok (onExit := onExit) val vecPtr bufPtr cap curBs hvarint)
+
+private theorem encRepLinked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vecPtr bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat)
+    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+    Arm64ProgLinked onExit ctx encRepProg (encRepExt pl vecPtr bufPtr dq cap) encRepStackOf .sysv := by
+  have hcode : ctx ⊢ CodeAtomLoaded ratchetBytesEncodeRepeatedAtom pl :=
     Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
-  have hfit_split : curBs.length + (encodeKey tag .lengthDelimited).length +
-      (encodeVarint (BitVec.ofNat 64 v.length)).length + v.length ≤ cap := by
-    simpa [encodeBytesUncond, List.length_append, Nat.add_assoc] using hfit_elem
-  have h8 : BitVec.ofNat 64 (16 + 18446744073709551608) = 8#64 := by decide
-  iStart as [#hctx [hvec [hcapOwn hk]]]
-  rw [unpack_vec_elem]
-  iDestruct hvec as ⟨%vCap, %vPtr, [%hv [hvCap [hvPtr [hvLen hvTail]]]]⟩
-  rcases hv with ⟨hv24, hv_le, hv63, hvNe, hvBd⟩
-  dsimp only [ptsToU64]
-  wp_steps
-  rw [h8, show curSlicePtr + 16#64 = (curSlicePtr + 8#64) + 8#64 by bv_omega]
-  wp_steps
-  rw [show BitVec.ofNat 64 (8 + 8) = 16#64 from rfl]
-  have haddr_vi : pl.atomAddr ratchetEncodeVarintAtom.id =
-      pl.atomAddr LibsignalBinary.Generated.Cli.rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsc0EQJte0mPO_21libsignal_cli_ratchetAtomId + 0#64 := by
-    rw [BitVec.add_zero]; rfl
-  -- Call 1: encode_varint(keyVal, vecPtr)
-  have hvi1_fn := fnSpecAt_of_abiCallOk_c 2 1
-    (ratchet_encode_varint_cap_code_ok (onExit := onExit) keyVal vecPtr bufPtr cap curBs hvarint)
-  rw [haddr_vi] at hvi1_fn
-  iDestruct (hvi1_fn) with [#hctx] as #hvi1
-  wp_call
-  dsimp only [CallSpec.ofAbiSpec, prostEncodeVarintCapSpec, CallSig.c, CallSig.regsOfVals,
-    AtomSep.ABI.V2.RegLoc.gprs, AtomSep.ABI.V2.RegLoc.write, List.take, List.map, List.finRange,
-    AtomSep.ABI.V2.AbiVal.as64]
-  iSplitL [hcapOwn]
-  · iFrame!; change curBs.length + (encodeKey tag .lengthDelimited).length ≤ cap; omega
-  · iIntros %_r1 hcapOwn; iClear hvi1
-    wp_steps
-    -- Call 2: encode_varint(v.length, vecPtr)
-    have hvi2_fn := fnSpecAt_of_abiCallOk_c 2 1
-      (ratchet_encode_varint_cap_code_ok (onExit := onExit) (BitVec.ofNat 64 v.length) vecPtr bufPtr cap
-        (curBs ++ encodeVarint keyVal) hvarint)
-    rw [haddr_vi] at hvi2_fn
-    iDestruct (hvi2_fn) with [#hctx] as #hvi2
-    wp_call
-    dsimp only [CallSpec.ofAbiSpec, prostEncodeVarintCapSpec, CallSig.c, CallSig.regsOfVals,
-      AtomSep.ABI.V2.RegLoc.gprs, AtomSep.ABI.V2.RegLoc.write, List.take, List.map, List.finRange,
-      AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL [hcapOwn]
-    · iFrame!
-      change curBs.length + (encodeKey tag .lengthDelimited).length + (encodeVarint (BitVec.ofNat 64 v.length)).length ≤ cap
-      omega
-    · iIntros %r2 hcapOwn; iClear hvi2
-      generalize hmid_def : (curBs ++ encodeVarint keyVal) ++ encodeVarint (BitVec.ofNat 64 v.length) = midBs
-      have hmid_len : midBs.length = curBs.length + (encodeKey tag .lengthDelimited).length +
-          (encodeVarint (BitVec.ofNat 64 v.length)).length := by
-        rw [← hmid_def]
-        show ((curBs ++ encodeKey tag .lengthDelimited) ++ encodeVarint (BitVec.ofNat 64 v.length)).length =
-          curBs.length + (encodeKey tag .lengthDelimited).length + (encodeVarint (BitVec.ofNat 64 v.length)).length
-        simp [List.length_append, Nat.add_assoc]
-      have hnext_eq : midBs ++ v = curBs ++ encodeBytesUncond tag v := by
-        rw [← hmid_def]
-        show ((curBs ++ encodeKey tag .lengthDelimited) ++ encodeVarint (BitVec.ofNat 64 v.length)) ++ v =
-          curBs ++ encodeBytesUncond tag v
-        simp [encodeBytesUncond, List.append_assoc]
-      have hpos_cap : 1 ≤ cap := by have := encodeVarint_len_pos (BitVec.ofNat 64 v.length); omega
-      iDestruct (unpack_byteVecCapOwn_pos vecPtr bufPtr cap midBs hpos_cap) with [hcapOwn] as
-        [%hmb [hmCap [hmPtr [hmLen [hmBs hmUn]]]]]
-      rcases hmb with ⟨hvec24, hmid_le, hcap63, hbufNe, hbufBd⟩
-      dsimp only [ptsToU64]
-      wp_steps; wp_branch hhi
-      · exfalso
-        rw [AtomSep.conditionHolds_HI_subPState] at hhi
-        have hlt : cap < midBs.length + v.length :=
-          (bv64_sub_lt_iff hmid_le hcap63 (by omega : v.length < 2 ^ 63)).mp
-            (of_decide_eq_true hhi)
-        omega
-      · wp_steps; wp_branch hnz
-        · have hv_pos : 1 ≤ v.length := (bv64_ofNat_ne_zero_iff (by omega : v.length < 2 ^ 64)).mp hnz
-          rw [vecElemTail_pos block vPtr dq vCap v (by omega)]
-          iDestruct hvTail as [hvBs hvExtra]
-          rw [uninit_split_at bufPtr midBs.length v.length cap (by omega) hbufBd]
-          iDestruct hmUn as [hmDst hmRem]
-          wp_steps
-          have hvn : (BitVec.ofNat 64 v.length).toNat = v.length := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : v.length < 2 ^ 64)]
-          have hadd : (bufPtr + BitVec.ofNat 64 midBs.length).toNat = bufPtr.toNat + midBs.length := by
-            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : midBs.length < 2 ^ 64),
-              Nat.mod_eq_of_lt (by omega : bufPtr.toNat + midBs.length < 2 ^ 64)]
-          iDestruct (fnSpecAt_of_abiCallOk_c 3 1 (ctx_memcpy_uninit_ok (onExit := onExit) dq v hpl hctx)) with [#hctx] as #hmc
-          wp_call
-          dsimp only [CallSpec.ofAbiSpec, memcpyUninitSpec, CallSig.c, AtomSep.ABI.V2.RegLoc.gprs]
-          rw [show List.take 3 (List.finRange 8) = [0, 1, 2] by decide,
-              show List.take 1 (List.finRange 8) = [0] by decide]
-          dsimp only [CallSig.regsOfVals, List.map, List.foldl, AtomSep.ABI.V2.RegLoc.write,
-            AtomSep.ABI.V2.writeGpr8, AtomSep.ABI.V2.AbiVal.as64]
-          rw [hvn]
-          iSplitL [hmDst hvBs]
-          · iFrame!
-          · iIntros %rm hmcPost; iClear hmc
-            iDestruct hmcPost as [hmCopied [hvBs %_hmp]]
-            wp_steps; wp_jump
-            have hml : (curBs ++ encodeBytesUncond tag v).length = midBs.length + v.length := by
-              rw [← hnext_eq, List.length_append]
-            iCombine hmBs hmCopied as hmApp
-            rw [ptsTo_append_at bufPtr midBs v (by omega), hnext_eq, bv64_add_ofNat, ← hml]
-            iCombine hvBs hvExtra as hvTail'
-            rw [← vecElemTail_pos block vPtr dq vCap v (by omega)]
-            iDestruct (pack_byteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeBytesUncond tag v)
-              hpos_cap hvec24 (by omega) hcap63 hbufNe hbufBd)
-              with [hmCap hmPtr hmLen hmApp hmRem] as hcap'
-            iSpecialize hk with rm
-            iApply hk; iFrame!
-            iExists vCap; iExists vPtr; iFrame!
-        · have hv0 : v.length = 0 := (bv64_ofNat_eq_zero_iff (by omega : v.length < 2 ^ 64)).mp (by simpa using hnz)
-          have hm_eq : midBs = curBs ++ encodeBytesUncond tag v := by
-            simpa [List.eq_nil_of_length_eq_zero hv0] using hnext_eq
-          wp_steps; wp_jump
-          rw [hm_eq] at hmid_le; rw [hm_eq]
-          iDestruct (pack_byteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeBytesUncond tag v)
-            hpos_cap hvec24 hmid_le hcap63 hbufNe hbufBd)
-            with [hmCap hmPtr hmLen hmBs hmUn] as hcap'
-          iSpecialize hk with r2
-          iApply hk; iFrame!
-          iExists vCap; iExists vPtr; iFrame!
+  have hven : ctx ⊢ AtomVeneersLoaded ratchetBytesEncodeRepeatedAtom pl :=
+    Entails.trans (AtomSep.affine_elim ctx)
+      (atomVeneersLoaded_of_noVeneers (hpl.no_veneers ratchetBytesEncodeRepeatedAtom.id))
+  refine arm64ProgLinked_add (arm64ProgLinked_empty (encRepExtSound vecPtr bufPtr dq cap hpl hctx))
+    (by rfl) fun envCtx _ _ _ hFn => ?_
+  refine cliSpqrRatchetBytesEncRep_lowerSoundWith onExit pl ctx envCtx 48 (fun _ => 48) hcode hven
+    (fun _ _ => Nat.le_refl _) ?_
+  intro desc calleeCc sig spec hMem hCc hSig hCall
+  simp only [cliSpqrRatchetBytesEncRep_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl | rfl <;>
+    exact ⟨rfl, by
+      dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] at *
+      simp only [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]
+      first | exact hFn 0 1 calleeCc sig spec hCc hSig hCall
+            | exact hFn 1 2 calleeCc sig spec hCc hSig hCall
+            | exact hFn 2 1 calleeCc sig spec hCc hSig hCall⟩
 
-private theorem enc_rep_ir_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
+private theorem enc_rep_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (block : BitVec 64 → Nat → SepProp)
     (tag : BitVec 32) (vecPtr bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat)
-    (ab : VDec.IR.AllocaId → BitVec 64) (post tailPost : List VDec.IR.Val → SepProp)
-    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+    (ab : ProofLib.V4.AllocaId → BitVec 64) (post : List Val → SepProp) :
+    let ext := encRepExt pl vecPtr bufPtr dq cap
+    let bctx : MidBlockCtx arm64V4Arch .erased :=
+      { prog := encRepProg, ext := ext, cfg := { tlsBase := 0#64 },
+        fn := cliSpqrRatchetBytesEncRep_l2, ab := ab, post := post, onExit := fun o _ => onExit o }
     let keyVal := ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64
     ∀ (vs : List (List (BitVec 8))) (v : List (BitVec 8))
       (curSlicePtr : BitVec 64) (curBs : List (BitVec 8)),
       curSlicePtr.toNat + 24 * (v :: vs).length ≤ 2 ^ 64 →
       curBs.length + (encodeRepeatedBytes tag (v :: vs)).length ≤ cap →
-      (ctx ∗ SpqrByteVecOwn block curSlicePtr dq v ∗
+      (SpqrByteVecOwn block curSlicePtr dq v ∗
         SpqrByteVecSliceOwn block (curSlicePtr + 24#64) dq vs ∗
         SpqrByteVecCapOwn vecPtr bufPtr cap curBs ∗
         (∀ₛ rv : BitVec 64,
           (SpqrByteVecSliceOwn block curSlicePtr dq (v :: vs) ∗
             SpqrByteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeRepeatedBytes tag (v :: vs))) -∗
-          post [.i64 rv])) ⊢
-      VDec.V2.wpBlock onExit
-        (VDec.V2.CallCfg.ofFn pl cliSpqrRatchetBytesEncRepMachCFG cliSpqrRatchetBytesEncRepHints 48)
-        cliSpqrRatchetBytesEncRepIR ab post 4
-        [.i64 (curSlicePtr + 16#64), .i64 keyVal, .i64 vecPtr,
-         .i64 (BitVec.ofNat 64 (24 * (v :: vs).length))] tailPost := by
-  intro keyVal vs
-  induction vs with
-  | nil =>
-    intro v curSlicePtr curBs _ hfit
-    iStart as [#hctx [hv [hsl [hcapOwn hk]]]]
-    iApply (enc_rep_ir_iter block tag vecPtr bufPtr curSlicePtr dq [] v curBs cap post tailPost ab
-      hpl hctx (by simpa [encodeRepeatedBytes] using hfit))
-    iFrame!
-    iIntros %rv [hv' hcap']
-    wp_steps; wp_branch heq24
-    · wp_steps; wp_jump; wp_steps; wp_ret_raw
-      simp only [encodeRepeatedBytes, List.foldr_cons, List.foldr_nil, List.append_nil]
-      iSpecialize hk with rv
-      iApply hk; iFrame!
-      dsimp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]; iFrame!
-    · exfalso; simp only [AtomSep.conditionHolds_EQ_subPState] at heq24; simp at heq24
-  | cons vNext vsRest ih =>
+          post [.int .w64 rv])) ⊢
+      bctx.wpBlk 4 [.int .w64 vecPtr, .int .w64 keyVal,
+        .int .w64 (BitVec.ofNat 64 (24 * (v :: vs).length)), .int .w64 (curSlicePtr + 16#64)] := by
+  intro ext bctx keyVal vs
+  have hkey_enc : encodeVarint keyVal = encodeKey tag .lengthDelimited := rfl
+  generalize hlen : vs.length = n
+  induction n using Nat.strong_induction_on generalizing vs with
+  | _ n ih =>
     intro v curSlicePtr curBs hslice_bd hfit
-    have hfit_elem : curBs.length + (encodeBytesUncond tag v).length ≤ cap := by
-      simp only [encodeRepeatedBytes, List.foldr_cons, List.length_append] at hfit; omega
-    have hm_bd : 24 * ((vNext :: vsRest).length + 1) ≤ 2 ^ 64 := by
-      simp only [List.length_cons] at hslice_bd ⊢; omega
-    iStart as [#hctx [hv [hsl [hcapOwn hk]]]]
-    iApply (enc_rep_ir_iter block tag vecPtr bufPtr curSlicePtr dq (vNext :: vsRest) v curBs cap
-      post tailPost ab hpl hctx hfit_elem)
-    iFrame!
-    iIntros %rv [hv' hcap']
-    wp_steps; wp_branch heq24
-    · exfalso
-      simp only [AtomSep.conditionHolds_EQ_subPState, beq_iff_eq] at heq24
-      have h24 : BitVec.ofNat 64 (24 * ((vNext :: vsRest).length + 1)) = 24#64 := by
-        simpa [List.length_cons] using heq24
-      have hnat := congrArg BitVec.toNat h24
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hnat
-      change 24 * ((vNext :: vsRest).length + 1) = 24 at hnat
-      simp only [List.length_cons] at hnat; omega
-    · rw [show BitVec.ofNat 64 (24 * (v :: vNext :: vsRest).length) - 24#64 =
-            BitVec.ofNat 64 (24 * (vNext :: vsRest).length) from latch_sub24_eq hm_bd,
-          show curSlicePtr + BitVec.ofNat 64 (16 + 24) = (curSlicePtr + 24#64) + 16#64 by bv_omega]
-      dsimp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
-      iDestruct hsl as [hvNext hslRest]
-      iApply (ih vNext (curSlicePtr + 24#64) (curBs ++ encodeBytesUncond tag v)
-        (next_slice_bound (by simp) hslice_bd)
-        (by simpa [encodeRepeatedBytes, List.length_append, Nat.add_assoc] using hfit))
-      iFrame!
-      iIntros %rv' [hsl' hcap'']
-      simp only [encodeRepeatedBytes, List.foldr_cons, List.append_assoc]
-      iSpecialize hk with rv'
-      iApply hk; iFrame!
-      dsimp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]; iFrame!
+    have hfit_split : curBs.length + (encodeKey tag .lengthDelimited).length +
+        (encodeVarint (BitVec.ofNat 64 v.length)).length + v.length ≤ cap := by
+      simp only [encodeRepeatedBytes, List.foldr_cons, encodeBytesUncond, List.length_append, Nat.add_assoc] at hfit
+      omega
+    rw [unpack_vec_elem]
+    ipm enter as [exists vCap, exists vPtr, [pure hv, hvCap, hvPtr, hvLen, hvTail], hsl, hcapOwn, hk]
+    rcases hv with ⟨hv24, hv_le, hv63, hvNe, hvBd⟩
+    ipm ctx unfold [ptsToU64]; ipm exit
+    prog_steps_block
+    prog_ext_call! (Or.inr ⟨rfl, rfl, keyVal, curBs, rfl⟩ : ext.calls 1 2 _) => _r1
+    · exact ⟨rfl, rfl, by rw [hkey_enc]; omega⟩
+    change (SpqrByteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeVarint keyVal) ∗ _) ⊢ _
+    prog_steps_block
+    prog_ext_call! (Or.inr ⟨rfl, rfl, BitVec.ofNat 64 v.length, curBs ++ encodeVarint keyVal, rfl⟩ : ext.calls 1 2 _) => r2
+    · exact ⟨rfl, rfl, by simp only [List.length_append, hkey_enc]; omega⟩
+    generalize hmid_def : (curBs ++ encodeVarint keyVal) ++ encodeVarint (BitVec.ofNat 64 v.length) = midBs
+    have hmid_len : midBs.length = curBs.length + (encodeKey tag .lengthDelimited).length +
+        (encodeVarint (BitVec.ofNat 64 v.length)).length := by
+      simp [← hmid_def, hkey_enc, List.length_append, Nat.add_assoc]
+    have hnext_eq : midBs ++ v = curBs ++ encodeBytesUncond tag v := by
+      simp [← hmid_def, hkey_enc, encodeBytesUncond, List.append_assoc]
+    have hpos_cap : 1 ≤ cap := by have := encodeVarint_len_pos (BitVec.ofNat 64 v.length); omega
+    rw [ite_eq_right (by omega : cap ≠ 0)]
+    ipm enter as [[pure hmb, hmCap, hmPtr, hmLen, hmBs, hmUn], _, [[[[hvCap, hvPtr], hvLen], hvTail], hsl], hk]
+    rcases hmb with ⟨hvec24, hmid_le, hcap63, hbufNe, hbufBd⟩
+    have hblk3 : ∀ retVal : BitVec 64,
+        (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
+          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (curBs ++ encodeBytesUncond tag v).length) ∗
+          ptsTo bufPtr .full (curBs ++ encodeBytesUncond tag v) ∗
+          ptsToUninit (bufPtr + BitVec.ofNat 64 (curBs ++ encodeBytesUncond tag v).length)
+            (cap - (curBs ++ encodeBytesUncond tag v).length) ∗
+          ptsToU64 curSlicePtr dq (BitVec.ofNat 64 vCap) ∗ ptsToU64 (curSlicePtr + 8#64) dq vPtr ∗
+          ptsToU64 (curSlicePtr + 16#64) dq (BitVec.ofNat 64 v.length) ∗
+          VecElemTail block vPtr dq vCap v ∗ SpqrByteVecSliceOwn block (curSlicePtr + 24#64) dq vs ∗
+          (∀ₛ rv : BitVec 64,
+            (SpqrByteVecSliceOwn block curSlicePtr dq (v :: vs) ∗
+              SpqrByteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeRepeatedBytes tag (v :: vs))) -∗
+            post [.int .w64 rv])) ⊢
+        if (BitVec.ofNat 64 (24 * (v :: vs).length) == 24#64) = true then
+          bctx.wpBlk 9 [.int .w64 retVal]
+        else
+          bctx.wpBlk 4 [.int .w64 vecPtr, .int .w64 keyVal,
+            .int .w64 (BitVec.ofNat 64 (24 * (v :: vs).length) - 24#64), .int .w64 (curSlicePtr + 40#64)] := by
+      intro retVal
+      have hlen_next : (curBs ++ encodeBytesUncond tag v).length ≤ cap := by
+        rw [← hnext_eq, List.length_append]; omega
+      ipm enter as [hmCap', hmPtr', hmLen', hmBs', hmUn', hvCap', hvPtr', hvLen', hvTail', hsl', hk']
+      ipm have hcap' consuming [hmCap', hmPtr', hmLen', hmBs', hmUn'] by
+        pack_byteVecCapOwn vecPtr bufPtr cap (curBs ++ encodeBytesUncond tag v)
+          hpos_cap hvec24 hlen_next hcap63 hbufNe hbufBd
+      ipm have hv' consuming [hvCap', hvPtr', hvLen', hvTail'] by
+        pack_vec_elem block curSlicePtr vPtr dq vCap v hv24 hv_le hv63 hvNe hvBd
+      cases vs with
+      | nil =>
+        simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.mul_one, beq_self_eq_true, ↓reduceIte]
+        v5_ipm_do prog_steps
+        simp only [encodeRepeatedBytes, List.foldr_cons, List.foldr_nil, List.append_nil]
+        ipm have hk'' from hyp hk' with [val retVal]
+        ipm goal apply hyp hk''; ipm ctx unfold [SpqrByteVecSliceOwn, RustVecU8SliceOwn]; ipm frame!
+      | cons vNext vsRest =>
+        have hm_bd : 24 * ((vNext :: vsRest).length + 1) ≤ 2 ^ 64 := by
+          simp only [List.length_cons] at hslice_bd ⊢; omega
+        have hne24 : (BitVec.ofNat 64 (24 * (v :: vNext :: vsRest).length) == 24#64) = false :=
+          Bool.eq_false_iff.mpr fun h => by
+            have := (latch_beq24_iff hm_bd).mp (by simpa [List.length_cons] using h); simp at this
+        rw [hne24, ite_eq_right Bool.false_ne_true,
+            show BitVec.ofNat 64 (24 * (v :: vNext :: vsRest).length) - 24#64 =
+              BitVec.ofNat 64 (24 * (vNext :: vsRest).length) from latch_sub24_eq hm_bd,
+            show curSlicePtr + 40#64 = (curSlicePtr + 24#64) + 16#64 by bv_omega]
+        ipm ctx unfold [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
+        ipm have [hvNext, hslRest] from hyp hsl'
+        ipm goal apply by (ih vsRest.length (by simp [← hlen]) vsRest rfl vNext (curSlicePtr + 24#64)
+          (curBs ++ encodeBytesUncond tag v) (next_slice_bound (by simp) hslice_bd)
+          (by simpa [encodeRepeatedBytes, List.length_append, Nat.add_assoc] using hfit))
+        ipm frame
+        ipm intro pure rv', [hsl'', hcap'']
+        simp only [encodeRepeatedBytes, List.foldr_cons, List.append_assoc]
+        ipm have hk'' from hyp hk' with [val rv']
+        ipm goal apply hyp hk''; ipm ctx unfold [SpqrByteVecSliceOwn, RustVecU8SliceOwn]; ipm frame!
+    ipm ctx unfold [ptsToU64]; ipm exit
+    prog_steps_block
+    prog_branch_false by
+      simp only [BitVec.ult, decide_eq_false_iff_not]; intro hlt
+      have := (bv64_sub_lt_iff hmid_le hcap63 (by omega : v.length < 2 ^ 63)).mp (BitVec.lt_def.mpr hlt)
+      omega
+    prog_steps_block
+    prog_branch
+    · next hnz =>
+      have hv_pos : 1 ≤ v.length := (bv64_ofNat_ne_zero_iff (by omega : v.length < 2 ^ 64)).mp hnz
+      rw [vecElemTail_pos block vPtr dq vCap v (by omega),
+          uninit_split_at bufPtr midBs.length v.length cap (by omega) hbufBd]
+      prog_steps_block
+      prog_ext_call! (Or.inl ⟨rfl, rfl, v, rfl⟩ : ext.calls 0 1 _) => rm
+      · exact ⟨by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : v.length < 2 ^ 64)],
+          by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : midBs.length < 2 ^ 64),
+                 Nat.mod_eq_of_lt (by omega : bufPtr.toNat + midBs.length < 2 ^ 64)]; omega,
+          by omega⟩
+      prog_steps_block; prog_steps_block
+      rw [show Val.encodeLE .w64 (Val.int .w64 (BitVec.ofNat 64 midBs.length + BitVec.ofNat 64 v.length)) =
+            leBytes64 (BitVec.ofNat 64 midBs.length + BitVec.ofNat 64 v.length) from rfl,
+          bv64_add_ofNat, ← show (curBs ++ encodeBytesUncond tag v).length = midBs.length + v.length by
+            rw [← hnext_eq, List.length_append]]
+      ipm enter as [hmLen, [hmCopied, hvBs, pure _hrm], _, [[[[[[[[[hmCap, hmPtr], hmBs], hmRem], hvCap], hvPtr], hvLen], hvExtra], hsl], hk]]
+      ipm have hmApp := combine [hmBs, hmCopied]; rw [hnext_eq]
+      ipm have hvTail' := combine [hvBs, hvExtra]; rw [← vecElemTail_pos block vPtr dq vCap v (by omega)]
+      ipm goal apply by (hblk3 rm); ipm frame!
+    · next hnz =>
+      have hv0 : v.length = 0 := (bv64_ofNat_eq_zero_iff (by omega : v.length < 2 ^ 64)).mp (by simpa using hnz)
+      have hm_eq : midBs = curBs ++ encodeBytesUncond tag v := by
+        simpa [List.eq_nil_of_length_eq_zero hv0] using hnext_eq
+      prog_steps_block; prog_steps_block
+      rw [hm_eq]
+      ipm enter as [_, [[[[[[[[[[hmCap, hmPtr], hmLen], hmBs], hmUn], hvCap], hvPtr], hvLen], hvTail], hsl], hk]]
+      ipm goal apply by (hblk3 r2); ipm frame!
 
 /-- Pre-reserved `prost::encoding::bytes::encode_repeated` (`ratchetBytesEncodeRepeatedAtom`, `59i`). -/
 theorem ratchet_bytes_encode_repeated_cap_atom_ok {onExit : ProcessOutcome → Prop}
@@ -414,57 +395,63 @@ theorem ratchet_bytes_encode_repeated_cap_atom_ok {onExit : ProcessOutcome → P
     (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr ratchetBytesEncodeRepeatedAtom.id) ctx
       (prostBytesEncodeRepeatedCapSpec block tag slicePtr vecPtr bufPtr dq vss cap bs) := by
-  have hcode : ctx ⊢ CodeAtomLoaded ratchetBytesEncodeRepeatedAtom pl :=
-    Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
-  have hven : ctx ⊢ AtomVeneersLoaded ratchetBytesEncodeRepeatedAtom pl :=
-    Entails.trans (AtomSep.affine_elim ctx)
-      (atomVeneersLoaded_of_noVeneers (hpl.no_veneers ratchetBytesEncodeRepeatedAtom.id))
-  refine VDec.V2.liftFn_abiCallOk_decompiled_withMaxCalleeStack
-    ratchetBytesEncodeRepeatedAtom cliSpqrRatchetBytesEncRepMachCFG cliSpqrRatchetBytesEncRepHints
-    cliSpqrRatchetBytesEncRepIR
-    (prostBytesEncodeRepeatedCapCallSpec block tag slicePtr vecPtr bufPtr dq vss cap bs)
-    48 hcode hven cliSpqrRatchetBytesEncRep_decompiled ?_
-    (hstack := by dsimp only [prostBytesEncodeRepeatedCapCallSpec, CallSpec.fn4, CallSig.c, cliSpqrRatchetBytesEncRepHints])
-    (hchkShape := by dsimp only [prostBytesEncodeRepeatedCapCallSpec, CallSpec.fn4, CallSig.c]; decide)
-  v2_start as [#hctx hpre]
-  dsimp only [prostBytesEncodeRepeatedCapCallSpec, CallSpec.fn4, CallSpec.a64, CallSpec.listGetD,
-    AtomSep.ABI.V2.AbiVal.as64]
-  iDestruct hpre as [%hp [hsl hcapOwn]]
-  rcases hp with ⟨hx0, hx1, hx2, hx3, _, _, hslice_bd, hfit⟩
-  subst a1 a2 a3
+  let ext := encRepExt pl vecPtr bufPtr dq cap
+  refine abiCallOk_of_wpProgCall_gpr (P := encRepProg) (ext := ext) (tp := 0#64)
+    (stackOf := encRepStackOf) (sym := 3) (ccId := 0) (nArgs := 4) (nRets := 1)
+    (encRepLinked vecPtr bufPtr dq cap hpl hctx) (by rfl)
+    (by simp [encRepStackOf, prostBytesEncodeRepeatedCapSpec])
+    (fun
+      | [x0, x1, x2, x3] =>
+        ⌜x0.truncate 32 = tag ∧ x1 = slicePtr ∧ x2 = BitVec.ofNat 64 vss.length ∧
+          x3 = vecPtr ∧ 1 ≤ tag.toNat ∧ tag.toNat < 2 ^ 29 ∧
+          slicePtr.toNat + 24 * vss.length ≤ 2 ^ 64 ∧
+          bs.length + (encodeRepeatedBytes tag vss).length ≤ cap⌝ ∗
+        SpqrByteVecSliceOwn block slicePtr dq vss ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs
+      | _ => ⌜False⌝)
+    (fun _ _ =>
+      SpqrByteVecSliceOwn block slicePtr dq vss ∗
+      SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeRepeatedBytes tag vss))
+    (fun _ => by dsimp only [aapcs64GprVals, prostBytesEncodeRepeatedCapSpec]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [aapcs64GprVals, prostBytesEncodeRepeatedCapSpec]; exact Entails.rfl)
+    ?_
+  intro xs hlen
+  rcases xs with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;> simp at hlen
+  ipm enter as [_, hpre]; ipm exit
+  prog_inline; intro ab _
+  ipm enter as [_, pure hp, hsl, hcapOwn]
+  rcases hp with ⟨hx0, hx1, hx2, hx3, _, _, hslice_bd, hfit⟩; subst a1 a2 a3
+  dsimp only [ProofLib.V4.wpFnTerm, List.map]
+  rw [show cliSpqrRatchetBytesEncRep_l2.entry = 0 from rfl]
   cases vss with
   | nil =>
-    wp_steps; wp_branch hcbz
-    · wp_steps; wp_ret_raw
-      simp only [encodeRepeatedBytes, List.foldr_nil, List.append_nil]; iFrame!
-    · exfalso; simp at hcbz
+    v5_ipm_do prog_steps
+    simp only [encodeRepeatedBytes, List.foldr_nil, List.append_nil, matchGprList]
+    ipm frame!
   | cons v0 vsRest =>
-    wp_steps; wp_branch hcbz
-    · exfalso
-      have := (bv64_ofNat_eq_zero_iff (by omega : (v0 :: vsRest).length < 2 ^ 64)).mp (by simpa using hcbz)
-      simp at this
-    · wp_steps; wp_jump
-      have hkey : BitVec.zeroExtend 64 (2#32 ||| BitVec.truncate 32 a0 <<< (3 % 32)) =
-          ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64 := by
-        rw [hx0]; change BitVec.zeroExtend 64 (2#32 ||| tag <<< 3) = BitVec.zeroExtend 64 (tag <<< 3 ||| 2#32)
-        rw [BitVec.or_comm]
-      have hstride : (BitVec.ofNat 64 (v0 :: vsRest).length + BitVec.ofNat 64 (v0 :: vsRest).length <<< 1) <<< 3 =
-          BitVec.ofNat 64 (24 * (v0 :: vsRest).length) := by
-        apply BitVec.eq_of_toNat_eq
-        have hn : 24 * (v0 :: vsRest).length ≤ 2 ^ 64 := by omega
-        simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
-          Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length * 2 < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length + (v0 :: vsRest).length * 2 < 2 ^ 64)]
-        congr 1; omega
-      rw [hkey, hstride]
-      dsimp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
-      iDestruct hsl as [hv0 hslRest]
-      iApply (enc_rep_ir_loop block tag vecPtr bufPtr dq cap allocaBase _ _ hpl hctx
-        vsRest v0 slicePtr bs hslice_bd hfit)
-      iFrame!
-      iIntros %rv [hsl' hcap']
-      dsimp only [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
-      iFrame!
+    v5_ipm_do prog_steps_block
+    v5_ipm_do (prog_branch_false by
+      exact Bool.eq_false_iff.mpr fun h => by
+        have := (bv64_ofNat_eq_zero_iff (by omega : (v0 :: vsRest).length < 2 ^ 64)).mp h; simp at this)
+    v5_ipm_do prog_steps_block
+    have hkey : BitVec.zeroExtend 64 (2#32 ||| BitVec.truncate 32 a0 <<< (3 % 32)) =
+        ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64 := by
+      rw [hx0]; exact congrArg (BitVec.zeroExtend 64) (BitVec.or_comm _ _)
+    have hstride : (BitVec.ofNat 64 (v0 :: vsRest).length + BitVec.ofNat 64 (v0 :: vsRest).length <<< 1) <<< 3 =
+        BitVec.ofNat 64 (24 * (v0 :: vsRest).length) := by
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
+        Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length * 2 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : (v0 :: vsRest).length + (v0 :: vsRest).length * 2 < 2 ^ 64)]
+      congr 1; omega
+    rw [hkey, hstride]
+    ipm ctx unfold [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
+    ipm have [hv0, hslRest] from hyp hsl
+    ipm goal apply by (enc_rep_loop block tag vecPtr bufPtr dq cap ab _ vsRest v0 slicePtr bs hslice_bd hfit)
+    ipm frame
+    ipm intro pure rv, [hsl', hcap']
+    simp only [matchGprList]
+    ipm ctx unfold [SpqrByteVecSliceOwn, RustVecU8SliceOwn]
+    ipm frame!
 
 end LibsignalBinary.Proofs.Cli.SpqrSendVarintBytes

@@ -46,13 +46,13 @@ theorem lemma9_df_paper (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Si
         (redCKAAuthDFPaper cka prng fs lam Δcka qep tL t A)] {true} := by
   have hfull : fullImplBaseDFPaper (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme (Config.auth t) =
       fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme (Config.auth t)
-        (fun s P => s.corrAllowedPaper P) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+        (fun s P => s.corrAllowedPaper P) :=
+    QueryImpl.ext fun q => by rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have himpl : implEDFG (hooksCKA cka prng fs Δcka ⟨true, tL, t⟩) (2 + Δcka) qep fs.maxSkip
       (Config.auth t) ⟨true, tL, t⟩ (fun s P => s.corrAllowedPaper P) =
       implEDFPaper (hooksCKA cka prng fs Δcka ⟨true, tL, t⟩) (2 + Δcka) qep fs.maxSkip
-        (Config.auth t) ⟨true, tL, t⟩ := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+        (Config.auth t) ⟨true, tL, t⟩ :=
+    QueryImpl.ext fun q => by rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have h := lemma9_dfG cka prng fs lam Δcka qep hc tL t (fun s P => s.corrAllowedPaper P) (fun _ _ _ => rfl)
     _ himpl A
   refine le_trans (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))
@@ -114,7 +114,7 @@ variable {KC Γ CCoins T I KR Sig K SS RS M E : Type}
 @[expose] def corrEPaperBucket {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowedPaper P) then return none
   let s₁ := es.g.afterCorr P
@@ -190,13 +190,13 @@ theorem lemma9_df_paper_bucket [DecidableEq I] [SampleableType K]
         (redCKAAuthDFPaperBucket cka prng fs lam Δcka qep tL par A)] {true} := by
   have hfull : fullImplBaseDFPaperBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par =
       fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par
-        (fun s P => s.corrAllowedPaper P) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+        (fun s P => s.corrAllowedPaper P) :=
+    QueryImpl.ext fun q => by rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have himpl : implEDFBucketG (hooksCKABucket cka prng fs Δcka tL par)
       (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) (fun s P => s.corrAllowedPaper P) =
       implEDFPaperBucket (hooksCKABucket cka prng fs Δcka tL par)
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) := by
-    funext q; rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
+        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) :=
+    QueryImpl.ext fun q => by rcases q with _ | (((((_ | _) | _) | _) | _) | _) <;> rfl
   have h := lemma9_df_bucket_gen cka prng fs lam Δcka qep hc hΔ tL par
     (fun s P => s.corrAllowedPaper P) (fun _ _ _ => rfl) _ himpl A
   refine le_trans (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))

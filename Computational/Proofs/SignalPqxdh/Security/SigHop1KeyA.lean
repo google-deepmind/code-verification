@@ -14,7 +14,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigK
 public import Computational.Proofs.SignalPqxdh.Security.Collisions -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.SigHopA
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhB -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -214,14 +214,14 @@ theorem pqxdhKeyIndImpl1KeyRo_dh2_step (S : Setup) (P : Primitives)
 /-! ## `GapSigEufCma` oracle implementation and `simulateQ` lemmas -/
 
 @[expose] def gapSigEufCmaSigImpl (P : Primitives) (sk : Bytes) :
-    QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+    QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
   let r ← liftM sampleRandom64
   let sig := P.sigSign sk m r
   modify (m :: ·)
   return sig
 
 @[expose] def gapSigEufCmaDdhImpl (ddh : Bytes → Bytes → Bytes → Bool) :
-    QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) =>
+    QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (X, Y, Z) =>
   pure (ddh X Y Z)
 
 @[expose] def gapSigEufCmaFullImpl (P : Primitives)

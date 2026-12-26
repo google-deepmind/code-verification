@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib.Logic.Core
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Core.FastExec.FastMem
 public import ProofLib.Core.FastExec.PartialOverlay
 public import ProofLib.Arm64.FastExec.State
@@ -132,6 +132,8 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
     (stackNeed outLen : Nat) (expectedOut : List (BitVec 8)) : Bool :=
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
+  !ps.fpcrPoison &&
+  (ps.fs.fpcr == 0#32) &&
   (ps.fs.pc == entryPc) &&
   (ps.getGprTag Reg.x30 == .conc) &&
   decide (ps.fs.sp.toNat % 16 = 0) &&
@@ -207,9 +209,9 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
     (expectedOut : List (BitVec 8)) : Option Arm64PartialFastState :=
   match resolveRegPtr ps Reg.x8 outLen with
   | some sretRa =>
-    some (ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
+    some ((ps.applyHookReturn (ps.fs.readReg64 Reg.x30) []
       [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
-      [(ps.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)])
+      [(ps.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)]).setFpcr 0#32)
   | none => none
 
 /-- Generic `rfl_kernel` LHS combining a precondition checker and post-state transformer on `src ps0`. -/
@@ -244,6 +246,8 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
   let auxvLen : Nat := (pairs.length + 1) * 16
   (ps.fs.status == .Running) &&
   ps.fs.exclFails.isEmpty &&
+  !ps.fpcrPoison &&
+  (ps.fs.fpcr == 0#32) &&
   (ps.fs.pc == entryPc) &&
   (ps.getGprTag Reg.x30 == .conc) &&
   (ps.getGprTag Reg.x2 == .conc) &&
@@ -318,10 +322,10 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules (
 
 @[expose] def applyVerifySigHook (ps : Arm64PartialFastState) (storageAddr : BitVec 64)
     (retBool : Bool) : Arm64PartialFastState :=
-  let ps' := ps.applyHookReturn (ps.fs.readReg64 Reg.x30)
+  let ps' := (ps.applyHookReturn (ps.fs.readReg64 Reg.x30)
     [{ reg := 0#5, val := if retBool then 1#64 else 0#64, tag := .conc }]
     []
-    [(ps.fs.sp - 9472#64, 9472), (storageAddr, 1), (ps.fs.tpidrEl0 - 0xa4#64, 4)]
+    [(ps.fs.sp - 9472#64, 9472), (storageAddr, 1), (ps.fs.tpidrEl0 - 0xa4#64, 4)]).setFpcr 0#32
   let gs' :=
     if ps'.guardedStatic.any (fun p => p.1 == storageAddr && p.2 == 1) then
       ps'.guardedStatic
@@ -733,6 +737,26 @@ theorem shadowMapsTo_inRange_real_imp_shadow {ρ : Nat → BitVec 64}
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       dsimp only [ResolvedAddr.shadowEa]; omega
 
+/-- Clear `fpcrPoison` and set `fpcr := 0#32` on a post-hook partial state while preserving
+    `Agrees` when the concrete post-state satisfies `sf.fpcr = 0#32`. -/
+theorem setFpcr_zero_agrees {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {sf : State}
+    (hag : ps.Agrees ρ sf) (hfpcr : sf.fpcr = 0#32) :
+    (ps.setFpcr 0#32).Agrees ρ sf := by
+  have h := Arm64PartialFastState.setFpcr_agrees hag 0#32
+  have hsf : sf.setFpcr 0#32 = sf := by
+    cases sf; simp [Arm64.CpuState.setFpcr] at hfpcr ⊢; exact hfpcr.symm
+  rwa [hsf] at h
+
+theorem setFpcr_guardedStaticMapped {ps : Arm64PartialFastState} {f : BitVec 32}
+    (hgm : GuardedStaticMapped ps) :
+    GuardedStaticMapped (ps.setFpcr f) := by
+  simpa [GuardedStaticMapped, Arm64PartialFastState.setFpcr,
+    ProofLib.Arm64.FastExec.Arm64FastState.withFpcr] using hgm
+
+theorem setFpcr_perm_eq (ps : Arm64PartialFastState) (f : BitVec 32) (a : BitVec 64) :
+    (ps.setFpcr f).fs.mem.perm a = ps.fs.mem.perm a := by
+  simp [Arm64PartialFastState.setFpcr, ProofLib.Arm64.FastExec.Arm64FastState.withFpcr]
+
 /-- Reusable post-hook agreement combiner for single-`sret` AAPCS64 hooks. -/
 theorem applyHookReturn_singleSret_agrees
     {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s sf sf_sub : State}
@@ -746,6 +770,7 @@ theorem applyHookReturn_singleSret_agrees
     (hpc : sf.pc = s.readReg64 Reg.x30)
     (hcs : CalleeSavedPreserved (MachineRegs.ofState s) (MachineRegs.ofState sf))
     (htp : sf.tpidrEl0 = s.tpidrEl0)
+    (hfpcr : sf.fpcr = 0#32)
     (hrunEq : ps1.fs.status = .Running)
     (hexcl : ps1.fs.exclFails = [])
     (hlr : ps1.getGprTag Reg.x30 = .conc)
@@ -757,9 +782,9 @@ theorem applyHookReturn_singleSret_agrees
     (hng_st : overlapsGuarded ps1.guardedStatic (ps1.fs.sp - BitVec.ofNat 64 stackNeed) stackNeed = false)
     (hng_sr : ps1.resolvedOverlapsGuarded sretRa outLen = false)
     (hrb : sf.mem.readBytes (sretRa.realEa ρ) outLen = expectedOut) :
-    let ps2 := ps1.applyHookReturn (ps1.fs.readReg64 Reg.x30) []
+    let ps2 := (ps1.applyHookReturn (ps1.fs.readReg64 Reg.x30) []
       [{ shadowAddr := sretRa.shadowEa, bytes := expectedOut }]
-      [(ps1.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)]
+      [(ps1.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)]).setFpcr 0#32
     ps2.Agrees ρ sf ∧
     GuardedStaticMapped ps2 ∧
     s.mem.KeepsFrozen sf.mem ∧
@@ -812,7 +837,7 @@ theorem applyHookReturn_singleSret_agrees
     have hsr_f : inAddrRange (sretRa.realEa ρ) outLen a = false :=
       guarded_not_in_range hag hgm hsret_v hng_sr hp ha
     simp [hst_f, hsr_f]
-  exact ⟨hag', hgm', hrel.keeps_frozen, hgp⟩
+  exact ⟨setFpcr_zero_agrees hag' hfpcr, setFpcr_guardedStaticMapped hgm', hrel.keeps_frozen, hgp⟩
 
 /-! ## 4. Generic Single-`sret` Partial-Hook Bridges (1 / 2 / 3 RO Inputs) -/
 
@@ -874,6 +899,7 @@ private theorem partial_sret_hook_base
       StaticMappedIfStatic ps1 sretRa outLen →
       ps1.ResolvedAddrValid stackNeed (.static (ps1.fs.sp - BitVec.ofNat 64 stackNeed)) →
       ps1.ResolvedAddrValid outLen sretRa →
+      s.fpcr = 0#32 →
       StepReaches Program.pureMem (fun sf =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange (sretRa.realEa ρ) outLen a)
           (s.readReg64 Reg.x30) s sf ∧
@@ -882,8 +908,8 @@ private theorem partial_sret_hook_base
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
   unfold checkSretHookPreCommon at hcomm
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcomm
-  obtain ⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hout_len⟩ := hcomm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hcomm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hsp16⟩, hsp_ge⟩, hsp_lim⟩, hout_len⟩ := hcomm
   unfold checkSretOutBase at hbase
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hbase
   obtain ⟨⟨⟨⟨hstack_rw_b, hsret_rw_b⟩, hd_st_sr⟩, hng_st⟩, hng_sr⟩ := hbase
@@ -904,11 +930,11 @@ private theorem partial_sret_hook_base
     (fun a ha => by
       rw [hag.sp] at ha
       exact resolvedDisjoint_sound hag hstack_v hsret_v hstack_map hsret_map hd_st_sr a ha)
-    hstack_map hsret_map hstack_v hsret_v
+    hstack_map hsret_map hstack_v hsret_v ((hag.fpcr hfpcr_c).trans hfpcr_val)
   refine stepReaches_mono ?_ hreach
   intro sf ⟨hpost, hrb⟩
   exact applyHookReturn_singleSret_agrees hag hgm hpost.toMaskedPostRel
-    hpost.status_eq hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq
+    hpost.status_eq hpost.pc_eq hpost.calleeSaved hpost.tpidrEl0_eq hpost.fpcr_eq
     hrunEq hexcl hlr hout_len hstack_v hsret_v hstack_rw_b hsret_rw_b hng_st hng_sr hrb
 
 /-- Generic turnkey bridge for 1-input (`x0` → `x8`) single-`sret` hooks. -/
@@ -932,6 +958,7 @@ theorem partial_sret_hook_1
       (∀ a, stackRange s.sp stackNeed a = true → inRange sretPtr outLen a = false) →
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in0Ptr in0Len a = false) →
+      s.fpcr = 0#32 →
       StepReaches Program.pureMem (fun sf =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
@@ -952,11 +979,11 @@ theorem partial_sret_hook_1
       obtain ⟨hbase, hin0_chk⟩ := hrest
       obtain ⟨_, h0_re, h0_v⟩ := resolveRegPtr_sound hag h0
       refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
-        fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+        fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v hfpcr => ?_
       obtain ⟨h0_rd, h0_disj⟩ :=
         checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
       exact hrule (ra0.realEa ρ) (sretRa.realEa ρ) hrun hpc hsp16 hsp_ge h0_re.symm hsret_re
-        hin0_len (resolved_realEa_noWrap hag h0_v) hsret_nw hstack_rw hsret_rw h0_rd hd_st_sr h0_disj
+        hin0_len (resolved_realEa_noWrap hag h0_v) hsret_nw hstack_rw hsret_rw h0_rd hd_st_sr h0_disj hfpcr
 
 /-- Generic turnkey bridge for 2-input (`x0`, `x1` → `x8`) single-`sret` hooks. -/
 theorem partial_sret_hook_2
@@ -983,6 +1010,7 @@ theorem partial_sret_hook_2
         inRange in0Ptr in0Len a = false) →
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in1Ptr in1Len a = false) →
+      s.fpcr = 0#32 →
       StepReaches Program.pureMem (fun sf =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
@@ -1007,7 +1035,7 @@ theorem partial_sret_hook_2
         obtain ⟨_, h0_re, h0_v⟩ := resolveRegPtr_sound hag h0
         obtain ⟨_, h1_re, h1_v⟩ := resolveRegPtr_sound hag h1
         refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
-          fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+          fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v hfpcr => ?_
         obtain ⟨h0_rd, h0_disj⟩ :=
           checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
         obtain ⟨h1_rd, h1_disj⟩ :=
@@ -1015,7 +1043,7 @@ theorem partial_sret_hook_2
         exact hrule (ra0.realEa ρ) (ra1.realEa ρ) (sretRa.realEa ρ) hrun hpc hsp16 hsp_ge
           h0_re.symm h1_re.symm hsret_re hin0_len hin1_len
           (resolved_realEa_noWrap hag h0_v) (resolved_realEa_noWrap hag h1_v) hsret_nw
-          hstack_rw hsret_rw h0_rd h1_rd hd_st_sr h0_disj h1_disj
+          hstack_rw hsret_rw h0_rd h1_rd hd_st_sr h0_disj h1_disj hfpcr
 
 /-- Generic turnkey bridge for 3-input (`x0`, `x1`, `x2` → `x8`) single-`sret` hooks. -/
 theorem partial_sret_hook_3
@@ -1047,6 +1075,7 @@ theorem partial_sret_hook_3
         inRange in1Ptr in1Len a = false) →
       (∀ a, (stackRange s.sp stackNeed a || inRange sretPtr outLen a) = true →
         inRange in2Ptr in2Len a = false) →
+      s.fpcr = 0#32 →
       StepReaches Program.pureMem (fun sf =>
         StageHookPost (fun a => stackRange s.sp stackNeed a || inRange sretPtr outLen a)
           (s.readReg64 Reg.x30) s sf ∧
@@ -1075,7 +1104,7 @@ theorem partial_sret_hook_3
           obtain ⟨_, h1_re, h1_v⟩ := resolveRegPtr_sound hag h1
           obtain ⟨_, h2_re, h2_v⟩ := resolveRegPtr_sound hag h2
           refine partial_sret_hook_base hstack_pos hag hgm hcomm hsret hbase happly
-            fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v => ?_
+            fun hrun hpc hsp16 hsp_ge hsret_re hsret_nw hstack_rw hsret_rw hd_st_sr hstack_map hsret_map hstack_v hsret_v hfpcr => ?_
           obtain ⟨h0_rd, h0_disj⟩ :=
             checkSretRoIn_sound hag hstack_v hsret_v h0_v hstack_map hsret_map hin0_len hin0_chk
           obtain ⟨h1_rd, h1_disj⟩ :=
@@ -1087,7 +1116,7 @@ theorem partial_sret_hook_3
             hin0_len hin1_len hin2_len
             (resolved_realEa_noWrap hag h0_v) (resolved_realEa_noWrap hag h1_v)
             (resolved_realEa_noWrap hag h2_v) hsret_nw
-            hstack_rw hsret_rw h0_rd h1_rd h2_rd hd_st_sr h0_disj h1_disj h2_disj
+            hstack_rw hsret_rw h0_rd h1_rd h2_rd hd_st_sr h0_disj h1_disj h2_disj hfpcr
 
 /-! ## 5. Turnkey Stage-1 `Arm64PartialFastState` Hook Transition Theorems -/
 
@@ -1113,11 +1142,11 @@ theorem partial_hook_x25519_dh
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       skPtr pkPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hsk_len hpk_len
-      hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd hd_st_sr hd_w_sk hd_w_pk => by
+      hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd hd_st_sr hd_w_sk hd_w_pk hfpcr => by
     rw [← hspec]
     exact hook_x25519_dh_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx1 hx8
       hsk_len hpk_len hsk_nw hpk_nw hsret_nw hstack_rw hsret_rw hsk_rd hpk_rd
-      hd_st_sr hd_w_sk hd_w_pk hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+      hd_st_sr hd_w_sk hd_w_pk hag.userVa hag.sigInv hfrozen hns_svc hpl hctx (hfpcr := hfpcr)
 
 theorem partial_hook_derive_pk
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
@@ -1141,11 +1170,11 @@ theorem partial_hook_derive_pk
       s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       skPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hsk_len hsk_nw hsret_nw
-      hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk => by
+      hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk hfpcr => by
     rw [← hspec]
     exact hook_derive_pk_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx8
       hsk_len hsk_nw hsret_nw hstack_rw hsret_rw hsk_rd hd_st_sr hd_w_sk
-      hag.userVa hag.sigInv hfrozen hns_svc hpl hplExtra hctx
+      hag.userVa hag.sigInv hfrozen hns_svc hpl hplExtra hctx (hfpcr := hfpcr)
 
 private theorem encodeAuxvPairs_length :
     ∀ pairs : List (BitVec 64 × BitVec 64), (encodeAuxvPairs pairs).length = (pairs.length + 1) * 16
@@ -1261,8 +1290,9 @@ private theorem verifySig_post_agrees {ρ : Nat → BitVec 64} {ps1 : Arm64Parti
             have hin := shadowMapsTo_inRange_real_imp_shadow hag herr_v herr_map hsm herr
             dsimp only [ResolvedAddr.shadowEa] at hin; simp [uninitRanges, hin] at hun)
   have hgm0 := Arm64PartialFastState.applyHookReturn_guardedStaticMapped nextPc regWrites [] uninitRanges hgm
-  refine ⟨agrees_withGuardedStatic hag0 _, guardedStaticMapped_addStorageGuard hgm0 hst_lim ?_⟩
-  rw [Arm64PartialFastState.applyHookReturn_perm_eq]
+  refine ⟨agrees_withGuardedStatic (setFpcr_zero_agrees hag0 hpost.fpcr_eq) _,
+    guardedStaticMapped_addStorageGuard (setFpcr_guardedStaticMapped hgm0) hst_lim ?_⟩
+  rw [setFpcr_perm_eq, Arm64PartialFastState.applyHookReturn_perm_eq]
   simpa only [ResolvedAddr.shadowEa, BitVec.add_zero] using hst_map rfl 0 (by omega)
 
 theorem partial_hook_verify_sig
@@ -1298,8 +1328,8 @@ theorem partial_hook_verify_sig
   simp only [Bool.and_eq_true] at hpre
   obtain ⟨hscal, hrest⟩ := hpre
   unfold checkVerifySigScalar at hscal; dsimp only at hscal
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hscal
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hscal
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hx2_c⟩, hx4_c⟩, hx2_val⟩, hx4_val⟩,
     hsp16⟩, hsp_ge⟩, hsp_lim⟩, _⟩, hmsg_lt⟩, hsig_lt⟩, hst_lim⟩, herr_lim⟩, hlibc_lim⟩, hauxv_lim⟩,
     hauxv_nz_b⟩, hhw_b⟩, hst_chk⟩ := hscal
   cases hpk : resolveRegPtr ps1 Reg.x0 32 with
@@ -1397,6 +1427,7 @@ theorem partial_hook_verify_sig
           (by rw [hlibc_eq]; simpa only [hlibc_len, ResolvedAddr.realEa] using hlibc_disj)
           (by simpa only [hauxv_len, ResolvedAddr.realEa] using hauxv_disj)
           hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
+          (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
         refine stepReaches_mono ?_ hreach
         intro sf ⟨hpost, hx0_out, hst_out⟩
         rw [hspec] at hx0_out; rw [hstorage_eq] at hst_out

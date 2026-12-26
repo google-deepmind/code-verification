@@ -17,7 +17,7 @@ public import Computational.Proofs.WordRAM.Session.SpkExtCode -- proof-setup: al
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 import Computational.Proofs.E2E.HaltedSpkDefs
 import Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Eval
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tier-1 SPK `SpkCostedReds` Bundle & Exact `.eval` Agreement (`Session/ChainLink`)
@@ -110,7 +110,7 @@ private theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
     {S₁ S₂ α : Type}
     (impl : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
     (oa : OracleComp spec₁ α) (s₁ : S₁) (s₂ : S₂) :
-    (simulateQ (fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
+    (simulateQ (QueryImpl.mk fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
       (fun z => (z.1.1, (z.1.2, z.2))) <$>
         (((simulateQ impl oa).run s₁).run s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
@@ -245,7 +245,7 @@ private theorem spkLeakRedHaltedTier1_eval_pub (encPt : Pt → Bytes) (lam : Pt)
   let spkImpl : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes)
       (Plain ℓ) (BitVec 512) Bytes) (SpkTrackHaltedM C.F Pt ℓ) :=
     spkOracleImplTrackHalted P K ℓ Dh encT decT qep s
-  let so := fun qy => uncurryStateT (spkImpl qy)
+  let so := QueryImpl.mk fun qy => uncurryStateT (spkImpl qy)
   let enc := spkHaltedEnc (ℓ := ℓ) (Pt := Pt) (F := C.F) s
   let Inv : ℕ → GameState (GhostState Bytes) (Plain ℓ) Bytes ×
       KemFailSessionTrack C.F Bytes → Prop :=
@@ -318,7 +318,7 @@ private theorem spkLeakRedHaltedTier1_eval_pub (encPt : Pt → Bytes) (lam : Pt)
         | .A => stA | .B => P.initB ⟨0, ck0, s, rest.1, rest.2⟩, b := b }
   let tr₀ : KemFailSessionTrack C.F Bytes := (initKemFailTrack C.F rest.2, [])
   change (do
-      let z ← (simulateQ (fun qy => uncurryStateT (spkImpl qy)) A).run
+      let z ← (simulateQ (QueryImpl.mk fun qy => uncurryStateT (spkImpl qy)) A).run
         (initSt, tr₀)
       pure (z.2.1.b == z.1 || z.2.1.win)) =
     (do
@@ -372,7 +372,7 @@ private theorem spkHop2PrgProgHaltedTier1_eval_pub (encPt : Pt → Bytes)
   unfold spkHop2PrgProgHaltedTier1
   simp only [hℓ, hk16, and_self, ↓reduceIte, spkHop2PrgProgHaltedReal]
   let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp :=
-    fun I => pure ((extractPRF C.F encPt).tag chall.1 I)
+    QueryImpl.mk fun I => pure ((extractPRF C.F encPt).tag chall.1 I)
   rw [eval_redCoinToPrf
       (hop2GameTrackRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam
         (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)

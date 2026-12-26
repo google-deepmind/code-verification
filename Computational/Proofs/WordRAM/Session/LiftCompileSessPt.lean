@@ -209,7 +209,8 @@ theorem inlOpsRed_eval {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (inlOpsRed (O₂ := O₂) R).eval A x = R.eval A x := by
   have himpl : (inlOpsRed (O₂ := O₂) R).impl = R.impl := by
-    funext q
+    apply QueryImpl.ext
+    intro q
     cases q with
     | inl _ => rfl
     | inr _ => ext s; simp only [CostedReduction.impl, handlerImpl, inlOpsRed, inlOpsC_eval]
@@ -297,10 +298,12 @@ end InlOps
 
 section Helpers
 
-private theorem simulateQ_inl_eq_liftM {ιW : Type} (W : OracleSpec ιW) {α : Type}
+/-- Forwarding `unifSpec` coins via `liftM ((unifSpec + W).query (.inl n))` agrees with `liftM`
+from `ProbComp` into `OracleComp (unifSpec + W)`. -/
+theorem simulateQ_inl_eq_liftM {ιW : Type} (W : OracleSpec ιW) {α : Type}
     (p : ProbComp α) :
     simulateQ
-      (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+      (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
         OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p =
       (liftM p : OracleComp (unifSpec + W) α) := by
   induction p using OracleComp.inductionOn with
@@ -320,7 +323,7 @@ theorem atomicSessionOps_tabled_cost_pos {ℓ : ℕ} {Pt : Type} [DecidableEq Pt
   · simp [atomicSessionOps, atomicFig8Ops, atomicFsOps, atomicPtEncOps, Ops.sum]
   · cases o <;>
       simp [atomicSessionOps, atomicFig8Ops, atomicFsOps, atomicSymOps, AtomicSymOp.cost, Ops.sum]
-    all_goals omega
+    omega
   · cases o <;>
       simp [atomicSessionOps, atomicFig8Ops, atomicGroupOps, AtomicGroupOp.cost, Ops.sum]
   · simp [atomicSessionOps, atomicPtDecOps, Ops.sum]
@@ -533,9 +536,10 @@ theorem ansOK_sessPt_simAdv (P : SessPrimArgs ℓ Pt) (W : OracleSpec ιW)
     obtain rfl := ptStbl_eq hs
     dsimp only [ptStbl, Option.get, SessPrimArgs.simAdv, SessPrimArgs.impl, sessPrimImpl,
       Iface.liftP, withAtomicSmp, atomicSamplers, unifSamplers, AtomicUnifBase.sort]
-    have hf : (fun n => I.fwdU n : QueryImpl unifSpec (OracleComp (unifSpec + W))) =
-        fun n => (liftM ((unifSpec + W).query (.inl n)) :
-          OracleComp (unifSpec + W) (unifSpec.Range n)) := funext hIU
+    have hf : (QueryImpl.mk fun n => I.fwdU n : QueryImpl unifSpec (OracleComp (unifSpec + W))) =
+        QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
+          OracleComp (unifSpec + W) (unifSpec.Range n)) :=
+      QueryImpl.ext hIU
     rw [hf, simulateQ_inl_eq_liftM]
     simp
 
@@ -739,7 +743,7 @@ theorem primDet_simCoin (P : SessPrimArgs ℓ Pt) :
 
 private theorem simulateQ_coinOnly_fwdU_eq (ℓ : ℕ) (Pt : Type) [SampleableType Pt]
     {α : Type} (p : ProbComp α) :
-    simulateQ (fun n => (coinOnlyIface ℓ Pt).fwdU n) p = p := by
+    simulateQ (QueryImpl.mk fun n => (coinOnlyIface ℓ Pt).fwdU n) p = p := by
   induction p using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind _ _ ih => simp only [simulateQ_bind, simulateQ_spec_query]; exact bind_congr ih
@@ -780,7 +784,8 @@ section ReSampBridges
   | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
   | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => noSamp bad b
 
-private theorem noSamp_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+/-- Variable renaming preserves `noSamp`. -/
+theorem noSamp_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {J : Iface S T} (bad : J.smp.Samp → Bool) {Γ Δ : List (Ty S)}
     (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O J Γ t) :
     noSamp bad (c.renameM ξ) = noSamp bad c := by
@@ -841,6 +846,21 @@ private theorem noSamp_liftC {S : Sig} {O : Ops S} {ι ι' : Type}
 @[expose] def isSamplePt : UniformSamplerTag AtomicUnifBase → Bool
   | .base .pt => true
   | .bool | .index _ | .base .bv128 | .base .bv256 | .base .bv512 => false
+
+/-- Lifting any computation over `withAtomicSmp I` with `ptStbl` eliminates all `.base .pt`
+samplers. -/
+theorem noSamplePt_liftC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+    {O : Ops (atomicSig ℓ Pt)} {ιW : Type} (W : OracleSpec ιW)
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
+    (tbl : OpQTbl O (unifSpec + (sessPrimSpec ℓ Pt + W)))
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp O (withAtomicSmp I) Γ t) :
+    noSamp (J := withOpQ (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl
+        (ptStbl ℓ Pt W I)) isSamplePt
+      (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl (ptStbl ℓ Pt W I) c) =
+      true :=
+  noSamp_liftC (withAtomicSmp I) _ tbl (ptStbl ℓ Pt W I) isSamplePt
+    (by rintro (_ | _ | (_ | _ | _ | _)) h <;> simp [isSamplePt, ptStbl] at h ⊢) c
 
 /-- Map a non-`.pt` `.sample` node from `withAtomicSmp J` onto `withBaseSmp J`. -/
 @[expose] def dropSamplePtSamp {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
@@ -1058,7 +1078,8 @@ private theorem dropSamplePtRed_eval (R : CostedReduction O (withAtomicSmp J) G 
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (dropSamplePtRed R hi hh hf).eval Adv x = R.eval Adv x := by
   have himpl : (dropSamplePtRed R hi hh hf).impl = R.impl := by
-    funext q
+    apply QueryImpl.ext
+    intro q
     cases q with
     | inl _ => rfl
     | inr _ => ext s; simp only [CostedReduction.impl, handlerImpl, dropSamplePtRed, dropSamplePtC_eval]
@@ -1095,8 +1116,7 @@ theorem noSamplePt_sessPt_liftC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero P
     noSamp (J := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) isSamplePt
       (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
         (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I) c) = true :=
-  noSamp_liftC (withAtomicSmp I) _ _ (ptStbl ℓ Pt W I) isSamplePt
-    (by rintro (_ | _ | (_ | _ | _ | _)) h <;> simp [isSamplePt, ptStbl] at h ⊢) c
+  noSamplePt_liftC W I (sessTblL ℓ Pt W C K Dh encPt encT decT lam) c
 
 section BaseAdvDefs
 

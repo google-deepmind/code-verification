@@ -81,7 +81,7 @@ abbrev bhClassifyTarget (pKi : SignalPqxdh.KeyIndQuery S → Bool)
 
 @[expose] def bhAdvToGameImpl (S : SignalPqxdh.Setup) (ℓ : ℕ) (PQC : Type) :
     QueryImpl (cliGameSpec S ℓ PQC) (OracleComp (unifSpec + bhGameSpec S ℓ PQC)) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
     | .inl (.inl (.inl m)) =>
       query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inl m)
     | .inl (.inl (.inr kq)) =>
@@ -103,9 +103,26 @@ theorem isQueryBoundP_bhAdvRun_aux
   | query_bind q mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h
     rw [simulateQ_query_bind]
-    rcases q with ((m | kq) | cq) | ⟨i, sq⟩ <;>
-      simpa [bhAdvToGameImpl, bhClassifyComposed, bhClassifyGame, bhClassifyGameOnly,
-        isQueryBoundP_query_bind_iff] using ⟨h.1, fun u => ih u _ (h.2 u)⟩
+    rcases q with ((m | kq) | cq) | ⟨i, sq⟩
+    · change (liftM (OracleSpec.query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inl m)) >>=
+        fun u => simulateQ (bhAdvToGameImpl S ℓ PQC) (mx u)).IsQueryBoundP _ n
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨h.1, fun u => ih u _ (h.2 u)⟩
+    · change (liftM (OracleSpec.query (spec := unifSpec + bhGameSpec S ℓ PQC)
+        (.inr (.inl (.inl kq)))) >>=
+        fun u => simulateQ (bhAdvToGameImpl S ℓ PQC) (mx u)).IsQueryBoundP _ n
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨h.1, fun u => ih u _ (h.2 u)⟩
+    · change (liftM (OracleSpec.query (spec := unifSpec + bhGameSpec S ℓ PQC)
+        (.inr (.inl (.inr cq)))) >>=
+        fun u => simulateQ (bhAdvToGameImpl S ℓ PQC) (mx u)).IsQueryBoundP _ n
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨h.1, fun u => ih u _ (h.2 u)⟩
+    · change (liftM (OracleSpec.query (spec := unifSpec + bhGameSpec S ℓ PQC)
+        (.inr (.inr ⟨i, sq⟩))) >>=
+        fun u => simulateQ (bhAdvToGameImpl S ℓ PQC) (mx u)).IsQueryBoundP _ n
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨h.1, fun u => ih u _ (h.2 u)⟩
 
 theorem isQueryBoundP_bhAdvRun
     (pKi : SignalPqxdh.KeyIndQuery S → Bool)

@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.Mallocng
 import VerifiedLibraries.RustStd
@@ -44,6 +44,7 @@ import LibsignalBinary.Proofs.Cli.MainExecParse1
 import LibsignalBinary.Proofs.Cli.MainExecStartup1
 import LibsignalBinary.Proofs.Cli.MainExecStartup2
 import LibsignalBinary.Proofs.Cli.MainExecStartup
+import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.MainBridge8
 import LibsignalBinary.Proofs.Cli.MainDeps
@@ -100,7 +101,8 @@ open Arm64.Process (ProcessOutcome bytesOfString initFsState)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches StackBelow
   CodeAtomLoaded BssDataAtomInit emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsTo_append
-  ptsTo_va_bound stdinStream stdoutStream stderrStream fsEntries fdCredit sigActionsOwn
+  ptsTo_va_bound stdinStream stdoutStream stderrStream fsEntries fsTreeOwn
+  fsResolveTargetIno? fsTreePathHasMode fdCredit sigActionsOwn
   sigMaskOwn sigPendingOwn tpidrOwn false_elim pure_elim pure_intro
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim
   sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left
@@ -163,7 +165,7 @@ open LibsignalBinary.Proofs.Cli.MainRunDefs (
 open LibsignalBinary.Proofs.Cli.MainRun (cliRunSendBoundedDom cli_run_send_ok)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
   COMMIT_ENTRY_PHYS COMMIT_ENTRY_SLOTS COMMIT_PHYS COMMIT_SLOTS
-  coinsPathBytes cmdSendBytes commitStoresEntries
+  coinsPathBytes cmdSendBytes commitStoresTree
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   cliInputs0 cliInputs0_valid cliMainSym cli_loadState_sp_and_cap
@@ -173,6 +175,7 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliMainStartupCtx CliMainSpatialPre
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit)
+open LibsignalBinary.Proofs.Cli.MainBridge1 (StdFsTree ValidComp)
 open LibsignalBinary.Proofs.Cli.MainBridge2 (validCliAddress_of_pair)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
   mainValidPhys_default_le mainValidSlots_default_le
@@ -228,7 +231,7 @@ open BugInjection.Proofs.Computational.Tier1b.MutantStartup (
   MutantCliStartupPlacement mutantMkMallocngGib2OnExit
 )
 open BugInjection.Proofs.Computational.Tier1b.StripExecStartup (
-  cli_mutant_runsTo_stripExec_abort_gib2
+  cli_mutant_runsTo_stripExec_abort_gib2 parse_rangeFrozen
 )
 open BugInjection.Proofs.Computational.Tier1b.PanicFmtAny (PanicHookAbortPreAny)
 open BugInjection.Proofs.Computational.Tier1b.Bug17Witness (
@@ -320,9 +323,10 @@ private theorem mainCtx_to_emptyEnviron_bug17 {onExit : ProcessOutcome → Prop}
 private theorem cliAbortEnv_to_wand_any {outBs : List (BitVec 8)}
     {entries' : FsPath → Option FsEntry} :
     CliAbortEnv bug17Pl (copyTlsTp8 (bug17Pl.atomAddr builtin_tlsAtom.id)) mutantCliBinPtTlsInitBytes ⊢
+      stderrStream [] ∗
       (∀ₛ outNow : List (BitVec 8),
         ⌜outNow = [] ++ outBs ++ bug17IdKeyPairBytes ++ bug17Plaintext⌝ -∗
-        (stdoutStream outNow ∗ fsEntries .full entries') -∗
+        (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full entries') -∗
           PanicHookAbortPreAny (fun out => out.signal = some 6 ∧ out.stdout ≠ [])
             bug17Pl (copyTlsTp8 (bug17Pl.atomAddr builtin_tlsAtom.id))) := by
   let onExit : ProcessOutcome → Prop := fun out => out.signal = some 6 ∧ out.stdout ≠ []
@@ -358,12 +362,24 @@ private theorem cliAbortEnv_to_wand_any {outBs : List (BitVec 8)}
     rw [ptsTo_append (addr := tp + 0x40#64) (dq := .full) (bs1 := List.replicate 24 0#8)
       (bs2 := List.replicate 8 0#8) hb2]
     sep_frame
+  let envNoErr : SepProp :=
+    tpidrOwn .discarded tp ∗ ptsToU32 (tp - 168#64) .discarded 1#32 ∗
+    ptsTo (tp + 16#64) .full (mutantCliBinPtTlsInitBytes ++ List.replicate 32 0#8) ∗
+    AtomSep.RWDataAtomInit VerifiedLibraries.RustStd.rNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONSAtom bug17Pl ∗
+    BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom bug17Pl ∗
+    PanicHookWritableInit bug17Pl ∗
+    BssDataAtomInit VerifiedLibraries.MuslRust.abort_lockAtom bug17Pl ∗
+    sigActionsOwn (fun _ => {}) ∗ AtomSep.sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗
+    sigPendingOwn 0#64 ∗ AtomSep.fdOwn 1#64 .full AtomSep.stdioOutFdEntry ∗
+    AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry
+  refine Entails.trans (by dsimp only [CliAbortEnv, envNoErr]; sep_perm :
+      CliAbortEnv bug17Pl tp mutantCliBinPtTlsInitBytes ⊢ stderrStream [] ∗ envNoErr)
+    (sepConj_mono_right (stderrStream []) ?_)
   refine sepForall_intro fun outNow => sepImp_intro ?_
   refine Entails.trans (by sep_perm : _ ⊢
-      ⌜outNow = [] ++ outBs ++ bug17IdKeyPairBytes ++ bug17Plaintext⌝ ∗
-      CliAbortEnv bug17Pl tp mutantCliBinPtTlsInitBytes) ?_
+      ⌜outNow = [] ++ outBs ++ bug17IdKeyPairBytes ++ bug17Plaintext⌝ ∗ envNoErr) ?_
   refine pure_sepConj_elim_left fun houtNow => sepImp_intro ?_
-  dsimp only [CliAbortEnv, PanicHookAbortPreAny]
+  dsimp only [envNoErr, PanicHookAbortPreAny]
   refine Entails.trans ?_ (sepExists_intro _ Dfrac.full)
   refine Entails.trans ?_ (sepExists_intro _ (fun _ => ({} : Arm64.SigAction)))
   refine Entails.trans ?_ (sepExists_intro _ 0#64)
@@ -390,8 +406,8 @@ private theorem cliAbortEnv_to_wand_any {outBs : List (BitVec 8)}
         BssDataAtomInit VerifiedLibraries.MuslRust.abort_lockAtom bug17Pl ∗
         sigActionsOwn (fun _ => {}) ∗ AtomSep.sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗
         sigPendingOwn 0#64 ∗ AtomSep.fdOwn 1#64 .full AtomSep.stdioOutFdEntry ∗
-        AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry ∗ stderrStream []) ∗
-      (stdoutStream outNow ∗ fsEntries .full entries') ⊢
+        AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry) ∗
+      (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full entries') ⊢
       ptsTo (tp + 16#64) .full (mutantCliBinPtTlsInitBytes ++ List.replicate 32 0#8) ∗
       BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom bug17Pl ∗
       PanicHookWritableInit bug17Pl ∗ sigActionsOwn (fun _ => {}) ∗ sigMaskOwn 0#64 ∗
@@ -413,7 +429,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   let rDev := BitVec.ofNat 8 (partyAddress .B).device
   let addrBs := bytesOfString (partyAddress .B).text
   obtain ⟨hpre_exec, idPeerK, idPeerV, sessK, sessV, outBs,
-      heval_run, hcommit_ok, hout_lt, hik_file, hik_anc, hik_le⟩ := bug17_send_exec
+      heval_run, hcommit_ok, hout_lt, hik_file, hik_res, hik_mode, hik_le⟩ := bug17_send_exec
   let st' : StoresState := { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] }
   have hpair := validAddressPair_partyAddress
   have hvB := validCliAddress_of_pair hpair .B
@@ -434,7 +450,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     rw [← hEq]
     exact pqInputsFor_files_loadable hpair hdomFor cmd (by intro _ h; cases h)
       (by decide) stdinBs
-  have hcoins_ent : fs0.entries
+  have hcoins_ent : fs0.tree.entries
       (Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes)) =
       some (.file coinsBs) := by
     have hEq := pqSendInputsFor_partyAddress realPEParams bug17StA2 stdinBs bug17SendSeed
@@ -442,21 +458,38 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     rw [← hEq]
     exact pqInputsFor_coins_entry realPEParams hpair bug17StA2 cmd (extra := [])
       (by intro _ h; cases h) coinsBs stdinBs
-  have hcoins_anc : Arm64.ancestorWalkErrno? { entries := fs0.entries }
-      (AtomSep.cStringOfBytes coinsPathBytes) = none := by
-    rw [show AtomSep.cStringOfBytes coinsPathBytes = "coins" by decide]; rfl
-  have hrun_dom : cliRunSendBoundedDom bug17Hops fs0.entries (.send rName rDev) {} stdinBs coinsBs := by
+  have hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := fs0.tree } : FsState) AT_FDCWD_W32
+      (AtomSep.cStringOfBytes coinsPathBytes) (followLast := true)) =
+      some (fs0.tree.lookupName (Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes))) := by
+    have hstd : StdFsTree fs0.tree := StdFsTree.initFsState _
+    have hstr : AtomSep.cStringOfBytes coinsPathBytes = "coins" := by decide
+    have hnorm : Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes) = ["coins"] := by decide
+    have hvc : ValidComp "coins" := ⟨by decide, by decide, by decide, by decide, by decide⟩
+    have hent : fs0.tree.entries ["coins"] = some (.file coinsBs) := by
+      rw [← hnorm]; exact hcoins_ent
+    have hnd : fs0.tree.entries ["coins"] ≠ some .dir := by rw [hent]; intro h; cases h
+    rw [hnorm, hstr, hstd.resolveAtPath_single hvc hnd]; rfl
+  have hcoins_mode : fsTreePathHasMode fs0.tree
+      (Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes)) S_IRUSR = true := by
+    have hstd : StdFsTree fs0.tree := StdFsTree.initFsState _
+    exact (hstd.fsTreePathHasMode_file hcoins_ent).1
+  have hrun_dom : cliRunSendBoundedDom bug17Hops fs0.tree (.send rName rDev) {} stdinBs coinsBs := by
     have hp := (hpre_exec rName rDev hparse_addr (by decide) (by decide) (by decide)).1
     exact ⟨⟨rName, rDev, rfl⟩, by decide, hp⟩
-  have hrun_eval : cliRunEval bug17Hops fs0.entries (.send rName rDev) {} stdinBs coinsBs =
+  have hrun_eval : cliRunEval bug17Hops fs0.tree.entries (.send rName rDev) {} stdinBs coinsBs =
       .ok (st', outBs) := heval_run
-  have hik_file' : (commitStoresEntries fs0.entries st')
+  have hik_file' : (commitStoresTree fs0.tree st').entries
       (Arm64.normalizePath (AtomSep.cStringOfBytes idKeyPairFileBytes)) =
       some (.file bug17IdKeyPairBytes) := by
     rw [show idKeyPairFileBytes = idKeyPairPathBytes by decide]; exact hik_file
-  have hik_anc' : Arm64.ancestorWalkErrno? { entries := commitStoresEntries fs0.entries st' }
-      (AtomSep.cStringOfBytes idKeyPairFileBytes) = none := by
-    rw [show idKeyPairFileBytes = idKeyPairPathBytes by decide]; exact hik_anc
+  have hik_res' : fsResolveTargetIno? (resolveAtPath ({ tree := commitStoresTree fs0.tree st' } : FsState)
+      AT_FDCWD_W32 (AtomSep.cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
+      some ((commitStoresTree fs0.tree st').lookupName
+        (Arm64.normalizePath (AtomSep.cStringOfBytes idKeyPairFileBytes))) := by
+    rw [show idKeyPairFileBytes = idKeyPairPathBytes by decide]; exact hik_res
+  have hik_mode' : fsTreePathHasMode (commitStoresTree fs0.tree st')
+      (Arm64.normalizePath (AtomSep.cStringOfBytes idKeyPairFileBytes)) S_IRUSR = true := by
+    rw [show idKeyPairFileBytes = idKeyPairPathBytes by decide]; exact hik_mode
   let onExit : ProcessOutcome → Prop := fun out => out.signal = some 6 ∧ out.stdout ≠ []
   let hplStart := cliStartupPlacement_of_full bug17FullPlacement
   let hplFmt := cliRuntimeFmtPlacement_of_full bug17FullPlacement
@@ -475,6 +508,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     (phdrBytes := mutantCliBinPhdrBytes) (tdataBytes := mutantCliBinPtTlsInitBytes)
     (LoadedCtx := bug17LoadedCtx) (WritableInit := bug17WritableInit)
     (by decide) (by decide) (by decide) (bug17_exec_are_rx hparse)
+    (parse_rangeFrozen (lo := 0x29f000) (hi := 0x2d7000) hparse (by exact_refl_true))
     hplMut bug17TlsLayout hwf hentry hphdr hphent hphnum hbrk
     hascii_inp hfit_inp hdirs hfiles
     (fun s0 hload => bug17_carve_static hparse hload)
@@ -783,11 +817,13 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         pre := fun rb =>
           ⌜rb.x0 = 3#64 ∧ rb.x1 = execveArgvPtr s0.sp⌝ ∗
           LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug17Pl 1#64 0 ∗
-          fdCredit 1 ∗ fsEntries .full fs0.entries ∗ stdinStream stdinBs ∗ stdoutStream [] ∗
+          fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4) ∗ fsTreeOwn .full fs0.tree ∗
+          stdinStream stdinBs ∗ stdoutStream [] ∗ stderrStream [] ∗
           CliHwStorageInv bug17Pl ∗
           (∀ₛ outNow : List (BitVec 8),
             ⌜outNow = [] ++ outBs ++ bug17IdKeyPairBytes ++ stdinBs⌝ -∗
-            (stdoutStream outNow ∗ fsEntries .full (commitStoresEntries fs0.entries st')) -∗
+            (stdoutStream outNow ∗ stderrStream [] ∗
+              fsEntries .full (commitStoresTree fs0.tree st').entries) -∗
               PanicHookAbortPreAny onExit bug17Pl tp) ∗
           m.Heap (2 ^ 30) 130800
         post := fun _ _ => ⌜False⌝ }
@@ -802,11 +838,13 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         (P' := ⌜rb0.x0 = 3#64 ∧ rb0.x1 = execveArgvPtr s0.sp⌝ ∗
           (mainCtx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (bug17MainStackNeed m (cliRunStack m bug17ProtocolOps bug17Hops)) ∗
             LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug17Pl 1#64 0 ∗
-            fdCredit 1 ∗ fsEntries .full fs0.entries ∗ stdinStream stdinBs ∗ stdoutStream [] ∗
+            fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4) ∗ fsTreeOwn .full fs0.tree ∗
+            stdinStream stdinBs ∗ stdoutStream [] ∗ stderrStream [] ∗
             CliHwStorageInv bug17Pl ∗
             (∀ₛ outNow : List (BitVec 8),
               ⌜outNow = [] ++ outBs ++ bug17IdKeyPairBytes ++ stdinBs⌝ -∗
-              (stdoutStream outNow ∗ fsEntries .full (commitStoresEntries fs0.entries st')) -∗
+              (stdoutStream outNow ∗ stderrStream [] ∗
+                fsEntries .full (commitStoresTree fs0.tree st').entries) -∗
                 PanicHookAbortPreAny onExit bug17Pl tp) ∗
             m.Heap (2 ^ 30) 130800 ∗ emp))
         (by sep_perm) (Reaches.pure_left fun ⟨hx0, hx1⟩ => ?_)
@@ -821,8 +859,8 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         have hlt := (LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_ascii hvB c hc).2.1
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlt
       exact bug17_main_send_abort_ok deps hsp0_al hsp0_bnd hx0 hx1 haddr_len hargv_bnd
-        haddr_utf8 hparse_addr' (by decide) hcoins_ent hcoins_anc (by decide) hctx_argv
-        st' rfl hrun_dom hrun_eval hcommit_ok hout_lt hik_file' hik_anc' hik_le
+        haddr_utf8 hparse_addr' (by decide) hcoins_ent hcoins_res hcoins_mode (by decide) hctx_argv
+        st' rfl hrun_dom hrun_eval hcommit_ok hout_lt hik_file' hik_res' hik_mode' hik_le
         bug17FullPlacement.panicHook (panicHookExtraPlacement_of_full bug17FullPlacement)
         (noMlKem_to_panicHook hnp) (noMlKem_to_panicHookExtra hnp)
         htp htid hlse henv his_zero hphys_le hslots_le
@@ -834,12 +872,13 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       refine pure_sepConj_intro_left ⟨hx0, hx1⟩ ?_
       refine Entails.trans (by sep_cancel : _ ⊢
         LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug17Pl 1#64 0 ∗
-        fdCredit 1 ∗ fsEntries .full fs0.entries ∗ stdinStream stdinBs ∗ stdoutStream [] ∗
+        fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4) ∗ fsTreeOwn .full fs0.tree ∗
+        stdinStream stdinBs ∗ stdoutStream [] ∗
         (LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv bug17Pl ∗
           LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug17Pl) ∗
         abortEnv ∗ m.Heap (2 ^ 30) 130800) ?_
       sep_rw [LibsignalBinary.Proofs.Spqr.Gf16Accel.spqrOnceStorageInv_of_init bug17Pl]
-      sep_rw [cliAbortEnv_to_wand_any (outBs := outBs) (entries' := commitStoresEntries fs0.entries st')]
+      sep_rw [cliAbortEnv_to_wand_any (outBs := outBs) (entries' := (commitStoresTree fs0.tree st').entries)]
       dsimp only [CliHwStorageInv]
       sep_perm
     · intro _ _ _ _ _

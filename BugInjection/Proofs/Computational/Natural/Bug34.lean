@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.Mallocng
 import LibsignalBinary.Proofs.LinkBase
@@ -37,9 +37,12 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
 import LibsignalBinary.Proofs.Cli.MainRunDefs
 import LibsignalBinary.Proofs.Cli.MainRun
 import LibsignalBinary.Proofs.Cli.MainExec
+import LibsignalBinary.Proofs.Cli.MainExecMain2
+import LibsignalBinary.Proofs.Cli.MainExecMain3
 import LibsignalBinary.Proofs.Cli.MainExecStartup1
 import LibsignalBinary.Proofs.Cli.MainExecStartup2
 import LibsignalBinary.Proofs.Cli.MainExecStartup
+import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.MainBridge3
 import LibsignalBinary.Proofs.Cli.MainBridge5
@@ -94,7 +97,7 @@ namespace BugInjection.Proofs.Computational.Natural.Bug34
 open Arm64
 open Arm64.Process (bytesOfString initFsState)
 open AtomSep (
-  SepProp Entails VaGranularity emp stdoutStream stderrStream fsEntries
+  SepProp Entails VaGranularity emp stdoutStream stderrStream fsTreeOwn
   pure_elim pure_intro sepConj_elim_left pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepConj_emp sepConj_mono sepConj_mono_right
   sepExists_sepConj_left
@@ -167,7 +170,7 @@ open LibsignalBinary.Proofs.Cli.MainRunDefs (
   cliRunDom cliRunEval cliRunPhys cliRunSlots cliRunStack
 )
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  coinsPathBytes commitStoresEntries mainStackNeed MainCalleeDeps
+  coinsPathBytes commitStoresTree mainStackNeed MainCalleeDeps
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap
@@ -175,7 +178,7 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliAbortTidEnv CliAbortRunEnv CliAbortPre
-  cliAbortTidEnv_to_runEnv cliAbortRunEnv_with_fsEntries
+  cliAbortTidEnv_to_runEnv cliAbortRunEnv_with_fsTree
   CliMainStartupCtx CliMainSpatialPre
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
@@ -438,6 +441,29 @@ private theorem encodeRecordUnderExtras_aliceBaseKey_len (x : RecordExtras)
     unfold encStateUnderExtras; simp only [List.length_append, hbf]
   simp only [encodeRecordUnderExtras, msgField, lenField, List.length_append, hbody]
 
+private theorem fsTree_entries_setEntry_file_self (t : Arm64.FsTree) (p : Arm64.FsPath)
+    (bs : List (BitVec 8)) :
+    (t.setEntry p (some (.file bs))).entries p = some (.file bs) := by
+  have hne : (Arm64.FsEntry.file bs == Arm64.FsEntry.dir) = false := rfl
+  unfold Arm64.FsTree.setEntry Arm64.FsTree.entries
+  cases hlu : t.lookupName p with
+  | none =>
+    simp [Arm64.FsTree.allocInode, Arm64.FsTree.setName, Arm64.FsTree.lookupName,
+      Arm64.FsInode.ofFsEntry]
+  | some ino =>
+    cases hin : t.inodes ino with
+    | none =>
+      simp [hin, Arm64.FsTree.allocInode, Arm64.FsTree.setName, Arm64.FsTree.lookupName,
+        Arm64.FsInode.ofFsEntry]
+    | some existing =>
+      by_cases hk : (existing.content.kind == (Arm64.FsEntry.file bs).kind) = true
+      · simp only [hin, hne, hk, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+        rw [show (t.setInode ino (some { existing with content := .file bs })).lookupName p =
+              t.lookupName p from rfl, hlu]
+        simp [Arm64.FsTree.setInode]
+      · simp [hin, hne, hk, Arm64.FsTree.allocInode, Arm64.FsTree.setName, Arm64.FsTree.lookupName,
+          Arm64.FsInode.ofFsEntry]
+
 private theorem filesOf_append_sessionB
     (pre : List (String × List (BitVec 8))) (bs : List (BitVec 8)) :
     filesOf (pre ++ [(sessionFile (partyAddress .B), bs)]) (sessionFile (partyAddress .B)) =
@@ -451,10 +477,10 @@ private theorem filesOf_append_sessionB
       (by decide : ∀ q ∈ CryptoVerification.SignalSession.stdioPaths.map Arm64.normalizePath,
         q.head? ≠ some "sessions") _ hm rfl
   unfold filesOf fsView Arm64.Process.initFsState
-  simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsState.setFd,
-    Arm64.FsState.setFile, Arm64.FsState.setEntry, hnorm, hns, ↓reduceIte,
-    List.isEmpty_cons, Bool.false_eq_true, List.foldl_append, List.foldl_cons, List.foldl_nil,
-    beq_self_eq_true]
+  simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry,
+    Arm64.FsState.setFd, Arm64.FsState.setEntry, hnorm, hns, ↓reduceIte,
+    List.isEmpty_cons, Bool.false_eq_true, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  rw [fsTree_entries_setEntry_file_self]
 
 private theorem encodeDir_natStA0_session (idB : IdentityKey) (x : RecordExtras)
     (g : GhostState (List (BitVec 8))) :
@@ -480,11 +506,11 @@ private theorem nat34_init_run_ok :
       (st' : LibsignalBinary.Proofs.Cli.ExtDepsTypes.StoresState),
       initiateState natXInit realPEParams .A natMeA natBundleBInit nat34Tape = some (x, g) ∧
       x.aliceBaseKey = (keyPairOf realPEParams.C nat34EkRaw).publicKey.serialize ∧
-      cliRunDom nat34Hops fs0.entries (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList ∧
+      cliRunDom nat34Hops fs0.tree (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList ∧
       cliRunEval nat34Hops fs0.entries (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList =
         .ok (st', []) ∧
-      LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.entries st' ∧
-      fsView { fs0 with entries := commitStoresEntries fs0.entries st' } (sessionFile (partyAddress .B)) =
+      LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.tree st' ∧
+      fsView { fs0 with tree := commitStoresTree fs0.tree st' } (sessionFile (partyAddress .B)) =
         some (encodeRecordUnderExtras
           (fun _ => { x with aliceBaseKey := (keyPairOf realPEParams.C nat34SrkRaw).publicKey.serialize })
           g) := by
@@ -722,7 +748,7 @@ private theorem nat34_init_run_ok :
     have := reachPqFor_encodeRecord_le_1209331_of_eq hR_out rfl
     unfold Arm64.FS_SAFE_MAX_FILESIZE; omega
   have hdom_init : bug34InitDom realCrypto.F realPqxdhPrims.K nat34ProtocolOps cliStoresSpqrOps
-      fs0.entries rName rDev lName lDev [] [] [] bd nat34Tape.toList := by
+      fs0.tree rName rDev lName lDev [] [] [] bd nat34Tape.toList := by
     refine ⟨by decide, by decide, by simp [bd, bundleDataOfFields], by simp [bd, bundleDataOfFields],
       by simp [bd, bundleDataOfFields], rfl,
       ext_dirValidRead_nil _ _ _ ▸ hdvr.2.1 [] nofun,
@@ -783,6 +809,7 @@ private theorem nat34_init_run_ok :
     ⟨⟨natBundleBInit.idPub⟩⟩ x_bug g_out hrec_le
   refine ⟨x_out, g_out, st', hinit_ok, rfl, ?_, ?_, ?_, ?_⟩
   · unfold cliRunDom; dsimp only [nat34Hops]
+    simp only [show fs0.tree.entries = fs0.entries from rfl]
     rw [hst_ev.1, hrd]
     exact ⟨hdvr.1 [] nofun, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩
   · unfold cliRunEval; dsimp only [nat34Hops]
@@ -810,7 +837,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   let rName := bytesOfString (partyAddress .B).name
   let rDev := BitVec.ofNat 8 (partyAddress .B).device
   obtain ⟨x_out, g_out, st', hinit_ok, hx_ek, hrun_dom, hrun_ev, hcom_valid, hfs_bug⟩ := nat34_init_run_ok
-  let oBug : Outcome := .exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries st' })
+  let oBug : Outcome := .exited 0 [] (fsView { fs0 with tree := commitStoresTree fs0.tree st' })
   have hpair := validAddressPair_partyAddress
   have hvB := validCliAddress_of_pair hpair .B
   obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvB cmd (Or.inl rfl)
@@ -859,7 +886,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     nonProtocol_to_cliRuntimeFmt bug34_nonProtocol_loaded_ok
   have hprotSub := protocolCoreSubCtxs_of_full bug34_protocolFull_loaded_ok
   have hrun_res := cli_mutant_runsTo_of_main_gib2 (elf := elf) (i := nat34InitInp) (o := oBug)
-    (finalOut := []) (finalEntries := commitStoresEntries fs0.entries st')
+    (finalOut := []) (finalTree := commitStoresTree fs0.tree st')
     hplMut bug34TlsLayout hwf hentry hphdr hphent hphnum
     hbrk hascii_inp hfit_inp hdirs hfiles (fun _ hl => bug34_carve_static hparse hl)
     (nonProtocol_to_core bug34_nonProtocol_loaded_ok)
@@ -1052,16 +1079,17 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
             sr cp sp ip np di df dt ent c st inp tp' pa sa }
     let pairs := transparentArgvPairs (cliInputs0 nat34InitInp)
     refine ⟨LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec m
-        (cliRunDom nat34Hops) (cliRunEval nat34Hops)
+        (LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (cliRunDom nat34Hops))
+        (cliRunEval nat34Hops)
         (cliRunPhys nat34ProtocolOps nat34Hops) (cliRunSlots nat34ProtocolOps nat34Hops)
         (cliRunStack m nat34ProtocolOps nat34Hops) abortTidEnv (execveArgvPtr s0.sp) v pairs
-        fs0.entries (some nat34Tape.toList) [] [] (2 ^ 30) 130800,
-      false, emp,
-      LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _,
+        fs0.tree (some nat34Tape.toList) [] [] [] (2 ^ 30) 130800,
+      true, emp,
+      LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec_frameX30 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _,
       ?_,
       LibsignalBinary.Proofs.Cli.MainExec.cli_exec_main_ok hmain_deps (execveArgvPtr s0.sp) v pairs
-        fs0.entries (some nat34Tape.toList) [] []
-        (cliAbortTidEnv_to_runEnv abortTidEnv) (2 ^ 30) 130800,
+        fs0.tree (some nat34Tape.toList) [] [] [] (2 ^ 30) 130800
+        (cliAbortTidEnv_to_runEnv abortTidEnv),
       ?_, ?_⟩
     · dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec]
       unfold mainStackNeed cliRunStack
@@ -1087,20 +1115,37 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         cliOtrMaxPhys cli_otr_phys_le cli_phys_gib2_le 0
       have hsa_ok := mainValidSlots_default_le nat34ProtocolOps cliStoresSpqrOps nat34HrmStack
         cliOtrMaxSlots cli_otr_slots_le cli_slots_gib2_le 0
+      have hcoins_valid : LibsignalBinary.Proofs.Cli.MainExecMain2.CoinsTreeValid fs0.tree (some nat34Tape.toList) := by
+        have hstd : LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree fs0.tree :=
+          LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree.initFsState (cliProcessInputs nat34InitInp)
+        have hcstr : AtomSep.cStringOfBytes coinsPathBytes = "coins" :=
+          LibsignalBinary.Proofs.Cli.MainBridge1.cStringOfBytes_static.2.2.2.1
+        have hvc : LibsignalBinary.Proofs.Cli.MainBridge1.ValidComp "coins" := by
+          dsimp only [LibsignalBinary.Proofs.Cli.MainBridge1.ValidComp]; decide
+        have hnorm : Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes) = ["coins"] := by
+          rw [hcstr]; exact LibsignalBinary.Proofs.Cli.MainBridge1.normalizePath_single hvc
+        have hent : fs0.tree.entries ["coins"] = some (.file nat34Tape.toList) := by
+          rw [← hnorm]; exact hcoins_ent
+        have hnd : fs0.tree.entries ["coins"] ≠ some .dir := by rw [hent]; simp
+        have hres := hstd.resolveAtPath_single hvc hnd
+        have hmode := (hstd.fsTreePathHasMode_file hent).1
+        refine ⟨hcoins_ent, ?_, ?_⟩
+        · rw [hnorm, hcstr, hres]; rfl
+        · rw [hnorm]; exact hmode
       have hpre_v : ∀ pn pd, parseCliAddress uuidTryParse v.addrBytes = some (pn, pd) →
           nat34Tape.toList.length ≤ FILE_CAP →
           LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v [] = true →
           ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
              LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < 0) →
-          cliRunDom nat34Hops fs0.entries (v.toCallVal pn pd) {}
+          LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (cliRunDom nat34Hops) fs0.tree (v.toCallVal pn pd) {}
             (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v []) nat34Tape.toList ∧
           (∀ st'' out, cliRunEval nat34Hops fs0.entries (v.toCallVal pn pd) {}
             (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v []) nat34Tape.toList = .ok (st'', out) →
-            LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.entries st'') := by
+            LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.tree st'') := by
         intro pn pd had _ _ _
         have heq := Option.some.inj (hparse_v.symm.trans had)
         rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
-        refine ⟨hrun_dom, fun st'' out hok => ?_⟩
+        refine ⟨⟨by dsimp only [v, LibsignalBinary.Proofs.Cli.MainExec.validEffInput]; decide, hrun_dom⟩, fun st'' out hok => ?_⟩
         rw [show v.toCallVal rName rDev = .init rName rDev (bytesOfString bundleDir) from rfl,
           show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v [] = [] from rfl,
           hrun_ev] at hok
@@ -1108,75 +1153,82 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcom_valid
       rw [sepConj_emp]
       dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec, Option.getD,
-        CliMainSpatialPre, VaGranularity.initSupply]
+        CliMainSpatialPre, VaGranularity.initSupply, ↓reduceIte]
       refine pure_sepConj_intro_left
-        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_ent, hpa_ok, hsa_ok, hpre_v⟩ ?_
-      have hab_al : (if false then abortEnv else emp) ⊢
-          (match parseCliAddress uuidTryParse v.addrBytes with
-           | some (pn, pd) =>
-             if nat34Tape.toList.length ≤ FILE_CAP ∧
-                LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v [] = true ∧
-                ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
-                   LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < 0) ∧
-                (cliRunEval nat34Hops fs0.entries (v.toCallVal pn pd) {}
-                  (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v []) nat34Tape.toList).isPanic
-               then ⌜Q0 .aborted⌝ ∗ abortEnv else emp
-           | none => emp) := by
-        rw [hparse_v]; dsimp only
+        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_valid, hpa_ok, hsa_ok, hpre_v⟩ ?_
+      have hab_al : abortEnv ⊢
+          (if LibsignalBinary.Proofs.Cli.MainExecMain3.cliMainWillPanic
+              (cliRunEval nat34Hops) v fs0.tree (some nat34Tape.toList) []
+            then abortTidEnv else stderrStream []) := by
+        have hcap_b : decide (nat34Tape.toList.length ≤ FILE_CAP) = true := by
+          rw [nat34Tape.toList_length]; decide
+        dsimp only [LibsignalBinary.Proofs.Cli.MainExecMain3.cliMainWillPanic, Option.getD]
+        simp only [hparse_v, hcap_b, Bool.true_and]
+        rw [show LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v [] = true from rfl,
+          show LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = false from rfl]
+        simp only [Bool.false_and, Bool.not_false, Bool.true_and]
         rw [show v.toCallVal rName rDev = .init rName rDev (bytesOfString bundleDir) from rfl,
-          show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v [] = [] from rfl,
-          hrun_ev]
-        simp only [Bool.false_eq_true, ↓reduceIte, LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic,
-          and_false]
-        exact Entails.rfl
+          show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v [] = [] from rfl]
+        change abortEnv ⊢ (if (cliRunEval nat34Hops fs0.entries (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList).isPanic = true then abortTidEnv else stderrStream [])
+        rw [hrun_ev]
+        simp only [LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [abortEnv, CliAbortEnv]; sep_cancel
+      have hfd_rw : (AtomSep.fdCredit 1 ∗ AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 4)) =
+          AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) :=
+        (AtomSep.fdCredit_add 1 (Arm64.FsState.maxOpenFds - 4)).symm
       refine Entails.trans (sepConj_mono (Entails.trans (by sep_cancel : _ ⊢
         LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗
           LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug34Pl 1#64 0 ∗
           AtomSep.stdinStream [] ∗
           LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv bug34Pl ∗
-          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug34Pl ∗ AtomSep.fdCredit 1 ∗
-          fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
+          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug34Pl ∗
+          (AtomSep.fdCredit 1 ∗ AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 4)) ∗
+          fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
         (by
+          rw [hfd_rw]
           sep_rw [LibsignalBinary.Proofs.Spqr.Gf16Accel.spqrOnceStorageInv_of_init bug34Pl]
           dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
           LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗
             LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug34Pl 1#64 0 ∗
-            AtomSep.stdinStream [] ∗ CliHwStorageInv bug34Pl ∗ AtomSep.fdCredit 1 ∗
-            fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
-      dsimp only [abortEnv, abortTidEnv, CliAbortTidEnv]
+            AtomSep.stdinStream [] ∗ CliHwStorageInv bug34Pl ∗
+            AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
+            fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
       repeat rw [AtomSep.sepConj_assoc]
       exact Entails.rfl
     · intro _ rb_out _ _ _
-      have herr_stream : abortEnv ⊢ stderrStream [] := by dsimp only [abortEnv, CliAbortEnv]; sep_cancel
       have hcap : nat34Tape.toList.length ≤ FILE_CAP := by rw [nat34Tape.toList_length]; decide
       have hwin : LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v [] = true := rfl
       have hnover : ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
           LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < 0) := by decide
-      dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec]
+      dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec, ↓reduceIte]
       unfold LibsignalBinary.Proofs.Cli.MainExec.cliMainPost
       dsimp only [Option.getD, List.nil_append]
       rw [hparse_v]
-      simp only [hcap, hwin, List.length_nil, hnover, and_self, ↓reduceDIte, ↓reduceIte,
-        Bool.false_eq_true]
+      simp only [hcap, hwin, List.length_nil, hnover, and_self, ↓reduceDIte, ↓reduceIte]
       rw [show v.toCallVal rName rDev = .init rName rDev (bytesOfString bundleDir) from rfl,
-        show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v [] = [] from rfl,
-        hrun_ev]
+        show LibsignalBinary.Proofs.Cli.MainExec.validEffInput v [] = [] from rfl]
+      have hrun_ev' : cliRunEval nat34Hops fs0.tree.entries
+          (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList = .ok (st', []) := hrun_ev
+      rw [hrun_ev']
       dsimp only
       rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun np' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun tp' => ?_
       rw [sepExists_sepConj_left]; refine sepExists_elim fun stdinRem => ?_
-      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ herr_stream)) ?_
       refine Entails.trans (by sep_cancel : _ ⊢
         ⌜(2 ^ 30) - LibsignalBinary.Proofs.Cli.MainExec.mainValidPhys
             (cliRunPhys nat34ProtocolOps nat34Hops) 0 ≤ pa' ∧
           130800 - LibsignalBinary.Proofs.Cli.MainExec.mainValidSlots
             (cliRunSlots nat34ProtocolOps nat34Hops) 0 ≤ sa' ∧
           rb_out.x0 = 0#64⌝ ∗
-        (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (commitStoresEntries fs0.entries st'))) ?_
+        (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full (commitStoresTree fs0.tree st'))) ?_
       exact pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => by
         refine Entails.trans ?_ (sepExists_intro _ 0)
-        exact pure_sepConj_intro_left ⟨by decide, hr0, rfl⟩ Entails.rfl
+        refine pure_sepConj_intro_left ⟨by decide, hr0, ?_⟩ Entails.rfl
+        dsimp only [Q0, oBug]
+        exact congrArg (Outcome.exited 0 [])
+          (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
+            { fs0 with tree := commitStoresTree fs0.tree st' }).symm
 
 end BugInjection.Proofs.Computational.Natural.Bug34

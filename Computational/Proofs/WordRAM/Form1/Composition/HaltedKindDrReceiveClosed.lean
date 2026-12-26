@@ -438,7 +438,8 @@ private theorem replace_core {Γ} (σ : Env Γ) (rcs : drE Γ (.list drRecvChain
     (their : drE Γ PK) (newRc : drE Γ drRecvChainT)
     (hr : RcsOK (rcs.eval σ)) (hn : (newRc.eval σ).2.2.length ≤ 2000) :
     RcsOK ((replaceFirstChain5E rcs their newRc).eval σ) := by
-  simp only [replaceFirstChain5E, Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
+  simp only [replaceFirstChain5E, Expr.eval, eval_e2ePureOp, Expr.v0, Expr.v1, Expr.v2, Env.get]
+  dsimp only [E2EPureOp.eval]
   rw [List.take_of_length_le hr.1]
   obtain ⟨_, h2, h3⟩ := foldr_replace_inv _ (newRc.eval σ) (rcs.eval σ)
   exact ⟨h2 ▸ hr.1, fun c hc => (h3 c hc).elim (hr.2 c) fun h => h ▸ hn⟩

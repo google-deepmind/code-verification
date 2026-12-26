@@ -10,6 +10,8 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
+public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1
+public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr
@@ -94,15 +96,15 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid reaches_bupd_sub
-  reaches_pers_extract reaches_with_fut_vt sepImp_mp_swap simdV10To15Eq_upd
-  split_uninit
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (
   split_vec24_4_16_4
 )
 open BugInjection.Proofs.Computational.Tier1a.MdpCommon
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (
+  MdpFrontArgsValid reaches_bupd_sub reaches_pers_extract reaches_with_fut_vt
+)
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
 
@@ -469,13 +471,30 @@ private theorem ws_drop_prev_slice_at_4a4 {onExit : ProcessOutcome → Prop}
 
 /-! ## 5. Main Stage B Commit Theorem (`+0x0060 -> rb0.x30`) -/
 
+abbrev WsCommitDirs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (a : MdpFrontArgs) (dqCt dqR dqFs : Dfrac)
+    (tree : FsTree) (pm : PreKeySignalMessage)
+    (innerAddrs : Option (List (BitVec 8))) (rName : List (BitVec 8)) (rDev : BitVec 8)
+    (chPeers chOt chLr chSess : DirChanges) : SepProp :=
+  PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
+  CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block (a.identityStorePtr + 40#64)
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chPeers ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block a.kyberPreKeyStorePtr
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chOt ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64)
+    (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr ∗
+  LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn m.Block a.sessionStorePtr
+    (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
+  LibsignalBinary.Proofs.Runtime.Defs.openatCap ∗ AtomSep.fsTreeOwn dqFs tree
+
 theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (a : MdpFrontArgs)
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 rD : MachineRegs} {rem paD saD : Nat} {saveFut opkWord : BitVec 64}
-    {dqCt dqR dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqR dqFs : Dfrac} {tree : FsTree}
     {pm : PreKeySignalMessage} {kp : KyberPayload}
     {innerAddrs : Option (List (BitVec 8))}
     {rName : List (BitVec 8)} {rDev : BitVec 8}
@@ -497,13 +516,13 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
     (hrn_len : rName.length ≤ 8180)
     (hch_peers : chIdPeers.length ≤ 64) (hch_ot : chKpkOt.length ≤ 64)
     (hch_lr : chKpkLr.length ≤ 64) (hch_sess : chSess.length ≤ 64)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hpeer_some : ∃ peerOpt, evalPeerIdentity entries chIdPeers rName = some peerOpt)
-    (hv_ot : DirValidRead entries oneTimeKyberDirBytes chKpkOt
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hpeer_some : ∃ peerOpt, evalPeerIdentity tree.entries chIdPeers rName = some peerOpt)
+    (hv_ot : DirValidRead tree oneTimeKyberDirBytes chKpkOt
       (decimalBytes kp.preKeyId.toNat))
-    (hv_lr : DirValidRead entries lastResortKyberDirBytes chKpkLr
+    (hv_lr : DirValidRead tree lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat ++ baseKeysSuffixBytes))
-    (hmk_ok : evalMarkKyberUsed entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId
+    (hmk_ok : evalMarkKyberUsed tree.entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId
       pm.baseKey = (true, chOt', chLr'))
     (hser_bnd : sops.sessSerBounded prevAfter (some oldSd'))
     (hser_ok : sops.sessEnc prevAfter (some oldSd') = some serBs)
@@ -526,7 +545,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
       (PollReadyVecResultOwn m.Block a.pollSretPtr (some pt) ∗
        ptsToUninit a.futPtr 0x2c0 ∗ ptsToU8 (a.futPtr + 0x2c0#64) .full 1#8 ∗
        ptsToUninit (a.futPtr + 0x2c1#64) 0x517 ∗
-       MdpCommitDirs m a dqCt dqR dqFs entries pm innerAddrs rName rDev
+       WsCommitDirs m a dqCt dqR dqFs tree pm innerAddrs rName rDev
          (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) chOt' chLr'
          (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
        m.Heap paE saE ∗ Keep) ⊢ Out) :
@@ -546,7 +565,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
        ptsToUninit (a.futPtr + 0x2d8#64) 0x500 ∗
        BoxedFuture32Ptr3Own m.Block saveFut a.identityStorePtr a.remoteAddrPtr
          (a.ctPtr + 0xc8#64) 0#8 ∗
-       MdpCommitDirs m a dqCt dqR dqFs entries pm innerAddrs rName rDev
+       WsCommitDirs m a dqCt dqR dqFs tree pm innerAddrs rName rDev
          chIdPeers chKpkOt chKpkLr chSess ∗
        ptsToUninit spF 0xd0 ∗ ptsToU64 (spF + 0xd0#64) .full a.pollSretPtr ∗
        ptsToUninit (spF + 0xd8#64) 0xb98 ∗
@@ -554,7 +573,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
         StackBelow rb0.sp (rem + 3296) ∗ Out) := by
-  dsimp only [MdpCommitDirs]; set spF := rb0.sp - 0xce0#64
+  dsimp only [WsCommitDirs]; set spF := rb0.sp - 0xce0#64
   have hrtPl : RuntimePlacement pl := hpl.runtime
   have hven : ∀ id off, pl.veneerAt id off = none := hpl.no_veneers
   have hsret_48 : a.pollSretPtr.toNat + 48 ≤ 2 ^ 64 := ha.2.2.1
@@ -584,7 +603,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
   have hsimdPS : SimdV10To15Eq rb0 rPollS := simdV10To15Eq_upd hsimdD
   refine reaches_mdp_blr rPollS rem
     (hs.poll_save_identity_ok (spF + 0x3e0#64) saveFut a.identityStorePtr
-        a.remoteAddrPtr (a.ctPtr + 0xc8#64) dqR dqCt dqFs entries chIdPeers
+        a.remoteAddrPtr (a.ctPtr + 0xc8#64) dqR dqCt dqFs tree chIdPeers
         rName rDev pm.identityKey paD saD)
     hspF_al (by dsimp [saveIdentityPollSpec]; omega)
     (by dsimp only [saveIdentityPollSpec]
@@ -669,7 +688,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
   have hsimdPK : SimdV10To15Eq rb0 rPollK := simdV10To15Eq_upd (simdV10To15Eq_upd hsimdK1)
   refine reaches_mdp_blr rPollK rem
     (hs.poll_mark_kpk_ok (spF + 0x3e0#64) rK1.x0 a.kyberPreKeyStorePtr
-        (a.ctPtr + 0xa8#64) kp.preKeyId pm.signedPreKeyId dqCt dqFs entries
+        (a.ctPtr + 0xa8#64) kp.preKeyId pm.signedPreKeyId dqCt dqFs tree
         chKpkOt chKpkLr pm.baseKey (pa1 - mallocPhysCost 32) (sa1 - mallocSlotsCost 32))
     hspF_al (by dsimp [markKyberPreKeyUsedPollSpec]; omega)
     (by dsimp only [markKyberPreKeyUsedPollSpec]
@@ -867,7 +886,7 @@ theorem ws_stageb_commit_0060 {onExit : ProcessOutcome → Prop}
           have hw22_fv : r33bc.x22.truncate 32 = word32OfBytesLE tail40 0 := by
             dsimp only [r33bc]; rw [← hw0_eq]; exact d_22
           have hwand3 := hwand pa3 sa3 (by omega) (by omega)
-          dsimp only [MdpCommitDirs] at hwand3
+          dsimp only [WsCommitDirs] at hwand3
           exact Reaches.mono_pre (by sep_cancel)
             (ws_exit_at_33bc m a hven hctx ha hsp0 hf_le ht40 rfl rfl hw22_fv rfl rfl
               (simdV10To15Eq_upd hsimdFv) hwand3)

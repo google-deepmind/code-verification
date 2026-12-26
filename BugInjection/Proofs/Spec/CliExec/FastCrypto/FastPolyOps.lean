@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Closure-Free `PTree` Polynomial Arithmetic, Encoding, Compression, and CBD Sampling

@@ -15,7 +15,7 @@ public import Computational.Proofs.WordRAM.Session.FsCongrInst  -- proof-setup: 
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Compile.CompileSim
 import Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Pure-DSL `FsCongrW` Instances (`Session/FsCongrDsl`)
@@ -195,7 +195,7 @@ private theorem statefulHoare_liftP {ιW σ : Type} {W : OracleSpec ιW}
   induction oa using OracleComp.inductionOn with
   | pure a => exact (statefulHoare impl Inv).hpure a trivial
   | query_bind n k ih =>
-    rw [simulateQ_bind, simulateQ_spec_query, hIU n]
+    rw [simulateQ_bind, simulateQ_spec_query, QueryImpl.mk_apply, hIU n]
     refine (statefulHoare impl Inv).hbind (P := fun _ => True) ⟨fun s hs p hp => ?_⟩ fun u _ => ih u
     change p ∈ support ((simulateQ impl (liftM ((unifSpec + W).query (.inl n)))).run s) at hp
     rw [simulateQ_spec_query] at hp; exact ⟨trivial, hFit.coin_inv n s hs p hp⟩
@@ -1856,12 +1856,12 @@ section SessionDslCongr
 private theorem qbClasses_fs_isRight {Pt : Type} {ℓ n q : ℕ} {X : FsAdv Pt ℓ}
     (h : (Computational.Proofs.WordRAM.Session.ClassesInst.qbClasses Pt ℓ n q).fs X) :
     X.IsQueryBoundP (fun qy => qy.isRight = true) (fsQ q) :=
-  (isQueryBound_congr (fun t _ => by cases t <;> simp) (fun t _ => by cases t <;> simp)).mp h
+  (OracleComp.isQueryBoundP_congr_pred fun t => by cases t <;> simp).mp h
 
 private theorem qbClasses_slot_isRight {Pt : Type} {ℓ n q : ℕ} {X : SlotAdv Pt ℓ}
     (h : (Computational.Proofs.WordRAM.Session.ClassesInst.qbClasses Pt ℓ n q).slot X) :
     X.IsQueryBoundP (fun qy => qy.isRight = true) (fsQ q) :=
-  (isQueryBound_congr (fun t _ => by cases t <;> simp) (fun t _ => by cases t <;> simp)).mp h
+  (OracleComp.isQueryBoundP_congr_pred fun t => by cases t <;> simp).mp h
 
 /-- **Pure-DSL `FsCongrW` on `(dslMaps q R).fs`** under the `FsSlice` parameter hypotheses. -/
 theorem congr_fs_dsl_session {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt]

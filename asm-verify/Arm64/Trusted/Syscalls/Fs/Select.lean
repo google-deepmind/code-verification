@@ -1,0 +1,51 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import AsmCore.Syscalls.Fs.Select
+public import Arm64.Trusted.Syscalls.Include.Uapi
+
+/-!
+# Linux `ppoll` Syscall (`Arm64.Trusted.Syscalls.Fs.Select`)
+
+Linux AArch64 syscall number (`SYS_PPOLL = 73`), re-exports of `POLL*` flags and `ppoll` helpers,
+and `State`-level relational adapter delegating to `AsmCore.Syscalls.Fs.Select`.
+-/
+
+@[expose] public section
+
+namespace Arm64
+
+/-- Linux AArch64 `__NR_ppoll` (`73`, `include/uapi/asm-generic/unistd.h`). -/
+def SYS_PPOLL : BitVec 64 := 73#64
+
+export AsmCore (
+  POLLIN POLLOUT POLLERR POLLHUP POLLNVAL
+  evalPpollEntries allPpollReventsWritable anyPpollReventsWritable
+  writePollRevents ValidPollRevents
+)
+
+/-- Relational `ppoll(ufds, nfds, tsp, sigmask, sigsetsize)` (`SYS_PPOLL = 73`). -/
+def execPpollRel (s s' : State) : Prop :=
+  AsmCore.execPpollRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
+
+namespace Syscall
+
+/-- Single-entry dispatch table for `ppoll` (`73`). -/
+def pollTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_PPOLL, execPpollRel)]
+
+/-- Bundle permitting `ppoll` (`73`) for deterministic zero-timeout standard-descriptor probing,
+    relational `nfds = 0` finite-timeout sleeps, and relational polling over pollable sockets. -/
+def poll : SyscallRel := dispatch pollTable
+
+end Syscall
+
+end Arm64

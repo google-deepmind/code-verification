@@ -65,7 +65,7 @@ theorem trivB1_of_trivial {St Msg C : Type} {tStar : ℕ}
 @[expose] def injectImplB1 {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
     (sm : SMScheme Key St Msg Coins C) (qep tStar : ℕ) (cfg : SM.Config Msg) :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c⟩ => do
   let s ← get
   if s.win || (s.inTransit P.other c).isSome || !(s.safeInj 2) then return none
   match sm.receive (s.st P) c with
@@ -84,7 +84,7 @@ theorem trivB1_of_trivial {St Msg C : Type} {tStar : ℕ}
     (sm : SMScheme Key St Msg Coins C) (qep tStar : ℕ) (sameHdr : C → C → Bool)
     (cfg : SM.Config Msg) :
     QueryImpl ((Party × C × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c, c'⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let s ← get
   if s.win then return none
   match s.inTransit P.other c with
@@ -104,7 +104,7 @@ theorem trivB1_of_trivial {St Msg C : Type} {tStar : ℕ}
         return some .rejected
 
 @[expose] def corrImplShiftedPaper {St Msg C : Type} (l : ℕ) :
-    QueryImpl (Party →ₒ Option St) (StateT (SM.GameState St Msg C) ProbComp) := fun P => do
+    QueryImpl (Party →ₒ Option St) (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun P => do
   let s ← get
   if s.win || !(s.corrAllowedPaper P) then return none
   set (DeliverForge.afterCorrShifted l s P)
@@ -205,7 +205,7 @@ variable {ι : Type} {tspec : OracleSpec.{0, 0} ι}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (qep tStar : ℕ) (cfg : SM.Config M) :
     QueryImpl ((Party × (Header T × E)) →ₒ Option (SM.RecvResult M))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun ⟨P, c⟩ => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun ⟨P, c⟩ => do
   let es ← get
   let s := es.g
   if es.abort || s.win || (s.inTransit P.other c).isSome || !(s.safeInj 2) then return none
@@ -231,7 +231,7 @@ variable {ι : Type} {tspec : OracleSpec.{0, 0} ι}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (qep tStar : ℕ) (cfg : SM.Config M) :
     QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (SM.RecvResult M))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun ⟨P, c, c'⟩ => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let es ← get
   let s := es.g
   if es.abort || s.win then return none
@@ -260,7 +260,7 @@ variable {ι : Type} {tspec : OracleSpec.{0, 0} ι}
 @[expose] def corrEShiftedPaper (l : ℕ)
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy) :
     QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun P => do
   let es ← get
   if es.abort || es.g.win || !(es.g.corrAllowedPaper P) then return none
   let s₁ := DeliverForge.afterCorrShifted l es.g P

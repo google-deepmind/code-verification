@@ -43,7 +43,7 @@ import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonQueryCaps
 import Computational.Proofs.WordRAM.RamLib.Run
 import Computational.Proofs.WordRAM.RamLib.Spec
 import Computational.Proofs.WordRAM.Session.LiftCompile
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared `PhaseOKG` → `RAMPhaseHaltsAt` / `supportHonest` / `ImplAnsOK` Bridges (`PqAuthRegimePhase`)

@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight -- p
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap
 import LibsignalBinary.Proofs.Cli.ParseFmt1
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 
 /-! # CLI `DirValidRead`/`dirGetOpt`/`SpkFileBounded`, Bundle Parsing, & Session-Data Bounds (`Cli.MainBridge3`) -/
 
@@ -118,10 +119,10 @@ open LibsignalBinary.Proofs.Cli.AddressParamDefs (
 )
 open LibsignalBinary.Proofs.Cli.MainBridge1 (
   file_cap_eq cStringOfBytes_pathBytes cStringOfBytes_decimalBytes cStringOfBytes_static ValidComp
-  normalizePath_single normalizePath_pair validRelFilePath_pair ancestorWalkErrno_pair
+  normalizePath_single normalizePath_pair validRelFilePath_pair StdFsTree
   validComp_toString_u32 validComp_baseKeys_u32 validComp_storeDirs
   FlatTwoTierFiles revLookup revLookup_append IsFileQueryPath isFileQueryPathB isFileQueryPathB_iff
-  filesFold_entries_of_flat dirsFold_partyDirs_entries filesOf_eq_of_flat
+  flat_mem_isFileQueryPath filesFold_entries_of_flat dirsFold_partyDirs_entries filesOf_eq_of_flat
 )
 open LibsignalBinary.Proofs.Cli.MainBridge2 (
   u32_toString_inj validComp_rootFiles validComp_bundleFiles
@@ -149,7 +150,7 @@ private theorem dirGetOpt_eval_at {i : ProcessInputs} {extraDirs : List String}
       match revLookup i.files q with | none => some [] | some bs => if bs.length ≤ fileCapBytes then some bs else none := by
   unfold dirGetOpt dirLookup
   obtain ⟨_, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra_d
-  obtain ⟨_, hfq_ent, _, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {})
+  obtain ⟨_, hfq_ent, _, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base i.dirs)
   rw [hq, show (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries from rfl, hfq_ent q hfq, hdirs, hnfq_base q hfq, file_cap_eq]
   cases revLookup i.files q <;> rfl
 
@@ -224,27 +225,27 @@ theorem dirValidRead_pqInputsFor {W : PEParams} {aA aB : Address} {st : PqParty}
     (hextra_f : BundleFilesFlatRaw extra) :
     let pi := cliProcessInputs (pqInputsFor W aA aB st cmd extra coins stdin)
     (∀ ch : DirChanges, (∀ v, dirLookup ch addressFileBytes = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries [] ch addressFileBytes) ∧
+      DirValidRead (initFsState pi).tree [] ch addressFileBytes) ∧
     (∀ ch : DirChanges, (∀ v, dirLookup ch idKeyPairFileBytes = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries [] ch idKeyPairFileBytes) ∧
+      DirValidRead (initFsState pi).tree [] ch idKeyPairFileBytes) ∧
     (∀ ch : DirChanges, (∀ v, dirLookup ch regIdFileBytes = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries [] ch regIdFileBytes) ∧
+      DirValidRead (initFsState pi).tree [] ch regIdFileBytes) ∧
     (∀ (a : Address), ValidCliAddress a → ∀ (ch : DirChanges),
       (∀ v, dirLookup ch (bytesOfString a.name) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries identitiesDirBytes ch (bytesOfString a.name)) ∧
+      DirValidRead (initFsState pi).tree identitiesDirBytes ch (bytesOfString a.name)) ∧
     (∀ (a : Address), ValidCliAddress a → ∀ (ch : DirChanges),
       (∀ v, dirLookup ch (addressTextBytes (bytesOfString a.name) (BitVec.ofNat 8 a.device)) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries sessionsDirBytes ch (addressTextBytes (bytesOfString a.name) (BitVec.ofNat 8 a.device))) ∧
+      DirValidRead (initFsState pi).tree sessionsDirBytes ch (addressTextBytes (bytesOfString a.name) (BitVec.ofNat 8 a.device))) ∧
     (∀ (id : BitVec 32) (ch : DirChanges), (∀ v, dirLookup ch (decimalBytes id.toNat) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries signedPreKeysDirBytes ch (decimalBytes id.toNat)) ∧
+      DirValidRead (initFsState pi).tree signedPreKeysDirBytes ch (decimalBytes id.toNat)) ∧
     (∀ (id : BitVec 32) (ch : DirChanges), (∀ v, dirLookup ch (decimalBytes id.toNat) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries oneTimePreKeysDirBytes ch (decimalBytes id.toNat)) ∧
+      DirValidRead (initFsState pi).tree oneTimePreKeysDirBytes ch (decimalBytes id.toNat)) ∧
     (∀ (id : BitVec 32) (ch : DirChanges), (∀ v, dirLookup ch (decimalBytes id.toNat) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries oneTimeKyberDirBytes ch (decimalBytes id.toNat)) ∧
+      DirValidRead (initFsState pi).tree oneTimeKyberDirBytes ch (decimalBytes id.toNat)) ∧
     (∀ (id : BitVec 32) (ch : DirChanges), (∀ v, dirLookup ch (decimalBytes id.toNat) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries lastResortKyberDirBytes ch (decimalBytes id.toNat)) ∧
+      DirValidRead (initFsState pi).tree lastResortKyberDirBytes ch (decimalBytes id.toNat)) ∧
     (∀ (id : BitVec 32) (ch : DirChanges), (∀ v, dirLookup ch (decimalBytes id.toNat ++ baseKeysSuffixBytes) = some v → v.length ≤ FILE_CAP) →
-      DirValidRead (initFsState pi).entries lastResortKyberDirBytes ch (decimalBytes id.toNat ++ baseKeysSuffixBytes)) := by
+      DirValidRead (initFsState pi).tree lastResortKyberDirBytes ch (decimalBytes id.toNat ++ baseKeysSuffixBytes)) := by
   dsimp only; have hflat := flatTwoTierFiles_pqInputsFor W hpair st cmd hextra_f coins stdin
   obtain ⟨vr_a, vr_i, vr_r, _⟩ := validComp_rootFiles; obtain ⟨vd_id, vd_se, vd_sp, vd_op, vd_ko, vd_kl, _⟩ := validComp_storeDirs
   have hs := cStringOfBytes_static
@@ -481,7 +482,8 @@ private theorem bundleFileValidRead_at {i : Arm64.Process.ProcessInputs}
     (hdirs : i.dirs = partyDirs ++ [bundleDir]) (hflat : FlatTwoTierFiles i.files)
     {nmBytes : List (BitVec 8)} {nmStr : String} (hlen : nmBytes.length ≤ 32) (hnul : 0#8 ∉ nmBytes)
     (hstr : cStringOfBytes nmBytes = nmStr) (hcomp : ValidComp nmStr) :
-    BundleFileValidRead (initFsState i).entries (bytesOfString bundleDir) nmBytes := by
+    BundleFileValidRead (initFsState i).tree (bytesOfString bundleDir) nmBytes := by
+  have hstd0 : StdFsTree (initFsState i).tree := StdFsTree.initFsState i
   have vbd := validComp_storeDirs.2.2.2.2.2.2
   have hb_str : cStringOfBytes (bytesOfString bundleDir) = bundleDir :=
     MainBridge1.cStringOfBytes_bytesOfString (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
@@ -492,21 +494,24 @@ private theorem bundleFileValidRead_at {i : Arm64.Process.ProcessInputs}
   have hnorm : normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nmBytes)) = [bundleDir, nmStr] := by rw [hp_str]; exact normalizePath_pair vbd hcomp
   have hfq : IsFileQueryPath [bundleDir, nmStr] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
   obtain ⟨_, hbd_dir, hnfq_base⟩ := dirsFold_partyDirs_entries [bundleDir] fun _ hd => List.mem_singleton.mp hd
-  obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {})
+  obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base i.dirs)
   have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
-  have hdir_ent : (initFsState i).entries [bundleDir] = some .dir := by rw [he_init]; exact hf_dirs bundleDir (by decide) (hdirs ▸ hbd_dir (List.mem_singleton.mpr rfl))
+  have hdir_ent : (initFsState i).tree.entries [bundleDir] = some .dir := by
+    change (initFsState i).entries [bundleDir] = some .dir; rw [he_init]; exact hf_dirs bundleDir (by decide) (hdirs ▸ hbd_dir (List.mem_singleton.mpr rfl))
+  have hnd : (initFsState i).tree.entries [bundleDir, nmStr] ≠ some .dir := by
+    change (initFsState i).entries _ ≠ some .dir; rw [he_init]; exact hf_ndir _ (fun _ _ he => by simp at he) (by rw [hdirs, hnfq_base _ hfq]; simp)
   unfold BundleFileValidRead; dsimp only
-  refine ⟨by omega, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨by omega, ?_, ?_, ?_, ?_⟩
   · unfold pathBytes; rw [List.length_append, List.length_append, hb_len, List.length_singleton]; omega
   · unfold pathBytes; simp only [List.mem_append, List.mem_singleton]; rintro ((h1 | h2) | h3) <;> [exact hb_nul h1; (revert h2; decide); exact hnul h3]
   · rw [hp_str]; exact validRelFilePath_pair vbd hcomp
-  · rw [hnorm, he_init]; exact hf_ndir _ (fun _ _ he => by simp at he) (by rw [hdirs, hnfq_base _ hfq]; simp)
-  · rw [hp_str]; exact ancestorWalkErrno_pair { entries := (initFsState i).entries } vbd hcomp hdir_ent
+  · exact hstd0.validRead_of_resolve (by rw [hnorm]; exact hnd)
+      (by rw [hnorm, hp_str]; exact hstd0.resolveAtPath_pair vbd hcomp hdir_ent hnd)
 
 theorem bundleAllValidRead_pqInitFor {W : PEParams} {aA aB : Address} {st : PqParty}
     {peer : Address} {extra : List (String × List (BitVec 8))} {coins stdin : List (BitVec 8)}
     (hpair : ValidAddressPair aA aB) (hextra_f : BundleFilesFlatRaw extra) :
-    BundleAllValidRead (initFsState (cliProcessInputs (pqInputsFor W aA aB st (.init peer bundleDir) extra coins stdin))).entries (bytesOfString bundleDir) := by
+    BundleAllValidRead (initFsState (cliProcessInputs (pqInputsFor W aA aB st (.init peer bundleDir) extra coins stdin))).tree (bytesOfString bundleDir) := by
   have hflat := flatTwoTierFiles_pqInputsFor W hpair st (.init peer bundleDir) hextra_f coins stdin
   obtain ⟨vb1, vb2, vb3, vb4, vb5⟩ := validComp_bundleFiles; have hs := cStringOfBytes_static
   exact ⟨bundleFileValidRead_at rfl hflat (by decide) (by decide) hs.2.2.2.2.2.2.2.2.2.2.2.2.1 vb1,
@@ -554,7 +559,7 @@ private theorem bundleReadFileOpt_atFor {W : PEParams} {aA aB : Address} {st : P
   have hfq : IsFileQueryPath [bundleDir, nmStr] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
   have hnstd : [bundleDir, nmStr] ∉ stdioPaths.map normalizePath := fun hm => (by decide : ∀ q ∈ stdioPaths.map normalizePath, q.head? ≠ some bundleDir) _ hm rfl
   obtain ⟨_, _, hnfq_base⟩ := dirsFold_partyDirs_entries [bundleDir] fun _ hd => List.mem_singleton.mp hd
-  obtain ⟨_, hfq_ent, _, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {})
+  obtain ⟨_, hfq_ent, _, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base i.dirs)
   have hrev_inp : revLookup i.files [bundleDir, nmStr] = revLookup extra [bundleDir, nmStr] := by
     rw [hfiles]
     have hc : revLookup [(coinsFile, coins)] [bundleDir, nmStr] = none := revLookup_eq_none_of_forall fun f hf => by

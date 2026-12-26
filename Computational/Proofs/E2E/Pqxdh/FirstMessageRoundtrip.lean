@@ -233,9 +233,9 @@ theorem initiateKeys_hdr_eq (X : UnreachedPqxdhPrimitives) (W : PEParams)
       hdr.kemCt.length = 1568 := by
   unfold SignalPqxdh.Model.initiateKeys at h
   simp only [bind, Option.bind] at h
-  split at h <;> try simp at h
-  split at h <;> try simp at h
-  split at h <;> try simp at h
+  split at h <;> simp at h
+  split at h <;> simp at h
+  split at h <;> simp at h
   cases henc : (modelPrims X W).kemEncaps inp.bundle.pqspkB inp.kemCoins with
   | none => simp [henc] at h
   | some p =>
@@ -243,10 +243,10 @@ theorem initiateKeys_hdr_eq (X : UnreachedPqxdhPrimitives) (W : PEParams)
     dsimp only [modelPrims, blockLevelPrims] at h henc
     split at henc <;> simp at henc
     rcases henc with ⟨_, rfl⟩
-    split at h <;> try simp at h
-    split at h <;> try simp at h
-    split at h <;> try simp at h
-    split at h <;> try simp at h
+    split at h <;> simp at h
+    split at h <;> simp at h
+    split at h <;> simp at h
+    split at h <;> simp at h
     have hhdr := h.2.symm
     subst hhdr
     refine ⟨rfl, ?_, rfl, rfl, rfl, ?_⟩

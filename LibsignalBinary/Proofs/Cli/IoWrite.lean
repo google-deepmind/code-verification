@@ -11,6 +11,8 @@ module
 
 public import LibsignalBinary.Proofs.Cli.IoDefs
 import LibsignalBinary.Proofs.Runtime.FileIo
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5IoWriteFileDecomp
 
 /-! # `libsignal_cli_io::write_file` Proofs (`LibsignalBinary.Proofs.Cli.IoWrite`) — [LibsignalBinary](../../../README.md) -/
 
@@ -22,532 +24,961 @@ namespace LibsignalBinary.Proofs.Cli.IoWrite
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
-  CalleeSavedPreserved regsOwn ptsTo ptsToUninit fdOwn fdCredit fsEntries ValidRelFilePath
-  cStringOfBytes updateFsEntries spliceFileWrite Reaches)
+open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded MachineRegs
+  ptsTo ptsToUninit fdOwn fdCredit fsTreeOwn stdoutStream stderrStream
+  ValidRelFilePath cStringOfBytes spliceFileWrite fsResolveParentTarget? parentDir
+  fsTreePathHasMode emp pure_sepConj_elim_left pure_sepConj_intro_left sepExists_elim)
 open AtomSep.ObjLink (LinkPlacement)
-open LibsignalBinary.Proofs.Runtime.Defs (stdioOpenTok openatCap)
+open LibsignalBinary.Proofs.Runtime.Defs (stdioOpenTok muslOpenWronlyCreatTruncSpec muslCloseSpec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.FileIo (musl_close_in_runtime_ctx
   musl_open_wronly_creat_trunc_in_runtime_ctx)
 open LibsignalBinary.Proofs.Cli.IoBase (ioWriteFileAtom writeFileSym IoPlacement IoLoadedCtx
-  musl_write_file_sym_ok)
-open LibsignalBinary.Proofs.Cli.IoDefs (writeFileOkSpec writeFileTooLongSpec writeFileNulSpec
-  reaches_pure_4th reaches_inspect_regs bv_sub_of_le64 bv_min_if64 bv_add_nat64
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append ze32_zero_orr fd_slt_zero_false
-  spliceFileWrite_take_step SimdUntouchedCs simdUntouchedCs_refl simdUntouchedCs_trans)
+  muslWriteFileSpec musl_write_file_sym_ok)
+open LibsignalBinary.Proofs.Cli.IoDefs (writeFileTree writeFileOkSpec writeFileTooLongSpec
+  writeFileNulSpec bv_sub_of_le64 bv_add_nat64 fd_slt_zero_false spliceFileWrite_take_step)
+open ProofLib.V4 (SymId Val)
+open ProofLib.Core.V5 (MidProg MidFn)
+open ProofLib.Arm64.V4 (Arm64EnvCtx FrameChunksAbLayout aapcs64CallConv arm64V4Arch)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Arm64.V5 (Arm64ProgLinked Arm64ExtSound arm64ExtSound_empty
+  arm64ProgLinked_empty arm64ProgLinked_add abiCallOk_of_wpProgCall_gpr
+  fnSpecAt_of_abiCallOk_gpr wpProgOps_call_ext_gpr1)
+open GeneratedLean.VDec.CliV5IoWriteFileDecomp (cliIoWriteFile_cc cliIoWriteFile_ccTable
+  cliIoWriteFile_hints cliIoWriteFile_l1 cliIoWriteFile_l2 cliIoWriteFile_lowerSoundWith)
 
-attribute [local simp]
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append ze32_zero_orr
+/-! ## 1. Pure `FsTree` & BitVec Helpers -/
 
-private def WriteFileUntouchedCs (rb rbL : MachineRegs) : Prop :=
-  rbL.x26 = rb.x26 ∧ rbL.x27 = rb.x27 ∧ SimdUntouchedCs rb rbL
+private theorem updateInode_inodes_self {t : FsTree} {ino : InodeId} {inode : FsInode}
+    (h : t.inodes ino = some inode) (f : FsInode → FsInode) :
+    (t.updateInode ino f).inodes ino = some (f inode) := by
+  simp [FsTree.updateInode, FsTree.setInode, h]
 
-private theorem writeFileUntouchedCs_refl (rb : MachineRegs) : WriteFileUntouchedCs rb rb :=
-  ⟨rfl, rfl, simdUntouchedCs_refl rb⟩
+private theorem updateInode_names (t : FsTree) (ino : InodeId) (f : FsInode → FsInode) :
+    (t.updateInode ino f).names = t.names := by
+  unfold FsTree.updateInode
+  cases t.inodes ino <;> rfl
 
-private theorem writeFileUntouchedCs_trans {rb r1 r2 : MachineRegs}
-    (hcs : CalleeSavedPreserved r1 r2) (h1 : WriteFileUntouchedCs rb r1) :
-    WriteFileUntouchedCs rb r2 :=
-  ⟨hcs.x26_eq.trans h1.1, hcs.x27_eq.trans h1.2.1, simdUntouchedCs_trans hcs h1.2.2⟩
+private theorem updateInode_pathOf (t : FsTree) (ino : InodeId) (f : FsInode → FsInode) :
+    (t.updateInode ino f).pathOf ino = t.pathOf ino := by
+  simp [FsTree.pathOf, updateInode_names]
 
-private def writeFileSavedFrame (rb : MachineRegs) : SepProp :=
-  let sp' := rb.sp - 80#64
-  ptsTo sp' .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-  ptsTo (sp' + 16#64) .full (leBytes64 rb.x28 ++ leBytes64 rb.x25) ∗
-  ptsTo (sp' + 32#64) .full (leBytes64 rb.x24 ++ leBytes64 rb.x23) ∗
-  ptsTo (sp' + 48#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
-  ptsTo (sp' + 64#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19)
+private theorem updateInode_lookupName (t : FsTree) (ino : InodeId) (f : FsInode → FsInode)
+    (p : FsPath) : (t.updateInode ino f).lookupName p = t.lookupName p := by
+  simp [FsTree.lookupName, updateInode_names]
 
-private def wfStack (rb : MachineRegs) (stackRem : Nat) (buf : SepProp) : SepProp :=
-  StackBelow (rb.sp - 4192#64) stackRem ∗ ptsToUninit (rb.sp - 4192#64) 12 ∗
-  buf ∗ ptsToUninit (rb.sp - 84#64) 4 ∗ writeFileSavedFrame rb
+private theorem updateInode_idem {t : FsTree} {ino : InodeId} {inode : FsInode}
+    (h : t.inodes ino = some inode) (f g : FsInode → FsInode) :
+    (t.updateInode ino f).updateInode ino g = t.updateInode ino (g ∘ f) := by
+  simp only [FsTree.updateInode, h, FsTree.setInode, beq_self_eq_true, ↓reduceIte,
+    Function.comp_apply]
+  congr 1
+  funext k
+  by_cases hk : (k == ino) = true <;> simp [hk]
 
-private theorem sp_sub4192_align {sp : BitVec 64} (hal : sp.toNat % 16 = 0) (hbd : 4192 ≤ sp.toNat) :
-    (sp - 4192#64).toNat % 16 = 0 := by
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hbd)]
-  change (sp.toNat - 4192) % 16 = 0; omega
+private theorem writeFileTree_update_file (tree : FsTree) (normPath : FsPath)
+    (bs : List (BitVec 8))
+    (hino : ∀ i, tree.lookupName normPath = some i → (tree.inodes i).isSome = true) :
+    let ino := match tree.lookupName normPath with | some i => i | none => tree.nextIno
+    (writeFileTree tree normPath []).updateInode ino
+        (fun inode => { inode with content := .file bs }) =
+      writeFileTree tree normPath bs := by
+  unfold writeFileTree
+  cases hlu : tree.lookupName normPath with
+  | some i =>
+    rcases Option.isSome_iff_exists.mp (hino i hlu) with ⟨inode, hin⟩
+    simp only [updateInode_idem hin]
+    rfl
+  | none =>
+    dsimp only [FsTree.updateInode, FsTree.setName, FsTree.allocInode, FsTree.setInode]
+    simp only [beq_self_eq_true, ↓reduceIte]
+    congr 1
+    funext k
+    by_cases hk : (k == tree.nextIno) = true <;> simp [hk]
 
-private theorem trunc8_ze64_byte (b : BitVec 8) : BitVec.truncate 8 (BitVec.zeroExtend 64 b) = b := by
-  apply BitVec.eq_of_toNat_eq; simp
+private theorem bit63_zero_of_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
+    x &&& 9223372036854775808#64 = 0#64 := by
+  apply BitVec.eq_of_getElem_eq
+  intro i hi
+  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+  by_cases hi63 : i = 63
+  · subst hi63
+    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hx, Bool.false_and]
+  · have hm : (9223372036854775808#64 : BitVec 64)[i] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat]
+      change Nat.testBit (2 ^ 63) i = false
+      rw [Nat.testBit_two_pow]
+      simp [Ne.symm hi63]
+    rw [hm, Bool.and_false]
 
-private theorem sp84_split4 (sp : BitVec 64) :
-    ptsToUninit (sp - 84#64) 4 = (ptsToUninit (sp - 84#64) 1 ∗ ptsToUninit ((sp - 84#64) + 1#64) 3) :=
-  AtomSep.ptsToUninit_add (m := 1) (n := 3) (by decide)
+private theorem bit31_zero_of_lt {fd : Nat} (hfd : fd < FsState.maxOpenFds) :
+    BitVec.ofNat 64 fd &&& 2147483648#64 = 0#64 := by
+  have hmax : FsState.maxOpenFds = 1024 := rfl
+  have hlt : fd < 2 ^ 31 := by omega
+  apply BitVec.eq_of_getElem_eq
+  intro i hi
+  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+  by_cases hi31 : i = 31
+  · subst hi31
+    rw [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : fd < 2 ^ 64), Nat.testBit_lt_two_pow hlt, Bool.false_and]
+  · have hm : (2147483648#64 : BitVec 64)[i] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat]
+      change Nat.testBit (2 ^ 31) i = false
+      rw [Nat.testBit_two_pow]
+      simp [Ne.symm hi31]
+    rw [hm, Bool.and_false]
 
-/-- Shared stack-frame setup + prologue (`+0..+76`) for `write_file` on `1 ≤ pathBytes.length < 4096`. -/
-private theorem write_file_enter_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx rest : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl)
-    (pathPtr : BitVec 64) (dqPath : Dfrac) (pathBytes : List (BitVec 8))
-    (stackRem : Nat) (rb : MachineRegs)
-    (hsp_align : rb.sp.toNat % 16 = 0) (hsp_bound : 4192 + stackRem ≤ rb.sp.toNat)
-    (hpos : 1 ≤ pathBytes.length) (hlen : pathBytes.length < 4096)
-    (hx0 : rb.x0 = pathPtr) (hx1 : rb.x1 = BitVec.ofNat 64 pathBytes.length)
-    (hk : ∀ rb0 : MachineRegs,
-      rb0.sp = rb.sp - 4192#64 → rb0.x0 = pathPtr → rb0.x1 = BitVec.ofNat 64 pathBytes.length →
-      rb0.x8 = rb.sp - 84#64 → rb0.x9 = (rb.sp - 4192#64) + 12#64 →
-      rb0.x11 = BitVec.ofNat 64 pathBytes.length → rb0.x19 = rb.x3 → rb0.x20 = rb.x2 →
-      WriteFileUntouchedCs rb rb0 →
-      Reaches onExit (pl.atomAddr ioWriteFileAtom.id + 76#64)
-        (ctx ∗ regsOwn rb0 ∗
-          wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full [] ∗
-            ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-          ptsTo pathPtr dqPath [] ∗ ptsTo pathPtr dqPath pathBytes ∗ rest) post) :
-    Reaches onExit (pl.atomAddr ioWriteFileAtom.id)
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (4192 + stackRem) ∗ ptsTo pathPtr dqPath pathBytes ∗ rest) post := by
-  have hrb_eq : rb = { rb with x0 := pathPtr, x1 := BitVec.ofNat 64 pathBytes.length } := by
-    cases rb; dsimp only at hx0 hx1; subst hx0 hx1; rfl
-  rw [show regsOwn rb = regsOwn _ from congrArg regsOwn hrb_eq]; clear hrb_eq
-  sym_steps 1; sym_branch hbr_le
-  · sym_stack_alloc 4192; sym_steps 10; sym_branch hbr_cbz
-    · exfalso; simp only [beq_iff_eq] at hbr_cbz
-      have hz := congrArg BitVec.toNat hbr_cbz
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : pathBytes.length < 2 ^ 64)] at hz
-      change pathBytes.length = 0 at hz; omega
-    · sym_steps 4; refine reaches_inspect_regs fun rb0 hrb0 => ?_
-      have hs16 : ptsToUninit (rb.sp - 4192#64) 16 =
-          (ptsToUninit (rb.sp - 4192#64) 12 ∗ ptsToUninit ((rb.sp - 4192#64) + 12#64) 4) :=
-        AtomSep.ptsToUninit_add (m := 12) (n := 4) (by decide)
-      have hs4088 : ptsToUninit ((rb.sp - 4192#64) + 24#64) 4088 =
-          (ptsToUninit (rb.sp - 4168#64) 4084 ∗ ptsToUninit (rb.sp - 84#64) 4) := by
-        rw [show (rb.sp - 4192#64) + 24#64 = rb.sp - 4168#64 by bv_omega]
-        simpa [show (rb.sp - 4168#64) + BitVec.ofNat 64 4084 = rb.sp - 84#64 by bv_omega] using
-          AtomSep.ptsToUninit_add (addr := rb.sp - 4168#64) (m := 4084) (n := 4) (by decide)
-      have hs4096 : ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 =
-          (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4 ∗
-           ptsToUninit (rb.sp - 80#64 - 4096#64) 8 ∗ ptsToUninit (rb.sp - 4168#64) 4084) := by
-        rw [AtomSep.ptsToUninit_add (m := 4) (n := 4092) (by decide),
-            show ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 4 = rb.sp - 80#64 - 4096#64 by bv_omega,
-            AtomSep.ptsToUninit_add (m := 8) (n := 4084) (by decide),
-            show (rb.sp - 80#64 - 4096#64) + BitVec.ofNat 64 8 = rb.sp - 4168#64 by bv_omega,
-            ← AtomSep.sepConj_assoc]
-      have hf1 : (rb.sp - 4192#64) + 4128#64 = (rb.sp - 80#64) + 16#64 := by bv_omega
-      have hf2 : (rb.sp - 80#64) + 16#64 + 16#64 = (rb.sp - 80#64) + 32#64 := by bv_omega
-      have hf3 : (rb.sp - 80#64) + 32#64 + 16#64 = (rb.sp - 80#64) + 48#64 := by bv_omega
-      have hf4 : (rb.sp - 80#64) + 48#64 + 16#64 = (rb.sp - 80#64) + 64#64 := by bv_omega
-      refine Reaches.bupd_left
-        (Q := ctx ∗ regsOwn rb0 ∗
-          wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full [] ∗
-            ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-          ptsTo pathPtr dqPath [] ∗ ptsTo pathPtr dqPath pathBytes ∗ rest)
-        (by dsimp only [wfStack, writeFileSavedFrame]; simp only [AtomSep.ptsTo_nil, hf1, hf2, hf3, hf4]
-            rw [hs16, hs4088, hs4096]; sep_frame) ?_
-      exact hk rb0 (by rw [hrb0]; dsimp only; bv_omega) (by rw [hrb0]) (by rw [hrb0])
-        (by rw [hrb0]; dsimp only; bv_omega) (by rw [hrb0]; dsimp only; bv_omega)
-        (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]; exact writeFileUntouchedCs_refl rb)
-  · exfalso; simp only [decide_eq_false_iff_not, BitVec.le_def, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : pathBytes.length < 2 ^ 64)] at hbr_le
-    change ¬ pathBytes.length ≤ 4095 at hbr_le; omega
+private theorem entails_pure_left_pair {φ : Prop} {A B Q : SepProp} (h : φ → (A ∗ B) ⊢ Q) :
+    ((⌜φ⌝ ∗ A) ∗ B) ⊢ Q :=
+  Entails.trans (by sep_perm) (pure_sepConj_elim_left h)
 
-/-- Unified path-copy/NUL-scan loop at `ioWriteFileAtom + 76` serving both `writeFileOkSpec` and `writeFileNulSpec`. -/
-private theorem write_file_scan_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx rest : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl)
-    (pathPtr : BitVec 64) (dqPath : Dfrac) (totalLen stackRem : Nat) (rb : MachineRegs)
-    (hsp_align : rb.sp.toNat % 16 = 0) (hsp_bound : 4192 ≤ rb.sp.toNat)
-    (x19Val x20Val : BitVec 64) :
-    ∀ (rem pre : List (BitVec 8)) (rbL : MachineRegs),
+private theorem bupd_ptsTo_uninit_frame {a : BitVec 64} {bs : List (BitVec 8)} {F : SepProp} :
+    (ptsTo a .full bs ∗ F) ⊢ |==> (ptsToUninit a bs.length ∗ F) :=
+  Entails.trans (AtomSep.sepConj_mono_left F (AtomSep.ptsTo_uninit_of_full a bs))
+    (AtomSep.bupd_frame_r _ F)
+
+/-! ## 2. ProofLib V5 Linking Helpers for `ioWriteFileAtom` -/
+
+private abbrev wfSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr "open"
+  | 1 => pl.symAddr "__errno_location"
+  | 2 => pl.symAddr "write"
+  | 3 => pl.symAddr "close"
+  | _ => pl.atomAddr ioWriteFileAtom.id
+
+private abbrev wfRegsOfGpr : List (BitVec 64) → MachineRegs
+  | [] => default
+  | [x0] => { (default : MachineRegs) with x0 }
+  | [x0, x1] => { (default : MachineRegs) with x0, x1 }
+  | [x0, x1, x2] => { (default : MachineRegs) with x0, x1, x2 }
+  | [x0, x1, x2, x3] => { (default : MachineRegs) with x0, x1, x2, x3 }
+  | _ => default
+
+private abbrev wfGprPre (spec : AbiSpec) (xs : List (BitVec 64)) : SepProp :=
+  spec.pre (wfRegsOfGpr xs)
+
+private abbrev wfGprPost (spec : AbiSpec) (xs rs : List (BitVec 64)) : SepProp :=
+  spec.post (wfRegsOfGpr xs) (wfRegsOfGpr rs)
+
+private theorem wf_veneers_loaded {pl : LinkPlacement} {ctx : SepProp} (hpl : IoPlacement pl) :
+    ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded ioWriteFileAtom pl := by
+  refine Entails.trans (by sep_cancel : ctx ⊢ emp) ?_
+  refine AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr _ => ?_
+  have hrel : r.offset = 128 ∨ r.offset = 136 ∨ r.offset = 208 ∨ r.offset = 220 ∨ r.offset = 264 :=
+    (by decide : ∀ r ∈ ioWriteFileAtom.relocs,
+      r.offset = 128 ∨ r.offset = 136 ∨ r.offset = 208 ∨ r.offset = 220 ∨ r.offset = 264) r hr
+  rcases hrel with h | h | h | h | h <;> rw [h]
+  · exact hpl.ven_write_file_open
+  · exact hpl.ven_write_file_errno1
+  · exact hpl.ven_write_file_write
+  · exact hpl.ven_write_file_errno2
+  · exact hpl.ven_write_file_close
+
+private theorem resolveTarget_sym_zero (pl : LinkPlacement) (name : String) :
+    pl.resolveTarget (.sym name false) 0 = pl.symAddr name := by
+  simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget,
+    AtomSep.ObjLink.LinkPlacement.targetBase]
+  exact BitVec.add_zero _
+
+private theorem wf_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {ext : Arm64EnvCtx} {stackOf : SymId → Nat}
+    (maxCallee : Nat) (hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl)
+    (hSymEq : ext.symAddr = wfSymAddr pl) (hCcEq : ext.callConvs = cliIoWriteFile_ccTable)
+    (hExt : Arm64ExtSound onExit ctx ext stackOf .sysv)
+    (hS0 : stackOf 0 ≤ maxCallee) (hS1 : stackOf 1 ≤ maxCallee)
+    (hS2 : stackOf 2 ≤ maxCallee) (hS3 : stackOf 3 ≤ maxCallee)
+    (hS4 : stackOf 4 = 4192 + maxCallee) :
+    Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 4
+        { fn := cliIoWriteFile_l2, cc := 0,
+          abPred := FrameChunksAbLayout 4192 cliIoWriteFile_hints.chunks })
+      ext stackOf .sysv := by
+  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl :=
+    Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) (by rw [hCcEq]; rfl) ?_
+  intro envCtx _ _ _ hCalls
+  rw [hSymEq, hS4]
+  refine cliIoWriteFile_lowerSoundWith onExit pl ctx envCtx maxCallee
+    (fun d => stackOf d.sym) hcode (wf_veneers_loaded hpl) ?_ ?_
+  · intro d hd
+    simp only [cliIoWriteFile_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl <;> dsimp only <;> assumption
+  · intro desc calleeCc sig spec hmem hLook hSig hCall
+    simp only [cliIoWriteFile_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rw [← hCcEq] at hLook
+    rcases hmem with rfl | rfl | rfl | rfl
+    · dsimp only at hLook hSig hCall ⊢
+      rw [resolveTarget_sym_zero]
+      have hFn := hCalls 0 1 calleeCc sig spec hLook hSig hCall
+      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+    · dsimp only at hLook hSig hCall ⊢
+      rw [resolveTarget_sym_zero]
+      have hFn := hCalls 1 2 calleeCc sig spec hLook hSig hCall
+      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+    · dsimp only at hLook hSig hCall ⊢
+      rw [resolveTarget_sym_zero]
+      have hFn := hCalls 2 1 calleeCc sig spec hLook hSig hCall
+      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+    · dsimp only at hLook hSig hCall ⊢
+      rw [resolveTarget_sym_zero]
+      have hFn := hCalls 3 3 calleeCc sig spec hLook hSig hCall
+      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+
+private theorem wf_bupd_blk {onExit : ProcessOutcome → Prop} {P : MidProg} {ext : Arm64EnvCtx}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {blkId : ProofLib.V4.BlockId} {args : List Val} {Pre Q : SepProp}
+    (hPost : ∀ vs, (|==> post vs) ⊢ post vs)
+    (hAbs : ProofLib.Core.V5.blockAbsorbsBupd cliIoWriteFile_l2 8 blkId true = true)
+    (hUpd : Pre ⊢ |==> Q)
+    (hCont : Q ⊢ ProofLib.V4.wpBlockTerm
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext {} (fun o _ => onExit o))
+      .erased ext {} cliIoWriteFile_l2 ab post tailPost (fun o _ => onExit o) blkId args) :
+    Pre ⊢ ProofLib.V4.wpBlockTerm
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext {} (fun o _ => onExit o))
+      .erased ext {} cliIoWriteFile_l2 ab post tailPost (fun o _ => onExit o) blkId args :=
+  Entails.trans hUpd (Entails.trans (AtomSep.bupd_mono hCont)
+    (ProofLib.Core.V5.wpBlockTerm_bupd_of_absorbs (A := arm64V4Arch) (P := P) (fuel := 8)
+      (fun _ vs => hPost vs) hAbs))
+
+/-! ## 3. Shared V5 Byte-Copy & NUL-Scan Loop (Blocks 4–5) -/
+
+/-- Shared V5 scan-and-copy loop over `rem` at Block 4:
+copies non-NUL bytes from `pathPtr` into `ab 0 + 12#64`, branching to Block 9 on `0#8`
+or Block 6 on completion. The scratch/buffer state is wrapped in `|==>` so callers can
+forget prior writes before the `store .w8` op in Block 4. -/
+private theorem wf_scan_loop {onExit : ProcessOutcome → Prop} {P : MidProg} {ext : Arm64EnvCtx}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {post tailPost : List Val → SepProp} {rest : SepProp}
+    (hPost : ∀ vs, (|==> post vs) ⊢ post vs)
+    (pathPtr bytesPtr : BitVec 64) (dqPath : Dfrac) (totalLen bytesLen : Nat)
+    (hTot : totalLen < 4096) :
+    ∀ (rem pre : List (BitVec 8)),
       rem ≠ [] → pre.length + rem.length = totalLen →
-      totalLen < 4096 → pathPtr.toNat + totalLen ≤ 2 ^ 64 →
-      rbL.sp = rb.sp - 4192#64 → rbL.x0 = pathPtr + BitVec.ofNat 64 pre.length →
-      rbL.x1 = BitVec.ofNat 64 totalLen → rbL.x8 = rb.sp - 84#64 →
-      rbL.x9 = (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) →
-      rbL.x11 = BitVec.ofNat 64 rem.length → rbL.x19 = x19Val → rbL.x20 = x20Val →
-      WriteFileUntouchedCs rb rbL →
-      (0#8 ∉ rem → ∀ rEnd : MachineRegs,
-        rEnd.sp = rb.sp - 4192#64 → rEnd.x1 = BitVec.ofNat 64 totalLen →
-        rEnd.x19 = x19Val → rEnd.x20 = x20Val → WriteFileUntouchedCs rb rEnd →
-        Reaches onExit (pl.atomAddr ioWriteFileAtom.id + 104#64)
-          (ctx ∗ regsOwn rEnd ∗
-            wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full (pre ++ rem) ∗
-              ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + totalLen)) (4096 - totalLen)) ∗
-            ptsTo pathPtr dqPath (pre ++ rem) ∗ rest) post) →
-      (0#8 ∈ rem → ∀ rNul : MachineRegs,
-        rNul.sp = rb.sp - 4192#64 → WriteFileUntouchedCs rb rNul →
-        Reaches onExit (pl.atomAddr ioWriteFileAtom.id + 152#64)
-          (ctx ∗ regsOwn rNul ∗ wfStack rb stackRem (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-            ptsTo pathPtr dqPath (pre ++ rem) ∗ rest) post) →
-      Reaches onExit (pl.atomAddr ioWriteFileAtom.id + 76#64)
-        (ctx ∗ regsOwn rbL ∗
-          wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full pre ∗
-            ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length)) (4096 - pre.length)) ∗
-          ptsTo pathPtr dqPath pre ∗ ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath rem ∗ rest)
-        post := by
-  have hsp_sub_al := sp_sub4192_align hsp_align hsp_bound
-  intro rem; induction rem with
-  | nil => intro _ _ hne; exact absurd rfl hne
+      (0#8 ∉ rem →
+        (ptsTo (ab 0 + 12#64) .full (pre ++ rem) ∗
+          ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 totalLen) (4096 - totalLen) ∗
+          ptsToUninit (ab 0 + 4108#64) 1 ∗
+          ptsTo pathPtr dqPath (pre ++ rem) ∗ rest) ⊢
+        ProofLib.V4.wpBlockTerm
+          (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext {} (fun o _ => onExit o))
+          .erased ext {} cliIoWriteFile_l2 ab post tailPost (fun o _ => onExit o) 6
+          [.int .w64 (BitVec.ofNat 64 totalLen),
+           .int .w64 (BitVec.ofNat 64 bytesLen),
+           .int .w64 bytesPtr]) →
+      (0#8 ∈ rem →
+        (ptsToUninit (ab 0 + 12#64) 4096 ∗
+          ptsToUninit (ab 0 + 4108#64) 1 ∗
+          ptsTo pathPtr dqPath (pre ++ rem) ∗ rest) ⊢
+        ProofLib.V4.wpBlockTerm
+          (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext {} (fun o _ => onExit o))
+          .erased ext {} cliIoWriteFile_l2 ab post tailPost (fun o _ => onExit o) 9 []) →
+      (ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath rem ∗
+        |==> (ptsTo (ab 0 + 12#64) .full pre ∗
+          ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) (4096 - pre.length) ∗
+          ptsToUninit (ab 0 + 4108#64) 1 ∗
+          ptsTo pathPtr dqPath pre ∗ rest)) ⊢
+      ProofLib.V4.wpBlockTerm
+        (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext {} (fun o _ => onExit o))
+        .erased ext {} cliIoWriteFile_l2 ab post tailPost (fun o _ => onExit o) 4
+        [.int .w64 (pathPtr + BitVec.ofNat 64 pre.length),
+         .int .w64 (BitVec.ofNat 64 totalLen),
+         .int .w64 (BitVec.ofNat 64 bytesLen),
+         .int .w64 bytesPtr,
+         .int .w64 (ab 0 + 4108#64),
+         .int .w64 (ab 0 + 12#64 + BitVec.ofNat 64 pre.length),
+         .int .w64 (BitVec.ofNat 64 rem.length)] := by
+  intro rem
+  induction rem with
+  | nil => intro _ hne; exact absurd rfl hne
   | cons b tail ih =>
-    intro pre rbL _ htot hlen hbnd hspL hx0 hx1 hx8 hx9 hx11 hx19 hx20 hcsL hkOk hkNul
-    simp only [List.length_cons] at htot hx11
-    have hsplit_src := AtomSep.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
-      (dq := dqPath) (bs1 := [b]) (bs2 := tail) (by simp; omega)
-    simp only [List.length_singleton] at hsplit_src
-    rw [show b :: tail = [b] ++ tail from rfl, hsplit_src]
-    have hrbL_eq : rbL = { rbL with
-        sp := rb.sp - 4192#64, x0 := pathPtr + BitVec.ofNat 64 pre.length,
-        x1 := BitVec.ofNat 64 totalLen, x8 := rb.sp - 84#64,
-        x9 := (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length),
-        x11 := BitVec.ofNat 64 (tail.length + 1), x19 := x19Val, x20 := x20Val } := by
-      cases rbL; dsimp only at hspL hx0 hx1 hx8 hx9 hx11 hx19 hx20
-      subst hspL hx0 hx1 hx8 hx9 hx11 hx19 hx20; rfl
-    rw [show regsOwn rbL = regsOwn _ from congrArg regsOwn hrbL_eq]; clear hrbL_eq
-    dsimp only [wfStack, writeFileSavedFrame]; sym_steps 3
-    sym_branch hbr_nul
-    · have hb_zero : b = 0#8 := by
-        rw [trunc8_ze64_byte, beq_iff_eq] at hbr_nul
-        have hz := congrArg BitVec.toNat hbr_nul
-        exact BitVec.eq_of_toNat_eq (by simpa [Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2^8 < 2^64))] using hz)
-      have hmem : 0#8 ∈ b :: tail := List.mem_cons.mpr (.inl hb_zero.symm)
-      have hcpath_split : ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 =
-          (ptsToUninit ((rb.sp - 4192#64) + 12#64) pre.length ∗
-           ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length)) (4096 - pre.length)) := by
-        rw [← show (rb.sp - 4192#64) + 12#64 + BitVec.ofNat 64 pre.length =
-              (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) by bv_omega,
-            ← AtomSep.ptsToUninit_add (by omega)]; congr 1; omega
-      have hmerge0 := AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath)
-        (bs1 := pre) (bs2 := [b] ++ tail) (by simp; omega)
-      refine reaches_inspect_regs fun rbMid hrbMid => ?_
-      refine Reaches.bupd_left
-        (Q := ctx ∗ regsOwn rbMid ∗ wfStack rb stackRem (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-          ptsTo pathPtr dqPath (pre ++ b :: tail) ∗ rest)
-        (by dsimp only [wfStack, writeFileSavedFrame]
-            simp only [trunc8_ze64_byte]; rw [hcpath_split, sp84_split4 rb.sp]
-            change _ ⊢ _; rw [show pre ++ b :: tail = pre ++ ([b] ++ tail) from rfl, hmerge0, hsplit_src]
-            sep_frame) ?_
-      exact hkNul hmem rbMid (by rw [hrbMid]) (by rw [hrbMid]; exact hcsL)
-    · have hb_ne : b ≠ 0#8 := by rintro rfl; simp at hbr_nul
-      rw [show 4096 - pre.length = 1 + (4095 - pre.length) from by omega, AtomSep.ptsToUninit_add (by omega)]
-      sym_steps 2
-      have hmerge_src := AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath) (bs1 := pre) (bs2 := [b]) (by simp; omega)
-      have hmerge_dst := AtomSep.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full) (bs1 := pre) (bs2 := [b]) (by simp; omega)
-      rw [show (rb.sp - 4192#64) + 12#64 + BitVec.ofNat 64 pre.length =
-          (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) by bv_omega] at hmerge_dst
-      have hadd_src : pathPtr + BitVec.ofNat 64 pre.length + 1#64 = pathPtr + BitVec.ofNat 64 (pre.length + 1) := by bv_omega
-      have hadd_dst : (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) + 1#64 =
-          (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + (pre.length + 1)) := by bv_omega
-      sym_branch hbr_more
-      · have hne_tail : tail ≠ [] := by rintro rfl; simp at hbr_more
-        have hsub1 : BitVec.ofNat 64 (tail.length + 1) - 1#64 = BitVec.ofNat 64 tail.length := by
-          rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_sub_of_le64 (by omega) (by omega), Nat.add_sub_cancel]
-        refine reaches_inspect_regs fun rbNext hrbNext => ?_
-        refine Reaches.bupd_left
-          (Q := ctx ∗ regsOwn rbNext ∗
-            wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full (pre ++ [b]) ∗
-              ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + (pre.length + 1)))
-                (4096 - (pre.length + 1))) ∗
-            ptsTo pathPtr dqPath (pre ++ [b]) ∗
-            ptsTo (pathPtr + BitVec.ofNat 64 (pre.length + 1)) dqPath tail ∗ rest)
-          (by dsimp only [wfStack, writeFileSavedFrame]
-              simp only [trunc8_ze64_byte, show 4096 - (pre.length + 1) = 4095 - pre.length from by omega]
-              rw [hmerge_src, hmerge_dst, sp84_split4 rb.sp, ← hadd_src, ← hadd_dst]; sep_frame) ?_
-        have hplen : (pre ++ [b]).length = pre.length + 1 := by simp
-        rw [← hplen]
-        exact ih (pre ++ [b]) rbNext hne_tail (by rw [hplen]; omega) hlen hbnd
-          (by rw [hrbNext]) (by rw [hrbNext]; dsimp only; rw [hplen]) (by rw [hrbNext]) (by rw [hrbNext])
-          (by rw [hrbNext]; dsimp only; rw [hplen]; bv_omega) (by rw [hrbNext]; dsimp only; exact hsub1)
-          (by rw [hrbNext]) (by rw [hrbNext]) (by rw [hrbNext]; exact hcsL)
-          (fun hnt rEnd h1 h2 h3 h4 h5 => by
-            have hnb : 0#8 ∉ b :: tail := fun h => (List.mem_cons.mp h).elim (fun e => hb_ne e.symm) hnt
-            simpa [List.append_assoc] using hkOk hnb rEnd h1 h2 h3 h4 h5)
-          (fun hmt rNul h1 h2 => by
-            simpa [List.append_assoc] using hkNul (List.mem_cons_of_mem b hmt) rNul h1 h2)
-      · cases tail with
-        | cons _ restTail =>
-          exfalso; simp only [List.length_cons, bne_eq_false_iff_eq] at htot hbr_more
-          have hz := congrArg BitVec.toNat hbr_more
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : restTail.length + 1 + 1 < 2 ^ 64)] at hz
-          change restTail.length + 1 + 1 = 1 at hz; omega
-        | nil =>
-          simp only [List.length_nil, Nat.zero_add] at htot; subst htot
-          have hnb : 0#8 ∉ ([b] : List (BitVec 8)) := fun h => hb_ne (List.mem_singleton.mp h).symm
-          refine reaches_inspect_regs fun rbEnd hrbEnd => ?_
-          refine Reaches.bupd_left
-            (Q := ctx ∗ regsOwn rbEnd ∗
-              wfStack rb stackRem (ptsTo ((rb.sp - 4192#64) + 12#64) .full (pre ++ [b]) ∗
-                ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + (pre.length + 1)))
-                  (4096 - (pre.length + 1))) ∗
-              ptsTo pathPtr dqPath (pre ++ [b]) ∗ rest)
-            (by dsimp only [wfStack, writeFileSavedFrame]
-                simp only [trunc8_ze64_byte, AtomSep.ptsTo_nil, show 4096 - (pre.length + 1) = 4095 - pre.length from by omega]
-                rw [hmerge_src, hmerge_dst, sp84_split4 rb.sp, ← hadd_dst]; sep_frame) ?_
-          exact hkOk hnb rbEnd (by rw [hrbEnd]) (by rw [hrbEnd]) (by rw [hrbEnd]) (by rw [hrbEnd])
-            (by rw [hrbEnd]; exact hcsL)
+    intro pre _ hlen hkOk hkNul
+    have hlen_cons : pre.length + (tail.length + 1) = totalLen := by simpa using hlen
+    have hsplit_src : ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath (b :: tail) =
+        (ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath [b] ∗
+         ptsTo (pathPtr + BitVec.ofNat 64 pre.length + 1#64) dqPath tail) := by
+      have h := AtomSep.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length) (dq := dqPath)
+        (bs1 := [b]) (bs2 := tail) (by simp; omega)
+      simpa using h
+    have hmerge_src : (ptsTo pathPtr dqPath pre ∗ ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath [b]) =
+        ptsTo pathPtr dqPath (pre ++ [b]) :=
+      (AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath) (bs1 := pre) (bs2 := [b])
+        (by simp; omega)).symm
+    have hmerge_full : (ptsTo pathPtr dqPath pre ∗
+        ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath [b] ∗
+        ptsTo (pathPtr + BitVec.ofNat 64 pre.length + 1#64) dqPath tail) =
+        ptsTo pathPtr dqPath (pre ++ (b :: tail)) := by
+      rw [← hsplit_src]
+      exact (AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath) (bs1 := pre) (bs2 := b :: tail)
+        (by simp; omega)).symm
+    have hsrc_next : pathPtr + BitVec.ofNat 64 pre.length + 1#64 =
+        pathPtr + BitVec.ofNat 64 (pre ++ [b]).length := by
+      simp only [List.length_append, List.length_singleton]
+      rw [BitVec.add_assoc]; congr 1; bv_omega
+    have hdst_next : ab 0 + 12#64 + BitVec.ofNat 64 pre.length + 1#64 =
+        ab 0 + 12#64 + BitVec.ofNat 64 (pre ++ [b]).length := by
+      simp only [List.length_append, List.length_singleton]
+      rw [BitVec.add_assoc]; congr 1; bv_omega
+    rw [hsplit_src]
+    prog_enter; prog_steps 2
+    refine Entails.trans (by sep_perm : _ ⊢
+      (ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath [b] ∗
+        ptsTo (pathPtr + BitVec.ofNat 64 pre.length + 1#64) dqPath tail) ∗
+      |==> (ptsTo (ab 0 + 12#64) .full pre ∗
+        ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) (4096 - pre.length) ∗
+        ptsToUninit (ab 0 + 4108#64) 1 ∗
+        ptsTo pathPtr dqPath pre ∗ rest)) ?_
+    refine Entails.trans (AtomSep.bupd_frame_l _ _) ?_
+    refine Entails.trans (AtomSep.bupd_mono ?_)
+      (ProofLib.Arm64.V5.instElimBupdArm64WpOpsStore P ext {} ab (fun o _ => onExit o) ..).elim_bupd
+    prog_steps_block
+    by_cases hb0 : b = 0#8
+    · subst hb0
+      prog_branch_true by decide
+      have hbuf_uninit :
+          (ptsTo (ab 0 + 12#64) .full pre ∗
+            ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) (4096 - pre.length)) ⊢
+          |==> ptsToUninit (ab 0 + 12#64) 4096 := by
+        refine Entails.trans (AtomSep.sepConj_mono_left _ (AtomSep.ptsTo_uninit_of_full _ pre)) ?_
+        refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
+        refine AtomSep.bupd_mono ?_
+        have hjoin := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := pre.length)
+          (n := 4096 - pre.length) (by omega)
+        rw [show pre.length + (4096 - pre.length) = 4096 by omega] at hjoin
+        rw [hjoin]; exact Entails.rfl
+      refine wf_bupd_blk hPost (by decide) ?_ (hkNul (List.mem_cons_self ..))
+      refine Entails.trans (by
+        rw [← hmerge_full]; sep_perm : _ ⊢
+        (ptsTo (ab 0 + 12#64) .full pre ∗
+          ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) (4096 - pre.length)) ∗
+        ptsTo (ab 0 + 4108#64) .full [0#8] ∗
+        (ptsTo pathPtr dqPath (pre ++ 0#8 :: tail) ∗ rest)) ?_
+      refine Entails.trans (AtomSep.sepConj_mono hbuf_uninit
+        (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full (ab 0 + 4108#64) [0#8])
+          (AtomSep.bupd_intro _))) ?_
+      refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _)) ?_
+      refine Entails.trans (AtomSep.bupd_sepConj _ _) ?_
+      exact AtomSep.bupd_mono (by simp only [List.length_singleton]; sep_perm)
+    · have hb_ne : (BitVec.zeroExtend 32 b == 0#32) = false := by
+        rw [beq_eq_false_iff_ne]
+        intro h; apply hb0
+        apply BitVec.eq_of_toNat_eq
+        have ht := congrArg BitVec.toNat h
+        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := b.isLt; omega)] at ht
+        exact ht
+      prog_branch_false by simp [hb_ne]
+      have hdst_split : ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) (4096 - pre.length) =
+          (ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) 1 ∗
+           ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length + 1#64) (4095 - pre.length)) := by
+        rw [show 4096 - pre.length = 1 + (4095 - pre.length) by omega]
+        exact AtomSep.ptsToUninit_add (by omega)
+      refine Entails.trans (by rw [hdst_split]; sep_perm : _ ⊢
+        ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) 1 ∗
+        ptsTo (ab 0 + 4108#64) .full [b] ∗
+        ptsTo (ab 0 + 12#64) .full pre ∗
+        ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pre.length + 1#64) (4095 - pre.length) ∗
+        ptsTo pathPtr dqPath pre ∗
+        ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath [b] ∗
+        ptsTo (pathPtr + BitVec.ofNat 64 pre.length + 1#64) dqPath tail ∗ rest) ?_
+      prog_enter; prog_steps_block
+      have hmerge_dst : (ptsTo (ab 0 + 12#64) .full pre ∗
+          ptsTo (ab 0 + 12#64 + BitVec.ofNat 64 pre.length) .full [b]) =
+          ptsTo (ab 0 + 12#64) .full (pre ++ [b]) :=
+        (AtomSep.ptsTo_append (addr := ab 0 + 12#64) (dq := .full) (bs1 := pre) (bs2 := [b])
+          (by simp; omega)).symm
+      cases tail with
+      | nil =>
+        have htot_eq : pre.length + 1 = totalLen := by simpa using hlen_cons
+        prog_branch_false by simp only [List.length_singleton]; decide
+        have hnb : 0#8 ∉ ([b] : List (BitVec 8)) := fun h => hb0 (List.mem_singleton.mp h).symm
+        refine wf_bupd_blk hPost (by decide) ?_ (hkOk hnb)
+        refine Entails.trans (by
+          simp only [ProofLib.V4.Val.encodeLE, AtomSep.ptsTo_nil,
+            show 4095 - pre.length = 4096 - totalLen by omega, hdst_next]
+          rw [show (pre ++ [b]).length = totalLen by simp [htot_eq]]
+          rw [← hmerge_dst, ← hmerge_src]
+          sep_perm : _ ⊢
+          ptsTo (ab 0 + 4108#64) .full [b] ∗
+          (ptsTo (ab 0 + 12#64) .full (pre ++ [b]) ∗
+            ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 totalLen) (4096 - totalLen) ∗
+            ptsTo pathPtr dqPath (pre ++ [b]) ∗ rest)) ?_
+        refine Entails.trans bupd_ptsTo_uninit_frame ?_
+        exact AtomSep.bupd_mono (by simp only [List.length_singleton]; sep_perm)
+      | cons b2 tail2 =>
+        have hlen_c2 : (b :: b2 :: tail2).length < 2 ^ 64 := by simp at hlen_cons; omega
+        have hlen_sub : BitVec.ofNat 64 (b :: b2 :: tail2).length - 1#64 =
+            BitVec.ofNat 64 (b2 :: tail2).length := by
+          have h1 : (1#64 : BitVec 64) = BitVec.ofNat 64 1 := rfl
+          rw [h1, bv_sub_of_le64 hlen_c2 (by simp)]
+          simp
+        prog_branch_true by
+          rw [bne_iff_ne]
+          intro h; have ht := congrArg BitVec.toNat h
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen_c2] at ht
+          change (b :: b2 :: tail2).length = 1 at ht; simp at ht
+        rw [hsrc_next, hdst_next, hlen_sub]
+        refine Entails.trans ?_
+          (ih (pre ++ [b]) (List.cons_ne_nil b2 tail2) (by simp at hlen_cons ⊢; omega)
+            (fun hnt => by
+              have hnb : 0#8 ∉ b :: b2 :: tail2 := fun h =>
+                (List.mem_cons.mp h).elim (fun e => hb0 e.symm) hnt
+              simpa [List.append_assoc] using hkOk hnb)
+            (fun hmt => by
+              simpa [List.append_assoc] using hkNul (List.mem_cons_of_mem b hmt)))
+        refine Entails.trans (by
+          simp only [ProofLib.V4.Val.encodeLE,
+            show 4095 - pre.length = 4096 - (pre ++ [b]).length by simp]
+          rw [← hmerge_dst, ← hmerge_src]
+          sep_perm : _ ⊢
+          ptsTo (pathPtr + BitVec.ofNat 64 (pre ++ [b]).length) dqPath (b2 :: tail2) ∗
+          (ptsTo (ab 0 + 4108#64) .full [b] ∗
+            (ptsTo (ab 0 + 12#64) .full (pre ++ [b]) ∗
+              ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 (pre ++ [b]).length)
+                (4096 - (pre ++ [b]).length) ∗
+              ptsTo pathPtr dqPath (pre ++ [b]) ∗ rest))) ?_
+        refine AtomSep.sepConj_mono Entails.rfl ?_
+        refine Entails.trans bupd_ptsTo_uninit_frame ?_
+        exact AtomSep.bupd_mono (by simp only [List.length_singleton]; sep_perm)
 
-private theorem write_file_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl)
-    (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8))
-    (fd : Nat) (cloexec : Bool) (rb : MachineRegs)
-    (hsp_align : rb.sp.toNat % 16 = 0) (hsp_bound : 4192 ≤ rb.sp.toNat)
-    (hfd_ge : 3 ≤ fd) (hfd_lt : fd < FsState.maxOpenFds) (hvalid : ValidRelFilePath (cStringOfBytes pathBytes))
-    (hfs_max : bytes.length ≤ FS_SAFE_MAX_FILESIZE) (hbase_bnd : bytesPtr.toNat + bytes.length ≤ 2 ^ 64) :
-    let normP := normalizePath (cStringOfBytes pathBytes)
-    ∀ (remFuel written : Nat) (rbL : MachineRegs),
-      bytes.length - written ≤ remFuel → written ≤ bytes.length → rbL.sp = rb.sp - 4192#64 →
-      rbL.x19 = BitVec.ofNat 64 bytes.length → rbL.x20 = bytesPtr →
-      rbL.x21 = BitVec.ofNat 64 fd → rbL.x24 = BitVec.ofNat 64 written →
-      rbL.x25 = BitVec.ofNat 64 MAX_RW_COUNT → WriteFileUntouchedCs rb rbL →
-      Reaches onExit (pl.atomAddr ioWriteFileAtom.id + 172#64)
-        (ctx ∗ regsOwn rbL ∗ wfStack rb 112 (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-          fdOwn (BitVec.ofNat 64 fd) .full
-            { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-              cloexec := cloexec, offset := written } ∗
-          fsEntries .full (updateFsEntries entries normP (some (.file (bytes.take written)))) ∗
-          ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
-          ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 4304 ∗ (⌜rb'.x0 = 0#64⌝ ∗ fdCredit 1 ∗
-             fsEntries .full (updateFsEntries entries normP (some (.file bytes))) ∗
-             ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)) := by
-  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
-  have hrt : ctx ⊢ RuntimeLoadedCtx pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
-  have hven_wr := hpl.ven_write_file_write; have hven_cl := hpl.ven_write_file_close
-  have hsp_sub_al := sp_sub4192_align hsp_align hsp_bound
-  have ⟨hfd_slt, hfd_ze, _⟩ := fd_slt_zero_false hfd_lt
-  have hfd_nat : (BitVec.ofNat 64 fd).toNat = fd := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [FsState.maxOpenFds] at hfd_lt; omega)]
-  have hlen_lt : bytes.length < 2 ^ 64 := by dsimp [FS_SAFE_MAX_FILESIZE] at hfs_max; omega
-  intro normP remFuel; induction remFuel with
-  | zero =>
-    intro written rbL hfuel hw_le hspL hx19 hx20 hx21 hx24 hx25 hcsL
-    have hw_eq : written = bytes.length := by omega
-    subst hw_eq
-    have hrbL_eq : rbL = { rbL with
-        sp := rb.sp - 4192#64, x19 := BitVec.ofNat 64 bytes.length,
-        x20 := bytesPtr, x21 := BitVec.ofNat 64 fd, x24 := BitVec.ofNat 64 bytes.length,
-        x25 := BitVec.ofNat 64 MAX_RW_COUNT } := by
-      cases rbL; dsimp only at hspL hx19 hx20 hx21 hx24 hx25; subst hspL hx19 hx20 hx21 hx24 hx25; rfl
-    rw [show regsOwn rbL = regsOwn _ from congrArg regsOwn hrbL_eq]; clear hrbL_eq
-    dsimp only [wfStack, writeFileSavedFrame]; sym_steps 5; sym_branch hbr_done
-    · sym_steps 1; simp only [ze32_zero_orr, hfd_ze]
-      have hpure_cl : ((BitVec.ofNat 64 fd).truncate 32).slt 0#32 = false ∧
-          ((BitVec.ofNat 64 fd).truncate 32).zeroExtend 64 = BitVec.ofNat 64 fd ∧
-          3 ≤ (BitVec.ofNat 64 fd).toNat ∧ (BitVec.ofNat 64 fd).toNat < FsState.maxOpenFds ∧
-          (FdKind.localFile = .localFile ∨ FdKind.localFile = .localDir) := by
-        rw [hfd_nat]; exact ⟨hfd_slt, hfd_ze, hfd_ge, hfd_lt, .inl rfl⟩
-      sym_call (musl_close_in_runtime_ctx (onExit := onExit) (BitVec.ofNat 64 fd)
-        { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-          cloexec := cloexec, offset := bytes.length } hpl.runtime hrt)
-      have hcs_cl := writeFileUntouchedCs_trans hcs hcsL
-      rcases hcsL with ⟨h26, h27, _⟩
-      have ⟨d8, d9, d10, d11, d12, d13, d14, d15⟩ := hcs_cl.2.2
-      sym_steps 8; sym_stack_free; rw [List.take_length]; sym_ret
-    · exfalso; simp at hbr_done
-  | succ fuel ih =>
-    intro written rbL hfuel hw_le hspL hx19 hx20 hx21 hx24 hx25 hcsL
-    by_cases hw_done : written = bytes.length
-    · exact ih written rbL (by omega) hw_le hspL hx19 hx20 hx21 hx24 hx25 hcsL
-    · have hw_lt : written < bytes.length := by omega
-      have hw64 : written < 2 ^ 64 := Nat.lt_trans hw_lt hlen_lt
-      let rem := bytes.length - written; let want := min rem MAX_RW_COUNT
-      have hmax_val : MAX_RW_COUNT = 2147479552 := rfl
-      have hwant_pos : 1 ≤ want := by dsimp only [want, rem]; omega
-      have hwant_le_rem : want ≤ rem := Nat.min_le_left _ _
-      have hwant_le_max : want ≤ MAX_RW_COUNT := Nat.min_le_right _ _
-      have hwant64 : want < 2 ^ 64 := by omega
-      have hrbL_eq : rbL = { rbL with
-          sp := rb.sp - 4192#64, x19 := BitVec.ofNat 64 bytes.length,
-          x20 := bytesPtr, x21 := BitVec.ofNat 64 fd, x24 := BitVec.ofNat 64 written,
-          x25 := BitVec.ofNat 64 MAX_RW_COUNT } := by
-        cases rbL; dsimp only at hspL hx19 hx20 hx21 hx24 hx25; subst hspL hx19 hx20 hx21 hx24 hx25; rfl
-      rw [show regsOwn rbL = regsOwn _ from congrArg regsOwn hrbL_eq]; clear hrbL_eq
-      dsimp only [wfStack, writeFileSavedFrame]; sym_steps 5; sym_branch hbr_done
-      · exfalso; simp only [decide_eq_true_eq, BitVec.le_def, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt hlen_lt, Nat.mod_eq_of_lt hw64] at hbr_done; omega
-      · sym_steps 3
-        simp only [ze32_zero_orr, hfd_ze, bv_sub_of_le64 hlen_lt hw_le, decide_eq_true_eq]
-        rw [bv_min_if64 (a := bytes.length - written) (by omega) (by decide),
-            show min (bytes.length - written) MAX_RW_COUNT = want from rfl]
-        let chunk := (bytes.drop written).take want
-        have htl_w : (bytes.take written).length = written := List.length_take_of_le hw_le
-        have hchunk_len : chunk.length = want := by dsimp only [chunk]; rw [List.length_take, List.length_drop]; omega
-        have hbytes_eq : bytes = bytes.take written ++ (chunk ++ bytes.drop (written + want)) := by
-          dsimp only [chunk]; rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
-        have hsplit1 := AtomSep.ptsTo_append (addr := bytesPtr) (dq := dqBytes)
-          (bs1 := bytes.take written) (bs2 := chunk ++ bytes.drop (written + want))
-          (by rw [htl_w, List.length_append, hchunk_len, List.length_drop]; omega)
-        have hsplit2 := AtomSep.ptsTo_append (addr := bytesPtr + BitVec.ofNat 64 written) (dq := dqBytes)
-          (bs1 := chunk) (bs2 := bytes.drop (written + want)) (by rw [hchunk_len, List.length_drop]; omega)
-        rw [htl_w] at hsplit1; rw [hchunk_len] at hsplit2
-        have hpts_split : ptsTo bytesPtr dqBytes bytes =
-            (ptsTo bytesPtr dqBytes (bytes.take written) ∗
-             ptsTo (bytesPtr + BitVec.ofNat 64 written) dqBytes chunk ∗
-             ptsTo (bytesPtr + BitVec.ofNat 64 written + BitVec.ofNat 64 want) dqBytes (bytes.drop (written + want))) :=
-          (congrArg (ptsTo bytesPtr dqBytes) hbytes_eq).trans (hsplit1.trans (congrArg _ hsplit2))
-        conv in (ptsTo bytesPtr dqBytes bytes) => rw [hpts_split]
-        let curEntries := updateFsEntries entries normP (some (.file (bytes.take written)))
-        have _hp1 : ((BitVec.ofNat 64 fd).truncate 32).slt 0#32 = false := hfd_slt
-        have _hp2 : ((BitVec.ofNat 64 fd).truncate 32).zeroExtend 64 = BitVec.ofNat 64 fd := hfd_ze
-        have _hp3 : 3 ≤ (BitVec.ofNat 64 fd).toNat := by rw [hfd_nat]; exact hfd_ge
-        have _hp4 : (BitVec.ofNat 64 fd).toNat < FsState.maxOpenFds := by rw [hfd_nat]; exact hfd_lt
-        have _hp5 : (normalizePath (cStringOfBytes pathBytes)).isEmpty = false := hvalid.2.2.2.2
-        have _hp6 : curEntries (normalizePath (cStringOfBytes pathBytes)) = some (.file (bytes.take written)) :=
-          AtomSep.updateFsEntries_self _ _ _
-        have _hp7 : chunk.length = (BitVec.ofNat 64 want).toNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64, hchunk_len]
-        have _hp8 : written + chunk.length ≤ FS_SAFE_MAX_FILESIZE := by rw [hchunk_len]; dsimp only [rem] at hwant_le_rem; omega
-        have _hp9 : chunk.length ≤ MAX_RW_COUNT := by rw [hchunk_len]; exact hwant_le_max
-        have _hp10 : chunk = [] → (bytesPtr + BitVec.ofNat 64 written).toNat ≤ USER_VA_LIMIT := by
-          intro hnil; rw [hnil] at hchunk_len; simp at hchunk_len; omega
-        sym_call (musl_write_file_sym_ok (onExit := onExit) (BitVec.ofNat 64 fd) dqBytes
-          { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-            cloexec := cloexec, offset := written } curEntries (bytes.take written) chunk hpl hctx)
-        have hcs_ret : WriteFileUntouchedCs rb rb_ret := writeFileUntouchedCs_trans hcs hcsL
-        apply Reaches.assert_pure (φ := rb_ret.x0 = BitVec.ofNat 64 want) (by sep_frame)
-        intro hx0_wr
-        refine reaches_inspect_regs fun rbAfter hrbAfter => ?_
-        refine Reaches.mono_pre
-          (P' := ctx ∗ regsOwn rbAfter ∗ wfStack rb 112 (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-            fdOwn (BitVec.ofNat 64 fd) .full
-              { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-                cloexec := cloexec, offset := written + want } ∗
-            fsEntries .full (updateFsEntries entries normP (some (.file (bytes.take (written + want))))) ∗
-            ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)
-          (by dsimp only [curEntries, normP, wfStack, writeFileSavedFrame]
-              rw [hchunk_len]; dsimp only [chunk]
-              simp only [spliceFileWrite_take_step bytes hw_le, AtomSep.updateFsEntries_idem]
-              rw [hpts_split]; sep_frame) ?_
-        have ⟨hx0_a, hx19_a, hx20_a, hx21_a, hx22_a, hx24_a, hx25_a, hsp_a, hcs_a⟩ :
-            rbAfter.x0 = BitVec.ofNat 64 want ∧ rbAfter.x19 = BitVec.ofNat 64 bytes.length ∧
-            rbAfter.x20 = bytesPtr ∧ rbAfter.x21 = BitVec.ofNat 64 fd ∧
-            rbAfter.x22 = BitVec.ofNat 64 want ∧ rbAfter.x24 = BitVec.ofNat 64 written ∧
-            rbAfter.x25 = BitVec.ofNat 64 MAX_RW_COUNT ∧ rbAfter.sp = rb.sp - 4192#64 ∧
-            WriteFileUntouchedCs rb rbAfter := by
-          rw [hrbAfter]; exact ⟨hx0_wr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcsL.1, hcsL.2.1, hcs_ret.2.2⟩
-        clear hrbAfter
-        sym_branch hbr_cbz
-        · exfalso; rw [hx0_a, beq_iff_eq] at hbr_cbz
-          have hz := congrArg BitVec.toNat hbr_cbz; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64] at hz
-          change want = 0 at hz; omega
-        · sym_branch hbr_tbz
-          · sym_steps 2; sym_branch hbr_loop
-            · refine reaches_inspect_regs fun rbNext hrbNext =>
-                ih (written + want) rbNext (by omega) (by dsimp only [rem] at hwant_le_rem; omega)
-                  (by rw [hrbNext]; exact hsp_a) (by rw [hrbNext]; exact hx19_a) (by rw [hrbNext]; exact hx20_a)
-                  (by rw [hrbNext]; exact hx21_a)
-                  (by rw [hrbNext]; dsimp only; rw [hx0_a, hx24_a, bv_add_nat64 (by omega), Nat.add_comm])
-                  (by rw [hrbNext]; exact hx25_a) (by rw [hrbNext]; exact hcs_a)
-            · exfalso; rw [hx0_a, hx22_a] at hbr_loop
-              exact absurd (BitVec.le_refl _) (of_decide_eq_false hbr_loop)
-          · exfalso; rw [hx0_a, BitVec.getLsbD_ofNat, Nat.testBit_lt_two_pow (by omega : want < 2 ^ 63)] at hbr_tbz
-            exact Bool.noConfusion hbr_tbz
+/-! ## 4. `write_file` Main Contracts (`writeFileOkSpec`, `writeFileTooLongSpec`, `writeFileNulSpec`) -/
 
 /-- `libsignal_cli_io::write_file` satisfies `writeFileOkSpec` on valid paths (`0-sorry`). -/
 theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8))
+    (tree : FsTree) (pathBytes bytes outBs errBs : List (BitVec 8))
     (hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr ioWriteFileAtom.id) ctx
-      (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes) := by
-  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
+      (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs) := by
   have hrt : ctx ⊢ RuntimeLoadedCtx pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
-  have hven_open := hpl.ven_write_file_open
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [writeFileOkSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hx3, hlen, hnnul, hpbnd, hbbnd, hfsmax, hvalid, hnodir, hanc⟩ => ?_
+  let stackOf : SymId → Nat
+    | 0 => 112
+    | 1 => 0
+    | 2 => 32
+    | 3 => 48
+    | _ => 4304
+  let mkOpenV4 (cpathPtr : BitVec 64) : ProofLib.V4.V4CallSpec SepProp :=
+    mkV4GprSpec 1 3 1
+      (wfGprPre (muslOpenWronlyCreatTruncSpec cpathPtr .full tree pathBytes outBs errBs))
+      (wfGprPost (muslOpenWronlyCreatTruncSpec cpathPtr .full tree pathBytes outBs errBs))
+  let mkWriteV4 (fd : BitVec 64) (desc : FdEntry) (curTree : FsTree) (curContent chunk : List (BitVec 8)) :
+      ProofLib.V4.V4CallSpec SepProp :=
+    mkV4GprSpec 1 3 1
+      (wfGprPre (muslWriteFileSpec fd dqBytes desc curTree curContent chunk))
+      (wfGprPost (muslWriteFileSpec fd dqBytes desc curTree curContent chunk))
+  let mkCloseV4 (fd : BitVec 64) (entry : FdEntry) : ProofLib.V4.V4CallSpec SepProp :=
+    mkV4GprSpec 3 1 1 (wfGprPre (muslCloseSpec fd entry)) (wfGprPost (muslCloseSpec fd entry))
+  let ext : Arm64EnvCtx :=
+    { symAddr := wfSymAddr pl
+      callConvs := cliIoWriteFile_ccTable
+      calls := fun s cId sp =>
+        (s = 0 ∧ cId = 1 ∧ ∃ cpathPtr, sp = mkOpenV4 cpathPtr) ∨
+        (s = 2 ∧ cId = 1 ∧ ∃ fd desc curTree curContent chunk, sp = mkWriteV4 fd desc curTree curContent chunk) ∨
+        (s = 3 ∧ cId = 3 ∧ ∃ fd entry, sp = mkCloseV4 fd entry)
+      callsInd := fun _ _ _ => False }
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    intro s cId cc sig sp hCall hLook hSig
+    rcases hCall with ⟨rfl, rfl, cpathPtr, rfl⟩ | ⟨rfl, rfl, fd, desc, curTree, curContent, chunk, rfl⟩ |
+      ⟨rfl, rfl, fd, entry, rfl⟩
+    · have hcc : cc = aapcs64CallConv 3 1 0 0 false := Option.some.inj hLook.symm
+      subst hcc
+      have hsig : sig = AtomSep.ABI.V2.CallSig.c 3 1 112 .sysv := Option.some.inj hSig.symm
+      subst hsig
+      exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl _)
+        (fun _ => by dsimp only [wfGprPre, muslOpenWronlyCreatTruncSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp only [wfGprPost, muslOpenWronlyCreatTruncSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (musl_open_wronly_creat_trunc_in_runtime_ctx cpathPtr .full tree pathBytes outBs errBs hpl.runtime hrt)
+    · have hcc : cc = aapcs64CallConv 3 1 0 0 false := Option.some.inj hLook.symm
+      subst hcc
+      have hsig : sig = AtomSep.ABI.V2.CallSig.c 3 1 32 .sysv := Option.some.inj hSig.symm
+      subst hsig
+      exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl _)
+        (fun _ => by dsimp only [wfGprPre, muslWriteFileSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp only [wfGprPost, muslWriteFileSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (musl_write_file_sym_ok fd dqBytes desc curTree curContent chunk hpl hctx)
+    · have hcc : cc = aapcs64CallConv 1 1 0 0 false := Option.some.inj hLook.symm
+      subst hcc
+      have hsig : sig = AtomSep.ABI.V2.CallSig.c 1 1 48 .sysv := Option.some.inj hSig.symm
+      subst hsig
+      exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl _)
+        (fun _ => by dsimp only [wfGprPre, muslCloseSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp only [wfGprPost, muslCloseSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+        (musl_close_in_runtime_ctx fd entry hpl.runtime hrt)
+  have hLinked := wf_prog_linked 112 hpl hctx rfl rfl hExt
+    (Nat.le_refl _) (by decide) (by decide) (by decide) rfl
+  let targetSpec := writeFileOkSpec pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs
+  refine abiCallOk_of_wpProgCall_gpr (sym := 4) (ccId := 0) (nArgs := 4) (nRets := 1) (tp := 0#64)
+    hLinked rfl (Nat.le_refl _) (wfGprPre targetSpec) (wfGprPost targetSpec)
+    (fun _ => by dsimp only [wfGprPre, targetSpec, writeFileOkSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [wfGprPost, targetSpec, writeFileOkSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl) ?_
+  intro xs hlen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
+  refine Entails.trans (by sep_cancel : (ctx ∗ wfGprPre targetSpec [x0, x1, x2, x3]) ⊢
+    wfGprPre targetSpec [x0, x1, x2, x3]) ?_
+  dsimp only [wfGprPre, wfGprPost, targetSpec, writeFileOkSpec, wfRegsOfGpr]
+  refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx2, hx3, hlen, hnnul, hpbnd, hbbnd, hfsmax,
+    hvalid, hreg, hres, hmode, hino_wf⟩ => ?_
+  subst x0 x1 x2 x3
   have hne_path : pathBytes ≠ [] := by rintro rfl; exact Bool.noConfusion hvalid.1
-  have hpos_path : 1 ≤ pathBytes.length := by cases pathBytes with | nil => exact absurd rfl hne_path | cons _ _ => simp
-  apply Reaches.assert_pure (φ := 4304 ≤ rb.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
-  intro hsp_bound4304
-  have hsp_bound : 4192 ≤ rb.sp.toNat := by omega
-  refine Reaches.mono_pre (by sep_perm) (write_file_enter_copy
-    (rest := openatCap ∗ fsEntries .full entries ∗ ptsTo bytesPtr dqBytes bytes)
-    hcode pathPtr dqPath pathBytes 112 rb hsp hsp_bound4304 hpos_path hlen hx0 hx1 fun rb0
-    hsp0 hx0_0 hx1_0 hx8_0 hx9_0 hx11_0 hx19_0 hx20_0 hcs0 => ?_)
-  refine Reaches.mono_pre (by simp only [List.length_nil, Nat.add_zero, Nat.sub_zero, BitVec.add_zero]; sep_perm)
-    (write_file_scan_loop hcode pathPtr dqPath pathBytes.length 112 rb hsp (by omega)
-      (BitVec.ofNat 64 bytes.length) bytesPtr pathBytes [] rb0 hne_path (by simp) hlen hpbnd
-      hsp0 (by simpa using hx0_0) hx1_0 hx8_0 (by simpa using hx9_0) hx11_0 (hx19_0.trans hx3) (hx20_0.trans hx2)
-      hcs0 ?_ (fun hm => absurd hm hnnul))
-  intro _ rEnd hr_sp hr_x1 hr_x19 hr_x20 hr_cs; simp only [List.nil_append]
-  have hsp_sub_al := sp_sub4192_align hsp hsp_bound
-  have h12_addr : (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pathBytes.length) =
-      ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length := by bv_omega
-  rw [h12_addr, show 4096 - pathBytes.length = 1 + (4095 - pathBytes.length) from by omega,
-      AtomSep.ptsToUninit_add (by omega)]
-  have hrEnd_eq : rEnd = { rEnd with
-      sp := rb.sp - 4192#64, x1 := BitVec.ofNat 64 pathBytes.length,
-      x19 := BitVec.ofNat 64 bytes.length, x20 := bytesPtr } := by
-    cases rEnd; dsimp only at hr_sp hr_x1 hr_x19 hr_x20; subst hr_sp hr_x1 hr_x19 hr_x20; rfl
-  rw [show regsOwn rEnd = regsOwn _ from congrArg regsOwn hrEnd_eq]; clear hrEnd_eq
-  dsimp only [wfStack, writeFileSavedFrame]; sym_step; sym_step; sym_steps 4
-  have hcpath_nul := AtomSep.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
-    (bs1 := pathBytes) (bs2 := [0#8]) (by simp; omega)
-  refine reaches_inspect_regs fun rbOpen hrbOpen => ?_
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn rbOpen ∗
-      wfStack rb 112 (ptsTo ((rb.sp - 4192#64) + 12#64) .full (pathBytes ++ [0#8]) ∗
-        ptsToUninit (((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length + 1#64)
-          (4095 - pathBytes.length)) ∗
-      openatCap ∗ fsEntries .full entries ∗ ptsTo pathPtr dqPath pathBytes ∗
-      ptsTo bytesPtr dqBytes bytes)
-    (by rw [hcpath_nul]; dsimp only [wfStack, writeFileSavedFrame]; sep_cancel) ?_
-  rw [hrbOpen]; clear hrbOpen rbOpen; dsimp only [wfStack, writeFileSavedFrame]
-  have hpure_open : ((rb.sp - 4192#64) + 12#64) = ((rb.sp - 4192#64) + 12#64) ∧
-      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 577#64) &&& 0xffffffff0000ffff#64 |||
-         BitVec.shiftLeft 8#64 16 &&& 0xffff0000#64)) &&& ~~~AtomSep.OPEN_AUX_MASK =
-        AtomSep.OPEN_WRONLY_CREAT_TRUNC_BASE ∧
-      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 438#64))) &&&
-        O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK ∧
-      0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none :=
-    ⟨rfl, by decide, by decide, hnnul, hlen, hvalid, hnodir, hanc⟩
-  sym_call (musl_open_wronly_creat_trunc_in_runtime_ctx (onExit := onExit)
-    ((rb.sp - 4192#64) + 12#64) .full entries pathBytes hpl.runtime hrt)
-  sym_open_inv as ⟨fd⟩
-  have hcs_open : WriteFileUntouchedCs rb rb_ret := writeFileUntouchedCs_trans hcs hr_cs
-  apply Reaches.assert_pure (φ := 3 ≤ fd ∧ fd < FsState.maxOpenFds ∧ rb_ret.x0 = BitVec.ofNat 64 fd) (by sep_frame)
-  rintro ⟨hfd_ge, hfd_lt, hx0_fd⟩
-  have ⟨_, hfd_ze, hfd_b31⟩ := fd_slt_zero_false hfd_lt
-  sym_branch hbr_fd_ok
-  · sym_steps 3; refine reaches_inspect_regs fun rbLoop0 hrbLoop0 => ?_
-    have hcpath_uninit : ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 =
-        (ptsToUninit ((rb.sp - 4192#64) + 12#64) (pathBytes.length + 1) ∗
-         ptsToUninit (((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length)) := by
-      rw [show (4096 : Nat) = (pathBytes.length + 1) + (4095 - pathBytes.length) from by omega,
-          AtomSep.ptsToUninit_add (by omega),
-          show ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 (pathBytes.length + 1) =
-            ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length + 1#64 by bv_omega]
-    refine Reaches.bupd_left
-      (Q := (ctx ∗ regsOwn rbLoop0 ∗ wfStack rb 112 (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096) ∗
-        fdOwn (BitVec.ofNat 64 fd) .full
-          { path := cStringOfBytes pathBytes, accMode := .wronly, append := false, cloexec := _, offset := 0 } ∗
-        fsEntries .full (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes))
-          (some (.file (bytes.take 0)))) ∗ ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes) ∗
-        stdioOpenTok)
-      (by simp only [List.take]; rw [hcpath_uninit]; dsimp only [wfStack, writeFileSavedFrame]; sep_frame) ?_
-    refine Reaches.mono_post (fun pc' => ?_)
-      (Reaches.frame stdioOpenTok (write_file_loop hpl hctx pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes
-        fd _ rb hsp (by omega) hfd_ge hfd_lt hvalid hfsmax hbbnd bytes.length 0 rbLoop0
-        (by omega) (by omega) (by rw [hrbLoop0]) (by rw [hrbLoop0]) (by rw [hrbLoop0])
-        (by rw [hrbLoop0]; dsimp only; simp only [ze32_zero_orr, hx0_fd, hfd_ze])
-        (by rw [hrbLoop0]) (by rw [hrbLoop0]; dsimp only; decide)
-        (by rw [hrbLoop0]; exact ⟨hr_cs.1, hr_cs.2.1, hcs_open.2.2⟩)))
-    rw [AtomSep.sepConj_assoc, AtomSep.sepExists_sepConj_left]
-    refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
-    unfold openatCap; sep_perm
-  · exfalso; rw [hx0_fd, hfd_b31] at hbr_fd_ok; exact Bool.noConfusion hbr_fd_ok
+  have hpos_path : 1 ≤ pathBytes.length := by
+    cases pathBytes with | nil => exact absurd rfl hne_path | cons _ _ => simp
+  have hplen_lt64 : pathBytes.length < 2 ^ 64 := by omega
+  have hblen_lt64 : bytes.length < 2 ^ 64 := by
+    have : FS_SAFE_MAX_FILESIZE < 2 ^ 64 := by decide
+    omega
+  prog_inline; intro ab _
+  prog_alloca_split (ab 0) into [12, 4, 8, 4084, 1, 3]
+  prog_enter; prog_steps_block
+  refine Entails.trans (by sep_perm) (pure_sepConj_elim_left fun (_hab4112 : (ab 0).toNat + 4112 ≤ 2 ^ 64) => ?_)
+  prog_branch_true by
+    rw [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplen_lt64]
+    change pathBytes.length ≤ 4095; omega
+  prog_enter; prog_steps_block
+  prog_branch_false by
+    rw [beq_eq_false_iff_ne]; intro h
+    have ht := congrArg BitVec.toNat h
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplen_lt64] at ht
+    change pathBytes.length = 0 at ht; omega
+  prog_enter; prog_steps_block
+  have hbuf_join :
+      (ptsToUninit (ab 0 + 12#64) 4 ∗
+        ptsTo (ab 0 + 16#64) .full (Val.encodeLE ProofLib.V4.MemW.w64 (Val.int ProofLib.V4.W.w64 0#64)) ∗
+        ptsToUninit (ab 0 + 24#64) 4084) ⊢ |==> ptsToUninit (ab 0 + 12#64) 4096 := by
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl
+      (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full (ab 0 + 16#64) _) Entails.rfl)) ?_
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.bupd_frame_r _ _)) ?_
+    refine Entails.trans (AtomSep.bupd_frame_l _ _) ?_
+    refine AtomSep.bupd_mono ?_
+    have h1 := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := 4) (n := 8) (by decide)
+    have h2 := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := 12) (n := 4084) (by decide)
+    have ha1 : (ab 0 + 12#64) + BitVec.ofNat 64 4 = ab 0 + 16#64 := by bv_omega
+    have ha2 : (ab 0 + 12#64) + BitVec.ofNat 64 12 = ab 0 + 24#64 := by bv_omega
+    rw [ha1] at h1; rw [ha2] at h2
+    change ptsToUninit (ab 0 + 12#64) 4 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
+        ptsToUninit (ab 0 + 24#64) 4084 ⊢ ptsToUninit (ab 0 + 12#64) 4096
+    rw [h2, h1]; sep_perm
+  let restScan := ptsToUninit (ab 0) 12 ∗ ptsToUninit (ab 0 + 4109#64) 3 ∗
+    stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full tree ∗ ptsTo bytesPtr dqBytes bytes
+  have hpath0 : pathPtr = pathPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length := by
+    simp [BitVec.add_zero]
+  have hab12_0 : ab 0 + 12#64 = ab 0 + 12#64 + BitVec.ofNat 64 ([] : List (BitVec 8)).length := by
+    simp [BitVec.add_zero]
+  conv => rhs; arg 11; rw [hpath0, hab12_0]
+  refine Entails.trans ?_
+    (wf_scan_loop (rest := restScan)
+      (fun _ => Entails.of_eq (AtomSep.bupd_trans _))
+      pathPtr bytesPtr dqPath pathBytes.length bytes.length hlen
+      pathBytes [] hne_path (by simp) ?_ (fun hmem => absurd hmem hnnul))
+  · refine Entails.trans (by dsimp only [restScan]; rw [← hpath0]; sep_cancel : _ ⊢
+      ptsTo (pathPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length) dqPath pathBytes ∗
+      ((ptsToUninit (ab 0 + 12#64) 4 ∗
+        ptsTo (ab 0 + 16#64) .full (Val.encodeLE ProofLib.V4.MemW.w64 (Val.int ProofLib.V4.W.w64 0#64)) ∗
+        ptsToUninit (ab 0 + 24#64) 4084) ∗
+       (ptsToUninit (ab 0 + 4108#64) 1 ∗ restScan))) ?_
+    refine AtomSep.sepConj_mono Entails.rfl ?_
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hbuf_join) ?_
+    refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
+    exact AtomSep.bupd_mono (by
+      simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, AtomSep.ptsTo_nil]
+      sep_perm)
+  intro _
+  simp only [List.nil_append]
+  have hnul_split : ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length) (4096 - pathBytes.length) =
+      (ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length) 1 ∗
+       ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length)) := by
+    rw [show 4096 - pathBytes.length = 1 + (4095 - pathBytes.length) by omega]
+    exact AtomSep.ptsToUninit_add (by omega)
+  refine Entails.trans (by rw [hnul_split]; sep_perm : _ ⊢
+    ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length) 1 ∗
+    ptsTo (ab 0 + 12#64) .full pathBytes ∗
+    ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length) ∗
+    ptsToUninit (ab 0 + 4108#64) 1 ∗ ptsTo pathPtr dqPath pathBytes ∗ restScan) ?_
+  prog_enter; prog_steps_block; prog_enter; prog_steps_block
+  have hcpath_nul : (ptsTo (ab 0 + 12#64) .full pathBytes ∗
+      ptsTo (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length) .full [0#8]) =
+      ptsTo (ab 0 + 12#64) .full (pathBytes ++ [0#8]) :=
+    (AtomSep.ptsTo_append (addr := ab 0 + 12#64) (dq := .full) (bs1 := pathBytes) (bs2 := [0#8])
+      (by simp; omega)).symm
+  refine wpProgOps_call_ext_gpr1
+    (xs := [ab 0 + 12#64, 0x80241#64, 0o666#64])
+    (F := ptsToUninit (ab 0) 12 ∗
+      ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length) ∗
+      ptsToUninit (ab 0 + 4108#64) 1 ∗ ptsToUninit (ab 0 + 4109#64) 3 ∗
+      ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)
+    rfl (Or.inl ⟨rfl, rfl, ab 0 + 12#64, rfl⟩)
+    (by simp [ProofLib.V4.envGetList]) rfl
+    (by
+      dsimp only [wfGprPre, muslOpenWronlyCreatTruncSpec, wfRegsOfGpr, restScan]
+      simp only [ProofLib.V4.Val.encodeLE]
+      rw [← hcpath_nul]
+      sep_cancel
+      exact ⟨trivial, by decide, hnnul, hlen, hvalid, hreg,
+        by rw [show (!(((0x80241#64 : BitVec 64).truncate 32 &&& O_NOFOLLOW_W32) != 0#32)) = true from by decide]; exact hres,
+        hmode⟩)
+    ?_
+  intro fdBv
+  dsimp only [wfGprPost, muslOpenWronlyCreatTruncSpec, wfRegsOfGpr]
+  rw [AtomSep.sepExists_sepConj_left]
+  refine sepExists_elim fun fd => ?_
+  refine entails_pure_left_pair fun ⟨hfd_ge, hfd_lt, hfd_eq⟩ => ?_
+  subst fdBv
+  have ⟨hfd_slt, hfd_ze, _⟩ := fd_slt_zero_false hfd_lt
+  have hfd_nat : (BitVec.ofNat 64 fd).toNat = fd := by
+    have hmax : FsState.maxOpenFds = 1024 := rfl
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  prog_steps_block
+  prog_branch_true by simp [bit31_zero_of_lt hfd_lt]
+  prog_enter; prog_steps_block
+  let normP := normalizePath (cStringOfBytes pathBytes)
+  let ino := match tree.lookupName normP with | some i => i | none => tree.nextIno
+  let baseTree := writeFileTree tree normP []
+  have hmode16 : (0o666#64 : BitVec 64).truncate 16 = 0o666#16 := by decide
+  have hino_isSome : ∀ i, tree.lookupName normP = some i → (tree.inodes i).isSome = true :=
+    fun i hi => (hino_wf i hi).1
+  have hbase_inodes : ∃ inode0, baseTree.inodes ino = some inode0 := by
+    dsimp only [baseTree, ino, writeFileTree]
+    cases hlu : tree.lookupName normP with
+    | some i =>
+      rcases Option.isSome_iff_exists.mp (hino_isSome i hlu) with ⟨inode, hin⟩
+      exact ⟨{ inode with content := .file [] }, updateInode_inodes_self hin _⟩
+    | none =>
+      refine ⟨{ mode := (0o666#16 &&& S_IALLUGO) &&& ~~~0o022#16, content := .file [] }, ?_⟩
+      simp [FsTree.setName, FsTree.allocInode]
+  rcases hbase_inodes with ⟨inode0, hino_some⟩
+  have hbase_pathOf : ∀ p, baseTree.pathOf ino = some p → p.isEmpty = false ∧ baseTree.lookupName p = some ino := by
+    intro p hp
+    dsimp only [baseTree, ino, writeFileTree] at hp ⊢
+    cases hlu : tree.lookupName normP with
+    | some i =>
+      simp only [hlu] at hp ⊢
+      rw [updateInode_pathOf] at hp
+      rw [updateInode_lookupName]
+      exact (hino_wf i hlu).2 p hp
+    | none =>
+      simp only [hlu] at hp ⊢
+      simp only [FsTree.pathOf, FsTree.setName, List.find?_cons, beq_self_eq_true, Option.map_some] at hp
+      injection hp with hp_eq
+      subst hp_eq
+      refine ⟨hvalid.2.2.2.2, ?_⟩
+      simp [FsTree.lookupName, FsTree.setName]
+  have hbase_eq_take0 : baseTree.updateInode ino (fun inode => { inode with content := .file (bytes.take 0) }) = baseTree := by
+    simp only [List.take]
+    exact writeFileTree_update_file tree normP [] hino_isSome
+  have hbase_eq_bytes : baseTree.updateInode ino (fun inode => { inode with content := .file bytes }) =
+      writeFileTree tree normP bytes :=
+    writeFileTree_update_file tree normP bytes hino_isSome
+  have hclo : (((0x80241#64 : BitVec 64).truncate 32 &&& O_CLOEXEC_W32) != 0#32) = true := by decide
+  have hnb : (((0x80241#64 : BitVec 64).truncate 32 &&& O_NONBLOCK_W32) != 0#32) = false := by decide
+  rw [hclo, hnb, hmode16]
+  have hfd_trunc_ze : BitVec.zeroExtend 64 ((BitVec.ofNat 64 fd).truncate 32) = BitVec.ofNat 64 fd := hfd_ze
+  have hfd_sw : BitVec.setWidth 64 (BitVec.ofNat 32 fd) = BitVec.ofNat 64 fd := by
+    have hmax : FsState.maxOpenFds = 1024 := rfl
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : fd < 2 ^ 32), Nat.mod_eq_of_lt (by omega : fd < 2 ^ 64)]
+  let staticFrame := ptsToUninit (ab 0) 12 ∗
+    ptsTo (ab 0 + 12#64) .full (pathBytes ++ [0#8]) ∗
+    ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length) ∗
+    ptsToUninit (ab 0 + 4108#64) 1 ∗ ptsToUninit (ab 0 + 4109#64) 3 ∗
+    stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    ptsTo pathPtr dqPath pathBytes
+  let loopInv (n : Nat) (args : List Val) : SepProp :=
+    ∃ₛ written : Nat,
+      ⌜written ≤ bytes.length ∧ bytes.length - written ≤ n ∧
+        args = [.int .w64 (BitVec.ofNat 64 bytes.length), .int .w64 bytesPtr,
+          .int .w64 (BitVec.ofNat 64 fd), .int .w64 (BitVec.ofNat 64 written),
+          .int .w64 0x7ffff000#64]⌝ ∗
+      fdOwn (BitVec.ofNat 64 fd) .full
+        { ino := ino, accMode := .wronly, append := false,
+          cloexec := true, nonblock := false, offset := written } ∗
+      fsTreeOwn .full (baseTree.updateInode ino (fun inode => { inode with content := .file (bytes.take written) })) ∗
+      ptsTo bytesPtr dqBytes bytes ∗ staticFrame
+  rw [hfd_trunc_ze]
+  refine Entails.trans
+    (Q := loopInv bytes.length
+      [.int .w64 (BitVec.ofNat 64 bytes.length), .int .w64 bytesPtr,
+       .int .w64 (BitVec.ofNat 64 fd), .int .w64 0#64, .int .w64 0x7ffff000#64]) ?_ ?_
+  · dsimp only [loopInv, staticFrame]
+    refine Entails.trans ?_ (AtomSep.sepExists_intro _ 0)
+    rw [hbase_eq_take0]
+    dsimp only [baseTree, ino, normP, writeFileTree]
+    sep_cancel
+    exact ⟨Nat.zero_le _, Nat.le_refl _, rfl⟩
+  · refine (Nat.strongRecOn (motive := fun n => ∀ args, loopInv n args ⊢
+      ProofLib.V4.wpBlockTerm _ .erased _ _ cliIoWriteFile_l2 ab _ _ _ 11 args) bytes.length ?_) _
+    intro n ih args
+    dsimp only [loopInv]
+    refine sepExists_elim fun written => ?_
+    refine pure_sepConj_elim_left fun ⟨hw_le, hfuel, hargs⟩ => ?_
+    subst hargs
+    have hw64 : written < 2 ^ 64 := Nat.lt_of_le_of_lt hw_le hblen_lt64
+    prog_enter; prog_steps_block
+    by_cases hw_done : written = bytes.length
+    · subst hw_done
+      have hule : (BitVec.ofNat 64 bytes.length).ule (BitVec.ofNat 64 bytes.length) = true := by
+        simp [BitVec.ule]
+      prog_branch_true by simp [hule]
+      prog_enter; prog_steps_block
+      refine wpProgOps_call_ext_gpr1
+        (xs := [BitVec.ofNat 64 fd])
+        (F := fsTreeOwn .full (baseTree.updateInode ino (fun inode => { inode with content := .file (bytes.take bytes.length) })) ∗
+          ptsTo bytesPtr dqBytes bytes ∗ staticFrame)
+        rfl (Or.inr (Or.inr ⟨rfl, rfl, BitVec.ofNat 64 fd,
+          { ino := ino, accMode := .wronly, append := false, cloexec := true, nonblock := false, offset := bytes.length }, rfl⟩))
+        (by simp [ProofLib.V4.envGetList, hfd_sw]) rfl
+        (by
+          dsimp only [wfGprPre, muslCloseSpec, wfRegsOfGpr]
+          sep_cancel
+          exact ⟨hfd_slt, hfd_ze, by rw [hfd_nat]; exact hfd_ge, by rw [hfd_nat]; exact hfd_lt, .inl rfl⟩)
+        ?_
+      intro _closeRet
+      dsimp only [wfGprPost, muslCloseSpec, wfRegsOfGpr]
+      refine entails_pure_left_pair fun _ => ?_
+      prog_steps_block; prog_enter; prog_steps_block
+      dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, wfGprPost, wfRegsOfGpr, staticFrame]
+      rw [List.take_length, hbase_eq_bytes]
+      have hcred : (fdCredit (FsState.maxOpenFds - 4) ∗ fdCredit 1) = fdCredit (FsState.maxOpenFds - 3) := by
+        rw [show FsState.maxOpenFds - 3 = (FsState.maxOpenFds - 4) + 1 from by decide]
+        exact (AtomSep.fdCredit_add _ _).symm
+      have hcpath_all :
+          (ptsTo (ab 0 + 12#64) .full (pathBytes ++ [0#8]) ∗
+            ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length)) ⊢
+          |==> ptsToUninit (ab 0 + 12#64) 4096 := by
+        refine Entails.trans bupd_ptsTo_uninit_frame (AtomSep.bupd_mono ?_)
+        have hjoin := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := pathBytes.length + 1)
+          (n := 4095 - pathBytes.length) (by omega)
+        have hlen1 : (pathBytes ++ [0#8]).length = pathBytes.length + 1 := by simp
+        have haddr1 : ab 0 + 12#64 + BitVec.ofNat 64 (pathBytes.length + 1) =
+            ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64 := by bv_omega
+        rw [show pathBytes.length + 1 + (4095 - pathBytes.length) = 4096 by omega, haddr1] at hjoin
+        rw [hlen1, hjoin]; exact Entails.rfl
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ptsTo (ab 0 + 12#64) .full (pathBytes ++ [0#8]) ∗
+          ptsToUninit (ab 0 + 12#64 + BitVec.ofNat 64 pathBytes.length + 1#64) (4095 - pathBytes.length)) ∗
+        (ptsToUninit (ab 0) 12 ∗ ptsToUninit (ab 0 + 4108#64) 1 ∗ ptsToUninit (ab 0 + 4109#64) 3 ∗
+          stdioOpenTok ∗ (fdCredit (FsState.maxOpenFds - 4) ∗ fdCredit 1) ∗ stdoutStream outBs ∗
+          stderrStream errBs ∗ fsTreeOwn .full (writeFileTree tree normP bytes) ∗
+          ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_left _ hcpath_all) ?_
+      refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
+      refine Entails.trans (AtomSep.bupd_mono ?_) (Entails.of_eq (AtomSep.bupd_trans _))
+      rw [hcred]
+      prog_alloca_reclaim
+      dsimp only [normP]; sep_cancel; simp [hule]
+    · have hw_lt : written < bytes.length := by omega
+      prog_branch_false by
+        have hnot_ule : (BitVec.ofNat 64 bytes.length).ule (BitVec.ofNat 64 written) = false := by
+          rw [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt hblen_lt64, Nat.mod_eq_of_lt hw64]; omega
+        simp [hnot_ule]
+      let rem := bytes.length - written
+      let want := min rem MAX_RW_COUNT
+      have hmax_val : MAX_RW_COUNT = 0x7ffff000 := rfl
+      have hwant_pos : 1 ≤ want := by dsimp only [want, rem]; omega
+      have hwant_le_rem : want ≤ rem := Nat.min_le_left _ _
+      have hwant_le_max : want ≤ MAX_RW_COUNT := Nat.min_le_right _ _
+      have hwant64 : want < 2 ^ 64 := by omega
+      have hrem64 : rem < 2 ^ 64 := by dsimp only [rem]; omega
+      have hmax64 : MAX_RW_COUNT < 2 ^ 64 := by decide
+      have hwant_bv :
+          (if (BitVec.ofNat 64 bytes.length - BitVec.ofNat 64 written).ult 0x7ffff000#64 = true
+           then BitVec.ofNat 64 bytes.length - BitVec.ofNat 64 written
+           else 0x7ffff000#64) = BitVec.ofNat 64 want := by
+        rw [bv_sub_of_le64 hblen_lt64 hw_le]
+        change (if (BitVec.ofNat 64 rem).ult (BitVec.ofNat 64 MAX_RW_COUNT) = true
+                then BitVec.ofNat 64 rem else BitVec.ofNat 64 MAX_RW_COUNT) = BitVec.ofNat 64 want
+        have hlt_iff : ((BitVec.ofNat 64 rem).ult (BitVec.ofNat 64 MAX_RW_COUNT) = true) ↔ rem < MAX_RW_COUNT := by
+          rw [BitVec.ult_eq_decide, decide_eq_true_eq, BitVec.toNat_ofNat,
+              BitVec.toNat_ofNat, Nat.mod_eq_of_lt hrem64, Nat.mod_eq_of_lt hmax64]
+        by_cases hlt : rem < MAX_RW_COUNT
+        · simp [hlt_iff.mpr hlt, want, Nat.min_eq_left (Nat.le_of_lt hlt)]
+        · simp [show ¬ ((BitVec.ofNat 64 rem).ult (BitVec.ofNat 64 MAX_RW_COUNT) = true) from
+            fun h => hlt (hlt_iff.mp h), want, Nat.min_eq_right (Nat.le_of_not_lt hlt)]
+      prog_enter; prog_steps_block
+      let chunk := (bytes.drop written).take want
+      have htl_w : (bytes.take written).length = written := List.length_take_of_le hw_le
+      have hchunk_len : chunk.length = want := by
+        dsimp only [chunk]; rw [List.length_take, List.length_drop]; omega
+      have hbytes_eq :
+          bytes = bytes.take written ++ (chunk ++ bytes.drop (written + want)) := by
+        dsimp only [chunk]
+        rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
+      have hsplit1 := AtomSep.ptsTo_append (addr := bytesPtr) (dq := dqBytes)
+        (bs1 := bytes.take written) (bs2 := chunk ++ bytes.drop (written + want))
+        (by rw [htl_w, List.length_append, hchunk_len, List.length_drop]; omega)
+      have hsplit2 := AtomSep.ptsTo_append (addr := bytesPtr + BitVec.ofNat 64 written) (dq := dqBytes)
+        (bs1 := chunk) (bs2 := bytes.drop (written + want))
+        (by rw [hchunk_len, List.length_drop]; omega)
+      rw [htl_w] at hsplit1; rw [hchunk_len] at hsplit2
+      have hpts_split :
+          ptsTo bytesPtr dqBytes bytes =
+            (ptsTo bytesPtr dqBytes (bytes.take written) ∗
+             ptsTo (bytesPtr + BitVec.ofNat 64 written) dqBytes chunk ∗
+             ptsTo (bytesPtr + BitVec.ofNat 64 written + BitVec.ofNat 64 want) dqBytes
+               (bytes.drop (written + want))) :=
+        (congrArg (ptsTo bytesPtr dqBytes) hbytes_eq).trans (hsplit1.trans (congrArg _ hsplit2))
+      let curTree := baseTree.updateInode ino (fun inode => { inode with content := .file (bytes.take written) })
+      let curDesc : FdEntry :=
+        { ino := ino, accMode := .wronly, append := false, cloexec := true, nonblock := false, offset := written }
+      refine wpProgOps_call_ext_gpr1
+        (xs := [BitVec.ofNat 64 fd, bytesPtr + BitVec.ofNat 64 written, BitVec.ofNat 64 want])
+        (F := ptsTo bytesPtr dqBytes (bytes.take written) ∗
+              ptsTo (bytesPtr + BitVec.ofNat 64 written + BitVec.ofNat 64 want) dqBytes
+                (bytes.drop (written + want)) ∗ staticFrame)
+        rfl (Or.inr (Or.inl ⟨rfl, rfl, BitVec.ofNat 64 fd, curDesc, curTree, bytes.take written, chunk, rfl⟩))
+        (by simp [ProofLib.V4.envGetList, hwant_bv, hfd_sw]) rfl
+        (by
+          dsimp only [wfGprPre, muslWriteFileSpec, wfRegsOfGpr, curDesc, curTree]
+          rw [hpts_split]
+          sep_cancel
+          refine ⟨hfd_slt, hfd_ze, by rw [hfd_nat]; exact hfd_ge, by rw [hfd_nat]; exact hfd_lt,
+            rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+          · rw [updateInode_inodes_self hino_some]; rfl
+          · intro p hp; rw [updateInode_pathOf] at hp; rw [updateInode_lookupName]; exact hbase_pathOf p hp
+          · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64, hchunk_len]
+          · rw [hchunk_len]; dsimp only [rem] at hwant_le_rem; omega
+          · rw [hchunk_len]; exact hwant_le_max
+          · intro hnil; rw [hnil] at hchunk_len; simp at hchunk_len; omega)
+        ?_
+      intro r0
+      dsimp only [wfGprPost, muslWriteFileSpec, wfRegsOfGpr]
+      refine entails_pure_left_pair fun hr0 => ?_
+      subst r0
+      have hwant_ne0 : BitVec.ofNat 64 want ≠ 0#64 := by
+        intro h; have hz := congrArg BitVec.toNat h
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64] at hz; change want = 0 at hz; omega
+      have hwant_lt63 : (BitVec.ofNat 64 want).toNat < 2 ^ 63 := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64]; omega
+      have hwant_bit63 : BitVec.ofNat 64 want &&& 9223372036854775808#64 = 0#64 :=
+        bit63_zero_of_lt hwant_lt63
+      prog_steps_block
+      prog_branch_false by simp [hwant_ne0]
+      prog_enter; prog_steps_block
+      prog_branch_true by simp [hwant_bit63]
+      prog_enter; prog_steps_block
+      prog_branch_true by rw [hwant_bv]; simp [BitVec.ule]
+      have hadd_ww : BitVec.ofNat 64 want + BitVec.ofNat 64 written = BitVec.ofNat 64 (written + want) := by
+        rw [bv_add_nat64 (by omega), Nat.add_comm]
+      rw [hadd_ww]
+      refine Entails.trans ?_
+        (ih (bytes.length - (written + want))
+          (by dsimp only [rem] at hwant_le_rem; omega)
+          [.int .w64 (BitVec.ofNat 64 bytes.length), .int .w64 bytesPtr,
+           .int .w64 (BitVec.ofNat 64 fd), .int .w64 (BitVec.ofNat 64 (written + want)),
+           .int .w64 0x7ffff000#64])
+      dsimp only [loopInv, curDesc, curTree]
+      refine Entails.trans ?_ (AtomSep.sepExists_intro _ (written + want))
+      rw [hchunk_len]; dsimp only [chunk]
+      simp only [spliceFileWrite_take_step bytes hw_le, updateInode_idem hino_some]
+      rw [hpts_split]
+      sep_cancel
+      exact ⟨by dsimp only [rem] at hwant_le_rem; omega, Nat.le_refl _, trivial⟩
 
 /-- Symbol-addressed valid-path `libsignal_cli_io::write_file` contract (`0-sorry`). -/
 theorem write_file_ok_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8))
+    (tree : FsTree) (pathBytes bytes outBs errBs : List (BitVec 8))
     (hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr writeFileSym) ctx
-      (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes) := by
+      (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs) := by
   rw [hpl.sym_write_file]
-  exact write_file_ok_atom_ok pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes hpl hctx
+  exact write_file_ok_atom_ok pathPtr bytesPtr dqPath dqBytes tree pathBytes bytes outBs errBs hpl hctx
+
+/-! ### Early-exit `writeFileTooLongSpec` (`stackNeed := 0`, 2-block `frameSize := 0` V5 certificate) -/
+
+private def wfTooLong_ccTable : ProofLib.V4.CallConvTable ProofLib.Arm64.V4.Arm64Loc :=
+  { lookup := fun id => if id == 0 then some cliIoWriteFile_cc else none }
+
+private def wfTooLong_hints : ProofLib.Arm64.V4.Arm64AtomHints :=
+  { frameSize := 0
+    maxCalleeStack := 0
+    chunks := []
+    spills := []
+    callees := []
+    blocks :=
+      [ { off := 0x0, insnsLen := 2,
+          entryLocs := @ProofLib.V4.L1.LocMap.ofParams ProofLib.Arm64.V4.Arm64Loc
+            ProofLib.Arm64.V4.arm64LocDecEq [.x0, .x1, .x2, .x3],
+          spOff := 0,
+          saved := @ProofLib.V4.L1.PreservedMap.allInReg ProofLib.Arm64.V4.Arm64Loc
+            ProofLib.Arm64.V4.arm64LocDecEq .sp cliIoWriteFile_cc,
+          retState := .inReg, freeSlots := [], dead := false },
+        { off := 0x8, insnsLen := 2,
+          entryLocs := [],
+          spOff := 0,
+          saved := @ProofLib.V4.L1.PreservedMap.allInReg ProofLib.Arm64.V4.Arm64Loc
+            ProofLib.Arm64.V4.arm64LocDecEq .sp cliIoWriteFile_cc,
+          retState := .inReg, freeSlots := [], dead := false },
+        { off := 0x10, insnsLen := 0,
+          entryLocs := @ProofLib.V4.L1.LocMap.ofParams ProofLib.Arm64.V4.Arm64Loc
+            ProofLib.Arm64.V4.arm64LocDecEq [.x0, .x1, .x2, .x3],
+          spOff := 0,
+          saved := @ProofLib.V4.L1.PreservedMap.allInReg ProofLib.Arm64.V4.Arm64Loc
+            ProofLib.Arm64.V4.arm64LocDecEq .sp cliIoWriteFile_cc,
+          retState := .inReg, freeSlots := [], dead := true } ] }
+
+private def wfTooLong_l1 : ProofLib.V4.V4Fn :=
+  { cc := 0
+    entry := 0
+    allocas := []
+    blocks :=
+      [ cliIoWriteFile_l1.blocks[0]!,
+        cliIoWriteFile_l1.blocks[1]!,
+        { params := [(.int .w64), (.int .w64), (.int .w64), (.int .w64)],
+          ops := [],
+          term := .unreachable } ] }
+
+private theorem wfTooLong_atom_ok :
+    ProofLib.Arm64.V4.checkArm64Atom ioWriteFileAtom wfTooLong_ccTable
+      wfTooLong_hints wfTooLong_l1 = true := by
+  decide +kernel
+
+private theorem wfTooLong_no_tpidr :
+    ProofLib.Arm64.V4.checkAtomNoTpidr ioWriteFileAtom wfTooLong_hints = true := by
+  decide +kernel
 
 /-- `libsignal_cli_io::write_file` satisfies `writeFileTooLongSpec` (`4096 ≤ pathLen`, `0-sorry`). -/
 theorem write_file_too_long_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (_hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr ioWriteFileAtom.id) ctx writeFileTooLongSpec := by
-  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [writeFileTooLongSpec]
-  apply Reaches.assert_pure (φ := 4096 ≤ rb.x1.toNat) (by sep_frame)
-  intro hge; sym_steps 1; sym_branch hbr
-  · exfalso; simp only [decide_eq_true_eq, BitVec.le_def] at hbr; change rb.x1.toNat ≤ 4095 at hbr; omega
-  · sym_steps 1; sym_ret
+  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl :=
+    Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
+  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded ioWriteFileAtom pl := wf_veneers_loaded _hpl
+  let stackOf : SymId → Nat := fun _ => 0
+  let ext : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => pl.atomAddr ioWriteFileAtom.id) wfTooLong_ccTable
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_empty (fun _ => pl.atomAddr ioWriteFileAtom.id) wfTooLong_ccTable stackOf
+  let P : MidProg :=
+    MidProg.add MidProg.empty 0
+      { fn := wfTooLong_l1, cc := 0, abPred := FrameChunksAbLayout 0 [] }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl ?_
+    intro envCtx _ _ _ _
+    exact ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundTermNoTpidrWith
+      onExit ioWriteFileAtom pl ctx wfTooLong_ccTable cliIoWriteFile_cc wfTooLong_hints wfTooLong_l1
+      envCtx 0 (fun _ => 0) rfl (fun _ h => h) hcode hven wfTooLong_atom_ok wfTooLong_no_tpidr
+      (fun _ hd => nomatch hd) (fun _ _ _ _ hd => nomatch hd)
+  refine abiCallOk_of_wpProgCall_gpr (sym := 0) (ccId := 0) (nArgs := 4) (nRets := 1) (tp := 0#64)
+    hLinked rfl (Nat.le_refl _) (wfGprPre writeFileTooLongSpec) (wfGprPost writeFileTooLongSpec)
+    (fun _ => by dsimp only [wfGprPre, writeFileTooLongSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [wfGprPost, writeFileTooLongSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl) ?_
+  intro xs hlen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
+  refine Entails.trans (by sep_cancel : (ctx ∗ wfGprPre writeFileTooLongSpec [x0, x1, x2, x3]) ⊢
+    wfGprPre writeFileTooLongSpec [x0, x1, x2, x3]) ?_
+  dsimp only [wfGprPre, wfGprPost, writeFileTooLongSpec, wfRegsOfGpr]
+  refine AtomSep.pure_elim fun hge => ?_
+  prog_inline; intro ab _
+  prog_enter; prog_steps_block
+  prog_branch_false by
+    rw [Bool.not_eq_false', Bool.and_eq_true, Bool.not_eq_true', BitVec.ule, decide_eq_true_eq,
+      beq_eq_false_iff_ne]
+    refine ⟨by change 4095 ≤ x1.toNat; omega, fun h => ?_⟩
+    have ht := congrArg BitVec.toNat h
+    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 4095 ≤ x1.toNat; omega)] at ht
+    change x1.toNat - 4095 = 0 at ht; omega
+  prog_enter; prog_steps_block
+  dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, wfGprPost, wfRegsOfGpr]
+  exact AtomSep.pure_intro rfl
 
 /-- Symbol-addressed `writeFileTooLongSpec` contract (`0-sorry`). -/
 theorem write_file_too_long_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -560,28 +991,90 @@ theorem write_file_nul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     {ctx : SepProp} [SepPersistent ctx] (pathPtr : BitVec 64) (dqPath : Dfrac) (pathBytes : List (BitVec 8))
     (_hpl : IoPlacement pl) (hctx : ctx ⊢ IoLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr ioWriteFileAtom.id) ctx (writeFileNulSpec pathPtr dqPath pathBytes) := by
-  have hcode : ctx ⊢ CodeAtomLoaded ioWriteFileAtom pl := Entails.trans hctx (by unfold IoLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [writeFileNulSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hlen, hnul, hbnd⟩ => ?_
+  let stackOf : SymId → Nat
+    | 4 => 4192
+    | _ => 0
+  let ext : Arm64EnvCtx := Arm64EnvCtx.empty (wfSymAddr pl) cliIoWriteFile_ccTable
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_empty (wfSymAddr pl) cliIoWriteFile_ccTable stackOf
+  have hLinked := wf_prog_linked 0 _hpl hctx rfl rfl hExt
+    (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _) rfl
+  let targetSpec := writeFileNulSpec pathPtr dqPath pathBytes
+  refine abiCallOk_of_wpProgCall_gpr (sym := 4) (ccId := 0) (nArgs := 4) (nRets := 1) (tp := 0#64)
+    hLinked rfl (Nat.le_refl _) (wfGprPre targetSpec) (wfGprPost targetSpec)
+    (fun _ => by dsimp only [wfGprPre, targetSpec, writeFileNulSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [wfGprPost, targetSpec, writeFileNulSpec, wfRegsOfGpr, ProofLib.Arm64.V5.aapcs64GprVals]; exact Entails.rfl) ?_
+  intro xs hlen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
+  refine Entails.trans (by sep_cancel : (ctx ∗ wfGprPre targetSpec [x0, x1, x2, x3]) ⊢
+    wfGprPre targetSpec [x0, x1, x2, x3]) ?_
+  dsimp only [wfGprPre, wfGprPost, targetSpec, writeFileNulSpec, wfRegsOfGpr]
+  refine pure_sepConj_elim_left fun ⟨hx0, hx1, hlen, hnul, hbnd⟩ => ?_
+  subst x0 x1
   have hne : pathBytes ≠ [] := by rintro rfl; exact nomatch hnul
-  have hpos : 1 ≤ pathBytes.length := by cases pathBytes with | nil => exact nomatch hnul | cons _ _ => simp
-  apply Reaches.assert_pure (φ := 4192 ≤ rb.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
-  intro hsp_bound
-  refine Reaches.mono_pre (by simp only [AtomSep.sepConj_emp]; sep_perm)
-    (write_file_enter_copy (rest := AtomSep.emp) hcode pathPtr dqPath pathBytes 0 rb hsp (by omega)
-      hpos hlen hx0 hx1 fun rb0 hsp0 hx0_0 hx1_0 hx8_0 hx9_0 hx11_0 hx19_0 hx20_0 hcs0 => ?_)
-  refine Reaches.mono_pre (by simp only [List.length_nil, Nat.add_zero, Nat.sub_zero, BitVec.add_zero]; sep_perm)
-    (write_file_scan_loop (rest := AtomSep.emp) hcode pathPtr dqPath pathBytes.length 0 rb hsp hsp_bound
-      rb.x3 rb.x2 pathBytes [] rb0 hne (by simp) hlen hbnd hsp0 (by simpa using hx0_0) hx1_0 hx8_0
-      (by simpa using hx9_0) hx11_0 hx19_0 hx20_0 hcs0 (fun hnt => absurd hnul hnt) ?_)
-  intro _ rNul hr_sp hr_cs
-  have hsp_sub_al := sp_sub4192_align hsp hsp_bound
-  have hrNul_eq : rNul = { rNul with sp := rb.sp - 4192#64 } := by cases rNul; dsimp at hr_sp; subst hr_sp; rfl
-  rw [show regsOwn rNul = regsOwn _ from congrArg regsOwn hrNul_eq]; clear hrNul_eq
-  dsimp only [wfStack, writeFileSavedFrame]; sym_steps 9; sym_stack_free
-  rcases hr_cs with ⟨hx26, hx27, hsimd⟩
-  have ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hsimd
-  simp only [List.nil_append]; sym_ret
+  have hpos : 1 ≤ pathBytes.length := by
+    cases pathBytes with | nil => exact nomatch hnul | cons _ _ => simp
+  have hplen_lt64 : pathBytes.length < 2 ^ 64 := by omega
+  prog_inline; intro ab _
+  prog_alloca_split (ab 0) into [12, 4, 8, 4084, 1, 3]
+  prog_enter; prog_steps_block
+  refine Entails.trans (by sep_perm) (pure_sepConj_elim_left fun (_hab4112 : (ab 0).toNat + 4112 ≤ 2 ^ 64) => ?_)
+  prog_branch_true by
+    rw [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplen_lt64]
+    change pathBytes.length ≤ 4095; omega
+  prog_enter; prog_steps_block
+  prog_branch_false by
+    rw [beq_eq_false_iff_ne]; intro h
+    have ht := congrArg BitVec.toNat h
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hplen_lt64] at ht
+    change pathBytes.length = 0 at ht; omega
+  prog_enter; prog_steps_block
+  have hbuf_join :
+      (ptsToUninit (ab 0 + 12#64) 4 ∗
+        ptsTo (ab 0 + 16#64) .full (Val.encodeLE ProofLib.V4.MemW.w64 (Val.int ProofLib.V4.W.w64 0#64)) ∗
+        ptsToUninit (ab 0 + 24#64) 4084) ⊢ |==> ptsToUninit (ab 0 + 12#64) 4096 := by
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl
+      (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full (ab 0 + 16#64) _) Entails.rfl)) ?_
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.bupd_frame_r _ _)) ?_
+    refine Entails.trans (AtomSep.bupd_frame_l _ _) ?_
+    refine AtomSep.bupd_mono ?_
+    have h1 := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := 4) (n := 8) (by decide)
+    have h2 := AtomSep.ptsToUninit_add (addr := ab 0 + 12#64) (m := 12) (n := 4084) (by decide)
+    have ha1 : (ab 0 + 12#64) + BitVec.ofNat 64 4 = ab 0 + 16#64 := by bv_omega
+    have ha2 : (ab 0 + 12#64) + BitVec.ofNat 64 12 = ab 0 + 24#64 := by bv_omega
+    rw [ha1] at h1; rw [ha2] at h2
+    change ptsToUninit (ab 0 + 12#64) 4 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
+        ptsToUninit (ab 0 + 24#64) 4084 ⊢ ptsToUninit (ab 0 + 12#64) 4096
+    rw [h2, h1]; sep_perm
+  let restScan := ptsToUninit (ab 0) 12 ∗ ptsToUninit (ab 0 + 4109#64) 3
+  have hpath0 : pathPtr = pathPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length := by
+    simp [BitVec.add_zero]
+  have hab12_0 : ab 0 + 12#64 = ab 0 + 12#64 + BitVec.ofNat 64 ([] : List (BitVec 8)).length := by
+    simp [BitVec.add_zero]
+  have hx3_eq : x3 = BitVec.ofNat 64 x3.toNat := by simp
+  conv => rhs; arg 11; rw [hpath0, hab12_0, hx3_eq]
+  refine Entails.trans ?_
+    (wf_scan_loop (rest := restScan)
+      (fun _ => Entails.of_eq (AtomSep.bupd_trans _))
+      pathPtr x2 dqPath pathBytes.length x3.toNat hlen
+      pathBytes [] hne (by simp) (fun hnt => absurd hnul hnt) ?_)
+  · refine Entails.trans (by dsimp only [restScan]; rw [← hpath0]; sep_cancel : _ ⊢
+      ptsTo (pathPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length) dqPath pathBytes ∗
+      ((ptsToUninit (ab 0 + 12#64) 4 ∗
+        ptsTo (ab 0 + 16#64) .full (Val.encodeLE ProofLib.V4.MemW.w64 (Val.int ProofLib.V4.W.w64 0#64)) ∗
+        ptsToUninit (ab 0 + 24#64) 4084) ∗
+       (ptsToUninit (ab 0 + 4108#64) 1 ∗ restScan))) ?_
+    refine AtomSep.sepConj_mono Entails.rfl ?_
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hbuf_join) ?_
+    refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
+    exact AtomSep.bupd_mono (by
+      simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, AtomSep.ptsTo_nil]
+      sep_perm)
+  intro _
+  simp only [List.nil_append]
+  prog_enter; prog_steps_block; prog_enter; prog_steps_block
+  dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, wfGprPost, wfRegsOfGpr, restScan]
+  prog_alloca_reclaim
 
 /-- Symbol-addressed interior-NUL `libsignal_cli_io::write_file` contract (`0-sorry`). -/
 theorem write_file_nul_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

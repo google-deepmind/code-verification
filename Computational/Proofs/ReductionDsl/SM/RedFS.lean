@@ -14,7 +14,7 @@ public import Computational.Proofs.ReductionDsl.SM.Engine -- proof-setup: allow-
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SM.RedPRNG
 import Computational.Proofs.ReductionDsl.Notation
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
 
 /-!
@@ -1802,28 +1802,28 @@ private theorem transmitE_congr_vSend [DecidableEq T] [DecidableEq I] [Decidable
       Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
     (hv : vSend h₁ = vSend h₂) (Δ qep : ℕ) (π : Policy) :
     transmitE h₁ Δ qep π = transmitE h₂ Δ qep π := by
-  funext arg; unfold transmitE; rw [hv]
+  apply QueryImpl.ext; intro arg; unfold transmitE; rw [hv]
 
 private theorem challE_congr_vSend [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
       Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
     (hv : vSend h₁ = vSend h₂) (Δ qep : ℕ) (cfg : Config M) (π : Policy) :
     challE h₁ Δ qep cfg π = challE h₂ Δ qep cfg π := by
-  funext arg; unfold challE; rw [hv]
+  apply QueryImpl.ext; intro arg; unfold challE; rw [hv]
 
 private theorem deliverE_congr_vRecv_commit [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
       Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
     (hv : vRecv h₁ = vRecv h₂) (hc : commitE h₁ = commitE h₂) (maxSkip : ℕ) (cfg : Config M) :
     deliverE h₁ maxSkip cfg = deliverE h₂ maxSkip cfg := by
-  funext arg; unfold deliverE; rw [hv, hc]
+  apply QueryImpl.ext; intro arg; unfold deliverE; rw [hv, hc]
 
 private theorem injectE_congr_vRecv_commit [DecidableEq T] [DecidableEq I] [DecidableEq E]
     {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
       Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
     (hv : vRecv h₁ = vRecv h₂) (hc : commitE h₁ = commitE h₂) (Δ qep : ℕ) (cfg : Config M) :
     injectE h₁ Δ qep cfg = injectE h₂ Δ qep cfg := by
-  funext arg; unfold injectE; rw [hv, hc]
+  apply QueryImpl.ext; intro arg; unfold injectE; rw [hv, hc]
 
 @[simp] theorem vSend_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -1892,10 +1892,10 @@ theorem implE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [Decid
     (implE (hooksFSL cka prng fs L Δcka mo j) Δ qep maxSkip cfg π (.inr q)).run es =
       (implE (hooksFS cka prng fs Δcka mo j) Δ qep maxSkip cfg π (.inr q)).run es := by
   rcases q with (((arg | arg) | arg) | arg) | P
-  · exact congrArg (·.run es) (congrFun (transmitE_hooksFSL_eq cka prng fs L Δ qep π Δcka mo j) arg)
-  · exact congrArg (·.run es) (congrFun (challE_hooksFSL_eq cka prng fs L Δ qep cfg π Δcka mo j) arg)
-  · exact congrArg (·.run es) (congrFun (deliverE_hooksFSL_eq cka prng fs L maxSkip cfg Δcka mo j) arg)
-  · exact congrArg (·.run es) (congrFun (injectE_hooksFSL_eq cka prng fs L Δ qep cfg Δcka mo j) arg)
+  · exact congrArg (fun q => (q arg).run es) (transmitE_hooksFSL_eq cka prng fs L Δ qep π Δcka mo j)
+  · exact congrArg (fun q => (q arg).run es) (challE_hooksFSL_eq cka prng fs L Δ qep cfg π Δcka mo j)
+  · exact congrArg (fun q => (q arg).run es) (deliverE_hooksFSL_eq cka prng fs L maxSkip cfg Δcka mo j)
+  · exact congrArg (fun q => (q arg).run es) (injectE_hooksFSL_eq cka prng fs L Δ qep cfg Δcka mo j)
   · exact corrE_hooksFSL_eq cka prng fs L π Δcka mo j es P (hvR P)
 
 /-! ## Engine invariant and simulation agreement -/
@@ -2134,7 +2134,7 @@ theorem vRecv_fs_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
 theorem epMgmt_st_eq {St Msg C : Type} {Δ qep : ℕ} {s s₁ : SM.GameState St Msg C}
     {P : Party} {bad : Bool} (h : s.epMgmt Δ qep P bad = some s₁) : s₁.st = s.st := by
   unfold SM.GameState.epMgmt at h
-  split_ifs at h with h1 h2 h3 <;> try (cases h; rfl)
+  split_ifs at h with h1 h2 h3 <;> (cases h; rfl)
 
 theorem commitE_fs_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -2524,7 +2524,10 @@ theorem initFSRaw_inv [DecidableEq I]
     by dsimp only at hS1 hS2 ⊢; rw [hS1] at hS2; change _ ≤ 0 + 1 at hS2; bound_solve,
     by dsimp only at hTr1 hTr2 ⊢; rw [hTr2, hTr1]; simp [hqB],
     fun P => by cases P <;> simpa [mkParties] using hqB,
-    fun P t ht => by cases P <;> (simp only [mkParties] at ht ⊢; try simp [Nat.ne_of_gt ht])⟩
+    fun P t ht => by
+      cases P
+      · simp only [mkParties] at ht ⊢; simp [Nat.ne_of_gt ht]
+      · simp only [mkParties]⟩
 
 /-- Costed `redFSAuth` reduction (ACD19 Lemma 11) over `prngOps`, `fsaeadHeaderAdIface`, and `prngSMCodec`. -/
 @[expose] def redFSAuthProg (L B Δcka qep maxSkip : ℕ) (j : ℕ) (tL : Option ℕ) (t : ℕ) :
@@ -2874,11 +2877,14 @@ theorem hooksFS_vrInv_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq C
           · supp_norm
           · supp_norm
             rcases mo' with _ | m
-            · rcases rec_ with _ | r <;> (supp_norm; try trivial)
+            · rcases rec_ with _ | r
+              · supp_norm
+              · supp_norm; trivial
             · supp_norm; trivial)
       · simp only [hext] at hmem
-        rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩ <;>
-          (simp only [hrc] at hmem; supp_norm; try trivial)
+        rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
+        · simp only [hrc] at hmem; supp_norm
+        · simp only [hrc] at hmem; supp_norm; trivial
     · rcases hrc : (aeFS ae G maxSkip).receive rs hdr e with _ | ⟨rs', i, m⟩
       · simp only [hrc] at hmem; supp_norm
       · simp only [hrc] at hmem; supp_norm
@@ -3029,7 +3035,7 @@ theorem implE_fsClamp_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [Decida
     · simp only [run_liftH_bind]
       rw [vRecv_fsClamp_eq cka prng ae G maxSkip B (B_q - (q + 1)) Δcka mo j hkB
         es.g P (es.g.st P) c none es.h (hVR P) hExt]; rfl
-  · exact congrArg (·.run es) (congrFun (congrFun (corrE_fsClamp_eq cka prng (aeFS ae G maxSkip) B Δcka mo j) mo.policy) P)
+  · exact congrArg (fun q => (q P).run es) (congrFun (corrE_fsClamp_eq cka prng (aeFS ae G maxSkip) B Δcka mo j) mo.policy)
 
 theorem vSend_ext_snd [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -3305,7 +3311,7 @@ private theorem implE_nonCorr_ext_snd [DecidableEq T] [DecidableEq I] [Decidable
       · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem
         obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
         have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c (some r) es.h (hVR P) hExt _ hvr
-        rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> (try split_ifs at hmem) <;>
+        rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> split_ifs at hmem <;>
           (supp_norm [commitE_fs_eq]; exact hExt')
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((injectE _ (2 + Δcka) qep _ (P, c)).run es) at hmem
@@ -4136,7 +4142,7 @@ structure FSMultiState (T Sig K I E : Type) where
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     HM (FSMultiSpec SS RS T M E) (FSMultiState T Sig K I E) α :=
   let liftImpl : QueryImpl (unifSpec + FSAEAD.spec SS RS (Header T) M E)
-      (TComp (FSMultiSpec SS RS T M E)) := fun
+      (TComp (FSMultiSpec SS RS T M E)) := QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
     | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)
   StateT.lift (simulateQ liftImpl x)
@@ -4727,7 +4733,10 @@ theorem initFSMultiRaw_inv [DecidableEq I]
     by dsimp only at hS1 hS2 ⊢; rw [hS1] at hS2; change _ ≤ 0 + 1 at hS2; bound_solve,
     (fun sIdx bk hbk => by dsimp only at hB1' hB2 hbk; rw [hB2, hB1'] at hbk; cases hbk),
     (fun P => by cases P <;> simpa [mkParties] using hqB),
-    fun P t ht => by cases P <;> (simp only [mkParties] at ht ⊢; try simp [Nat.ne_of_gt ht])⟩
+    fun P t ht => by
+      cases P
+      · simp only [mkParties] at ht ⊢; simp [Nat.ne_of_gt ht]
+      · simp only [mkParties]⟩
 
 @[expose] def hooksFSMultiL [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -5015,7 +5024,7 @@ private theorem fsMultiStartRecvC_eval [DecidableEq T] [DecidableEq I] [Decidabl
 @[expose] def liftFSMultiRaw (sIdx : ℕ) {α : Type}
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     TComp (FSMultiSpec SS RS T M E) α :=
-  simulateQ (fun
+  simulateQ (QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
     | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)) x
 

@@ -12,6 +12,7 @@ module
 public import Symbolic.Proofs.Refinement.Composed.Cli.LeakRecordsCompat -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptHypsPure
+import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
 import Symbolic.Proofs.Refinement.Composed.Cli.Transfer
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecordBytesInj
@@ -162,34 +163,54 @@ private theorem head?_of_mem_nonEmptyPrefixes :
 private theorem entries_foldl_anc_of_head_ne {target : Arm64.FsPath} {d : String}
     (ht : target.head? = some d) :
     ∀ (prefs : List Arm64.FsPath) (fs : Arm64.FsState),
+      CryptoVerification.SignalSession.FsTreeWf fs.tree →
       (∀ pref ∈ prefs, pref.head? ≠ some d) →
       (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries target =
         fs.entries target
-  | [], _, _ => rfl
-  | pref :: prefs, fs, hne => by
+  | [], _, _, _ => rfl
+  | pref :: prefs, fs, hwf, hne => by
     have hne0 : target ≠ pref := fun heq => hne pref (List.mem_cons_self ..) (heq ▸ ht)
     rw [List.foldl_cons,
-      entries_foldl_anc_of_head_ne ht prefs _ (fun q hq => hne q (List.mem_cons_of_mem _ hq))]
-    simp [Arm64.FsState.setEntry, hne0]
+      entries_foldl_anc_of_head_ne ht prefs _
+        (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf pref (some .dir))
+        (fun q hq => hne q (List.mem_cons_of_mem _ hq)),
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf pref target
+        (some .dir)]
+    simp only [hne0, ↓reduceIte]
 
 private theorem entries_foldl_files_of_head_ne {target : Arm64.FsPath} {d : String}
     (ht : target.head? = some d) :
     ∀ (files : List (String × HwBytes)) (fs : Arm64.FsState),
+      CryptoVerification.SignalSession.FsTreeWf fs.tree →
       (∀ f ∈ files, (Arm64.normalizePath f.1).head? ≠ some d) →
-      (files.foldl (fun fs (p, bs) =>
-        let withAnc := ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
-          (fun acc pref => acc.setEntry pref (some .dir)) fs
-        withAnc.setFile p (some (.file bs))) fs).entries target = fs.entries target
-  | [], _, _ => rfl
-  | (p, bs) :: rest, fs, hne => by
-    have hp_ne : (Arm64.normalizePath p).head? ≠ some d := hne (p, bs) (List.mem_cons_self ..)
-    have hfile_ne : (target == Arm64.normalizePath p) = false :=
-      beq_false_of_ne fun heq => hp_ne (heq ▸ ht)
-    rw [List.foldl_cons,
-      entries_foldl_files_of_head_ne ht rest _ (fun f hf => hne f (List.mem_cons_of_mem _ hf))]
-    simp only [Arm64.FsState.setFile, Arm64.FsState.setEntry, hfile_ne]
-    exact entries_foldl_anc_of_head_ne ht _ fs fun pref hpref => by
-      rw [head?_of_mem_nonEmptyPrefixes (List.dropLast_subset _ hpref)]; exact hp_ne
+      (CryptoVerification.SignalSession.filesFold files fs).entries target = fs.entries target
+  | [], _, _, _ => rfl
+  | (p, bs) :: rest, fs, hwf, hne => by
+    unfold CryptoVerification.SignalSession.filesFold
+    rw [List.foldl_cons]
+    dsimp only
+    split
+    · exact entries_foldl_files_of_head_ne ht rest fs hwf
+        (fun f hf => hne f (List.mem_cons_of_mem _ hf))
+    · have hp_ne : (Arm64.normalizePath p).head? ≠ some d := hne (p, bs) (List.mem_cons_self ..)
+      have hfile_ne : target ≠ Arm64.normalizePath p := fun heq => hp_ne (heq ▸ ht)
+      let withAnc := ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs
+      have hwf_anc : CryptoVerification.SignalSession.FsTreeWf withAnc.tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf _
+      have hwf_next : CryptoVerification.SignalSession.FsTreeWf
+          (withAnc.setEntry (Arm64.normalizePath p) (some (.file bs))).tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc _ _
+      change (CryptoVerification.SignalSession.filesFold rest
+          (withAnc.setEntry (Arm64.normalizePath p) (some (.file bs)))).entries target =
+        fs.entries target
+      rw [entries_foldl_files_of_head_ne ht rest _ hwf_next
+        (fun f hf => hne f (List.mem_cons_of_mem _ hf)),
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf_anc _
+          target _]
+      simp only [hfile_ne, ↓reduceIte]
+      exact entries_foldl_anc_of_head_ne ht _ fs hwf fun pref hpref => by
+        rw [head?_of_mem_nonEmptyPrefixes (List.dropLast_subset _ hpref)]; exact hp_ne
 
 private theorem filesOf_eq_none_of_head_ne {files : List (String × HwBytes)} {p d : String}
     (hp : (Arm64.normalizePath p).head? = some d)
@@ -197,12 +218,23 @@ private theorem filesOf_eq_none_of_head_ne {files : List (String × HwBytes)} {p
     filesOf files p = none := by
   unfold filesOf fsView; split
   · rfl
-  · have hne_empty : (Arm64.normalizePath p).isEmpty = false := by
+  · rename_i hnot_stdio
+    have hne_empty : (Arm64.normalizePath p).isEmpty = false := by
       cases hn : Arm64.normalizePath p with | nil => rw [hn] at hp; cases hp | cons _ _ => rfl
-    simp only [Arm64.FsState.files, Arm64.FsState.getEntry, hne_empty, Bool.false_eq_true,
-      ↓reduceIte, Arm64.Process.initFsState, Arm64.FsState.setFd, List.foldl_nil]
-    rw [entries_foldl_files_of_head_ne hp files ({} : Arm64.FsState) hfiles]
-    simp [hne_empty]
+    have hent : (Arm64.Process.initFsState { files := files }).entries (Arm64.normalizePath p) =
+        none := by
+      rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_entries _ _ hnot_stdio]
+      change (CryptoVerification.SignalSession.filesFold files ({} : Arm64.FsState)).entries
+        (Arm64.normalizePath p) = none
+      rw [entries_foldl_files_of_head_ne hp files ({} : Arm64.FsState)
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base hfiles]
+      cases hn : Arm64.normalizePath p with
+      | nil => rw [hn] at hp; cases hp
+      | cons _ _ => rfl
+    simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry,
+      hne_empty, Bool.false_eq_true, ↓reduceIte]
+    rw [Arm64.FsState.entries] at hent
+    rw [hent]
 
 theorem normalizePath_sessionPathOf_head (r : ProtocolSetup) (p : Participant) :
     (Arm64.normalizePath (sessionPathOf r p)).head? = some "sessions" :=

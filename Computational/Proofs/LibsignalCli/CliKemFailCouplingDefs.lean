@@ -414,7 +414,7 @@ abbrev CoinLogM : Type → Type := WriterT (List (BitVec 512)) ProbComp
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) CoinLogM) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) CoinLogM) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -686,8 +686,8 @@ theorem forgetCoinS1_cliE2EDrvImplWithCoinLogged {S : SignalPqxdh.Setup} {ℓ : 
   rcases q with n | ((kq | ⟨sid⟩) | ⟨i, sq⟩)
   · simp [cliE2EDrvImplWithCoinLogged, cliE2EDrvImplWith]
   · unfold cliE2EDrvImplWithCoinLogged cliE2EDrvImplWith
-    simp only [forgetCoinS1_bind, forgetCoinS1_get, forgetCoinS1_ite, forgetCoinS1_pure,
-      forgetCoinS1_set, forgetCoinS1_lift, forgetCoinW_liftM]
+    simp only [forgetCoinS1_bind, forgetCoinS1_get, forgetCoinS1_ite,
+      forgetCoinS1_pure, forgetCoinS1_set, forgetCoinS1_lift, forgetCoinW_liftM]
     rfl
   · unfold cliE2EDrvImplWithCoinLogged cliE2EDrvImplWith
     simp only [forgetCoinS1_bind, forgetCoinS1_get]
@@ -801,7 +801,7 @@ abbrev BHDrvMCoinLogged (S : SignalPqxdh.Setup) (ℓ : ℕ) : Type → Type :=
     (run : CliRun) (W : PEParams) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (BHDrvMCoinLogged S ℓ)) :
-    QueryImpl (cliGameDrSpec ℓ (BitVec 512)) (BHDrvMCoinLogged S ℓ) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec ℓ (BitVec 512)) (BHDrvMCoinLogged S ℓ) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   if !bhDrvInstClean ds i then return bhSmDefaultWithSpqr q
   else

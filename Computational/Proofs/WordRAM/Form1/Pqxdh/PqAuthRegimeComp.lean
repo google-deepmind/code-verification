@@ -13,7 +13,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr
 import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.GsuppFits
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Interface-Parametric Reflective `Comp` Evaluator & `AutoOKRel` Soundness (`PqAuthRegimeComp`)

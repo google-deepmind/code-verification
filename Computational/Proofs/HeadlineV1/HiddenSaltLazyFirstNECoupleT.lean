@@ -136,7 +136,7 @@ theorem cellTrivialT_eq_trivB1 {St Msg C : Type} [DecidableEq Msg] [DecidableEq 
 @[expose] def injectImplCell {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (tL : Option ℕ) (t : ℕ) (cfg : SM.Config Msg) :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c⟩ => do
   let s ← get
   if s.win || (s.inTransit P.other c).isSome || !(s.safeInj (cellDelta tL t)) then return none
   match sm.receive (s.st P) c with
@@ -154,7 +154,7 @@ theorem cellTrivialT_eq_trivB1 {St Msg C : Type} [DecidableEq Msg] [DecidableEq 
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) (tL : Option ℕ) (t : ℕ) (sameHdr : C → C → Bool)
     (cfg : SM.Config Msg) :
     QueryImpl ((Party × C × C) →ₒ Option (SM.RecvResult Msg))
-      (StateT (SM.GameState St Msg C) ProbComp) := fun ⟨P, c, c'⟩ => do
+      (StateT (SM.GameState St Msg C) ProbComp) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let s ← get
   if s.win then return none
   match s.inTransit P.other c with
@@ -208,7 +208,7 @@ theorem injectImplCell_eq_injectImplB1 {Key St Msg Coins C : Type} [DecidableEq 
     (sm : SMScheme Key St Msg Coins C) (qep : ℕ) {t : ℕ} (ht2 : 2 ≤ t) (cfg : SM.Config Msg) :
     injectImplCell sm qep (some (t - 2)) t cfg = injectImplB1 sm qep t cfg := by
   have hD : cellDelta (some (t - 2)) t = 2 := by unfold cellDelta; simp [ht2]
-  funext ⟨P, c⟩; apply StateT.ext; intro s
+  apply QueryImpl.ext; rintro ⟨P, c⟩; apply StateT.ext; intro s
   simp only [injectImplCell, injectImplB1, StateT.run_bind, StateT.run_get, pure_bind, hD]
   split_ifs
   · rfl
@@ -224,7 +224,7 @@ theorem deliverForgeBaseImplCell_eq_deliverForgeBaseImplB1 {Key St Msg Coins C :
     (cfg : SM.Config Msg) :
     deliverForgeBaseImplCell sm qep (some (t - 2)) t sameHdr cfg =
       deliverForgeBaseImplB1 sm qep t sameHdr cfg := by
-  funext ⟨P, c, c'⟩; apply StateT.ext; intro s
+  apply QueryImpl.ext; rintro ⟨P, c, c'⟩; apply StateT.ext; intro s
   simp only [deliverForgeBaseImplCell, deliverForgeBaseImplB1,
     StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
@@ -260,7 +260,7 @@ theorem injectImplCell_eq_injectImpl {Key St Msg Coins C : Type} [DecidableEq Ms
     (hnot : ¬(2 ≤ t ∧ tL = some (t - 2))) (cfg : SM.Config Msg) :
     injectImplCell sm qep tL t cfg = SM.injectImpl sm (cellDelta tL t) qep cfg := by
   have hD : cellDelta tL t = 2 + 1 := by unfold cellDelta; simp [hnot]
-  funext ⟨P, c⟩; apply StateT.ext; intro s
+  apply QueryImpl.ext; rintro ⟨P, c⟩; apply StateT.ext; intro s
   simp only [injectImplCell, SM.injectImpl, StateT.run_bind, StateT.run_get, pure_bind, hD]
   split_ifs
   · rfl
@@ -277,7 +277,7 @@ theorem deliverForgeBaseImplCell_eq_deliverForgeBaseImpl {Key St Msg Coins C : T
     deliverForgeBaseImplCell sm qep tL t sameHdr cfg =
       DeliverForge.deliverForgeBaseImpl sm (cellDelta tL t) qep sameHdr cfg := by
   have hD : cellDelta tL t = 2 + 1 := by unfold cellDelta; simp [hnot]
-  funext ⟨P, c, c'⟩; apply StateT.ext; intro s
+  apply QueryImpl.ext; rintro ⟨P, c, c'⟩; apply StateT.ext; intro s
   simp only [deliverForgeBaseImplCell, DeliverForge.deliverForgeBaseImpl,
     StateT.run_bind, StateT.run_get, pure_bind, hD]
   split_ifs

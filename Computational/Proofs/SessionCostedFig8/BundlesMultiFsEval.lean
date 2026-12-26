@@ -314,8 +314,9 @@ private theorem pubRedImpl_lazyInit_step {σ : Type} (init : ProbComp σ)
   · cases os <;> (
       simp [fsaeadHeaderIface, pubRedImpl,
         corruptReceiverQuery, StateT.run_lift, map_eq_bind_pure_comp]
-      try exact bind_congr fun _ => bind_congr fun ⟨r1, _⟩ => by cases r1 <;> simp
-      try exact bind_congr fun ⟨r1, _⟩ => by cases r1 <;> simp)
+      first
+      | exact bind_congr fun _ => bind_congr fun ⟨r1, _⟩ => by cases r1 <;> simp
+      | exact bind_congr fun ⟨r1, _⟩ => by cases r1 <;> simp)
   · cases os <;> simp [fsaeadHeaderIface, pubRedImpl,
       deliverQuery, hp, StateT.run_lift, map_eq_bind_pure_comp]
   · cases os <;> simp [fsaeadHeaderIface, pubRedImpl,
@@ -432,11 +433,12 @@ private theorem runLazyPubSess_coinSimEquiv {sTy : Ty SigA} {σ : Type}
       dsimp only [Comp.eval, Expr.eval, Env.get, fsaeadHeaderIface, PubRedP,
         pubRedImpl, deliverQuery,
         injectQuery]
-      try (simpa [hp, StateT.run_pure, simulateQ_pure, Iface.liftP] using
-        coinSimEquiv_liftP_pure IfaceF ((none : ((IfaceF).cod .dl).denote), (endedPub, os.map encS)))
-      try (cases endedPub <;>
-        simpa [hp, StateT.run_bind, StateT.run_get, StateT.run_pure, simulateQ_pure,
-          fsRrEnc, Iface.liftP] using coinSimEquiv_liftP_pure IfaceF _)
+      first
+      | simpa [hp, StateT.run_pure, simulateQ_pure, Iface.liftP] using
+          coinSimEquiv_liftP_pure IfaceF ((none : ((IfaceF).cod .dl).denote), (endedPub, os.map encS))
+      | (cases endedPub <;>
+          simpa [hp, StateT.run_bind, StateT.run_get, StateT.run_pure, simulateQ_pure,
+            fsRrEnc, Iface.liftP] using coinSimEquiv_liftP_pure IfaceF _)
     | some p =>
       (try rw [hLdl _ _ _ hp]); (try rw [hLij _ _ _ hp])
       simp only [Option.map_some, map_bind, map_pure]
@@ -859,8 +861,8 @@ private theorem realStep_of_body_coinSimEquiv (hinj : Function.Injective encT)
     funext ⟨r1, _⟩; exact Prod.ext (hmap r1) rfl
   change HybToV _ <$> ((Comp.bind (.ret _) body).eval ρ_src) = _
   dsimp only [Comp.eval]; rw [pure_bind]; erw [hm, hbody]; rw [Functor.map_map]
-  have hor := congrFun (multiOraclesWith_specialIdeal_eq_fsImpl (CK := BitVec 256)
-    IdealC AeadRC CPrg maxForwardJumps mSlot la) q
+  have hor := congrArg (· q) (multiOraclesWith_specialIdeal_eq_fsImpl (CK := BitVec 256)
+    IdealC AeadRC CPrg maxForwardJumps mSlot la)
   dsimp only [realHybOpsC]; rw [hor, fsImpl_clamped_eq ℓ Pt C encT idOf (hp mSlot mSlot la) q hshort]
   refine congrFun (congrArg Functor.map ?_) _; funext ⟨_, _⟩; rfl
 
@@ -1025,10 +1027,20 @@ private def hasNoQuery {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I 
   | _, _, .iter _ _ p | _, _, .findM _ _ p | _, _, .anyM _ _ p | _, _, .mapM _ _ p
   | _, _, .consumeFirstM _ _ p _ | _, _, .foldM _ _ _ p => hasNoQuery p
 
-private def retagSlotToI2 : QueryImpl (OtccaSpecP ℓ Pt) (OracleComp (unifSpec + FsPubSpec ℓ Pt))
-  | .inl n => (IfaceF).fwdU n
-  | .inr (.inl _) => pure none
-  | .inr (.inr _) => pure none
+private def retagSlotToI2 : QueryImpl (OtccaSpecP ℓ Pt) (OracleComp (unifSpec + FsPubSpec ℓ Pt)) where
+  toFun
+    | .inl n => (IfaceF).fwdU n
+    | .inr (.inl _) => pure none
+    | .inr (.inr _) => pure none
+
+private theorem retagSlotToI2_inl (n : ℕ) :
+    retagSlotToI2 ℓ Pt (.inl n) = (IfaceF).fwdU n := rfl
+
+private theorem retagSlotToI2_inr_inl (x) :
+    retagSlotToI2 ℓ Pt (.inr (.inl x)) = pure none := rfl
+
+private theorem retagSlotToI2_inr_inr (x) :
+    retagSlotToI2 ℓ Pt (.inr (.inr x)) = pure none := rfl
 
 private lemma simulateQ_retagSlotToI2_liftP {α : Type} (p : ProbComp α) :
     simulateQ (retagSlotToI2 ℓ Pt) ((slotOtccaTargetIface ℓ Pt).liftP p) = (IfaceF).liftP p := by
@@ -1117,7 +1129,7 @@ private lemma liftNoQuerySlotComp_eval_eq_retag
 private lemma simulateQ_comp {ι₁ ι₂ : Type} {S₁ : OracleSpec.{0, 0} ι₁} {S₂ : OracleSpec.{0, 0} ι₂}
     {m : Type → Type} [Monad m] [LawfulMonad m]
     (f₂ : QueryImpl S₂ m) (f₁ : QueryImpl S₁ (OracleComp S₂)) {α : Type} (oa : OracleComp S₁ α) :
-    simulateQ f₂ (simulateQ f₁ oa) = simulateQ (fun i => simulateQ f₂ (f₁ i)) oa := by
+    simulateQ f₂ (simulateQ f₁ oa) = simulateQ (QueryImpl.mk fun i => simulateQ f₂ (f₁ i)) oa := by
   induction oa using OracleComp.inductionOn with
   | pure _ => rfl
   | query_bind _ _ ih => simp [simulateQ_bind, simulateQ_query, ih]
@@ -1127,11 +1139,15 @@ private lemma retagSlotToI2_coinSimEquiv_liftP {α : Type}
     (h : CoinSimEquiv (slotOtccaTargetIface ℓ Pt).fwdU oa ((slotOtccaTargetIface ℓ Pt).liftP p)) :
     CoinSimEquiv (IfaceF).fwdU (simulateQ (retagSlotToI2 ℓ Pt) oa) ((IfaceF).liftP p) := by
   refine ⟨fun {σ} impl hv s => ?_⟩
-  let implSlot : QueryImpl (OtccaSpecP ℓ Pt) (StateT σ ProbComp)
-    | .inl n => impl (.inl n) | .inr (.inl _) => pure none | .inr (.inr _) => pure none
+  let implSlot : QueryImpl (OtccaSpecP ℓ Pt) (StateT σ ProbComp) :=
+    QueryImpl.mk fun
+      | .inl n => impl (.inl n)
+      | .inr (.inl _) => pure none
+      | .inr (.inr _) => pure none
   have hcomp : ∀ oa' : OracleComp (OtccaSpecP ℓ Pt) α,
       simulateQ impl (simulateQ (retagSlotToI2 ℓ Pt) oa') = simulateQ implSlot oa' := fun oa' => by
-    rw [simulateQ_comp]; congr 1; funext q; rcases q with _ | (_ | _) <;> simp [retagSlotToI2, implSlot]
+    rw [simulateQ_comp]; congr 1; apply QueryImpl.ext; intro q
+    rcases q with _ | (_ | _) <;> simp [retagSlotToI2_inl, retagSlotToI2_inr_inl, retagSlotToI2_inr_inr, implSlot]
   rw [hcomp, ← simulateQ_retagSlotToI2_liftP ℓ Pt p, hcomp]
   exact h.run_eq implSlot ⟨hv.coin_eq⟩ s
 
@@ -1313,16 +1329,17 @@ private lemma slotSaltByCodec_support_length (codec : CryptoGames.LibsignalSessi
 
 private def qSlotRaw (nf : Bool) (qSim : ℕ) :
     QueryImpl (OtccaSpecP ℓ Pt)
-      (StateT ((Ty.tbl (saltSlotStAtomTy ℓ Pt)).denote) (OracleComp (unifSpec + FsPubSpec ℓ Pt)))
-  | .inl n => StateT.lift ((IfaceF).fwdU n)
-  | .inr (.inl (h, m)) => StateT.mk fun tbl =>
-      Prod.map (Option.map (wireSaltCtOfV (ℓ := ℓ) (Pt := Pt))) id <$>
-        (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim .enc).eval
-          (.cons ((h.1, fig8PubAdV (ℓ := ℓ) (Pt := Pt) h.2), m) (.cons tbl .nil))
-  | .inr (.inr (h, e)) => StateT.mk fun tbl =>
-      (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim .dec).eval
-        (.cons ((h.1, fig8PubAdV (ℓ := ℓ) (Pt := Pt) h.2), wireSaltCtV (ℓ := ℓ) (Pt := Pt) e)
-          (.cons tbl .nil))
+      (StateT ((Ty.tbl (saltSlotStAtomTy ℓ Pt)).denote) (OracleComp (unifSpec + FsPubSpec ℓ Pt))) where
+  toFun
+    | .inl n => StateT.lift ((IfaceF).fwdU n)
+    | .inr (.inl (h, m)) => StateT.mk fun tbl =>
+        Prod.map (Option.map (wireSaltCtOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+          (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim .enc).eval
+            (.cons ((h.1, fig8PubAdV (ℓ := ℓ) (Pt := Pt) h.2), m) (.cons tbl .nil))
+    | .inr (.inr (h, e)) => StateT.mk fun tbl =>
+        (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim .dec).eval
+          (.cons ((h.1, fig8PubAdV (ℓ := ℓ) (Pt := Pt) h.2), wireSaltCtV (ℓ := ℓ) (Pt := Pt) e)
+            (.cons tbl .nil))
 
 private theorem slotOtccaImpl_coinSimEquiv (hinj : Function.Injective encT) (nf : Bool) (qSim : ℕ)
     (σ : ℕ → SaltSlotSt Pt) (hσ : ∀ i, (σ i).table.length ≤ qSim)
@@ -2113,44 +2130,45 @@ private theorem fsMultiPureAuxBundle_samp_coinSimEquiv (qep qR B0 : ℕ) (s : CK
       (StateT (routerStTy ℓ Pt).denote
         (OracleComp (unifSpec + CryptoGames.FSAEAD.spec
           (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))))
-  | .inl n => StateT.lift ((IfaceF).fwdU n)
-  | .inr ⟨sIdx, q⟩ =>
-    match q with
-    | .inl (.inl (.inl (.inl (.inl (hdr, (pub, m)))))) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .tr).eval
-            (.cons (sIdx, (hdr, (lpubV (ℓ := ℓ) (Pt := Pt) pub, m))) (.cons r .nil))
-    | .inl (.inl (.inl (.inl (.inr (hdr, ((pub0, m0), (pub1, m1))))))) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .ch).eval
-            (.cons (sIdx, (hdr, ((lpubV (ℓ := ℓ) (Pt := Pt) pub0, m0),
-              (lpubV (ℓ := ℓ) (Pt := Pt) pub1, m1)))) (.cons r .nil))
-    | .inl (.inl (.inl (.inr ()))) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (fsSendStOfV (ℓ := ℓ) (Pt := Pt))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .cs).eval
-            (.cons (sIdx, ()) (.cons r .nil))
-    | .inl (.inl (.inr ())) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (Prod.map (fsSendStOfV (ℓ := ℓ) (Pt := Pt))
-          (fsRecvStOfV (ℓ := ℓ) (Pt := Pt)))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .cr).eval
-            (.cons (sIdx, ()) (.cons r .nil))
-    | .inl (.inr (hdr, c)) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
-          (fun pm => (lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .dl).eval
-            (.cons (sIdx, (hdr, lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
-    | .inr (hdr, c) =>
-      StateT.mk fun r =>
-        Prod.map (Option.map (fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
-          (fun pm => (lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
-          (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .ij).eval
-            (.cons (sIdx, (hdr, lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
+          (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))) where
+  toFun
+    | .inl n => StateT.lift ((IfaceF).fwdU n)
+    | .inr ⟨sIdx, q⟩ =>
+      match q with
+      | .inl (.inl (.inl (.inl (.inl (hdr, (pub, m)))))) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .tr).eval
+              (.cons (sIdx, (hdr, (lpubV (ℓ := ℓ) (Pt := Pt) pub, m))) (.cons r .nil))
+      | .inl (.inl (.inl (.inl (.inr (hdr, ((pub0, m0), (pub1, m1))))))) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .ch).eval
+              (.cons (sIdx, (hdr, ((lpubV (ℓ := ℓ) (Pt := Pt) pub0, m0),
+                (lpubV (ℓ := ℓ) (Pt := Pt) pub1, m1)))) (.cons r .nil))
+      | .inl (.inl (.inl (.inr ()))) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (fsSendStOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .cs).eval
+              (.cons (sIdx, ()) (.cons r .nil))
+      | .inl (.inl (.inr ())) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (Prod.map (fsSendStOfV (ℓ := ℓ) (Pt := Pt))
+            (fsRecvStOfV (ℓ := ℓ) (Pt := Pt)))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .cr).eval
+              (.cons (sIdx, ()) (.cons r .nil))
+      | .inl (.inr (hdr, c)) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
+            (fun pm => (lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .dl).eval
+              (.cons (sIdx, (hdr, lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
+      | .inr (hdr, c) =>
+        StateT.mk fun r =>
+          Prod.map (Option.map (fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
+            (fun pm => (lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
+            (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .ij).eval
+              (.cons (sIdx, (hdr, lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
 
 private theorem dslRouterImpl_hQuery (stage la : Bool) (j qep qR B0 : ℕ)
     (g : FSHdrTag) (sx : ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g).denote)
@@ -2166,16 +2184,31 @@ private theorem dslRouterImpl_hQuery (stage la : Bool) (j qep qR B0 : ℕ)
     rintro (⟨⟩ | ⟨_, _ | ⟨_, _⟩⟩) <;> try rfl
     dsimp only [fsRrDec, fsRrEnc, Option.map]; rw [lpubV_lpubOfV]
   rcases sx with ⟨sIdx, x⟩
-  cases g <;> (
-    try rcases x with ⟨hdr, pv, m⟩
-    try rcases x with ⟨hdr, ⟨pv0, m0⟩, ⟨pv1, m1⟩⟩
-    try rcases x with ⟨⟩
-    try rcases x with ⟨hdr, cv⟩
+  cases g with
+  | tr =>
+    rcases x with ⟨hdr, pv, m⟩
+    conv_lhs => rw [← id_map ((routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .tr).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, dslRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lpubV_lpubOfV]
+    congr 1; funext ⟨o, _⟩; cases o <;> simp [Prod.map, lctV_lctOfV]
+  | ch =>
+    rcases x with ⟨hdr, ⟨pv0, m0⟩, ⟨pv1, m1⟩⟩
+    conv_lhs => rw [← id_map ((routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR .ch).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, dslRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lpubV_lpubOfV]
+    congr 1; funext ⟨o, _⟩; cases o <;> simp [Prod.map, lctV_lctOfV]
+  | cs | cr =>
+    rcases x with ⟨⟩
     conv_lhs => rw [← id_map ((routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR _).eval _)]
     dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, dslRouterImpl]
-    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lpubV_lpubOfV, lctV_lctOfV]
-    congr 1; funext ⟨o, _⟩
-    cases o <;> simp [Prod.map, lctV_lctOfV, fsSendStV_fsSendStOfV, fsRecvStV_fsRecvStOfV, hRrId])
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map]
+    congr 1; funext ⟨o, _⟩; cases o <;> simp [Prod.map, fsSendStV_fsSendStOfV, fsRecvStV_fsRecvStOfV]
+  | dl | ij =>
+    rcases x with ⟨hdr, cv⟩
+    conv_lhs => rw [← id_map ((routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR _).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, dslRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lctV_lctOfV]
+    congr 1; funext ⟨o, _⟩; cases o <;> simp [Prod.map, hRrId]
 
 private theorem coinSimEquiv_pubToAD {M₁ M₂ : FsAdv Pt ℓ}
     (h : CoinSimEquiv (IfaceF).fwdU M₁ M₂) :
@@ -2248,12 +2281,7 @@ private theorem dslRouterImpl_inr_same (stage la : Bool) (j qR : ℕ)
     cases res with
     | none => rfl
     | some _ =>
-      simp only [Prod.map, Option.map, id_eq]
-      try rw [lctOfV_lctV]
-      try rw [fsSendStOfV_fsSendStV]
-      try rw [fsRecvStOfV_fsRecvStV]
-      try rw [hRr]
-      try exact congrArg (fun x => pure (some x, r)) Prod.eta.symm
+      simp [Prod.map, Option.map, lctOfV_lctV, fsSendStOfV_fsSendStV, fsRecvStOfV_fsRecvStV, hRr]
 
 private theorem ite_eq_update {α : Type} (f : ℕ → α) (i : ℕ) (v : α) :
     (fun k => if k = i then v else f k) = Function.update f i v :=
@@ -2346,12 +2374,7 @@ private theorem wrapPubImpl_lazyInit_eq {σ : Type} (init : ProbComp σ)
     cases res with
     | none => rfl
     | some _ =>
-      simp only [Option.map, Prod.map]
-      try rw [lctOfV_lctV]
-      try rw [fsSendStOfV_fsSendStV]
-      try rw [fsRecvStOfV_fsRecvStV]
-      try rw [hRr]
-      try exact congrArg (fun x => pure (some x, s', b')) Prod.eta.symm
+      simp [Option.map, Prod.map, lctOfV_lctV, fsSendStOfV_fsSendStV, fsRecvStOfV_fsRecvStV, hRr]
 
 omit [DecidableEq Pt] [Zero Pt] in
 private lemma fsDom_enc_eq (q : (FsPubSpec ℓ Pt).Domain) :
@@ -2472,6 +2495,19 @@ private def qIsShortBad (s : ℕ) :
   | .inl _ => false
   | .inr ⟨s', q⟩ => decide (s' = s) && FsEncBadP (.inr q)
 
+private theorem sessRedImpl_inr {κ σ₁ σ₂ : Type} {spec : OracleSpec.{0, 0} κ}
+    (impl₁ : QueryImpl spec (StateT σ₁ ProbComp))
+    (impl₂ : QueryImpl spec (StateT σ₂ ProbComp))
+    (j sIdx : ℕ) (q : spec.Domain) :
+    sessRedImpl impl₁ impl₂ j (.inr ⟨sIdx, q⟩) =
+      if sIdx = j then StateT.lift (liftM (OracleSpec.query (spec := unifSpec + spec) (.inr q)))
+      else if sIdx < j then
+        StateT.mk fun s =>
+          liftM ((fun r => (r.1, s.1, Function.update s.2 sIdx r.2)) <$> (impl₂ q).run (s.2 sIdx))
+      else
+        StateT.mk fun s =>
+          liftM ((fun r => (r.1, Function.update s.1 sIdx r.2, s.2)) <$> (impl₁ q).run (s.1 sIdx)) := rfl
+
 private theorem dslRouter_run_coinSimEquiv (hinj : Function.Injective encT)
     (stage la : Bool) (j qR : ℕ) {α : Type}
     (M : OracleComp (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsPubSpec ℓ Pt)) α) :
@@ -2540,7 +2576,7 @@ private theorem dslRouter_run_coinSimEquiv (hinj : Function.Injective encT)
           (query (spec := unifSpec + FsPubSpec ℓ Pt) (.inl n) >>=
             fun u => pure (u, encRouterTbls ℓ Pt tReal tSlot)) := stateT_run_lift _ _
       rw [hInl]; cases stage <;> (
-        try simp only [Bool.false_eq_true]
+        simp only [Bool.false_eq_true]
         simp only [↓reduceIte, map_bind]
         change CoinSimEquiv _ _ ((query (spec := unifSpec + FsPubSpec ℓ Pt) (.inl n) >>= fun a => pure _) >>= _)
         simp only [bind_assoc, pure_bind]
@@ -2549,8 +2585,13 @@ private theorem dslRouter_run_coinSimEquiv (hinj : Function.Injective encT)
             (fun s hs => hqbF (hSh s hs) rfl u) hSum hReal hSlot)
     · by_cases hEq : sIdx = j
       · subst hEq; rw [dslRouterImpl_inr_same]; cases stage <;> (
-          try simp only [Bool.false_eq_true]
-          simp only [↓reduceIte, map_bind, sessRedImpl, StateT.run_lift]
+          simp only [Bool.false_eq_true]
+          simp only [↓reduceIte, map_bind, sessRedImpl_inr]
+          change CoinSimEquiv _
+            ((query (spec := unifSpec + FsPubSpec ℓ Pt) (.inr q) >>= fun res => pure (res, _)) >>=
+              fun p : (unifSpec + FsPubSpec ℓ Pt).Range (.inr q) × _ => _)
+            ((query (spec := unifSpec + FsPubSpec ℓ Pt) (.inr q) >>= fun a => pure (a, _)) >>=
+              fun a : (unifSpec + FsPubSpec ℓ Pt).Range (.inr q) × _ => _)
           simp only [bind_assoc, pure_bind]
           exact hQueryBind (.inr q) _ _ fun u =>
             ih u rem used tReal tSlot
@@ -2617,14 +2658,14 @@ private theorem dslRouter_run_coinSimEquiv (hinj : Function.Injective encT)
             (fun hle => hSlotMono hle) (hSlotStep w hw)).2
         by_cases hLt : sIdx < j
         · cases stage
-          · simp only [Bool.false_eq_true, ↓reduceIte, map_bind, sessRedImpl, hEq, hLt, StateT.run_mk, liftM_map]
+          · simp only [Bool.false_eq_true, ↓reduceIte, map_bind, sessRedImpl_inr, hEq, hLt, liftM_map]
             refine (CoinSimEquiv.bind (dslRouter_slotBranch_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hinj
               false la j qR sIdx q tReal tSlot (Or.inl ⟨rfl, hLt⟩) (used sIdx) hn (hSlot sIdx hEq) hNotCr hNotBad)
               fun _ => .refl _).trans ?_
             exact coinSimEquiv_liftP_map_bind_liftM_of_support IfaceF rfl _ _ _ _ _ fun w hw =>
               ih w.1 rem' used' tReal (Function.update tSlot sIdx w.2) (hRemK w.1) (hCrK w.1) (hShK w.1)
                 hSum' hRealKeep (hSlotUpd w hw)
-          · simp only [↓reduceIte, map_bind, sessRedImpl, hEq, hLt, StateT.run_mk, liftM_map]
+          · simp only [↓reduceIte, map_bind, sessRedImpl_inr, hEq, hLt, liftM_map]
             refine (CoinSimEquiv.bind (dslRouter_realBranch_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hinj
               true la j qR sIdx q tReal tSlot (Or.inr ⟨rfl, hLt⟩) (used sIdx) hn (hReal sIdx hEq) hNotCr hNotBad)
               fun _ => .refl _).trans ?_
@@ -2633,14 +2674,14 @@ private theorem dslRouter_run_coinSimEquiv (hinj : Function.Injective encT)
                 hSum' (hRealUpd w hw) hSlotKeep
         · have hGt : j < sIdx := Nat.lt_of_le_of_ne (Nat.not_lt.mp hLt) (Ne.symm hEq)
           cases stage
-          · simp only [Bool.false_eq_true, ↓reduceIte, map_bind, sessRedImpl, hEq, hLt, StateT.run_mk, liftM_map]
+          · simp only [Bool.false_eq_true, ↓reduceIte, map_bind, sessRedImpl_inr, hEq, hLt, liftM_map]
             refine (CoinSimEquiv.bind (dslRouter_realBranch_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hinj
               false la j qR sIdx q tReal tSlot (Or.inl ⟨rfl, hGt⟩) (used sIdx) hn (hReal sIdx hEq) hNotCr hNotBad)
               fun _ => .refl _).trans ?_
             exact coinSimEquiv_liftP_map_bind_liftM_of_support IfaceF rfl _ _ _ _ _ fun w hw =>
               ih w.1 rem' used' (Function.update tReal sIdx w.2) tSlot (hRemK w.1) (hCrK w.1) (hShK w.1)
                 hSum' (hRealUpd w hw) hSlotKeep
-          · simp only [↓reduceIte, map_bind, sessRedImpl, hEq, hLt, StateT.run_mk, liftM_map]
+          · simp only [↓reduceIte, map_bind, sessRedImpl_inr, hEq, hLt, liftM_map]
             refine (CoinSimEquiv.bind (dslRouter_slotBranch_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hinj
               true la j qR sIdx q tReal tSlot (Or.inr ⟨rfl, hGt⟩) (used sIdx) hn (hSlot sIdx hEq) hNotCr hNotBad)
               fun _ => .refl _).trans ?_

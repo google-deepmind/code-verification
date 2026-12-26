@@ -348,7 +348,8 @@ private theorem noCollisionFromKg_evicted {Rel : Inputs → Option Outcome → P
     (hrawA : kb.rawDirA = filesOf evKgFilesA) (hrawB : kb.rawDirB = filesOf evKgFilesB) :
     NoCollisionFromKg interp CryptoGames.MLKEM.kyber1024KeyPair keygenSetup kb
       (realOpaqueSem interp) [] traceKg := by
-  have hcompat := hrawA ▸ hrawB ▸ ev_keygenCompat
+  have hcompat : KeygenCompatLegacy keygenSetup setup kb.rawDirA kb.rawDirB :=
+    Eq.mpr (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hrawA) hrawB) ev_keygenCompat
   have hfit0 := evictedCompFitsReal_of_pinned (cliSetupMatchesRealPinned_of_keygen hc hreal hcompat)
   have hSpqr := realSpqrMatch_bridgeSem interp keygenSetup
   intro δ evCur _ g ss vis heq hexKg
@@ -464,7 +465,8 @@ theorem spec_half_keygen (elf : ElfImage) :
     (fun _ _ hf => hf.2.1 ▸ keygenSetupWF_ev)
     (fun _ ⟨_, _⟩ ⟨_, hks, hrawA, hrawB, hc, hreal⟩ => by
       dsimp only at hks hrawA hrawB; subst hks
-      exact not_explainsKeygen_full hc hreal (hrawA ▸ hrawB ▸ ev_keygenCompat))
+      exact not_explainsKeygen_full hc hreal
+        (Eq.mpr (congr (congrArg (KeygenCompatLegacy keygenSetup setup) hrawA) hrawB) ev_keygenCompat))
     (fun _ ⟨_, _⟩ ⟨_, hks, hrawA, hrawB, hc, hreal⟩ => by
       dsimp only at hks hrawA hrawB; subst hks
       exact noCollisionFromKg_evicted hc hreal hrawA hrawB)

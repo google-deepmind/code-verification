@@ -102,7 +102,7 @@ namespace Computational.Proofs.Hndl.CompCli.HndlLazy1Key
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkKeyBit : ModelDriverKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -135,7 +135,7 @@ namespace Computational.Proofs.Hndl.CompCli.HndlLazy1Key
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkP : BHDrvPrefixKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun σH =>
     (bhHndlE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT
       (mkP σH.1.insts.length) q).run σH
@@ -179,14 +179,16 @@ namespace Computational.Proofs.Hndl.CompCli.HndlLazy1Key
 /-! ## 2. Eager-to-lazy equivalence for `pqxdhKeyIndImpl1KeyHndl` at `secb = false` -/
 
 private def pqxdhKeyIndImpl1KeyHndlE2E (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primitives) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) :=
+  QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets => SignalPqxdh.pqxdhKeyIndImpl false S P .revealDhSecrets
   | q => CryptoVerification.E2E.pqxdhKeyIndImpl1KeyReal S P q
 
 private def pqxdhKeyIndTagImpl1KeyHndl (eagerRand testReal : Bool) (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (KeyInd1KeyLazyState S) ProbComp) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (KeyInd1KeyLazyState S) ProbComp) :=
+  QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets =>
     StateT.mk fun lst =>
@@ -645,7 +647,8 @@ private theorem evalDist_step_relEagerTag1KeyHndl {S : SignalPqxdh.Setup}
       simp [StateT.run_pure, Prod.map]
     · unfold pqxdhKeyIndImpl1KeyHndlE2E CryptoVerification.E2E.pqxdhKeyIndImpl1KeyReal SignalPqxdh.evalHkdfOrRo at hy
       simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self, StateT.run_set,
-        StateT.run_pure, pure_bind] at hy
+        StateT.run_pure, Bool.not_false, ↓reduceIte, pure_bind, support_pure,
+        Set.mem_singleton_iff] at hy
       subst hy
       exact ⟨rfl, rfl, rfl⟩
   | revealDhSecrets =>
@@ -658,7 +661,8 @@ private theorem evalDist_step_relEagerTag1KeyHndl {S : SignalPqxdh.Setup}
       simp only [StateT.run_bind, StateT.run_get, pure_bind, Bool.false_eq_true, ↓reduceIte,
         StateT.run_pure, map_pure, Prod.map_apply, id_eq, hEk]
     · unfold pqxdhKeyIndImpl1KeyHndlE2E SignalPqxdh.pqxdhKeyIndImpl at hy
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, Bool.false_eq_true, ↓reduceIte, StateT.run_pure] at hy
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, Bool.false_eq_true, ↓reduceIte,
+        StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
       subst hy
       exact ⟨rfl, rfl, rfl⟩
   | revealSessionKey sid =>
@@ -1034,7 +1038,8 @@ private def hndlKioImplGen {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
     (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
     (mkKB : ModelDriverKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (HndlKioDrvM τ S ℓ M) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (HndlKioDrvM τ S ℓ M) :=
+  QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => hndlKioKeyInd P kio kq
@@ -1049,7 +1054,8 @@ private def hndlKioImplPrefix {M : Type → Type} [Monad M] [MonadLiftT ProbComp
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
     (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
     (mkP : BHDrvPrefixKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (HndlKioDrvM τ S ℓ M) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (HndlKioDrvM τ S ℓ M) :=
+  QueryImpl.mk fun q =>
   StateT.mk fun σH =>
     (hndlKioImplGen initTrack smImpl P C K kio (mkP σH.1.insts.length) q).run σH
 
@@ -1563,17 +1569,17 @@ private theorem pqxdhKeyIndImpl1KeyHndl_normSigPkGen
     pqxdhKeyIndImpl1KeyHndl S P = pqxdhKeyIndImpl1KeyHndlE2E S (bhNormSigPkGenH P) := by
   have h1 : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P =
       SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (bhNormSigPkGenH P) := by
-    funext q'
+    apply QueryImpl.ext; intro q'
     cases q' <;> rfl
   have hEq := h1.trans (signalPqxdh_pqxdhKeyIndImpl1KeyReal_eq S (bhNormSigPkGenH P) rfl)
-  funext q
+  apply QueryImpl.ext; intro q
   cases q with
   | revealDhSecrets => rfl
   | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | initiateOPK _ _ _
   | initiateNoOPK _ _ _ | acceptOPK _ _ _ _ | acceptNoOPK _ _ _ _
   | testSession _ | revealSessionKey _ | revealSpkSk _ _ | registerKey _ | roQuery _ =>
     dsimp only [pqxdhKeyIndImpl1KeyHndl, pqxdhKeyIndImpl1KeyHndlE2E]
-    exact congrFun hEq _
+    rw [hEq]
 
 private theorem bhHndlE2EDrvImplPrefix_normSigPkGen {Pt : Type}
     (T : SessionHaltTracker (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes SampledSessionKey τ)
@@ -1585,7 +1591,7 @@ private theorem bhHndlE2EDrvImplPrefix_normSigPkGen {Pt : Type}
   have hOk : bhHndlDrvKiQueryOk (S := S) P = bhHndlDrvKiQueryOk (S := S) (bhNormSigPkGenH P) := by
     funext base kq
     cases kq <;> rfl
-  funext q
+  apply QueryImpl.ext; intro q
   unfold bhHndlE2EDrvImplPrefixWithSessionTracked bhHndlE2EDrvImplGenWithSessionTracked
   simp only [hOk]
 

@@ -746,10 +746,10 @@ theorem primImpl_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ 
 `ShortAnsAt sigAndDdhSpec sigAndDdhAnsBudget`. -/
 theorem sigAndDdh_stateless_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (u : SignalPqxdh.Bytes) (isValidDhTriple : SignalPqxdh.Bytes → SignalPqxdh.Bytes → SignalPqxdh.Bytes → Bool) :
-    let sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do
+    let sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do
       let r ← sampleRandom64
       return P.sigSign u m r
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) =>
       pure (isValidDhTriple X Y Z)
     AnswersFitAt sigAndDdhAnsBudget (sigImpl + ddhImpl) := by
   intro sigImpl ddhImpl q a ha
@@ -758,8 +758,8 @@ theorem sigAndDdh_stateless_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPr
     rw [show sigAndDdhAnsBudget = ansBudgetSum (fun _ => 2 ^ 17) (fun _ => 2 ^ 17) by
       funext x; rcases x with _ | _ <;> rfl]
     rw [shortAnsAt_sum_inl_iff, shortAnsAt_sigmaCodec_iff]
-    simp only [QueryImpl.add_apply_inl, sigImpl, support_bind, Set.mem_iUnion, support_pure,
-      Set.mem_singleton_iff] at ha
+    simp only [QueryImpl.add_apply_inl, sigImpl, support_bind, Set.mem_iUnion,
+      support_pure, Set.mem_singleton_iff] at ha
     obtain ⟨r, -, rfl⟩ := ha
     change (BitCodec.encode (P.sigSign u m r)).length ≤ 2 ^ 17
     rw [encode_bytes_len, sigSign_byte_len hP]; decide
@@ -774,14 +774,14 @@ theorem sigAndDdh_stateless_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPr
 theorem sigOracle_stateful_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (sk : SignalPqxdh.Bytes) :
     let sigImpl : QueryImpl sigOracleSpec (StateT (List SignalPqxdh.Bytes) ProbComp) :=
-      fun (.sign m) => do
+      QueryImpl.mk fun (.sign m) => do
         modify (m :: ·)
         let r ← liftM sampleRandom64
         return P.sigSign sk m r
     AnswersFitAtStateful (fun _ => 2 ^ 17) sigImpl := by
   intro sigImpl ⟨m⟩ s a s₁ hout
   rw [shortAnsAt_sigmaCodec_iff]
-  dsimp only [sigImpl] at hout
+  dsimp only [sigImpl, QueryImpl.mk_apply] at hout
   simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
     support_bind, Set.mem_iUnion, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hout
   obtain ⟨⟨r, _⟩, -, rfl, -⟩ := hout
@@ -796,7 +796,7 @@ theorem prfMsgKeys_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitives�
     (b : Bool) (mkSeed : SignalPqxdh.Bytes) :
     let impl : QueryImpl prfMsgKeysSpec
         (StateT (List (List.Vector UInt8 32 × SignalPqxdh.MessageKeys)) ProbComp) :=
-      fun (.derive saltVec) => do
+      QueryImpl.mk fun (.derive saltVec) => do
         if b then
           return P.deriveMsgKeys mkSeed (some saltVec.toList)
         else
@@ -813,7 +813,7 @@ theorem prfMsgKeys_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitives�
   rw [shortAnsAt_sigmaCodec_iff]
   change (BitCodec.encode out.1).length ≤ 2 ^ 17 ∧ MkCacheShort out.2
   cases b
-  · dsimp only [impl] at hout
+  · dsimp only [impl, QueryImpl.mk_apply] at hout
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hout
     rcases hfind : s.find? (fun x => x.1 == saltVec) with _ | ⟨sv, mks⟩
     · rw [hfind] at hout
@@ -836,7 +836,7 @@ theorem prfMsgKeys_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitives�
       have hm : mks.cipherKey.length ≤ 32 ∧ mks.macKey.length ≤ 32 ∧ mks.iv.length ≤ 16 :=
         hs (sv, mks) (List.mem_of_find?_eq_some hfind)
       exact ⟨(encode_msgKeys_len_le hm).trans (by decide), hs⟩
-  · dsimp only [impl] at hout
+  · dsimp only [impl, QueryImpl.mk_apply] at hout
     simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
     subst hout
     have hd := deriveMsgKeys_byte_lens hP mkSeed (some saltVec.toList)
@@ -849,7 +849,7 @@ def HmacCacheShort (cache : List (SignalPqxdh.Bytes × SignalPqxdh.Bytes)) : Pro
 theorem prfHmac_shortAnsAt (P : Primitives) (b : Bool) (k : SignalPqxdh.Bytes) :
     let impl : QueryImpl prfHmacSpec
         (StateT (List (SignalPqxdh.Bytes × SignalPqxdh.Bytes)) ProbComp) :=
-      fun (.eval msg) => do
+      QueryImpl.mk fun (.eval msg) => do
         if b then
           return hmacSha256Ref P k msg
         else
@@ -866,7 +866,7 @@ theorem prfHmac_shortAnsAt (P : Primitives) (b : Bool) (k : SignalPqxdh.Bytes) :
   rw [shortAnsAt_sigmaCodec_iff]
   change (BitCodec.encode out.1).length ≤ 2 ^ 17 ∧ HmacCacheShort out.2
   cases b
-  · dsimp only [impl] at hout
+  · dsimp only [impl, QueryImpl.mk_apply] at hout
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hout
     rcases hfind : s.find? (fun x => x.1 == msg) with _ | ⟨m, t⟩
     · rw [hfind] at hout
@@ -890,7 +890,7 @@ theorem prfHmac_shortAnsAt (P : Primitives) (b : Bool) (k : SignalPqxdh.Bytes) :
       have htLen : t.length ≤ 32 := hs (m, t) (List.mem_of_find?_eq_some hfind)
       refine ⟨?_, hs⟩
       dsimp only; rw [encode_bytes_len]; omega
-  · dsimp only [impl] at hout
+  · dsimp only [impl, QueryImpl.mk_apply] at hout
     simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
     subst hout
     refine ⟨?_, hs⟩
@@ -2300,7 +2300,7 @@ over `MultiSlotWireGA Pt ℓ`. -/
       (StateT ((ℕ → Option Salt32) ×
         WireAEAD.MultiWireState CryptoGames.HKDF.DerivedMessageKeys SerializedIdentityKeys
           (BitVec 64)) ProbComp) :=
-  fun q =>
+  QueryImpl.mk fun q =>
     let ae := lWire C protoSignalCodec ℓ
     match q with
     | .inl ⟨⟨a, m⟩, ids⟩ => fun ⟨stSalt, stW⟩ => do
@@ -2357,7 +2357,7 @@ private theorem simulateQ_lMultiWireRedOfIds_multiWireImpl {Pt : Type} [Decidabl
     let redImpl : QueryImpl (unifSpec + MultiSlotWireGA Pt ℓ)
         (StateT (ℕ → Option Salt32)
           (OracleComp (CryptoGames.Ratchet.LibsignalInst.LibsignalMultiWireOracleSpec ℓ))) :=
-      fun q =>
+      QueryImpl.mk fun q =>
         match q with
         | .inl n => StateT.lift (query (spec := CryptoGames.Ratchet.LibsignalInst.LibsignalMultiWireOracleSpec ℓ) (.inl n))
         | .inr (.inl ⟨⟨a, m⟩, ids⟩) => do
@@ -2421,7 +2421,7 @@ private theorem simulateQ_lMultiWireRedOfIds_multiWireImpl {Pt : Type} [Decidabl
               (query (spec := CryptoGames.Ratchet.LibsignalInst.LibsignalMultiWireOracleSpec ℓ)
                 (.inr (.inl (a.1, lIdsPair ids a.2.1.1, lHeader encT a.1 a.2.1 a.2.2, m))) >>=
                 fun r => pure (r.map fun w => (w, a.2.2.salt), stSalt')) := by
-          dsimp only [redImpl]
+          dsimp only [redImpl, QueryImpl.mk_apply]
           simp only [StateT.run_bind, StateT.run_get, pure_bind]
           split_ifs
           · simp [StateT.run_pure]
@@ -2451,7 +2451,8 @@ private theorem simulateQ_lMultiWireRedOfIds_multiWireImpl {Pt : Type} [Decidabl
                         | some (h, m) =>
                             if h = lHeader encT a.1 a.2.1 a.2.2 then some (padOrTruncatePlain ℓ m) else none
                       pure (ans, (stSalt, p.2)) := by
-          dsimp only [challImpl, QueryImpl.add_apply_inr, multiSlotWireChallImpl, StateT.run, ae]
+          dsimp only [challImpl, QueryImpl.add_apply_inr, multiSlotWireChallImpl,
+            QueryImpl.mk_apply, StateT.run, ae]
           split_ifs
           · rfl
           · cases stSalt a.1 with
@@ -2476,7 +2477,7 @@ private theorem simulateQ_lMultiWireRedOfIds_multiWireImpl {Pt : Type} [Decidabl
                         | some (h, m) =>
                             if h = lHeader encT a.1 a.2.1 a.2.2 then some (padOrTruncatePlain ℓ m) else none
                       pure (ans, stSalt) := by
-          dsimp only [redImpl]
+          dsimp only [redImpl, QueryImpl.mk_apply]
           split_ifs with h1
           · simp [StateT.run_pure]
           · simp only [StateT.run_bind, StateT.run_get, pure_bind]

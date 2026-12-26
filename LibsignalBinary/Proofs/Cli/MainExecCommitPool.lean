@@ -9,13 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.AutoCliEngine -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsTypes -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.MainExecDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.MainExecCommit1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenPoolDefs -- proof-setup: allow-public-import
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
@@ -23,17 +24,13 @@ import LibsignalBinary.Proofs.Common.AllocIfaceDefs
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5a
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5d
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a
-import LibsignalBinary.Proofs.Cli.AutoCliEngine
-import LibsignalBinary.Proofs.Cli.MainExecCommit1
-import LibsignalBinary.Proofs.Cli.MainExecMain1
 
 /-!
-# Pooled `DeserHeap0` `Stores::commit` (`≤ 409` Files, `changed.length ≤ 256`) (`Cli.MainExecCommitPool`)
+# Pooled `DeserHeap0` `Stores::commit` Environment (`≤ 409` Files) (`Cli.MainExecCommitPool`)
 
-Verifies `Stores::commit` inside `mainAtom` (`+0x8ac .. +0xf74`) directly over full-range `.gib2`
-`DeserHeap0`, handling up to `KEYGEN_MAX_COMMIT_ENTRIES = 409` buffered files (with up to `256`
-entries per `Dir` and `StoresShortKeys st`) by instantiating the unified `CommitEnv` theorem
-`MainExecMain1.main_stores_commit_gen` at `pool : KeygenPoolContracts`.
+Defines `DirShortKeys`, `StoresShortKeys`, `cliAllocOfPool`, and `commitEnvOfPool` instantiating
+`MainExecCommit1.CommitEnv` over full-range `.gib2` `DeserHeap0` (`KeygenPoolContracts`) for
+`Stores::commit` on up to `KEYGEN_MAX_COMMIT_ENTRIES = 409` buffered files (`v0.92.0` `FsTree`).
 -/
 
 set_option autoImplicit false
@@ -44,11 +41,8 @@ namespace LibsignalBinary.Proofs.Cli.MainExecCommitPool
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
-  SepProp SepPersistent Entails GName MachineRegs StackBelow
-  ReachesAt emp ptsToUninit regsOwn fdCredit fsEntries
-  sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left sepConj_elim_right
+  SepProp Entails GName pure_sepConj_elim_left pure_sepConj_intro_left
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngBlock)
@@ -62,17 +56,13 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a (rdlAllocDeserReqSpec rdlReal
 open LibsignalBinary.Proofs.Cli.AutoCliEngine (
   CliAllocIface abiCallOk_of_pointwise cliRdlReallocSpec
 )
-open LibsignalBinary.Proofs.Cli.ExtDepsTypes (StoresState StoresOwn)
+open LibsignalBinary.Proofs.Cli.ExtDepsTypes (StoresState)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllPlacement CliAllLoadedCtx DirChanges)
-open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  totalStoresEntries commitStoresEntries CommitStoresValidBounded MainSimdPreserved
-)
 open LibsignalBinary.Proofs.Cli.MainExecCommit1 (
-  CommitEnv reaches_here rawVecGrowCapGen_le_bound
+  CommitEnv rawVecGrowCapGen_le_bound
 )
-open LibsignalBinary.Proofs.Cli.MainExecMain1 (main_stores_commit_gen)
 open LibsignalBinary.Proofs.Cli.KeygenPoolDefs (
-  COMMIT_POOL_ENTRY_PHYS COMMIT_POOL_ENTRY_SLOTS6400 KEYGEN_MAX_COMMIT_ENTRIES KeygenPoolContracts
+  COMMIT_POOL_ENTRY_PHYS COMMIT_POOL_ENTRY_SLOTS6400 KeygenPoolContracts
 )
 open LibsignalBinary.Generated.Cli (mainAtom)
 
@@ -99,7 +89,8 @@ private theorem poolAllocSlots6400_le_625 {r : Nat} (h126 : r ≤ 126) :
   unfold poolAllocSlots6400; simp only [h126, ↓reduceIte]
   split <;> [omega; (split <;> [omega; (split <;> omega)])]
 
-private def cliAllocOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+/-- `CliAllocIface` instance backed by `KeygenPoolContracts` (`DeserHeap0`). -/
+def cliAllocOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {γ : GName} (pool : KeygenPoolContracts onExit pl ctx γ)
     (gid0 ma0 m0 paFloor saFloor : Nat) : CliAllocIface onExit pl ctx where
   Heap := DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
@@ -135,7 +126,8 @@ private def cliAllocOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       pool.rust_realloc_ok ptr bs gid0 ma0 m0 paFloor saFloor oldReq rb.x3.toNat rp rs⟩
   dealloc_ok ptr req rp rs := pool.rust_dealloc_ok ptr req gid0 ma0 m0 paFloor saFloor rp rs
 
-private def commitEnvOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+/-- `CommitEnv` instance backed by `KeygenPoolContracts` (`DeserHeap0`) for `Stores::commit`. -/
+def commitEnvOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {γ : GName} (pool : KeygenPoolContracts onExit pl ctx γ)
     (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
     (hmain : ctx ⊢ CodeAtomLoaded mainAtom pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
@@ -176,67 +168,5 @@ private def commitEnvOfPool {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       have hp_c2 := poolAllocPhys_le_384 hc2
       have hs_c2 := poolAllocSlots6400_le_625 hc2
       omega
-
-/-- Pooled `Stores::commit` (`mainAtom + 0x8ac .. +0xf74`) across all 8 `Dir`s of `StoresOwn` under
-`DeserHeap0`, supporting up to `KEYGEN_MAX_COMMIT_ENTRIES = 409` files, `changed.length ≤ 256` per
-directory, and `StoresShortKeys st` (`dir.length ≤ 32 ∧ dir.length + 1 + key.length ≤ 63`) (`C17`). -/
-theorem stores_commit_deserHeap0_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (pool : KeygenPoolContracts onExit pl ctx γ)
-    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
-    (hmain : ctx ⊢ CodeAtomLoaded mainAtom pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (rb0 rb : MachineRegs) (cstrBufPtr : BitVec 64) (pairsLen : Nat)
-    (entries : FsPath → Option FsEntry) (st : StoresState)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 remCap : Nat)
-    (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : 65536 ≤ rb0.sp.toNat)
-    (hstack : 32768 ≤ remCap)
-    (hvalid : CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES entries st)
-    (hdir_le : st.identityOwn.length ≤ 256 ∧ st.identityPeers.length ≤ 256 ∧
-      st.signed.length ≤ 256 ∧ st.kyberOneTime.length ≤ 256 ∧
-      st.kyberLastResort.length ≤ 256 ∧ st.oneTime.length ≤ 256 ∧
-      st.sessions.length ≤ 256 ∧ st.pubDir.length ≤ 256)
-    (hshort : StoresShortKeys st)
-    (hphys : totalStoresEntries st * COMMIT_POOL_ENTRY_PHYS ≤ remPhys)
-    (hslots : totalStoresEntries st * COMMIT_POOL_ENTRY_SLOTS6400 ≤ remSlots6400)
-    (hsp : rb.sp = rb0.sp - 1248#64) (h19 : rb.x19 = cstrBufPtr)
-    (h24 : rb.x24 = BitVec.ofNat 64 pairsLen) (h25 : rb.x25 = (rb0.sp - 1248#64) + 0x1c8#64)
-    (h29 : rb.x29 = rb0.sp - 96#64) (hsimd : MainSimdPreserved rb0 rb) :
-    let spF := rb0.sp - 1248#64
-    ReachesAt onExit (pl.atomAddr mainAtom.id + 0x8ac#64) (pl.atomAddr mainAtom.id + 0xf74#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow spF remCap ∗
-        ptsToUninit (spF + 0x18#64) 32 ∗
-        ptsToUninit (spF + 0x40#64) 16 ∗
-        ptsToUninit (spF + 0x58#64) 8 ∗
-        ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
-        StoresOwn pl (MallocngBlock γ) (spF + 0x1c8#64) .full st ∗
-        openatCap ∗ fsEntries .full entries ∗
-        DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400)
-      (∃ₛ rb1 : MachineRegs,
-        ⌜rb1.sp = spF ∧ rb1.x19 = cstrBufPtr ∧ rb1.x22 = 0#64 ∧
-          rb1.x24 = BitVec.ofNat 64 pairsLen ∧ rb1.x29 = rb0.sp - 96#64 ∧
-          MainSimdPreserved rb0 rb1⌝ ∗
-        regsOwn rb1 ∗ StackBelow spF remCap ∗
-        ptsToUninit (spF + 0x18#64) 32 ∗
-        ptsToUninit (spF + 0x40#64) 16 ∗
-        ptsToUninit (spF + 0x58#64) 8 ∗
-        ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
-        ptsToUninit (spF + 0x1c8#64) 320 ∗
-        openatCap ∗ fsEntries .full (commitStoresEntries entries st) ∗
-        DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
-          (remPhys - totalStoresEntries st * COMMIT_POOL_ENTRY_PHYS)
-          (remSlots6400 - totalStoresEntries st * COMMIT_POOL_ENTRY_SLOTS6400)) := by
-  dsimp only; unfold ReachesAt
-  rcases hshort with ⟨⟨d0, k0⟩, ⟨d1, k1⟩, ⟨d2, k2⟩, ⟨d3, k3⟩, ⟨d4, k4⟩, ⟨d5, k5⟩, ⟨d6, k6⟩, ⟨d7, k7⟩⟩
-  let E := commitEnvOfPool pool hpl hctx hmain hrt gid0 ma0 m0 paFloor saFloor remCap hstack
-  refine AtomSep.Reaches.mono_pre (by dsimp only [E, commitEnvOfPool, cliAllocOfPool]; sep_perm)
-    (main_stores_commit_gen E (rest := emp) hsp0_al (by omega) hvalid hdir_le
-      ⟨fun kv h => ⟨d0, k0 kv h⟩, fun kv h => ⟨d1, k1 kv h⟩, fun kv h => ⟨d2, k2 kv h⟩,
-       fun kv h => ⟨d3, k3 kv h⟩, fun kv h => ⟨d4, k4 kv h⟩, fun kv h => ⟨d5, k5 kv h⟩,
-       fun kv h => ⟨d6, k6 kv h⟩, fun kv h => ⟨d7, k7 kv h⟩⟩
-      hphys hslots hsp h19 h24 h25 h29 hsimd fun rb1 hs1 h19_1 h22_1 h24_1 h29_1 hsm1 =>
-        reaches_here (Entails.trans ?_ (sepExists_intro _ rb1)))
-  refine pure_sepConj_intro_left ⟨hs1, h19_1, h22_1, h24_1, h29_1, hsm1⟩ ?_
-  exact Entails.trans (by dsimp only [E, commitEnvOfPool, cliAllocOfPool]; sep_perm) (sepConj_elim_right ctx _)
 
 end LibsignalBinary.Proofs.Cli.MainExecCommitPool

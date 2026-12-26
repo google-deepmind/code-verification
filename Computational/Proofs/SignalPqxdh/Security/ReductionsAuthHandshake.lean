@@ -307,7 +307,7 @@ open FgGapDh
                   msg.hdr.ekAPk).2
 
 @[expose] def pqxdhAuthSimImplPrim (S : Setup) :
-    QueryImpl (authSpec S) (StateT (AuthState S) (OracleComp PrimBaseSpec)) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) (OracleComp PrimBaseSpec)) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get
@@ -720,7 +720,8 @@ abbrev AuthShCrState (S : Setup) := ShCrState S (AuthState S)
         return applyShCrFinish sid bundle.pqspkB ss kemCt hst out
 
 @[expose] def pqxdhAuthShCrPrimImpl (embedTarget : Bool) (S : Setup) :
-    QueryImpl (authSpec S) (StateT (AuthShCrState S) (OracleComp PrimBaseSpec))
+    QueryImpl (authSpec S) (StateT (AuthShCrState S) (OracleComp PrimBaseSpec)) where
+  toFun
   | .genSPK u j => runAuthShCrGenSPKPrim embedTarget S u j
   | .sendOPK u i bundle m0 m1 =>
     if bundle.opkB?.isNone then pure .noneResp

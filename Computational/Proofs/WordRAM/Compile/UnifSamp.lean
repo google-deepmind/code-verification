@@ -113,7 +113,12 @@ theorem ansGuard_wireCoins {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface 
       some <$> simulateQ (wireCoins I) p := by
   induction p using OracleComp.inductionOn with
   | pure _ => simp
-  | query_bind _ _ ih => simp [wireCoins, ansGuard, ih]
+  | query_bind u _ ih =>
+    have hWC : wireCoins I u = (query (spec := unifSpec + wireSpec I) (.inl u) :
+        OracleComp (unifSpec + wireSpec I) (unifSpec.Range u)) := rfl
+    have hAG : ansGuard I A (.inl u) = OptionT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
+        OracleComp (unifSpec + wireSpec I) (unifSpec.Range u)) := rfl
+    simp [hWC, hAG, ih]
 
 theorem guardRun_wireCoins {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) (A : AnsPred I)
     {α β : Type} (g : α → Option β) (p : ProbComp α) :
@@ -129,7 +134,10 @@ theorem support_simulateQ_wireCoins {S : Sig} {ι : Type} {T : OracleSpec ι} (I
     {α : Type} (p : ProbComp α) : support (simulateQ (wireCoins I) p) = support p := by
   induction p using OracleComp.inductionOn with
   | pure _ => simp
-  | query_bind _ _ ih => simp [wireCoins, ih]
+  | query_bind u _ ih =>
+    have hWC : wireCoins I u = (query (spec := unifSpec + wireSpec I) (.inl u) :
+        OracleComp (unifSpec + wireSpec I) (unifSpec.Range u)) := rfl
+    simp [hWC, ih]
 
 theorem mem_gsupp_sample {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} (I : Iface S T)
     (A : AnsPred I) {Γ : List (Ty S)} (s : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s))

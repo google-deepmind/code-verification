@@ -264,7 +264,7 @@ private theorem isQueryBoundP_embedPrim_zero {α : Type} (mx : OracleComp PrimBa
 private theorem mem_support_liftGdhToSign {α : Type} (oa : OracleComp GdhSimSpec α) (y : α) :
     y ∈ support (liftGdhToSign oa) ↔ y ∈ support oa := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => rfl
+  | pure _ => simp [liftGdhToSign]
   | query_bind q r ih =>
     rcases q with bq | dq
     · change y ∈ support (liftM (OracleSpec.query (spec := GdhSignSimSpec) (Sum.inl bq)) >>= fun u =>

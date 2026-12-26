@@ -17,7 +17,7 @@ public import Computational.Proofs.E2E.SessionAuthFS -- proof-setup: allow-publi
 public import Computational.Proofs.E2E.SessionAuthBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.TopAssembly -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.SessionAuthQueries
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Stage-2 Multi-Session Paper `DeliverForge` Hop-3 (`FSMultiSpec`) Safe-Query Engine & Bucket Bounds

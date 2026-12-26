@@ -12,9 +12,8 @@ module
 public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf
 public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import Computational.Specifications.Game.ModelIface
-import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
-import VCVio.EvalDist.Monad.Basic
 import VCVio.EvalDist.MeasureTVDist.Event
+import VCVio.EvalDist.Monad.Basic
 import VCVio.EvalDist.ProbabilityBounds
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -31,21 +30,24 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.LibsignalCli.MainHaltedCoupling
 
-open scoped ENNReal BigOperators
-open OracleComp OracleSpec
+open scoped ENNReal
 open CryptoGames (Party SMSchemeR)
-open CryptoGames.LibsignalSession (Crypto GhostState IdentityKey PublicKey)
 open CryptoGames.CBC (Plain)
-open CryptoGames.SM (Adversary ConfigR GameState RecvResult corrR deliverR initState injectR
-  samIfNec)
+open CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
+open CryptoGames.SM (
+  Adversary ConfigR GameState RecvResult corrR deliverR initState injectR samIfNec
+)
+open CryptoVerification.E2E (
+  BHE2EDrvState BHE2ESmResp BHModelInst Bytes ModelDriverInstanceMeta SMSchemeRM SampledSessionKey
+  allTestedSessionsFresh bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean bhE2EDrvWon
+  bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror bhExpectedPreKeyMsg bhHdrOfPreKeyMsg
+  bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhKeySOf bhKiRefusedByInstMeta bhPackSmResp
+  bhTargetGameSpec bhUnpackSmResp challRM compositionLocalStart configRefuseEarlyBobCorr deliverRM
+  injectRM liftStateT oracleImplRM paramsIdsWithSpqr sessionSchemeFixedSpk shortCiphertext
+  smSchemeCoinLogged transmitRM wirePrekey
+)
 open CryptoVerification.LibsignalSpqrV1 (MlKem coinBytes spqrV1SessionUniformCoins)
-open CryptoVerification.E2E (BHModelInst BHE2EDrvState BHE2ESmResp Bytes ModelDriverInstanceMeta
-  SMSchemeRM SampledSessionKey allTestedSessionsFresh bhDecodePreKeyMsgE bhDrvKiQueryOk
-  bhE2EDrvInstClean bhE2EDrvWon bhE2EFinishStartSpk bhE2EGuard bhE2EInstIkACorr bhE2EMirror
-  bhExpectedPreKeyMsg bhHdrOfPreKeyMsg bhInitRegId bhIsBobAcceptSMResp bhIsBobRecvSMQuery
-  bhKeySOf bhNoOpkRespPromoted bhKiRefusedByInstMeta bhPackSmResp bhTargetGameSpec bhUnpackSmResp challRM
-  compositionLocalStart configRefuseEarlyBobCorr deliverRM injectRM liftStateT oracleImplRM
-  paramsIdsWithSpqr sessionSchemeFixedSpk shortCiphertext smSchemeCoinLogged transmitRM wirePrekey)
+open MeasureTheory (Measure ae_iff lintegral_congr lintegral_congr_ae lintegral_indicator)
 
 /-! ## Monotone bad-log predicates and `SessionHaltTracker` -/
 
@@ -120,7 +122,7 @@ def smSchemeTrackState {τ Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -145,7 +147,7 @@ def smSchemeTrackState {τ Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -173,7 +175,7 @@ def smSchemeTrackState {τ Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s₀ ← get
     let tr₀ ← StateT.lift get
     let res ← liftStateT (deliverR sm cfg (P, c))
@@ -189,10 +191,10 @@ def smSchemeTrackState {τ Key St Msg Coins RCoins C : Type}
       (StateT (GameState St Msg C) (StateT τ ProbComp)) :=
   transmitRSessionTracked T sm Δ qep cfg + challRSessionTracked T sm Δ qep cfg +
     deliverRSessionTracked T sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    ((QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT τ ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT τ ProbComp)))
 
@@ -322,7 +324,7 @@ def gameRSessionTracked {Key St Msg Coins RCoins C τ : Type}
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -438,7 +440,7 @@ abbrev CoinLogM : Type → Type := WriterT (List (BitVec 512)) ProbComp
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) CoinLogM) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) CoinLogM) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -494,14 +496,59 @@ structure AgreeInv {σ Coins α : Type}
     Pr{let z ← (m₁.run s).run gLog}[p z ∧ good z.2] =
       Pr{let z ← (m₂.run s).run gLog}[p z ∧ good z.2]
 
-private theorem ae_mem_support_evalDist {α : Type} (c : ProbComp α) :
-    let _ : MeasurableSpace α := ⊤
-    ∀ᵐ x ∂𝒟[c], x ∈ support c := by
+/-- Measure-restriction bind coupling for two `ProbComp` computations whose supports satisfy `inv`
+and whose continuations preserve `¬ good'` once `good` fails. -/
+theorem prEvent_bind_eq_of_inv_good {α β : Type}
+    {m₁ m₂ : ProbComp α} {k₁ k₂ : α → ProbComp β}
+    {inv good : α → Prop} {good' : β → Prop} {p : β → Prop}
+    (hinv₁ : ∀ x ∈ support m₁, inv x) (hinv₂ : ∀ x ∈ support m₂, inv x)
+    (hbad₁ : ∀ x, inv x → ¬ good x → ∀ z ∈ support (k₁ x), ¬ good' z)
+    (hbad₂ : ∀ x, inv x → ¬ good x → ∀ z ∈ support (k₂ x), ¬ good' z)
+    (hm : ∀ q : α → Prop,
+      Pr{let x ← m₁}[q x ∧ good x] = Pr{let x ← m₂}[q x ∧ good x])
+    (hk : ∀ x, inv x → good x →
+      Pr{let z ← k₁ x}[p z ∧ good' z] = Pr{let z ← k₂ x}[p z ∧ good' z]) :
+    Pr{let z ← m₁ >>= k₁}[p z ∧ good' z] = Pr{let z ← m₂ >>= k₂}[p z ∧ good' z] := by
   let _ : MeasurableSpace α := ⊤
-  rw [MeasureTheory.ae_iff]
-  change 𝒟[c] {x | x ∉ support c} = 0
-  rw [← prEvent_eq_evalDist_of_discrete]
-  exact prEvent_eq_zero_of_forall_mem_support _ _ fun x hx hnot => hnot hx
+  let G : Set α := {x | inv x ∧ good x}
+  let F (k : α → ProbComp β) (x : α) : ℝ≥0∞ := Pr{let z ← k x}[p z ∧ good' z]
+  have hae (m : ProbComp α) (k : α → ProbComp β)
+      (hinv : ∀ x ∈ support m, inv x)
+      (hbad : ∀ x, inv x → ¬ good x → ∀ z ∈ support (k x), ¬ good' z) :
+      ∀ᵐ x ∂𝒟[m], F k x = G.indicator (F k) x := by
+    have hsupp : ∀ᵐ x ∂𝒟[m], x ∈ support m := by
+      rw [ae_iff]
+      change 𝒟[m] {x | x ∉ support m} = 0
+      rw [← prEvent_eq_evalDist_of_discrete]
+      exact prEvent_eq_zero_of_forall_mem_support _ _ fun _ hx hnot => hnot hx
+    filter_upwards [hsupp] with x hx
+    have hix : inv x := hinv x hx
+    by_cases hgx : good x
+    · exact (Set.indicator_of_mem (show x ∈ G from ⟨hix, hgx⟩) (F k)).symm
+    · rw [Set.indicator_of_notMem (show x ∉ G from fun h => hgx h.2)]
+      exact prEvent_eq_zero_of_forall_mem_support _ _ fun z hz ⟨_, hg'⟩ =>
+        hbad x hix hgx z hz hg'
+  have hFG : ∀ x : α, G.indicator (F k₁) x = G.indicator (F k₂) x := fun x => by
+    by_cases hx : x ∈ G
+    · rw [Set.indicator_of_mem hx, Set.indicator_of_mem hx]
+      exact hk x hx.1 hx.2
+    · rw [Set.indicator_of_notMem hx, Set.indicator_of_notMem hx]
+  have hrestrict : 𝒟[m₁].restrict G = 𝒟[m₂].restrict G := by
+    refine Measure.ext fun A hA => ?_
+    rw [Measure.restrict_apply hA, Measure.restrict_apply hA]
+    have hSet : A ∩ G = {x | (x ∈ A ∧ inv x) ∧ good x} :=
+      Set.ext fun _ => ⟨fun ⟨h1, h2, h3⟩ => ⟨⟨h1, h2⟩, h3⟩, fun ⟨⟨h1, h2⟩, h3⟩ => ⟨h1, h2, h3⟩⟩
+    rw [hSet, ← prEvent_eq_evalDist_of_discrete, ← prEvent_eq_evalDist_of_discrete]
+    exact hm fun x => x ∈ A ∧ inv x
+  rw [prEvent_bind_eq_lintegral_of_discrete, prEvent_bind_eq_lintegral_of_discrete]
+  change ∫⁻ x, F k₁ x ∂𝒟[m₁] = ∫⁻ x, F k₂ x ∂𝒟[m₂]
+  calc ∫⁻ x, F k₁ x ∂𝒟[m₁]
+      = ∫⁻ x, G.indicator (F k₁) x ∂𝒟[m₁] := lintegral_congr_ae (hae m₁ k₁ hinv₁ hbad₁)
+    _ = ∫⁻ x, G.indicator (F k₂) x ∂𝒟[m₁] := lintegral_congr hFG
+    _ = ∫⁻ x, F k₂ x ∂(𝒟[m₁].restrict G) := lintegral_indicator MeasurableSet.of_discrete _
+    _ = ∫⁻ x, F k₂ x ∂(𝒟[m₂].restrict G) := by rw [hrestrict]
+    _ = ∫⁻ x, G.indicator (F k₂) x ∂𝒟[m₂] := (lintegral_indicator MeasurableSet.of_discrete _).symm
+    _ = ∫⁻ x, F k₂ x ∂𝒟[m₂] := (lintegral_congr_ae (hae m₂ k₂ hinv₂ hbad₂)).symm
 
 theorem PreservesInvBad.pure {σ Coins α : Type}
     (good : List Coins → Prop) (Inv : σ → List Coins → Prop) (a : α) :
@@ -555,52 +602,16 @@ theorem AgreeInv.bind {σ Coins α β : Type} {good : List Coins → Prop} {Inv 
   pres₂ := PreservesInvBad.bind hm.pres₂ fun a => (hk a).pres₂
   agree s gLog hinv hgood p := by
     simp only [StateT.run_bind]
-    let : MeasurableSpace ((α × σ) × List Coins) := ⊤
-    let G : Set ((α × σ) × List Coins) := {x | Inv x.1.2 x.2 ∧ good x.2}
-    let F (k : α → StateT σ (StateT (List Coins) ProbComp) β)
-        (x : (α × σ) × List Coins) : ℝ≥0∞ :=
-      Pr{let z ← ((k x.1.1).run x.1.2).run x.2}[p z ∧ good z.2]
-    have hF_ae {k : α → StateT σ (StateT (List Coins) ProbComp) β}
-        (hm_p : PreservesInvBad good Inv m₁ ∨ m₁ = m₂)
-        (hm_i : ∀ x ∈ support ((m₁.run s).run gLog), Inv x.1.2 x.2)
-        (hk_b : ∀ a, PreservesInvBad good Inv (k a)) (m : StateT σ (StateT (List Coins) ProbComp) α)
-        (hm_inv : PreservesInvBad good Inv m) :
-        ∀ᵐ x ∂𝒟[(m.run s).run gLog], F k x = G.indicator (F k) x := by
-      filter_upwards [ae_mem_support_evalDist ((m.run s).run gLog)] with x hx
-      have hxInv : Inv x.1.2 x.2 := hm_inv.pres_inv s gLog hinv x hx
-      by_cases hxg : good x.2
-      · exact (Set.indicator_of_mem (show x ∈ G from ⟨hxInv, hxg⟩) (F k)).symm
-      · rw [Set.indicator_of_notMem (show x ∉ G from fun h => hxg h.2)]
-        exact prEvent_eq_zero_of_forall_mem_support _ _ fun z hz ⟨_, hg⟩ =>
-          (hk_b x.1.1).pres_bad x.1.2 x.2 hxg z hz hg
-    have hF_ae₁ := hF_ae (.inl hm.pres₁) (hm.pres₁.pres_inv s gLog hinv) (fun a => (hk a).pres₁) m₁ hm.pres₁
-    have hF_ae₂ := hF_ae (.inl hm.pres₁) (hm.pres₁.pres_inv s gLog hinv) (fun a => (hk a).pres₂) m₂ hm.pres₂
-    have hF_eq_G (x : (α × σ) × List Coins) : G.indicator (F k₁) x = G.indicator (F k₂) x := by
-      by_cases hx : x ∈ G
-      · rw [Set.indicator_of_mem hx, Set.indicator_of_mem hx]
-        exact (hk x.1.1).agree x.1.2 x.2 hx.1 hx.2 p
-      · rw [Set.indicator_of_notMem hx, Set.indicator_of_notMem hx]
-    have hrestrict : 𝒟[(m₁.run s).run gLog].restrict G = 𝒟[(m₂.run s).run gLog].restrict G := by
-      refine MeasureTheory.Measure.ext fun A hA => ?_
-      rw [MeasureTheory.Measure.restrict_apply hA, MeasureTheory.Measure.restrict_apply hA]
-      have hSet : A ∩ G = {z | (z ∈ A ∧ Inv z.1.2 z.2) ∧ good z.2} := by
-        ext z; exact ⟨fun ⟨hzA, hi, hg⟩ => ⟨⟨hzA, hi⟩, hg⟩, fun ⟨⟨hzA, hi⟩, hg⟩ => ⟨hzA, hi, hg⟩⟩
-      rw [hSet, ← prEvent_eq_evalDist_of_discrete, ← prEvent_eq_evalDist_of_discrete]
-      exact hm.agree s gLog hinv hgood (fun z => z ∈ A ∧ Inv z.1.2 z.2)
-    rw [prEvent_bind_eq_lintegral_of_discrete, prEvent_bind_eq_lintegral_of_discrete]
-    change ∫⁻ x, F k₁ x ∂𝒟[(m₁.run s).run gLog] = ∫⁻ x, F k₂ x ∂𝒟[(m₂.run s).run gLog]
-    calc ∫⁻ x, F k₁ x ∂𝒟[(m₁.run s).run gLog]
-        = ∫⁻ x, G.indicator (F k₁) x ∂𝒟[(m₁.run s).run gLog] :=
-            MeasureTheory.lintegral_congr_ae hF_ae₁
-      _ = ∫⁻ x, G.indicator (F k₂) x ∂𝒟[(m₁.run s).run gLog] :=
-            MeasureTheory.lintegral_congr hF_eq_G
-      _ = ∫⁻ x, F k₂ x ∂(𝒟[(m₁.run s).run gLog].restrict G) :=
-            MeasureTheory.lintegral_indicator MeasurableSet.of_discrete _
-      _ = ∫⁻ x, F k₂ x ∂(𝒟[(m₂.run s).run gLog].restrict G) := by rw [hrestrict]
-      _ = ∫⁻ x, G.indicator (F k₂) x ∂𝒟[(m₂.run s).run gLog] :=
-            (MeasureTheory.lintegral_indicator MeasurableSet.of_discrete _).symm
-      _ = ∫⁻ x, F k₂ x ∂𝒟[(m₂.run s).run gLog] :=
-            (MeasureTheory.lintegral_congr_ae hF_ae₂).symm
+    exact prEvent_bind_eq_of_inv_good
+      (inv := fun x : (α × σ) × List Coins => Inv x.1.2 x.2)
+      (good := fun x : (α × σ) × List Coins => good x.2)
+      (good' := fun z : (β × σ) × List Coins => good z.2)
+      (hm.pres₁.pres_inv s gLog hinv)
+      (hm.pres₂.pres_inv s gLog hinv)
+      (fun x _ hxg => (hk x.1.1).pres₁.pres_bad x.1.2 x.2 hxg)
+      (fun x _ hxg => (hk x.1.1).pres₂.pres_bad x.1.2 x.2 hxg)
+      (hm.agree s gLog hinv hgood)
+      (fun x hxinv hxg => (hk x.1.1).agree x.1.2 x.2 hxinv hxg p)
 
 theorem AgreeInv.simulateQ {σ Coins ι : Type} {ospec : OracleSpec ι}
     {good : List Coins → Prop} {Inv : σ → List Coins → Prop}
@@ -704,193 +715,123 @@ theorem ProjectsToHalted.simulateQ {σH Coins ι : Type} {ospec : OracleSpec ι}
 
 private local instance instLawfulMonadWriterTListCoin {Coins : Type} {M : Type → Type}
     [Monad M] [LawfulMonad M] : LawfulMonad (WriterT (List Coins) M) :=
-  LawfulMonad.mk' (id_map := fun {_} _ => by ext; simp)
-    (pure_bind := fun {_ _} _ _ => by ext; simp)
-    (bind_assoc := fun {_ _ _} _ _ _ => by ext; simp)
-    (bind_pure_comp := fun {_ _} _ _ => by ext; simp)
+  LawfulMonad.mk'
+    (id_map := fun {_} _ => by
+      ext
+      simp)
+    (pure_bind := fun {_ _} _ _ => by
+      ext
+      simp)
+    (bind_assoc := fun {_ _ _} _ _ _ => by
+      ext
+      simp)
+    (bind_pure_comp := fun {_ _} _ _ => by
+      ext
+      simp)
 
-@[simp] private theorem liftStateT_run {m : Type → Type} [Monad m] [MonadLiftT ProbComp m]
-    {σ α : Type} (x : StateT σ ProbComp α) (s : σ) :
-    (liftStateT x : StateT σ m α).run s = liftM (x.run s) := rfl
-
-private theorem liftM_prob_run {Coins α : Type} (c : ProbComp α) (log : List Coins) :
-    (liftM c : StateT (List Coins) ProbComp α).run log = (fun a => (a, log)) <$> c := by
-  dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift, StateT.run]
-  simp [map_eq_bind_pure_comp]
-
-private def embedCoinW {Coins α : Type} (m : WriterT (List Coins) ProbComp α) :
-    StateT (List Coins) ProbComp α :=
-  fun log => do let (a, w) ← m.run; return (a, log ++ w)
-
-@[simp] private theorem embedCoinW_run {Coins α : Type}
-    (m : WriterT (List Coins) ProbComp α) (log : List Coins) :
-    (embedCoinW m).run log = (do let (a, w) ← m.run; return (a, log ++ w)) := rfl
-@[simp] private theorem embedCoinW_pure {Coins α : Type} (a : α) :
-    embedCoinW (pure a : WriterT (List Coins) ProbComp α) = pure a := by ext log; simp
-@[simp] private theorem embedCoinW_liftM {Coins α : Type} (c : ProbComp α) :
-    embedCoinW (liftM c : WriterT (List Coins) ProbComp α) = liftM c := by
-  ext log
-  dsimp [embedCoinW, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift,
-    WriterT.liftTell, StateT.lift]
-  simp [map_eq_bind_pure_comp, bind_assoc]
-@[simp] private theorem embedCoinW_tell {Coins : Type} (w : List Coins) :
-    embedCoinW (MonadWriter.tell w) = fun log => pure ((), log ++ w) := by
-  ext log; dsimp [StateT.run]; simp
-@[simp] private theorem embedCoinW_bind {Coins α β : Type}
-    (m : WriterT (List Coins) ProbComp α) (f : α → WriterT (List Coins) ProbComp β) :
-    embedCoinW (m >>= f) = embedCoinW m >>= fun a => embedCoinW (f a) := by
-  ext log; simp [WriterT.run_bind, StateT.run_bind, List.append_assoc]
-@[simp] private theorem embedCoinW_map {Coins α β : Type}
-    (f : α → β) (m : WriterT (List Coins) ProbComp α) :
-    embedCoinW (f <$> m) = f <$> embedCoinW m := by
-  rw [← bind_pure_comp, ← bind_pure_comp, embedCoinW_bind]; simp
-private def embedCoinS1 {Coins σ α : Type} (m : StateT σ (WriterT (List Coins) ProbComp) α) :
-    StateT σ (StateT (List Coins) ProbComp) α := fun s => embedCoinW (m.run s)
-@[simp] private theorem embedCoinS1_run {Coins σ α : Type}
-    (m : StateT σ (WriterT (List Coins) ProbComp) α) (s : σ) :
-    (embedCoinS1 m).run s = embedCoinW (m.run s) := rfl
-@[simp] private theorem embedCoinS1_pure {Coins σ α : Type} (a : α) :
-    embedCoinS1 (pure a : StateT σ (WriterT (List Coins) ProbComp) α) = pure a := by ext s log; simp
-@[simp] private theorem embedCoinS1_bind {Coins σ α β : Type}
-    (m : StateT σ (WriterT (List Coins) ProbComp) α)
-    (f : α → StateT σ (WriterT (List Coins) ProbComp) β) :
-    embedCoinS1 (m >>= f) = embedCoinS1 m >>= fun a => embedCoinS1 (f a) := by
-  ext s log; simp [StateT.run_bind]
-@[simp] private theorem embedCoinS1_map {Coins σ α β : Type}
-    (f : α → β) (m : StateT σ (WriterT (List Coins) ProbComp) α) :
-    embedCoinS1 (f <$> m) = f <$> embedCoinS1 m := by
-  rw [← bind_pure_comp, ← bind_pure_comp, embedCoinS1_bind]; simp
-@[simp] private theorem embedCoinS1_get {Coins σ : Type} :
-    embedCoinS1 (get : StateT σ (WriterT (List Coins) ProbComp) σ) = get := by ext s log; simp
-@[simp] private theorem embedCoinS1_set {Coins σ : Type} (s' : σ) :
-    embedCoinS1 (set s' : StateT σ (WriterT (List Coins) ProbComp) PUnit) = set s' := by
-  ext s log; simp
-@[simp] private theorem embedCoinS1_lift {Coins σ α : Type}
-    (m : WriterT (List Coins) ProbComp α) :
-    embedCoinS1 (StateT.lift m : StateT σ (WriterT (List Coins) ProbComp) α) =
-      StateT.lift (embedCoinW m) := by ext s log; simp [StateT.run_lift]
-
-private theorem liftM_state_prob_run {σ α : Type} (c : ProbComp α) (s : σ) :
-    (liftM c : StateT σ ProbComp α).run s = (fun a => (a, s)) <$> c := by
-  dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift, StateT.run]
-  simp [map_eq_bind_pure_comp]
-
-@[simp] private theorem embedCoinS1_liftStateT {Coins σ α : Type} (x : StateT σ ProbComp α) :
-    embedCoinS1 (liftStateT x : StateT σ (WriterT (List Coins) ProbComp) α) = liftStateT x := by
-  ext s log; have h := congrArg (fun m => m.run log) (embedCoinW_liftM (x.run s)); simp at h ⊢
-
-private def smSchemeCoinState {Key St Msg Coins RCoins C : Type}
-    (sm : SMSchemeR Key St Msg Coins RCoins C) :
-    SMSchemeRM (StateT (List Coins) ProbComp) Key St Msg Coins RCoins C where
-  initA := sm.initA
-  initB := sm.initB
-  send st m r := fun log => pure (sm.send st m r, log ++ [r])
-  receive st c rc := pure (sm.receive st c rc)
-
-private theorem embedCoinS1_oracleImplRM_eq {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C)
-    (q : (CryptoGames.SM.spec St Msg Coins C).Domain) :
-    embedCoinS1 (oracleImplRM (smSchemeCoinLogged sm) Δ qep cfg q) =
-      oracleImplRM (smSchemeCoinState sm) Δ qep cfg q := by
-  rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
-  · change embedCoinS1 (transmitRM (smSchemeCoinLogged sm) Δ qep cfg (P, m, r)) =
-      transmitRM (smSchemeCoinState sm) Δ qep cfg (P, m, r)
-    unfold transmitRM; simp only [embedCoinS1_bind, embedCoinS1_get]; congr 1; funext s
-    cases cfg.sendOK s P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · exact embedCoinS1_pure _
-    · cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, embedCoinS1_bind,
-        embedCoinS1_lift, embedCoinW_liftM, embedCoinS1_pure]
-      congr 1; funext ⟨coins, bad⟩
-      cases s.epMgmt Δ qep P bad with
-      | none => exact embedCoinS1_pure _
-      | some s₁ =>
-        ext s₂ log
-        simp [smSchemeCoinLogged, smSchemeCoinState, StateT.run_bind, StateT.run_lift, StateT.run_set]
-        dsimp [StateT.run]; simp
-  · change embedCoinS1 (challRM (smSchemeCoinLogged sm) Δ qep cfg (P, m₀, m₁, r)) =
-      challRM (smSchemeCoinState sm) Δ qep cfg (P, m₀, m₁, r)
-    unfold challRM; simp only [embedCoinS1_bind, embedCoinS1_get]; congr 1; funext s
-    cases cfg.sendOK s P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · exact embedCoinS1_pure _
-    · cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, embedCoinS1_bind,
-        embedCoinS1_lift, embedCoinW_liftM, embedCoinS1_pure]
-      congr 1; funext ⟨coins, bad⟩
-      cases s.epMgmt Δ qep P bad with
-      | none => exact embedCoinS1_pure _
-      | some s₁ =>
-        dsimp only
-        cases (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
-        · ext s₂ log
-          simp [smSchemeCoinLogged, smSchemeCoinState, StateT.run_bind, StateT.run_lift, StateT.run_set]
-          dsimp [StateT.run]; simp
-        · exact embedCoinS1_pure _
-  · change embedCoinS1 (deliverRM (smSchemeCoinLogged sm) cfg (P, c)) =
-      deliverRM (smSchemeCoinState sm) cfg (P, c)
-    unfold deliverRM; simp only [embedCoinS1_bind, embedCoinS1_get]; congr 1; funext s
-    cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, embedCoinS1_pure]
+/-- `deliverRM` reduces to `liftStateT (deliverR sm cfg q)` whenever `smM.receive` is pure
+and `liftM : ProbComp → M` preserves `pure` and `bind`. -/
+theorem deliverRM_eq_liftStateT_of_pure_receive {M : Type → Type} [Monad M] [LawfulMonad M]
+    [MonadLiftT ProbComp M]
+    (hPure : ∀ {α : Type} (a : α), (liftM (pure a : ProbComp α) : M α) = pure a)
+    (hBind : ∀ {α β : Type} (c : ProbComp α) (f : α → ProbComp β),
+      (liftM (c >>= f) : M β) = liftM c >>= fun a => liftM (f a))
+    {Key St Msg Coins RCoins C : Type} [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
+    (sm : SMSchemeR Key St Msg Coins RCoins C)
+    (smM : SMSchemeRM M Key St Msg Coins RCoins C)
+    (hRecv : ∀ st c rc, smM.receive st c rc = pure (sm.receive st c rc))
+    (cfg : ConfigR St Msg C) (q : Party × C) :
+    deliverRM smM cfg q = liftStateT (deliverR sm cfg q) := by
+  rcases q with ⟨P, c⟩
+  funext s
+  change (deliverRM smM cfg (P, c)).run s = liftM ((deliverR sm cfg (P, c)).run s)
+  unfold deliverRM deliverR
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  cases s.win
+  · simp only [Bool.false_eq_true, ↓reduceIte]
     cases s.inTransit P.other c with
-    | none => exact embedCoinS1_pure _
+    | none => exact (hPure _).symm
     | some r =>
       dsimp only
-      simp only [embedCoinS1_bind, embedCoinS1_lift, embedCoinW_liftM, smSchemeCoinLogged,
-        embedCoinW_pure, smSchemeCoinState]
-      congr 1; funext rc; congr 1; funext out
-      cases out with
-      | none => split_ifs <;> simp
-      | some x => rcases x with ⟨st', t', i', m'⟩; dsimp only; split_ifs <;> simp
-  · change embedCoinS1 (injectRM (smSchemeCoinLogged sm) Δ qep cfg (P, c)) =
-      injectRM (smSchemeCoinState sm) Δ qep cfg (P, c)
-    unfold injectRM; simp only [embedCoinS1_bind, embedCoinS1_get]; congr 1; funext s
-    cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c)) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, embedCoinS1_bind, embedCoinS1_lift,
-        embedCoinW_liftM, smSchemeCoinLogged, embedCoinW_pure, embedCoinS1_pure, smSchemeCoinState]
-    congr 1; funext rc; congr 1; funext out
-    cases out with
-    | none => exact embedCoinS1_pure _
-    | some x => rcases x with ⟨st', t', i', m'⟩; dsimp only; split_ifs <;> simp
-  · exact embedCoinS1_liftStateT _
+      have hLiftG : ∀ {α : Type} (p : ProbComp α),
+          (liftM p : StateT (GameState St Msg C) ProbComp α).run s =
+            (p >>= fun a => pure (a, s)) := fun _ => rfl
+      simp only [StateT.run_bind, StateT.run_lift, hLiftG, hBind, bind_assoc, pure_bind]
+      congr 1
+      funext rc
+      rw [hRecv, pure_bind]
+      rcases sm.receive (s.st P) c rc with _ | ⟨st', t', i', m'⟩
+      · dsimp only
+        cases (cfg.base.deliverWin && cfg.must s P r)
+        · simpa only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure,
+            pure_bind] using (hPure _).symm
+        · simpa only [↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure,
+            pure_bind] using (hPure _).symm
+      · dsimp only
+        cases (cfg.base.deliverWin && cfg.must s P r &&
+            !(decide ((t', i', m') = (r.pos.epoch, r.pos.idx, r.msg))))
+        · simpa only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
+            StateT.run_pure, pure_bind] using (hPure _).symm
+        · simpa only [↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure,
+            pure_bind] using (hPure _).symm
+  · exact (hPure _).symm
 
-private theorem deliverRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) (q : Party × C) :
-    deliverRM (smSchemeCoinState sm) cfg q = liftStateT (deliverR sm cfg q) := by
-  rcases q with ⟨P, c⟩; ext s log; rw [liftStateT_run, liftM_prob_run]
-  unfold deliverRM deliverR smSchemeCoinState; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · cases s.inTransit P.other c with
-    | none => simp
-    | some r =>
-      dsimp only
-      simp only [StateT.run_bind, StateT.run_lift, liftM_state_prob_run,
-        map_eq_bind_pure_comp, Function.comp_apply, bind_assoc, pure_bind]
-      congr 1; funext rc
-      rcases sm.receive (s.st P) c rc with _ | ⟨st', t', i', m'⟩ <;> dsimp only <;>
-        repeat' split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure, Function.comp_def]
-  · simp
-
-private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C)
-    (q : Party × C) :
-    injectRM (smSchemeCoinState sm) Δ qep cfg q = liftStateT (injectR sm Δ qep cfg q) := by
-  rcases q with ⟨P, c⟩; ext s log; rw [liftStateT_run, liftM_prob_run]
-  unfold injectRM injectR smSchemeCoinState; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+/-- `injectRM` reduces to `liftStateT (injectR sm Δ qep cfg q)` whenever `smM.receive` is pure
+and `liftM : ProbComp → M` preserves `pure` and `bind`. -/
+theorem injectRM_eq_liftStateT_of_pure_receive {M : Type → Type} [Monad M] [LawfulMonad M]
+    [MonadLiftT ProbComp M]
+    (hPure : ∀ {α : Type} (a : α), (liftM (pure a : ProbComp α) : M α) = pure a)
+    (hBind : ∀ {α β : Type} (c : ProbComp α) (f : α → ProbComp β),
+      (liftM (c >>= f) : M β) = liftM c >>= fun a => liftM (f a))
+    {Key St Msg Coins RCoins C : Type} [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
+    (sm : SMSchemeR Key St Msg Coins RCoins C)
+    (smM : SMSchemeRM M Key St Msg Coins RCoins C)
+    (hRecv : ∀ st c rc, smM.receive st c rc = pure (sm.receive st c rc))
+    (Δ qep : ℕ) (cfg : ConfigR St Msg C) (q : Party × C) :
+    injectRM smM Δ qep cfg q = liftStateT (injectR sm Δ qep cfg q) := by
+  rcases q with ⟨P, c⟩
+  funext s
+  change (injectRM smM Δ qep cfg (P, c)).run s = liftM ((injectR sm Δ qep cfg (P, c)).run s)
+  unfold injectRM injectR
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c))
-  · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-      liftM_state_prob_run, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc, pure_bind]
-    congr 1; funext rc
-    rcases sm.receive (s.st P) c rc with _ | ⟨st', t', i', m'⟩ <;> dsimp only <;>
-      (try repeat' split_ifs) <;>
-      simp [StateT.run_map, StateT.run_set, StateT.run_pure, Function.comp_def]
-  · simp
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hLiftG : ∀ {α : Type} (p : ProbComp α),
+        (liftM p : StateT (GameState St Msg C) ProbComp α).run s =
+          (p >>= fun a => pure (a, s)) := fun _ => rfl
+    simp only [StateT.run_bind, StateT.run_lift, hLiftG, hBind, bind_assoc, pure_bind]
+    congr 1
+    funext rc
+    rw [hRecv, pure_bind]
+    rcases sm.receive (s.st P) c rc with _ | ⟨st', t', i', m'⟩
+    · exact (hPure _).symm
+    · dsimp only
+      split_ifs
+      · exact (hPure _).symm
+      · simpa only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind] using
+          (hPure _).symm
+      · simpa only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind] using
+          (hPure _).symm
+      · exact (hPure _).symm
+  · exact (hPure _).symm
+
+private theorem liftM_writer_pure {Coins α : Type} (a : α) :
+    (liftM (pure a : ProbComp α) : WriterT (List Coins) ProbComp α) = pure a := by
+  ext
+  simp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift]
+
+private theorem liftM_writer_bind {Coins α β : Type} (c : ProbComp α) (f : α → ProbComp β) :
+    (liftM (c >>= f) : WriterT (List Coins) ProbComp β) = liftM c >>= fun a => liftM (f a) := by
+  ext
+  simp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift,
+    WriterT.run_bind, map_eq_bind_pure_comp, bind_assoc]
 
 @[expose] def transmitLoggedTracked {Key St Msg Coins RCoins C τ : Type} [SampleableType Coins]
     (T : SessionHaltTracker St Msg Coins C Key τ)
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -909,7 +850,7 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -930,7 +871,7 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -954,7 +895,7 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -981,7 +922,7 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
     (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s₀ ← get; let tg ← StateT.lift get
     let res ← liftStateT (deliverR sm cfg (P, c))
     StateT.lift (set (T.onDeliver s₀ P c res tg.1, tg.2))
@@ -995,10 +936,10 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
   transmitLoggedTracked T sm Δ qep cfg + challLoggedTracked T sm Δ qep cfg +
     deliverBothLogged T sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    ((QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)))
 
@@ -1010,30 +951,82 @@ private theorem injectRM_smSchemeCoinState_eq {Key St Msg Coins RCoins C : Type}
       (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)) :=
   transmitHaltedLogged T sm Δ qep cfg + challHaltedLogged T sm Δ qep cfg +
     deliverBothLogged T sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    ((QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp)))
 
-private theorem liftStateT_proj_snd {σ τ Coins α : Type} (x : StateT σ ProbComp α)
+private theorem liftStateT_proj_writer {σ τ Coins α : Type} (x : StateT σ ProbComp α)
     (s : σ) (tr₀ : τ) (gLog : List Coins) :
     (fun z : (α × σ) × (τ × List Coins) => (z.1, z.2.2)) <$>
         (((liftStateT x : StateT σ (StateT (τ × List Coins) ProbComp) α).run s).run (tr₀, gLog)) =
-      ((liftStateT x : StateT σ (StateT (List Coins) ProbComp) α).run s).run gLog := by
-  simp only [liftStateT_run]
-  dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-  simp [map_eq_bind_pure_comp, bind_assoc]
+      (fun zw => (zw.1, gLog ++ zw.2)) <$>
+        ((liftStateT x : StateT σ (WriterT (List Coins) ProbComp) α).run s).run := by
+  dsimp [liftStateT, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift,
+    StateT.run, WriterT.liftTell, WriterT.run]
+  simp [map_eq_bind_pure_comp, bind_assoc, List.append_nil]
 
 private theorem liftStateT_proj_fst {σ τ Coins α : Type} (x : StateT σ ProbComp α)
     (s : σ) (tr₀ : τ) (gLog : List Coins) :
     (fun z : (α × σ) × (τ × List Coins) => (z.1, z.2.1)) <$>
         (((liftStateT x : StateT σ (StateT (τ × List Coins) ProbComp) α).run s).run (tr₀, gLog)) =
       ((liftStateT x : StateT σ (StateT τ ProbComp) α).run s).run tr₀ := by
-  simp only [liftStateT_run]
-  dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
+  dsimp [liftStateT, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift,
+    StateT.run]
   simp [map_eq_bind_pure_comp, bind_assoc]
+
+private theorem sendGuard_proj {St Msg Coins C τ ω : Type} [SampleableType Coins]
+    {M₂ : Type → Type} [Monad M₂] [LawfulMonad M₂] [MonadLiftT ProbComp M₂]
+    (Δ qep : ℕ) (cfg : ConfigR St Msg C) (P : Party) (r : Option Coins)
+    (gs : GameState St Msg C) (tr₀ : τ) (gLog : List Coins)
+    (π : (Option C × GameState St Msg C) × (τ × List Coins) → ω)
+    (run₂ : M₂ (Option C × GameState St Msg C) → ProbComp ω)
+    (hPure : run₂ (pure (none, gs)) = pure (π ((none, gs), (tr₀, gLog))))
+    (hLift : ∀ (p : ProbComp (Coins × Bool)) (f : Coins × Bool → M₂ (Option C × GameState St Msg C)),
+      run₂ (liftM p >>= f) = p >>= fun x => run₂ (f x))
+    (k₁ : GameState St Msg C → GameState St Msg C → Coins × Bool →
+      StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp) (Option C))
+    (k₂ : GameState St Msg C → GameState St Msg C → Coins × Bool →
+      StateT (GameState St Msg C) M₂ (Option C))
+    (hk : ∀ s₁ cb,
+      π <$> (((k₁ gs s₁ cb).run gs).run (tr₀, gLog)) = run₂ ((k₂ gs s₁ cb).run gs)) :
+    π <$>
+        (((do
+          let s ← get
+          if !(cfg.sendOK s P) then return none
+          if s.win then return none
+          let cb ← StateT.lift (liftM (samIfNec r : ProbComp (Coins × Bool)))
+          match s.epMgmt Δ qep P cb.2 with
+          | none => return none
+          | some s₁ => k₁ s s₁ cb :
+          StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp) (Option C)).run gs).run (tr₀, gLog)) =
+      run₂ ((do
+        let s ← get
+        if !(cfg.sendOK s P) then return none
+        if s.win then return none
+        let cb ← StateT.lift (liftM (samIfNec r : ProbComp (Coins × Bool)))
+        match s.epMgmt Δ qep P cb.2 with
+        | none => return none
+        | some s₁ => k₂ s s₁ cb :
+        StateT (GameState St Msg C) M₂ (Option C)).run gs) := by
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  cases cfg.sendOK gs P
+  · simpa only [Bool.not_false, ↓reduceIte, StateT.run_pure, map_pure] using hPure.symm
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    cases gs.win
+    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc,
+        pure_bind, hLift]
+      dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
+      simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind]
+      congr 1
+      funext cb
+      cases gs.epMgmt Δ qep P cb.2 with
+      | none => simpa only [StateT.run_pure, pure_bind, Function.comp_apply] using hPure.symm
+      | some s₁ =>
+        simpa only [map_eq_bind_pure_comp, Function.comp_apply] using hk s₁ cb
+    · simpa only [↓reduceIte, StateT.run_pure, map_pure] using hPure.symm
 
 theorem oracleLoggedTracked_proj {Key St Msg Coins RCoins C τ : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
@@ -1045,62 +1038,59 @@ theorem oracleLoggedTracked_proj {Key St Msg Coins RCoins C τ : Type}
         (((oracleLoggedTracked T sm Δ qep cfg q).run gs).run (tr₀, gLog)) =
       (fun zw => (zw.1, gLog ++ zw.2)) <$>
         ((oracleImplRM (smSchemeCoinLogged sm) Δ qep cfg q).run gs).run := by
-  have hrhs : (fun zw => (zw.1, gLog ++ zw.2)) <$>
-        ((oracleImplRM (smSchemeCoinLogged sm) Δ qep cfg q).run gs).run =
-      ((oracleImplRM (smSchemeCoinState sm) Δ qep cfg q).run gs).run gLog := by
-    have h := congrArg (fun m => (m.run gs).run gLog) (embedCoinS1_oracleImplRM_eq sm Δ qep cfg q)
-    simpa [embedCoinS1, embedCoinW, map_eq_bind_pure_comp] using h
-  rw [hrhs]
+  let runW : WriterT (List Coins) ProbComp (Option C × GameState St Msg C) →
+      ProbComp ((Option C × GameState St Msg C) × List Coins) :=
+    fun m => (fun zw => (zw.1, gLog ++ zw.2)) <$> m.run
+  have hPureW : runW (pure (none, gs)) = pure ((none, gs), gLog) := by
+    simp [runW, WriterT.run_pure, List.append_nil]
+  have hLiftW :
+      ∀ (p : ProbComp (Coins × Bool))
+        (f : Coins × Bool → WriterT (List Coins) ProbComp (Option C × GameState St Msg C)),
+      runW (liftM p >>= f) = p >>= fun x => runW (f x) := fun p f => by
+    dsimp [runW, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift]
+    simp [map_eq_bind_pure_comp, bind_assoc]
   rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
   · change (fun z => (z.1, z.2.2)) <$>
         (((transmitLoggedTracked T sm Δ qep cfg (P, m, r)).run gs).run (tr₀, gLog)) =
-      ((transmitRM (smSchemeCoinState sm) Δ qep cfg (P, m, r)).run gs).run gLog
+      runW ((transmitRM (smSchemeCoinLogged sm) Δ qep cfg (P, m, r)).run gs)
     unfold transmitLoggedTracked transmitRM
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases cfg.sendOK gs P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · simp
-    · cases gs.win <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · simp only [StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc]
-        dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-        simp only [bind_assoc, pure_bind]
-        congr 1; funext ⟨coins, bad⟩
-        cases gs.epMgmt Δ qep P bad <;> dsimp [smSchemeCoinState, StateT.run] <;> simp
-      · simp
+    dsimp only
+    refine sendGuard_proj (M₂ := WriterT (List Coins) ProbComp) Δ qep cfg P r gs tr₀ gLog
+      (fun z => (z.1, z.2.2)) runW hPureW hLiftW _ _ fun s₁ cb => ?_
+    simp [runW, smSchemeCoinLogged, StateT.run_bind, StateT.run_lift, StateT.run_get,
+      StateT.run_set]
   · change (fun z => (z.1, z.2.2)) <$>
         (((challLoggedTracked T sm Δ qep cfg (P, m₀, m₁, r)).run gs).run (tr₀, gLog)) =
-      ((challRM (smSchemeCoinState sm) Δ qep cfg (P, m₀, m₁, r)).run gs).run gLog
+      runW ((challRM (smSchemeCoinLogged sm) Δ qep cfg (P, m₀, m₁, r)).run gs)
     unfold challLoggedTracked challRM
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases cfg.sendOK gs P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · simp
-    · cases gs.win <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · simp only [StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc]
-        dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-        simp only [bind_assoc, pure_bind]
-        congr 1; funext ⟨coins, bad⟩
-        cases gs.epMgmt Δ qep P bad with
-        | none => simp
-        | some s₁ =>
-          dsimp only
-          cases (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P))) <;>
-            dsimp [smSchemeCoinState, StateT.run] <;> simp
-      · simp
+    dsimp only
+    refine sendGuard_proj (M₂ := WriterT (List Coins) ProbComp) Δ qep cfg P r gs tr₀ gLog
+      (fun z => (z.1, z.2.2)) runW hPureW hLiftW _ _ fun s₁ cb => ?_
+    cases (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
+    · simp [runW, smSchemeCoinLogged, StateT.run_bind, StateT.run_lift, StateT.run_get,
+        StateT.run_set]
+    · simp [runW, WriterT.run_pure, List.append_nil]
   · change (fun z => (z.1, z.2.2)) <$>
         (((deliverBothLogged T sm cfg (P, c)).run gs).run (tr₀, gLog)) =
-      ((deliverRM (smSchemeCoinState sm) cfg (P, c)).run gs).run gLog
-    rw [deliverRM_smSchemeCoinState_eq]
+      (fun zw => (zw.1, gLog ++ zw.2)) <$>
+        ((deliverRM (smSchemeCoinLogged sm) cfg (P, c)).run gs).run
+    rw [deliverRM_eq_liftStateT_of_pure_receive liftM_writer_pure liftM_writer_bind sm
+      (smSchemeCoinLogged sm) (fun _ _ _ => rfl) cfg (P, c)]
     unfold deliverBothLogged
-    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, liftStateT_run, pure_bind]
-    dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-    simp [map_eq_bind_pure_comp, bind_assoc]
+    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, pure_bind]
+    dsimp [liftStateT, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift,
+      StateT.run, WriterT.liftTell, WriterT.run]
+    simp [map_eq_bind_pure_comp, bind_assoc, List.append_nil]
   · change (fun z => (z.1, z.2.2)) <$>
         (((liftStateT (injectR sm Δ qep cfg (P, c)) :
           StateT (GameState St Msg C) (StateT (τ × List Coins) ProbComp) _).run gs).run
           (tr₀, gLog)) =
-      ((injectRM (smSchemeCoinState sm) Δ qep cfg (P, c)).run gs).run gLog
-    rw [injectRM_smSchemeCoinState_eq]
-    exact liftStateT_proj_snd _ gs tr₀ gLog
-  · exact liftStateT_proj_snd (corrR cfg P) gs tr₀ gLog
+      (fun zw => (zw.1, gLog ++ zw.2)) <$>
+        ((injectRM (smSchemeCoinLogged sm) Δ qep cfg (P, c)).run gs).run
+    rw [injectRM_eq_liftStateT_of_pure_receive liftM_writer_pure liftM_writer_bind sm
+      (smSchemeCoinLogged sm) (fun _ _ _ => rfl) Δ qep cfg (P, c)]
+    exact liftStateT_proj_writer _ gs tr₀ gLog
+  · exact liftStateT_proj_writer (corrR cfg P) gs tr₀ gLog
 
 theorem oracleHaltedLogged_proj {Key St Msg Coins RCoins C τ : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
@@ -1111,50 +1101,47 @@ theorem oracleHaltedLogged_proj {Key St Msg Coins RCoins C τ : Type}
     (fun z => (z.1, z.2.1)) <$>
         (((oracleHaltedLogged T sm Δ qep cfg q).run gs).run (tr₀, gLog)) =
       ((oracleImplRSessionTracked T sm Δ qep cfg q).run gs).run tr₀ := by
+  let runS : StateT τ ProbComp (Option C × GameState St Msg C) →
+      ProbComp ((Option C × GameState St Msg C) × τ) :=
+    fun m => m.run tr₀
+  have hLiftS :
+      ∀ (p : ProbComp (Coins × Bool))
+        (f : Coins × Bool → StateT τ ProbComp (Option C × GameState St Msg C)),
+      runS (liftM p >>= f) = p >>= fun x => runS (f x) := fun _ _ => by
+    simp [runS, StateT.run_bind, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift]
   rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
   · change (fun z => (z.1, z.2.1)) <$>
         (((transmitHaltedLogged T sm Δ qep cfg (P, m, r)).run gs).run (tr₀, gLog)) =
-      ((transmitRSessionTracked T sm Δ qep cfg (P, m, r)).run gs).run tr₀
+      runS ((transmitRSessionTracked T sm Δ qep cfg (P, m, r)).run gs)
     unfold transmitHaltedLogged transmitRSessionTracked
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases cfg.sendOK gs P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · simp
-    · cases gs.win <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · simp only [StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc]
-        dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-        simp only [bind_assoc, pure_bind]
-        congr 1; funext ⟨coins, bad⟩
-        cases gs.epMgmt Δ qep P bad with
-        | none => simp
-        | some s₁ => cases hb : (T.checkSend s₁ P coins tr₀).1 <;> simp [hb]
-      · simp
+    dsimp only
+    refine sendGuard_proj (M₂ := StateT τ ProbComp) Δ qep cfg P r gs tr₀ gLog
+      (fun z => (z.1, z.2.1)) runS rfl hLiftS _ _ fun s₁ cb => ?_
+    simp only [runS, StateT.run_bind, StateT.run_lift, StateT.run_get, pure_bind]
+    cases hb : (T.checkSend s₁ P cb.1 tr₀).1
+    · simp [hb]
+    · simp [hb]
   · change (fun z => (z.1, z.2.1)) <$>
         (((challHaltedLogged T sm Δ qep cfg (P, m₀, m₁, r)).run gs).run (tr₀, gLog)) =
-      ((challRSessionTracked T sm Δ qep cfg (P, m₀, m₁, r)).run gs).run tr₀
+      runS ((challRSessionTracked T sm Δ qep cfg (P, m₀, m₁, r)).run gs)
     unfold challHaltedLogged challRSessionTracked
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases cfg.sendOK gs P <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    · simp
-    · cases gs.win <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · simp only [StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, bind_assoc]
-        dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
-        simp only [bind_assoc, pure_bind]
-        congr 1; funext ⟨coins, bad⟩
-        cases gs.epMgmt Δ qep P bad with
-        | none => simp
-        | some s₁ =>
-          dsimp only
-          cases (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
-          · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift]
-            cases hb : (T.checkSend s₁ P coins tr₀).1 <;> simp [hb]
-          · simp
-      · simp
+    dsimp only
+    refine sendGuard_proj (M₂ := StateT τ ProbComp) Δ qep cfg P r gs tr₀ gLog
+      (fun z => (z.1, z.2.1)) runS rfl hLiftS _ _ fun s₁ cb => ?_
+    cases (!(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
+    · simp only [runS, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
+        StateT.run_get, pure_bind]
+      cases hb : (T.checkSend s₁ P cb.1 tr₀).1
+      · simp [hb]
+      · simp [hb]
+    · simp [runS]
   · change (fun z => (z.1, z.2.1)) <$>
         (((deliverBothLogged T sm cfg (P, c)).run gs).run (tr₀, gLog)) =
       ((deliverRSessionTracked T sm cfg (P, c)).run gs).run tr₀
     unfold deliverBothLogged deliverRSessionTracked
-    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, liftStateT_run, pure_bind]
-    dsimp [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift]
+    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, pure_bind]
+    dsimp [liftStateT, liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift,
+      StateT.run]
     simp [map_eq_bind_pure_comp, bind_assoc]
   · exact liftStateT_proj_fst (injectR sm Δ qep cfg (P, c)) gs tr₀ gLog
   · exact liftStateT_proj_fst (corrR cfg P) gs tr₀ gLog

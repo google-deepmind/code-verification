@@ -117,7 +117,7 @@ theorem support_simulateQ_liftP_inv {ιW σ α : Type} {W : OracleSpec ιW}
     (fwdU : (u : ℕ) → OracleComp (unifSpec + W) (unifSpec.Range u))
     (hfwd : ∀ u, fwdU u = liftM ((unifSpec + W).query (.inl u))) (oa : ProbComp α) :
     ∀ (s : σ), Inv s →
-      ∀ q ∈ support ((simulateQ impl (simulateQ fwdU oa)).run s),
+      ∀ q ∈ support ((simulateQ impl (simulateQ (QueryImpl.mk fwdU) oa)).run s),
         q.1 ∈ support oa ∧ Inv q.2 := by
   induction oa using OracleComp.inductionOn with
   | pure _ => intro _ _ _ _; supp_solve

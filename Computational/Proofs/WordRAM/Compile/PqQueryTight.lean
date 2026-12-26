@@ -21,8 +21,8 @@ public import Computational.Proofs.ReductionDsl.CostAlg.CompSitesV  -- proof-set
 public import Computational.Proofs.WordRAM.Compile.PqSitesBudget  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompileSimOn  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.DslWordCodecProofs
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Tight PQ query code, `QueryTight` wrappers, and guard-only `CompXBExactV` (`PqQueryTight`) -/
 

@@ -38,7 +38,7 @@ namespace RoKem
 
 /-- One-key `PrimBaseSpec` implementation of `keyIndSpec S` matching `pqxdhKeyIndImpl1KeyRo`. -/
 @[expose] def pqxdhKeyIndImpl1KeyRoPrim (S : Setup) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) (OracleComp PrimBaseSpec)) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) (OracleComp PrimBaseSpec)) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u =>
@@ -58,7 +58,8 @@ namespace RoKem
   | q_other => pqxdhKeyIndImplPrim true S q_other
 
 @[expose] def pqxdhKeyIndShCrPrimImpl1Key (embedTarget : Bool) (S : Setup) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec))
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec)) where
+  toFun
   | .initPrin u => liftShCrBasePrim (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u))
   | q_other     => pqxdhKeyIndShCrPrimImpl embedTarget S q_other
 

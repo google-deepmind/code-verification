@@ -1297,7 +1297,9 @@ theorem fgArmSim_registerKey (S : Setup) (b : QueryBudget) :
         hInv.bump_unchanged (AuthQuery.registerKey sk) hroom
     · dsimp only [aPk, fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stUpd, stAdv] at hrs'
       simp only [Comp.queryPrimC, Comp.eval, Expr.eval, Env.get_vs, Env.get_vz] at hrs'
-      rcases hrs' with ⟨_, ⟨_, _, rfl⟩, _, ⟨_, _, rfl⟩, rfl, rfl⟩
+      erw [mem_support_bind_iff] at hrs'; obtain ⟨pk, _, hrs'⟩ := hrs'
+      erw [mem_support_bind_iff] at hrs'; obtain ⟨p8, _, hrs'⟩ := hrs'
+      erw [mem_support_pure_iff] at hrs'; subst hrs'
       refine fgSimShadowInv_online_sim (AuthQuery.registerKey sk) trivial nofun nofun hroom hInv sim₀ hSim _
         (by have hb1 := hb₀.mono (Nat.le_succ _)
             exact ⟨hb1.principals_le, hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le,

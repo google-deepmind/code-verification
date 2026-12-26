@@ -241,15 +241,15 @@ def multiOraclesWith {m : Type → Type} [Monad m] [MonadLiftT ProbComp m]
     (P : Params) (mSlot : ℕ) (D : ℕ → ProbComp (CK × MK)) (ops : Option (SpecialOps AD M C m)) :
     QueryImpl (spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M (ℕ × C))
       (StateT (HSt CK MK AD M C) m) :=
-  (multiTransmitHWith ideal ae G P mSlot D ops : QueryImpl _ _)
-    + (multiChallengeHWith ideal ae G P mSlot D ops : QueryImpl _ _)
-    + (corruptSenderH (m := m) (AD := AD) (M := M) (C := C) G P :
+  (QueryImpl.mk (multiTransmitHWith ideal ae G P mSlot D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (multiChallengeHWith ideal ae G P mSlot D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (corruptSenderH (m := m) (AD := AD) (M := M) (C := C) G P) :
         QueryImpl (Unit →ₒ Option (RatchetSenderState CK)) (StateT (HSt CK MK AD M C) m))
-    + (corruptReceiverH (m := m) (AD := AD) (M := M) (C := C) (MK := MK) G P :
+    + (QueryImpl.mk (corruptReceiverH (m := m) (AD := AD) (M := M) (C := C) (MK := MK) G P) :
         QueryImpl (Unit →ₒ Option (RatchetSenderState CK × RatchetReceiverState CK MK))
           (StateT (HSt CK MK AD M C) m))
-    + (multiDeliverH ae G maxSkip P mSlot D ops : QueryImpl _ _)
-    + (multiInjectH ae G maxSkip P mSlot D ops : QueryImpl _ _)
+    + (QueryImpl.mk (multiDeliverH ae G maxSkip P mSlot D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (multiInjectH ae G maxSkip P mSlot D ops) : QueryImpl _ _)
 
 /-- The adversary's oracles in a multi-slot hybrid game. -/
 def multiImplWith {m : Type → Type} [Monad m] [MonadLiftT ProbComp m]
@@ -297,7 +297,8 @@ def slotRedImpl {SL SR : Type}
     (implL : QueryImpl (IndexedOtccaSpec AD M C) (StateT SL ProbComp))
     (implR : QueryImpl (IndexedOtccaSpec AD M C) (StateT SR ProbComp))
     (k : ℕ) : QueryImpl (IndexedOtccaSpec AD M C)
-      (StateT ((ℕ → SL) × (ℕ → SR)) (OracleComp (IndexedOtccaSpec AD M C)))
+      (StateT ((ℕ → SL) × (ℕ → SR)) (OracleComp (IndexedOtccaSpec AD M C))) where
+  toFun
   | .inl n => StateT.lift (liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inl n)))
   | .inr (.inl ⟨h, m⟩) =>
     if h.1 = k + 1 then

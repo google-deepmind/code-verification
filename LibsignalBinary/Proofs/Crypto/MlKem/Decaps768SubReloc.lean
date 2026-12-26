@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public meta import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64
+public meta import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 import GeneratedLean.CryptoAtoms

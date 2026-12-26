@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Proofs.LinkBase
@@ -87,7 +87,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol (ProtocolCoreSubCtxs)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv
-open BugInjection.Proofs.Computational.Tier1a.Bug25ComputeMacDecomp (bug25ComputeMacAtom)
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (bug25ComputeMacAtom)
 open BugInjection.Proofs.Computational.Tier1a.Bug25ComputeMac
 open BugInjection.Proofs.Computational.Tier1a.SignalMsgNewMutant
 open BugInjection.Proofs.Computational.Tier1a.SingleCallExec (

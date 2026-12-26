@@ -291,7 +291,7 @@ private theorem sha256SchedLoop_spec :
     rcases hdrop : ws.drop k with
       _ | ⟨u0, _ | ⟨u1, _ | ⟨u2, _ | ⟨u3, _ | ⟨u4, _ | ⟨u5, _ | ⟨u6, _ | ⟨u7,
       _ | ⟨u8, _ | ⟨u9, _ | ⟨u10, _ | ⟨u11, _ | ⟨u12, _ | ⟨u13, _ | ⟨u14, _ | ⟨u15, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-    all_goals try (simp [hdrop] at hdl)
+    all_goals (simp [hdrop] at hdl)
     have hsplit : ws = ws.take k ++
         [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15] := by
       rw [← hdrop, List.take_append_drop]
@@ -420,7 +420,7 @@ private theorem sha256CompressBlockFast_eq (st : List (BitVec 32)) (block : List
       generalize final = fin at h8 ⊢
       rcases fin with
         _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | ⟨r5, _ | ⟨r6, _ | ⟨r7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩
-      all_goals try (simp at h8)
+      all_goals (simp at h8)
       simp only [mkOut, haddM]; rfl
   · rfl
 
@@ -605,9 +605,7 @@ private theorem toUTF8_eq_flatMap (s : String) :
       rw [hget, ← List.drop_eq_getElem_cons (by simpa using hlt)]
   conv_lhs => rw [← String.ofList_toList (s := s)]
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have hba : (s.toList.flatMap String.utf8EncodeChar).toByteArray =
-      ⟨(s.toList.flatMap String.utf8EncodeChar).toArray⟩ := by ext1; exact List.data_toByteArray
-  rw [hba, ByteArray.toList.eq_1, hloop _ 0 [] (Nat.zero_le _)]; simp
+  rw [ByteArray.toList.eq_1, hloop _ 0 [] (Nat.zero_le _)]; simp
 
 def asciiU8 (s : String) : List UInt8 := s.toList.map fun c => UInt8.ofNat c.toNat
 

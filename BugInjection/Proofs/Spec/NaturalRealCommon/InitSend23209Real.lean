@@ -177,8 +177,7 @@ theorem ofByteArray_toUTF8_eq (s : String) :
     ofByteArray s.toUTF8 = utf8HwBytes s := by
   unfold ofByteArray utf8HwBytes
   conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
 
 @[expose] def pqxdhLabelBytes : HwBytes :=
   utf8HwBytes "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024"
@@ -339,10 +338,8 @@ theorem gamma_kemEncap_snd_row0 {interp : ExternInterpretation}
   candMatchesInnerMsgGen hbSetup.bobId hbSetup.spk c1PtFast none ikABytes innerMsg
 
 private theorem hmacSha256Fast_length (k m : HwBytes) :
-    (hmacSha256Fast k m).length = 32 := by
-  unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq]
-  exact length_hmacWith_32 _ _ _
+    (hmacSha256Fast k m).length = 32 :=
+  Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length k m
 
 private theorem computeTrMacFast_length (salt seed senderIk receiverIk wire : HwBytes) :
     (computeTrMacFast salt seed senderIk receiverIk wire).length = 8 := by
@@ -859,10 +856,10 @@ theorem not_explains_init_send_23209_real_pt
   have hflat : flatEvents [.run evInit, .run ev1] =
       [MachineEvent.recv bunBytes, MachineEvent.rng cliCoins0,
        MachineEvent.pt ptFast, MachineEvent.rng ev1.coins, MachineEvent.send c1Out] := by
-    unfold flatEvents Symbolic.Proofs.Swarm.UA.Defs.flatEvent Symbolic.Proofs.Swarm.UA.Defs.failedSend
+    simp only [flatEvents, List.flatMap_cons, List.flatMap_nil]
+    unfold Symbolic.Proofs.Swarm.UA.Defs.flatEvent Symbolic.Proofs.Swarm.UA.Defs.failedSend
       Symbolic.Proofs.Swarm.UA.Defs.runOk Symbolic.Proofs.Swarm.UA.Defs.flatEntry
       Symbolic.Proofs.Swarm.UA.Defs.flatExit evInit
-    simp only [List.flatMap_cons, List.flatMap_nil]
     rw [hexit1, hcmd1, hinp1]; rfl
   obtain ⟨τ, ms, hex_cli, _, hnb, _, _, _, _⟩ := xlate_inv_with_noBrk hwf hsched hex_cl hnrc
   rw [hflat] at hex_cli

@@ -49,7 +49,7 @@ import Computational.Proofs.WordRAM.Form1.KindHandle
 import Computational.Proofs.WordRAM.Form1.ReSampModelLink
 import Computational.Proofs.WordRAM.Session.WireBijIso
 import Computational.Proofs.WordRAM.Session.WireTransport
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared Pure-Op `OpTableOKSize`, Active-Tag `SOKD` → `dynX`, & Wide `B_orig` Residual Kit (`HaltedCompPureKit`, D1-7)
@@ -729,7 +729,7 @@ private theorem isQueryBoundP_or_add {ι : Type} {spec : OracleSpec ι} {α : Ty
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) :
     oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind t _ ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     refine ⟨?_, fun u => ?_⟩

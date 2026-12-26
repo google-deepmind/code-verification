@@ -171,7 +171,7 @@ private theorem simulateQ_keyIndFullImplWith_bhLiftP_run {α : Type}
   | query_bind t m ih =>
     simp only [bhLiftP, simulateQ_bind, StateT.run_bind]
     change ((query (spec := unifSpec) t >>= fun u => pure (u, st)) >>= fun y =>
-        (simulateQ (keyIndFullImplWith S ki) (simulateQ (bhFwdU (G := SignalPqxdh.keyIndSpec S)) (m y.1))).run y.2) = _
+        (simulateQ (keyIndFullImplWith S ki) (simulateQ (QueryImpl.mk (bhFwdU (G := SignalPqxdh.keyIndSpec S))) (m y.1))).run y.2) = _
     simp only [bind_assoc, pure_bind]
     exact bind_congr fun u => ih u st
 
@@ -580,7 +580,7 @@ theorem queryBounded_bhHndlKindRedWithSessionTracked
     have hF : ∀ {α : Type} (oa : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α),
       oa.IsQueryBoundP (fun _ => false = true) 0 := fun oa => by
       induction oa using OracleComp.inductionOn with
-      | pure _ => trivial
+      | pure _ => exact isQueryBoundP_pure _ _ _
       | query_bind _ _ _ =>
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inl (by simp), fun _ => by simp⟩
@@ -1121,7 +1121,7 @@ private theorem boolBias_bhE2EHndlExp_false_eq_boolDist_prefixHyb_endpoints (qSt
     unfold bhHndlPrefixHybExpWithSessionTracked bhHndlModeExpWithSessionTracked
     rw [show bhHndlE2EDrvImplPrefixWithSessionTracked T ki P C K qep decT encT (bhMkPrefixHyb 0) =
       bhHndlE2EDrvImplGenWithSessionTracked T ki P C K qep decT encT (bhMkKeyBitConst false) by
-      funext q; ext σH; rw [bhHndlDrvImplPrefix_run_eq_gen,
+      apply QueryImpl.ext; intro q; ext σH; rw [bhHndlDrvImplPrefix_run_eq_gen,
         show bhMkPrefixHyb 0 σH.1.insts.length =
           bhMkKeyBitConst false by funext _ _; simp [bhMkPrefixHyb, bhMkKeyBitConst]]]
   have hQ : bhHndlPrefixHybExpWithSessionTracked T S ki P C K qep decT encT qStart B =
@@ -1613,10 +1613,16 @@ private theorem mem_support_bhStage1ToProb_hndlRun1_props (k : ℕ)
             bhE2ELocalStartSessionTracked_preserves_allInstsSome T.init ki C K true σH hAll hLen sid hstart
           by_cases hlt : k < σ'.insts.length
           · simp only [hlt, ↓reduceIte, mem_support_pure_iff] at hm
-            rcases hm with ⟨_, rfl, _, rfl, rfl⟩
+            rcases hm with ⟨_, rfl, _, hx1, hm⟩
+            simp only [bhStage1ToProb_pure, mem_support_pure_iff] at hx1
+            subst hx1
+            simp only [bhStage1ToProb_pure, mem_support_pure_iff] at hm
+            subst hm
             exact ⟨⟨bhPrefixPlugInv_init k σ' hAll' hlt, by simpa using hLen'⟩, hqm⟩
           · simp only [hlt, ↓reduceIte, mem_support_pure_iff] at hm
-            rcases hm with ⟨_, rfl, _, rfl, hm⟩
+            rcases hm with ⟨_, rfl, _, hx1, hm⟩
+            simp only [bhStage1ToProb_pure, mem_support_pure_iff] at hx1
+            subst hx1
             exact ih idx? (hqm _) (σ', tracks') hAll' (hpaused'.trans hpaused) hLen' hm
         · simp only [bhHndlPrefixHandlePreWithSessionTracked, bhTargetQenc, bhTargetRdec,
             bhHndlShallowStepPreNonCtlSessionTracked, bhStage1ToProb_bind, bhStage1ToProb_bhLiftP,
@@ -1697,8 +1703,8 @@ private theorem bhHndlPrefixHandlePost_plugExt_step_bind_eq {α : Type}
       dsimp only [bhHndlE2EDrvImplGenWithSessionTracked, bhPlugExtSessionTracked]
       rw [StateT.run_bind, StateT.run_get, pure_bind]
       cases kq <;>
-        (dsimp only; (try rw [hBase]);
-          (try rw [hMeta]); split_ifs <;> first | rfl | ((try rw [hSt]); simp only [stateT_run_liftM,
+        (dsimp only; rw [hBase];
+          rw [hMeta]; split_ifs <;> first | rfl | (rw [hSt]; simp only [stateT_run_liftM,
                                                           StateT.run_bind, StateT.run_set,
                                                           StateT.run_pure, bind_assoc,
                                                             pure_bind]; exact bind_congr fun ⟨kr, st'⟩ =>
@@ -2251,10 +2257,14 @@ private theorem isSmCorr_of_bhFilterSmQuery {d : BHModelInst S ℓ}
   · cases p with
     | A => dsimp only [bhFilterSmQuery] at h; split_ifs at h; injection h with h'; subst h'; rfl
     | B =>
-      dsimp only [bhFilterSmQuery] at h; split_ifs at h <;>
-        (cases hdec : CryptoVerification.E2E.bhDecodePreKeyMsgE c <;> rw [hdec] at h
-         · cases h <;> rfl
-         · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl)
+      dsimp only [bhFilterSmQuery] at h
+      split_ifs at h
+      · cases hdec : CryptoVerification.E2E.bhDecodePreKeyMsgE c <;> rw [hdec] at h
+        · cases h
+        · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl
+      · cases hdec : CryptoVerification.E2E.bhDecodePreKeyMsgE c <;> rw [hdec] at h
+        · injection h with h'; subst h'; rfl
+        · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl
   · cases p with
     | A => dsimp only [bhFilterSmQuery] at h; split_ifs at h; injection h with h'; subst h'; rfl
     | B =>
@@ -2785,9 +2795,10 @@ private theorem deliverRM_smSchemeTrackState_eq_c {τ Key St Msg Coins RCoins C 
 private theorem injectRM_smSchemeTrackState_eq_c {τ Key St Msg Coins RCoins C : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
-    injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg = fun q =>
+    injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg = QueryImpl.mk fun q =>
       liftStateT (CryptoGames.SM.injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩
+  apply QueryImpl.ext
+  rintro ⟨P, c⟩
   ext s tr
   rw [liftStateT_run_state_c]
   unfold injectRM CryptoGames.SM.injectR smSchemeTrackState
@@ -2813,7 +2824,7 @@ private theorem gameRSessionTracked_kemFailCoreTracker_eq_trackHalted
       gameRTrackHalted sampledSessionPqrOf F K sm Δ qep cfg A := by
   have hT : transmitRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K) sm Δ qep cfg =
     transmitRTrackHalted F K sm Δ qep cfg := by
-    funext ⟨P, m, r⟩ s ⟨tr, hw⟩
+    apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s ⟨tr, hw⟩
     unfold transmitRSessionTracked transmitRTrackHalted kemFailCoreTracker
     dsimp only
     change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -2829,7 +2840,7 @@ private theorem gameRSessionTracked_kemFailCoreTracker_eq_trackHalted
     cases (stepKemFailSend F K tr P coins).cand.isSome <;> rfl
   have hC : challRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K) sm Δ qep cfg =
     challRTrackHalted F K sm Δ qep cfg := by
-    funext ⟨P, m₀, m₁, r⟩ s ⟨tr, hw⟩
+    apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
     unfold challRSessionTracked challRTrackHalted kemFailCoreTracker
     dsimp only
     change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -2849,7 +2860,7 @@ private theorem gameRSessionTracked_kemFailCoreTracker_eq_trackHalted
     cases (stepKemFailSend F K tr P coins).cand.isSome <;> rfl
   have hD : deliverRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K) sm cfg =
     deliverRTrackHalted F K sm cfg := by
-    funext ⟨Q, w⟩
+    apply QueryImpl.ext; rintro ⟨Q, w⟩
     unfold deliverRSessionTracked deliverRTrackHalted kemFailCoreTracker
     simp only [deliverRM_smSchemeTrackState_eq_c]
     funext s ⟨tr, hw⟩
@@ -2886,7 +2897,7 @@ private theorem isQueryBoundP_or_add_c {ι : Type} {spec : OracleSpec ι} {α : 
     (hsplit : ∀ t, p t → p₁ t ∨ p₂ t) {oa : OracleComp spec α} {n₁ n₂ : ℕ}
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) : oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind t _ ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     refine ⟨?_, fun u => ?_⟩

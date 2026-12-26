@@ -14,7 +14,7 @@ public import LibsignalBinary.Specifications.SignalPqxdh.Model
 import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Tactic.NormNum.Prime
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Curve25519 subgroup order primality, byte encodings, and clamping arithmetic

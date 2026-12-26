@@ -1,0 +1,50 @@
+# Atom extraction configuration for `ryu` v1.0.23 (`CaseStudies/Ryu/Implementation`, x86-64).
+
+obj_name = "ryu_x86"
+arch = "x86_64"
+namespace_prefix = "CaseStudies.Ryu.X86"
+title = "ryu v1.0.23 (`Buffer::format::<f64>` and `Buffer::format::<f32>`, x86-64)"
+build_script = "build_ryu_x86.sh"
+c_archives = ["build/x86_64/libryu_x86.a"]
+hashed_inputs = [
+    "build_ryu_x86.sh",
+    "../../Implementation/.cargo/config.toml",
+    "../../Implementation/Cargo.toml",
+    "../../Implementation/Cargo.lock",
+    "../../Implementation/src/lib.rs",
+    "../../../../third_party/ryu-1.0.23/Cargo.toml",
+    "../../../../third_party/ryu-1.0.23/src/buffer/mod.rs",
+    "../../../../third_party/ryu-1.0.23/src/common.rs",
+    "../../../../third_party/ryu-1.0.23/src/d2s.rs",
+    "../../../../third_party/ryu-1.0.23/src/d2s_full_table.rs",
+    "../../../../third_party/ryu-1.0.23/src/d2s_intrinsics.rs",
+    "../../../../third_party/ryu-1.0.23/src/d2s_small_table.rs",
+    "../../../../third_party/ryu-1.0.23/src/digit_table.rs",
+    "../../../../third_party/ryu-1.0.23/src/f2s.rs",
+    "../../../../third_party/ryu-1.0.23/src/f2s_intrinsics.rs",
+    "../../../../third_party/ryu-1.0.23/src/lib.rs",
+    "../../../../third_party/ryu-1.0.23/src/pretty/exponent.rs",
+    "../../../../third_party/ryu-1.0.23/src/pretty/mantissa.rs",
+    "../../../../third_party/ryu-1.0.23/src/pretty/mod.rs",
+    "../../../../third_party/ryu-1.0.23/src/s2d.rs",
+    "../../../../third_party/ryu-1.0.23/src/s2f.rs",
+]
+license_header = [
+    "Machine code in this file is compiled from `ryu` v1.0.23",
+    "(Copyright 2018 Ulf Adams; Rust port by David Tolnay; Apache-2.0 OR BSL-1.0).",
+    "",
+    "No upstream Rust source is vendored in this repository.",
+]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/RyuX86Atoms.lean"
+placement_file = "Generated/RyuX86Placement.lean"
+prefix = "ryuX86"
+elf = "../../Implementation/ryu_cli_x86_64.elf"
+elf_sha256 = "90aef57a0cc0f10f28114227f5ba61d62e19c81555836f0401ab8f5399f9ed09"
+exports = ["ryu_format_f64", "ryu_format_f32"]
+bind_strong_exports = false
+cone_only = true

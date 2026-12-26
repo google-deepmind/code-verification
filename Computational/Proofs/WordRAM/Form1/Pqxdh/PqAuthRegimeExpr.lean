@@ -13,7 +13,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain
 -- proof-setup: allow-public-import (`pqAuthEMF` in exported signatures)
 public import Computational.Proofs.WordRAM.Compile.PqAuthMFTable
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Reflective `Expr` Abstract Evaluator & `AutoExprOKRel` Soundness (`PqAuthRegimeExpr`)

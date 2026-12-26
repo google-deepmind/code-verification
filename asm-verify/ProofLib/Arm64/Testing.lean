@@ -1,0 +1,205 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64.Testing.SealingTests
+public import ProofLib.Arm64.Testing.ExecAtProgTests
+public import ProofLib.Arm64.Testing.Wave0Tests
+public import ProofLib.Arm64.Testing.FastElfCodecTest
+public import ProofLib.Arm64.Testing.FastElfPackedPerfTests
+public import ProofLib.Arm64.Testing.FastDataBytesSortedTest
+public import ProofLib.Arm64.Testing.FastStringPlacementTest
+public import ProofLib.Arm64.Testing.VDecWpCallFastPlSlicePerfTests
+public import ProofLib.Arm64.Testing.P5TacticsTest
+public import ProofLib.Arm64.Testing.VmBrkMadviseTests
+public import ProofLib.Arm64.Testing.WxJitTests
+public import ProofLib.Arm64.Testing.AxiomAudit
+public import ProofLib.Arm64.Testing.TrustedClosure
+public import ProofLib.Arm64.Testing.FrictionUpgradesTest
+public import ProofLib.Arm64.Testing.FrictionUpgradesWave2Test
+public import ProofLib.Arm64.Testing.BlockChunkTest
+public import ProofLib.Arm64.Testing.ProstCodecTest
+public import ProofLib.Arm64.Testing.RustReprTest
+public import ProofLib.Arm64.Testing.SubAtomSimdStackStopTest
+public import ProofLib.Arm64.Testing.PartialLoopTests
+public import ProofLib.Arm64.Testing.OomPartialAdequacyTests
+public import ProofLib.Arm64.Testing.ReactiveServerTests
+public import ProofLib.Arm64.Testing.ReactiveServerEffTests
+public import ProofLib.Arm64.Testing.SepFrameScalingTests
+public import ProofLib.Arm64.Testing.Compat
+public import ProofLib.Arm64.Testing.VmGib2DisjointTests
+public import ProofLib.Arm64.Testing.ComparatorPerfTests
+public import ProofLib.Arm64.Testing.AdvSimdFpTests
+public import ProofLib.Arm64.Testing.CrossModuleSymExecTest
+public import ProofLib.Arm64.Testing.StructPackCrossModFixtures
+public import ProofLib.Arm64.Testing.CoreAndCarveTests
+public import ProofLib.Arm64.Testing.Elf2LeanChunkingTests
+public import ProofLib.Arm64.Testing.OpenatRdwrTests
+public import ProofLib.Arm64.Testing.StaticCarveSmoke
+public import ProofLib.Arm64.Testing.StepperAndFpTests
+public import ProofLib.Arm64.Testing.StepperPerfBench
+public import ProofLib.Arm64.Testing.StepperSmoke
+public import ProofLib.Arm64.Testing.DslBridgeTests
+public import ProofLib.Arm64.Testing.RustAbiLayoutTests
+public import ProofLib.Arm64.Testing.RustDemangleTests
+public import ProofLib.Arm64.Testing.BvRedesignTest
+public import ProofLib.Arm64.Testing.BvReflectionBench
+public import ProofLib.Arm64.Testing.BvSmtTest
+public import ProofLib.Arm64.Testing.SliceSmtTest
+public import ProofLib.Arm64.Testing.SpatialPlannerTest
+public import ProofLib.Arm64.Testing.LimbSmtTest
+public import ProofLib.Arm64.Testing.ListSliceSolverTest
+public import ProofLib.Arm64.Testing.NatAlgebraSolverTest
+public import ProofLib.Arm64.Testing.CondAndListSumSolverTest
+public import ProofLib.Arm64.Testing.EncCursorSolverTest
+public import ProofLib.Arm64.Testing.BoundSolveTest
+public import ProofLib.Arm64.Testing.BitSchemaTest
+public import ProofLib.Arm64.Testing.SupportSolveTest
+public import ProofLib.Arm64.Testing.VDec.AtomicsFramesTests
+public import ProofLib.Arm64.Testing.VDec.Smoke
+public import ProofLib.Arm64.Testing.VDec.FnLiftTests
+public import ProofLib.Arm64.Testing.VDec.IrBvTests
+public import ProofLib.Arm64.Testing.VDec.ExtractTests
+public import ProofLib.Arm64.Testing.VDec.StateExtractTests
+public import ProofLib.Arm64.Testing.VDec.Wave4ExtractTests
+public import ProofLib.Arm64.Testing.VDec.Wave5Tests
+public import ProofLib.Arm64.Testing.VDec.Wave6Tests
+public import ProofLib.Arm64.Testing.VDec.Wave7Tests
+public import ProofLib.Arm64.Testing.VDec.HighIRTests
+public import ProofLib.Arm64.Testing.VDec.JumpTableTests
+public import ProofLib.Arm64.Testing.VDec.LensTests
+public import ProofLib.Arm64.Testing.VDec.MonadicExtractTests
+public import ProofLib.Arm64.Testing.VDec.TransferTests
+public import ProofLib.Arm64.Testing.VDec.CyclicPureEmitTests
+public import ProofLib.Arm64.Testing.VDec.CrossOpt.ClassifyTests
+public import ProofLib.Arm64.Testing.VDec.CrossOpt.ScoreTests
+public import ProofLib.Arm64.Testing.VDec.CrossOptTests
+public import ProofLib.Arm64.Testing.VDec.AutoEquivTests
+public import ProofLib.Arm64.Testing.VDec.InvSynthTests
+public import ProofLib.Arm64.Testing.VDec.CompilerCapstoneTests
+public import ProofLib.Arm64.Testing.VDec.BroadLangTests
+public import ProofLib.Arm64.Testing.VDec.Wave1RetroTests
+public import ProofLib.Arm64.Testing.VDec.LiftCeilingU1U3U6Tests
+public import ProofLib.Arm64.Testing.VDec.GenericNeonLd1Tests
+public import ProofLib.Arm64.Testing.VDec.FrameRelaxTests
+public import ProofLib.Arm64.Testing.VDec.StackProbeLoopTests
+public import ProofLib.Arm64.Testing.VDec.CallPreserveDAndUndefTests
+public import ProofLib.Arm64.Testing.VDec.HighLiftTests
+public import ProofLib.Arm64.Testing.VDec.CodegenFixesTests
+public import ProofLib.Arm64.Testing.VDec.ErgonomicsTests
+public import ProofLib.Arm64.Testing.VDec.BatchV0762Tests
+public import ProofLib.Arm64.Testing.VDec.HighRoiBatchTests
+public import ProofLib.Arm64.Testing.VDec.Wave2DecompileTests
+public import ProofLib.Arm64.Testing.VDec.Wave2InfraTests
+public import ProofLib.Arm64.Testing.VDec.FnStackArgsTests
+public import ProofLib.Arm64.Testing.VDec.NeonSimdVDecTests
+public import ProofLib.Arm64.Testing.VDec.StuckExitCallIndirectVregTests
+public import ProofLib.Arm64.Testing.VDec.IrTacticsPerfTests
+public import ProofLib.Arm64.Testing.VDec.LiftMacroV2Tests
+public import ProofLib.Arm64.Testing.VDec.MProgAutoTests
+public import ProofLib.Arm64.Testing.VDec.MProgTheoryTests
+public import ProofLib.Arm64.Testing.VDec.Wave7ErgonomicsTests
+public import ProofLib.Arm64.Testing.FulminateTests
+public import ProofLib.Arm64.Testing.AbiFlavorTests
+public import ProofLib.Arm64.Testing.OsPortableModelTests
+public import ProofLib.Arm64.Testing.IpmTests
+public import ProofLib.Arm64.Testing.IpmDslTests
+public import ProofLib.Arm64.Testing.IpmV3UpgradesTest
+public import ProofLib.Arm64.Testing.IpmSplitAndSideGoalPerfTests
+public import ProofLib.Arm64.Testing.IpmAndReifyPerfTests
+public import ProofLib.Arm64.Testing.IpmDestructConjPerfTests
+public import ProofLib.Arm64.Testing.BvV3Wave2Tests
+public import ProofLib.Arm64.Testing.AbiV2Tests
+public import ProofLib.Arm64.Testing.UnwindFnSpecTests
+public import ProofLib.Arm64.Testing.VDec.VDecV2Tests
+public import ProofLib.Arm64.Testing.Effects.Specs
+public import ProofLib.Arm64.Testing.Effects.Soundness
+public import ProofLib.Arm64.Testing.Effects.FootprintSoundness
+public import ProofLib.Arm64.Testing.Effects.NonDitSoundness
+public import ProofLib.Arm64.Testing.Effects.SyscallEffectsSoundness
+public import ProofLib.Arm64.Testing.Effects.SubroutineCtTests
+public import ProofLib.Arm64.Testing.Effects.SubroutineCtBridgeTests
+public import ProofLib.Arm64.Testing.Effects.SubroutineCtAllocTests
+public import ProofLib.Arm64.Testing.Effects.SubroutineCtDeclassBridgeTests
+public import ProofLib.Arm64.Testing.Effects.SubroutineCtExtTests
+public import ProofLib.Arm64.Testing.Effects.CryptoAcidTestCt
+public import ProofLib.Arm64.Testing.Effects.LeakCorpusTests
+public import ProofLib.Arm64.Testing.Effects.DitXmlRegression
+public import ProofLib.Arm64.Testing.Effects.DitProofs
+public import ProofLib.Arm64.Testing.Effects.CtUpperProof
+public import ProofLib.Arm64.Testing.Effects.CatEquivProof
+public import ProofLib.Arm64.Testing.Effects.ResourcesTest
+public import ProofLib.Arm64.Testing.PlacementTransportTests
+public import ProofLib.Arm64.Testing.BitOpsLimbsTests
+public import ProofLib.Arm64.Testing.StackFrameBvSolvePerfTests
+public import ProofLib.Arm64.Testing.BvSolveRflPerfTests
+public import ProofLib.Arm64.Testing.BvSolvePow2LePerfTests
+public import ProofLib.Arm64.Testing.BvBitsPruneNormOfIntPerfTests
+public import ProofLib.Arm64.Testing.SliceAndStepperPerfTests
+public import ProofLib.Arm64.Testing.SymCallPerfTests
+public import ProofLib.Arm64.Testing.CodeWordTreeReuseFixtures
+public import ProofLib.Arm64.Testing.StepperWtreeAddrPerfTests
+public import ProofLib.Arm64.Testing.BvAddrOfNatAddPerfTests
+public import ProofLib.Arm64.Testing.SepUnpackExistsPerfTests
+public import ProofLib.Arm64.Testing.RangeCodeWordTreePerfTests
+public import ProofLib.Arm64.Testing.BvAcPerfTests
+public import ProofLib.Arm64.Testing.VDecBvChunkPerfTests
+public import ProofLib.Arm64.Testing.V4.LiftabilityTests
+public import ProofLib.Arm64.Testing.V4.Arm64V4ArchTests
+public import ProofLib.Arm64.Testing.V4.Arm64L1Tests
+public import ProofLib.Arm64.Testing.V4.EmitterAlignmentTests
+public import ProofLib.Arm64.Testing.V4.Arm64CtUpperProofTests
+public import ProofLib.Arm64.Testing.V4.Arm64CtSoundnessTests
+public import ProofLib.Arm64.Testing.V4.Arm64AllocBridgeTests
+public import ProofLib.Arm64.Testing.V4.RealAtomV4Tests
+public import ProofLib.Arm64.Testing.V4.Pilots.MicroPilot
+public import ProofLib.Arm64.Testing.V4.Pilots.SmallPilot
+public import ProofLib.Arm64.Testing.V4.Pilots.CtPilot
+public import ProofLib.Arm64.Testing.V4.Arm64PrologueAtomicTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeTests
+public import ProofLib.Arm64.Testing.V4.Arm64OutgoingStackArgsTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeExtTests
+public import ProofLib.Arm64.Testing.V4.Arm64NoTpidrTailAllocTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgePartialLoopTests
+public import ProofLib.Arm64.Testing.V4.Arm64StackProbeFpTests
+public import ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests
+public import ProofLib.Arm64.Testing.V4.AtomBridgeDirectEmitTests
+public import ProofLib.Arm64.Testing.V4.AtomBridgeDecompGapsTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomGotTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomRelocPerfTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomV5PerfGuardBase
+public import ProofLib.Arm64.Testing.V4.Arm64AtomV5PerfGuard
+public import ProofLib.Arm64.Testing.V4.KcfiPrototypeTests
+public import ProofLib.Arm64.Testing.V4.Arm64ErasedBridgesTests
+public import ProofLib.Arm64.Testing.V4.ShallowCookbookTests
+public import ProofLib.Arm64.Testing.V4.ErasedStepAllocaArm64Tests
+public import ProofLib.Arm64.Testing.V4.Arm64RawFp64Tests
+public import ProofLib.Arm64.Testing.V5.UnitTests
+public import ProofLib.Arm64.Testing.V5.CallIndTests
+public import ProofLib.Arm64.Testing.V5.CtTests
+public import ProofLib.Arm64.Testing.V5.VevalIter1Tests
+public import ProofLib.Arm64.Testing.V5.VevalIter2Tests
+public import ProofLib.Arm64.Testing.V5.VevalIter3Tests
+public import ProofLib.Arm64.Testing.V5.OverlappingUninitLoadTests
+public import ProofLib.Arm64.Testing.V5.Tier1IsaRawSimdTests
+public import ProofLib.Arm64.Testing.V5.Tier1Mem2RegPerfTests
+public import ProofLib.Arm64.Testing.V5.ErgonomicsTests
+public import ProofLib.Arm64.Testing.V5.WrapperAndPerfTests
+public import ProofLib.Arm64.Testing.V5.GoAbiTests
+public import ProofLib.Arm64.Testing.FastExec.UnitTests
+public import ProofLib.Arm64.Testing.Go.StackMapTVTests
+
+/-!
+# ProofLib Regression & Soundness Test Umbrella (`ProofLib.Testing`)
+
+- **Layer / Role**: Untrusted regression test umbrella (`ProofLib:Testing`).
+- **Purpose**: Re-exports all `ProofLib` regression, tactic, codec, virtual-memory, sealing,
+  axiom-audit, and trusted-closure test suites built by `lake build Testing`.
+-/

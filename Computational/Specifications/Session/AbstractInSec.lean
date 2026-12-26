@@ -265,14 +265,16 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] 
 
 /-- Answer `sessPrimSpec ℓ Pt` queries at `sP`; forward coins and `W` queries unchanged. -/
 def simSessAdv {ιW : Type} (sP : SessPrimBundle ℓ Pt) (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (sessPrimSpec ℓ Pt + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (sessPrimSpec ℓ Pt + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec u))
   | .inr (.inl p) => liftM (sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam p)
   | .inr (.inr t) => (query (spec := unifSpec + W) (.inr t) : OracleComp (unifSpec + W) (W t))
 
 /-- Answer `sessPrimSpec ℓ Pt` queries at `sP`; forward coins unchanged. -/
 def simSessCoin (sP : SessPrimBundle ℓ Pt) :
-    QueryImpl (unifSpec + sessPrimSpec ℓ Pt) ProbComp
+    QueryImpl (unifSpec + sessPrimSpec ℓ Pt) ProbComp where
+  toFun
   | .inl u => (query (spec := unifSpec) u : ProbComp (unifSpec u))
   | .inr p => sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam p
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
@@ -19,22 +19,19 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HKDFDefs
 public import LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs
 import GeneratedLean.ProtocolAtoms
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.Lift.AbiBridge
-import GeneratedLean.VDec.ProtoHkdfExtractDecomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5HkdfExtractDecomp
 
 /-!
 # HKDF Pure Lemmas & `GenericHkdf<Hmac<Sha256>>::extract` (`Protocol.CryptoHkdf1`)
 
 Proves pure `hkdfBlocks`/`hkdfExpand` reduction lemmas, bridges `hkdfExtractRawBytes` to
 `HKDFProofDefs.hkdfExtractRaw` / `CryptoGames.HKDF.hkdfExtract`, and proves `AbiCallOk` for
-`GenericHkdf<Hmac<Sha256>>::extract` over an abstract `F : ShaCompress` via `ProofLib.VDec`
-(`GeneratedLean.VDec.ProtoHkdfExtractDecomp`) in `LibsignalBinary`.
+`GenericHkdf<Hmac<Sha256>>::extract` over an abstract `F : ShaCompress` via ProofLib V5
+(`GeneratedLean.VDec.ProtoV5HkdfExtractDecomp`) in `LibsignalBinary`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Protocol.CryptoHkdf1
 
@@ -72,26 +69,11 @@ open LibsignalBinary.Proofs.Protocol.CryptoHmac (
   hmacNewFromSliceSpec hmacFinalizeFixedAtom hmacFinalizeFixedSpec
   hmac_new_from_slice_atom_ok hmac_finalize_fixed_atom_ok
 )
-open VDec.IR (
-  AllocaId CalleeEnv IRFnOkAlloca AllocaBaseOk IRReaches Op Val
-  wpOps wpOps_step wpOps_call0 wpOps_call1 wpOps_load64 wpOps_load64_at
-  wpOps_store64 wpOps_store8 wpOps_storeQ_uninit_at wpOps_storePairQ_uninit_at
-  allocasUninit envGet
-)
-open VDec.Lift (
-  abiCallSpec abiCallPost calleeEnvOfList calleeAbiEnv_4 calleeEntryOk_abi calleeEntryOk_abi_atom
-  irFnOkAlloca_abi5 liftFnAtom_abi_sound_withMaxCalleeStack_alloca sepPure_frame_intro
-)
-open GeneratedLean.VDec.ProtoHkdfExtractDecomp (
-  protoHkdfExtractMachCFG protoHkdfExtractHints protoHkdfExtractIR
-  protoHkdfExtract_decompiled protoHkdfExtract_all64
-  protoHkdfExtract_ir_0 protoHkdfExtract_ir_1 protoHkdfExtract_ir_2 protoHkdfExtract_ir_3
-  protoHkdfExtract_ir_5 protoHkdfExtract_ir_6 protoHkdfExtract_ir_7 protoHkdfExtract_ir_8
-  protoHkdfExtract_ir_9
-)
 
 attribute [local simp]
   shaStateBytes_length hmacWith_length hmacIpadBlock_length hmacOpadBlock_length
+
+public section
 
 abbrev hkdfExtractAtom :=
   rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacNtCsdxtPBhYKizk_4sha26Sha256EE7extractCsaH01afIOROt_18libsignal_protocolAtom
@@ -384,137 +366,233 @@ theorem merge_bytes144_at (base a1 a2 a3 a4 : BitVec 64) (bs : List (BitVec 8))
   congr 1; simp only [List.append_assoc]
   exact (bytes144_chunks9 bs hlen).symm
 
-/-! ### VDec Helpers & Proof of `extract` -/
+end
 
-private theorem ptsTo_focus_slice (base : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (off len : Nat) (h : off + len ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64) :
-    ptsTo base dq bs =
-      (ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take len) ∗
-        (ptsTo base dq (bs.take off) ∗ ptsTo (base + BitVec.ofNat 64 (off + len)) dq (bs.drop (off + len)))) := by
-  have hsp : bs = bs.take off ++ (bs.drop off).take len ++ bs.drop (off + len) := by
-    rw [List.append_assoc, ← List.drop_drop, List.take_append_drop, List.take_append_drop]
-  have hl1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hl2 : ((bs.drop off).take len).length = len := by simp; omega
-  have hl12 : (bs.take off ++ (bs.drop off).take len).length = off + len := by rw [List.length_append, hl1, hl2]
-  conv => lhs; rw [hsp]
-  rw [ptsTo_append (by rw [hl12, List.length_drop]; omega), hl12,
-      ptsTo_append (by rw [hl1, hl2]; omega), hl1]; sep_perm
+/-! ### ProofLib V5 (`MidProg`) Proof of `extract` -/
 
-private theorem wpOps_sub {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {ops : List Op} {env : List Val} {P A B R : SepProp} {k : List Val → SepProp → Prop}
-    (hpull : P ⊢ A ∗ R) (hsub : A ⊢ B)
-    (hnext : wpOps callees ab ops env (B ∗ R) k) : wpOps callees ab ops env P k :=
-  wpOps.conseq (Entails.trans hpull (sepConj_mono_left R hsub)) hnext
+section V5Proof
 
-private theorem wpOps_bupd_sub {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {ops : List Op} {env : List Val} {P A B R : SepProp} {k : List Val → SepProp → Prop}
-    (hpull : P ⊢ A ∗ R) (hsub : A ⊢ |==> B)
-    (hnext : wpOps callees ab ops env (B ∗ R) k) : wpOps callees ab ops env P k :=
-  wpOps.conseq (Entails.trans hpull (Entails.trans (sepConj_mono_left R hsub) (bupd_frame_r _ _)))
-    (wpOps.bupd hnext)
+open AtomSep.ABI.V2 (atomVeneersLoaded_of_noVeneers)
+open ProofLib.V4 (AllocaId SymId Val V4CallSpec)
+open ProofLib.Arm64.V4 (
+  Arm64EnvCtx Arm64CallCfg FrameChunksAbLayout frameChunksAb aapcs64CallConv arm64V4Arch
+)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidBlockCtx MidFn MidProg midAllocaRes wpProgCall)
+open ProofLib.Arm64.V5 (
+  Arm64ExtSound Arm64ProgLinked aapcs64GprVals
+  arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall_gpr fnSpecAt_of_abiCallOk_gpr
+)
+open GeneratedLean.VDec.ProtoV5HkdfExtractDecomp (
+  protoHkdfExtract_cc protoHkdfExtract_ccEntries protoHkdfExtract_ccTable protoHkdfExtract_hints
+  protoHkdfExtract_l2 protoHkdfExtract_lowerSoundWith
+)
 
-private theorem wpOps_loadQ_slice {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {addrIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {k : List Val → SepProp → Prop}
-    (hoff : off + 16 ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64)
-    (hent : P ⊢ ptsTo base dq bs ∗ R) (haddr : (envGet env addrIdx).as64 = base + BitVec.ofNat 64 off)
-    (hnext : wpOps callees ab rest (.v128 (word128OfBytesLE ((bs.drop off).take 16) 0) :: env)
-      (ptsTo base dq bs ∗ R) k) : wpOps callees ab (.loadQ addrIdx :: rest) env P k := by
-  have hf := ptsTo_focus_slice base dq bs off 16 hoff hbs
-  refine wpOps.conseq hent (wpOps_step ⟨dq, (bs.drop off).take 16,
-    (ptsTo base dq (bs.take off) ∗ ptsTo (base + BitVec.ofNat 64 (off + 16)) dq (bs.drop (off + 16))) ∗ R,
-    by simp; omega, by rw [haddr, hf]; sep_perm, wpOps.conseq (by rw [haddr, hf]; sep_perm) hnext⟩)
+private abbrev hkdfSym : SymId := 4
 
-private theorem wpOps_loadPairQ_slice {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {addrIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {k : List Val → SepProp → Prop}
-    (hoff : off + 32 ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64)
-    (hent : P ⊢ ptsTo base dq bs ∗ R) (haddr : (envGet env addrIdx).as64 = base + BitVec.ofNat 64 off)
-    (hnext : wpOps callees ab rest
-      (.v128 (word128OfBytesLE ((bs.drop (off + 16)).take 16) 0) ::
-        .v128 (word128OfBytesLE ((bs.drop off).take 16) 0) :: env)
-      (ptsTo base dq bs ∗ R) k) : wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
-  have hf := ptsTo_focus_slice base dq bs off 32 hoff hbs
-  have hsp32 : (bs.drop off).take 32 = (bs.drop off).take 16 ++ (bs.drop (off + 16)).take 16 := by
-    have h1 : ((bs.drop off).take 32).take 16 = (bs.drop off).take 16 := by rw [List.take_take]; simp
-    have h2 : ((bs.drop off).take 32).drop 16 = (bs.drop (off + 16)).take 16 := by rw [List.drop_take, List.drop_drop, Nat.add_comm]
-    rw [← h1, ← h2, List.take_append_drop]
-  have hp32 : ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take 32) =
-      (ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop off).take 16) ∗
-        ptsTo ((base + BitVec.ofNat 64 off) + 16#64) dq ((bs.drop (off + 16)).take 16)) := by
-    rw [hsp32, ptsTo_append (by simp; omega), show ((bs.drop off).take 16).length = 16 by simp; omega]
-  refine wpOps.conseq hent (wpOps_step ⟨dq, (bs.drop off).take 16, (bs.drop (off + 16)).take 16,
-    (ptsTo base dq (bs.take off) ∗ ptsTo (base + BitVec.ofNat 64 (off + 32)) dq (bs.drop (off + 32))) ∗ R,
-    by simp; omega, by simp; omega, by rw [haddr, hf, hp32]; sep_perm,
-    wpOps.conseq (by rw [haddr, hf, hp32]; sep_perm) hnext⟩)
+private def hkdfSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr hmacNewFromSliceAtom.id
+  | 1 => pl.symAddr "memcpy"
+  | 2 => pl.symAddr sha256CompressSym
+  | 3 => pl.atomAddr hmacFinalizeFixedAtom.id
+  | 4 => pl.atomAddr hkdfExtractAtom.id
+  | _ => 0#64
 
-private theorem wpOps_load8_slice {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {addrIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {k : List Val → SepProp → Prop}
-    (hoff : off < bs.length) (hbs : bs.length ≤ 2 ^ 64)
-    (hent : P ⊢ ptsTo base dq bs ∗ R) (haddr : (envGet env addrIdx).as64 = base + BitVec.ofNat 64 off)
-    (hnext : wpOps callees ab rest (.i32 (bs[off].zeroExtend 32) :: env) (ptsTo base dq bs ∗ R) k) :
-    wpOps callees ab (.load .B8 false false addrIdx :: rest) env P k := by
-  have hf := ptsTo_focus_slice base dq bs off 1 (by omega) hbs
-  rw [show (bs.drop off).take 1 = [bs[off]] by rw [List.drop_eq_getElem_cons hoff]; rfl] at hf
-  refine wpOps.conseq hent (wpOps_step ⟨dq, [bs[off]],
-    (ptsTo base dq (bs.take off) ∗ ptsTo (base + BitVec.ofNat 64 (off + 1)) dq (bs.drop (off + 1))) ∗ R,
-    rfl, by rw [haddr, hf]; sep_perm, wpOps.conseq (by rw [haddr, hf]; sep_perm) hnext⟩)
+private def hkdfStackOf : SymId → Nat | 4 => 5072 | _ => 4640
 
-private theorem leBytes128_chunk {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE ((bs.drop off).take 16) 0) = (bs.drop off).take 16 := by
-  have hl : ((bs.drop off).take 16).length = 16 := by simp; omega
-  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp [hl]
+private abbrev hmacNewV4Spec (F : ShaCompress) (shaInv : SepProp)
+    (outPtr keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 1
+    (fun | [x0, x1, x2] =>
+            ⌜x0 = outPtr ∧ x1 = keyPtr ∧ x2 = BitVec.ofNat 64 key.length ∧ outPtr.toNat % 4 = 0 ∧
+              outPtr.toNat + 152 ≤ 2 ^ 64 ∧ keyPtr.toNat + key.length ≤ 2 ^ 64 ∧ key.length < 2 ^ 60⌝ ∗
+            ptsToUninit outPtr 152 ∗ ptsTo keyPtr dqKey key ∗ shaInv
+         | _ => ⌜False⌝)
+    (fun _ _ => ptsToU64 outPtr .full 0#64 ∗ HmacSha256Own F (outPtr + 8#64) key [] ∗ ptsTo keyPtr dqKey key ∗ shaInv)
 
-private theorem ptsTo_merge_32_leBytes (dst : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 32) :
-    (ptsTo dst .full (leBytes128 (word128OfBytesLE ((bs.drop 0).take 16) 0)) ∗
-      ptsTo (dst + 16#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 16).take 16) 0))) =
-    ptsTo dst .full bs := by
-  rw [leBytes128_chunk (by omega), leBytes128_chunk (by omega),
-      ptsTo_merge_at dst .full _ _ 16 (by simp; omega) (by simp; omega)]
-  congr 1; simp only [List.drop_zero]
-  have h2 : bs.drop 16 = (bs.drop 16).take 16 := (List.take_of_length_le (by simp; omega)).symm
-  rw [← h2, List.take_append_drop]
+private abbrev memcpyV4Spec (dq : Dfrac) (srcBs : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 3 1
+    (fun | [dst, src, n] =>
+            ⌜srcBs.length = n.toNat ∧ dst.toNat + n.toNat ≤ 2 ^ 64 ∧ src.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+            ptsToUninit dst n.toNat ∗ ptsTo src dq srcBs
+         | _ => ⌜False⌝)
+    (fun | [dst, src, _] => fun _ => ptsTo dst .full srcBs ∗ ptsTo src dq srcBs | _ => fun _ => ⌜False⌝)
 
-private theorem ptsTo_merge_144_leBytes (dst : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 144) :
-    (ptsTo dst .full (leBytes128 (word128OfBytesLE ((bs.drop 0).take 16) 0)) ∗
-      ptsTo (dst + 16#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 16).take 16) 0)) ∗
-      ptsTo (dst + 32#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 32).take 16) 0)) ∗
-      ptsTo (dst + 48#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 48).take 16) 0)) ∗
-      ptsTo (dst + 64#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 64).take 16) 0)) ∗
-      ptsTo (dst + 80#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 80).take 16) 0)) ∗
-      ptsTo (dst + 96#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 96).take 16) 0)) ∗
-      ptsTo (dst + 112#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 112).take 16) 0)) ∗
-      ptsTo (dst + 128#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 128).take 16) 0))) =
-    ptsTo dst .full bs := by
+private abbrev sha256V4Spec (F : ShaCompress) (shaInv : SepProp)
+    (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac) (st : ShaState) (n : Nat) (bs : List (BitVec 8)) :
+    V4CallSpec SepProp :=
+  mkV4GprSpec 2 3 0
+    (fun | [x0, x1, x2] =>
+            ⌜x0 = stPtr ∧ x1 = blkPtr ∧ x2 = BitVec.ofNat 64 n ∧ 1 ≤ n ∧ n < 2 ^ 58 ∧ bs.length = 64 * n ∧
+              stPtr.toNat % 4 = 0 ∧ stPtr.toNat + 32 ≤ 2 ^ 64 ∧ blkPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
+            shaInv ∗ ptsTo stPtr .full (shaStateBytes st) ∗ ptsTo blkPtr dqBlk bs
+         | _ => ⌜False⌝)
+    (fun _ _ => shaInv ∗ ptsTo stPtr .full (shaStateBytes ((chunks64 bs).foldl F st)) ∗ ptsTo blkPtr dqBlk bs)
+
+private abbrev hmacFinV4Spec (F : ShaCompress) (shaInv : SepProp)
+    (outPtr selfPtr : BitVec 64) (key streamed : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4GprSpec 3 2 1
+    (fun | [x0, x1] =>
+            ⌜x0 = outPtr ∧ x1 = selfPtr ∧ outPtr.toNat + 32 ≤ 2 ^ 64 ∧ streamed.length < 2 ^ 59⌝ ∗
+            ptsToUninit outPtr 32 ∗ HmacSha256Own F selfPtr key streamed ∗ shaInv
+         | _ => ⌜False⌝)
+    (fun _ _ => ptsTo outPtr .full (hmacWith F key streamed) ∗ ptsToUninit selfPtr 144 ∗ shaInv)
+
+private def hkdfExt (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp) : Arm64EnvCtx where
+  symAddr := hkdfSymAddr pl
+  callConvs := protoHkdfExtract_ccTable
+  calls := fun sym cc spec =>
+    (sym = 0 ∧ cc = 1 ∧ ∃ outPtr keyPtr dqKey key, spec = hmacNewV4Spec F shaInv outPtr keyPtr dqKey key) ∨
+    (sym = 1 ∧ cc = 1 ∧ ∃ dq srcBs, spec = memcpyV4Spec dq srcBs) ∨
+    (sym = 2 ∧ cc = 2 ∧ ∃ stPtr blkPtr dqBlk st n bs, spec = sha256V4Spec F shaInv stPtr blkPtr dqBlk st n bs) ∨
+    (sym = 3 ∧ cc = 3 ∧ ∃ outPtr selfPtr key streamed, spec = hmacFinV4Spec F shaInv outPtr selfPtr key streamed)
+  callsInd := fun _ _ _ => False
+
+private def hkdfProg : MidProg :=
+  MidProg.add MidProg.empty hkdfSym
+    { fn := protoHkdfExtract_l2, cc := 0,
+      abPred := FrameChunksAbLayout protoHkdfExtract_hints.frameSize protoHkdfExtract_hints.chunks }
+
+private theorem hkdfExt_hmacNew (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp)
+    (outPtr keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8)) :
+    (hkdfExt pl F shaInv).calls 0 1 (hmacNewV4Spec F shaInv outPtr keyPtr dqKey key) :=
+  Or.inl ⟨rfl, rfl, _, _, _, _, rfl⟩
+
+private theorem hkdfExt_memcpy (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp)
+    (dq : Dfrac) (srcBs : List (BitVec 8)) :
+    (hkdfExt pl F shaInv).calls 1 1 (memcpyV4Spec dq srcBs) :=
+  Or.inr (Or.inl ⟨rfl, rfl, _, _, rfl⟩)
+
+private theorem hkdfExt_sha256 (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp)
+    (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac) (st : ShaState) (n : Nat) (bs : List (BitVec 8)) :
+    (hkdfExt pl F shaInv).calls 2 2 (sha256V4Spec F shaInv stPtr blkPtr dqBlk st n bs) :=
+  Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, _, _, _, _, _, rfl⟩))
+
+private theorem hkdfExt_hmacFin (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp)
+    (outPtr selfPtr : BitVec 64) (key streamed : List (BitVec 8)) :
+    (hkdfExt pl F shaInv).calls 3 3 (hmacFinV4Spec F shaInv outPtr selfPtr key streamed) :=
+  Or.inr (Or.inr (Or.inr ⟨rfl, rfl, _, _, _, _, rfl⟩))
+
+private theorem hkdfLinked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (F : ShaCompress) (shaInv : SepProp)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl) (hven : ∀ id off, pl.veneerAt id off = none)
+    (hsha256 : ∀ stPtr blkPtr dqBlk st n bs,
+      AbiCallOk onExit (pl.symAddr sha256CompressSym) ctx
+        (sha256CompressBlocksCallSpec F 4096 shaInv stPtr blkPtr dqBlk st n bs))
+    (hmemcpy : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
+    Arm64ProgLinked onExit ctx hkdfProg (hkdfExt pl F shaInv) hkdfStackOf .sysv := by
+  have hExtSound : Arm64ExtSound onExit ctx (hkdfExt pl F shaInv) hkdfStackOf .sysv := by
+    intro s cId c sig sp hCall hCc hSig
+    rcases hCall with ⟨rfl, rfl, outPtr, keyPtr, dqKey, key, rfl⟩ | ⟨rfl, rfl, dq, srcBs, rfl⟩ |
+      ⟨rfl, rfl, stPtr, blkPtr, dqBlk, st, n, bs, rfl⟩ | ⟨rfl, rfl, outPtr, selfPtr, key, streamed, rfl⟩ <;>
+      (dsimp [hkdfExt, protoHkdfExtract_ccTable, protoHkdfExtract_ccEntries] at hCc
+       injection hCc with hc; subst hc
+       dsimp [hkdfStackOf, ProofLib.Arm64.V4.callConvToCallSig?] at hSig
+       injection hSig with hsig; subst hsig)
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 3) (nRets := 1) (stackNeed := 4640)
+        (by dsimp [hmacNewFromSliceSpec]; omega)
+        (fun _ => by dsimp [hmacNewFromSliceSpec, aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp [hmacNewFromSliceSpec, aapcs64GprVals]; exact Entails.rfl)
+        (hmac_new_from_slice_atom_ok F shaInv outPtr keyPtr dqKey key hcrypto hven hsha256 hmemcpy hmemset)
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 3) (nRets := 1) (stackNeed := 4640)
+        (by dsimp [memcpyUninitSpec]; omega)
+        (fun _ => by simp only [memcpyUninitSpec, aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by simp only [memcpyUninitSpec, aapcs64GprVals]; sep_cancel)
+        (hmemcpy dq srcBs)
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 2) (nArgs := 3) (nRets := 0) (stackNeed := 4640)
+        (by dsimp [sha256CompressBlocksCallSpec]; omega)
+        (fun _ => by dsimp [sha256CompressBlocksCallSpec, aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp [sha256CompressBlocksCallSpec, aapcs64GprVals]; exact Entails.rfl)
+        (hsha256 stPtr blkPtr dqBlk st n bs)
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 3) (nArgs := 2) (nRets := 1) (stackNeed := 4640)
+        (by dsimp [hmacFinalizeFixedSpec]; omega)
+        (fun _ => by dsimp [hmacFinalizeFixedSpec, aapcs64GprVals]; exact Entails.rfl)
+        (fun _ _ => by dsimp [hmacFinalizeFixedSpec, aapcs64GprVals]; exact Entails.rfl)
+        (hmac_finalize_fixed_atom_ok F shaInv outPtr selfPtr key streamed hcrypto hven hsha256 hmemset)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExtSound)
+    (cc := protoHkdfExtract_cc) rfl fun envCtx _ _ _ hCalls => ?_
+  have hCode : ctx ⊢ CodeAtomLoaded hkdfExtractAtom pl :=
+    Entails.trans hcrypto (by unfold ProtocolCryptoCtx; sep_cancel)
+  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded hkdfExtractAtom pl :=
+    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (fun off => hven _ off))
+  refine protoHkdfExtract_lowerSoundWith onExit pl ctx envCtx 4640 (fun _ => 4640)
+    hCode hVen (fun _ _ => Nat.le_refl _) fun desc calleeCc sig spec hMem hLookup hSig hCall => ?_
+  have hcc' : (hkdfExt pl F shaInv).callConvs.lookup desc.ccId = some calleeCc := hLookup
+  simp only [protoHkdfExtract_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  have h0i : BitVec.ofInt 64 0 = 0#64 := rfl
+  rcases hMem with rfl | rfl | rfl | rfl <;>
+    (refine ⟨rfl, ?_⟩; simp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, h0i, BitVec.add_zero]
+     dsimp only at hcc' hSig hCall
+     refine hCalls _ _ calleeCc sig spec hcc' ?_ hCall; exact hSig)
+
+private theorem ab0_align4 {ab : AllocaId → BitVec 64}
+    (hlay : FrameChunksAbLayout protoHkdfExtract_hints.frameSize protoHkdfExtract_hints.chunks ab) :
+    (ab 0).toNat % 4 = 0 := by
+  rcases hlay with ⟨sp0, hsp16, rfl⟩
+  have hab0 : frameChunksAb sp0 protoHkdfExtract_hints.frameSize protoHkdfExtract_hints.chunks 0 =
+      sp0 + BitVec.ofInt 64 (-432) := rfl
+  rw [hab0, BitVec.toNat_add]
+  have h432 : (BitVec.ofInt 64 (-432)).toNat = 2 ^ 64 - 432 := by decide
+  rw [h432]; omega
+
+private theorem ab0_off_facts {base : BitVec 64} (hal : base.toNat % 4 = 0)
+    (hnw : base.toNat + 336 ≤ 2 ^ 64) (k : Nat) (hk : k < 336) :
+    (base + BitVec.ofNat 64 k).toNat = base.toNat + k ∧
+      (k % 4 = 0 → (base + BitVec.ofNat 64 k).toNat % 4 = 0) := by
+  have hadd : (base + BitVec.ofNat 64 k).toNat = base.toNat + k := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega)]
+  exact ⟨hadd, fun _ => by omega⟩
+
+private theorem ptsTo_merge_zero32 (base a1 : BitVec 64) (h : a1 = base + 16#64) :
+    (ptsTo base .full (Val.encodeLE .w128 (.v128 0#128)) ∗
+      ptsTo a1 .full (Val.encodeLE .w128 (.v128 0#128))) ⊢
+    ptsTo base .full (List.replicate 32 0#8) := by
+  have h16 : Val.encodeLE .w128 (.v128 0#128) = List.replicate 16 0#8 := by decide
+  rw [h, h16, ptsTo_merge_at base .full _ _ 16 (by decide) (by decide)]
+  exact Entails.of_eq (by congr 1)
+
+private theorem ptsTo_chunks2_ex (bs : List (BitVec 8)) (h : bs.length = 32) :
+    ∃ c0 c1 : List (BitVec 8), c0.length = 16 ∧ c1.length = 16 ∧
+      ∀ p : BitVec 64, ptsTo p .full bs = (ptsTo p .full c0 ∗ ptsTo (p + 16#64) .full c1) :=
+  ⟨bs.take 16, bs.drop 16, by simp; omega, by simp; omega, fun p => by
+    rw [ptsTo_merge_at p .full _ _ 16 (by simp; omega) (by simp; omega), List.take_append_drop]⟩
+
+private theorem ptsTo_chunks9_ex (bs : List (BitVec 8)) (h : bs.length = 144) :
+    ∃ c0 c1 c2 c3 c4 c5 c6 c7 c8 : List (BitVec 8),
+      c0.length = 16 ∧ c1.length = 16 ∧ c2.length = 16 ∧ c3.length = 16 ∧
+      c4.length = 16 ∧ c5.length = 16 ∧ c6.length = 16 ∧ c7.length = 16 ∧ c8.length = 16 ∧
+      c3 = (bs.drop 48).take 16 ∧
+      ∀ p : BitVec 64, ptsTo p .full bs =
+        (ptsTo p .full c0 ∗ ptsTo (p + 16#64) .full c1 ∗ ptsTo (p + 32#64) .full c2 ∗
+         ptsTo (p + 48#64) .full c3 ∗ ptsTo (p + 64#64) .full c4 ∗ ptsTo (p + 80#64) .full c5 ∗
+         ptsTo (p + 96#64) .full c6 ∗ ptsTo (p + 112#64) .full c7 ∗ ptsTo (p + 128#64) .full c8) := by
+  refine ⟨bs.take 16, (bs.drop 16).take 16, (bs.drop 32).take 16, (bs.drop 48).take 16,
+    (bs.drop 64).take 16, (bs.drop 80).take 16, (bs.drop 96).take 16, (bs.drop 112).take 16,
+    (bs.drop 128).take 16,
+    by simp; omega, by simp; omega, by simp; omega, by simp; omega, by simp; omega,
+    by simp; omega, by simp; omega, by simp; omega, by simp; omega, rfl, fun p => ?_⟩
+  symm
   have hm := fun (k : Nat) (hk : k + 16 ≤ 144) =>
-    ptsTo_merge_at dst .full (bs.take k) ((bs.drop k).take 16) k
-      (List.length_take_of_le (by omega)) (by simp; omega)
-  have hcat : ∀ k, k + 16 ≤ 144 → bs.take k ++ (bs.drop k).take 16 = bs.take (k + 16) := fun k hk => by
-    have h1 : (bs.take (k + 16)).take k = bs.take k := by rw [List.take_take]; simp
-    have h2 : (bs.take (k + 16)).drop k = (bs.drop k).take 16 := by rw [List.drop_take]; simp
-    rw [← h1, ← h2, List.take_append_drop]
-  rw [leBytes128_chunk (by omega : 0 + 16 ≤ bs.length)]
-  simp only [leBytes128_chunk (by omega : 16 + 16 ≤ bs.length),
-    leBytes128_chunk (by omega : 32 + 16 ≤ bs.length), leBytes128_chunk (by omega : 48 + 16 ≤ bs.length),
-    leBytes128_chunk (by omega : 64 + 16 ≤ bs.length), leBytes128_chunk (by omega : 80 + 16 ≤ bs.length),
-    leBytes128_chunk (by omega : 96 + 16 ≤ bs.length), leBytes128_chunk (by omega : 112 + 16 ≤ bs.length),
-    leBytes128_chunk (by omega : 128 + 16 ≤ bs.length), List.drop_zero]
-  rw [← sepConj_assoc, hm 16 (by decide), hcat 16 (by decide),
-      ← sepConj_assoc, hm 32 (by decide), hcat 32 (by decide),
-      ← sepConj_assoc, hm 48 (by decide), hcat 48 (by decide),
-      ← sepConj_assoc, hm 64 (by decide), hcat 64 (by decide),
-      ← sepConj_assoc, hm 80 (by decide), hcat 80 (by decide),
-      ← sepConj_assoc, hm 96 (by decide), hcat 96 (by decide),
-      ← sepConj_assoc, hm 112 (by decide), hcat 112 (by decide),
-      hm 128 (by decide), hcat 128 (by decide), List.take_of_length_le (by omega)]
+    ptsTo_merge_at p .full (bs.take k) ((bs.drop k).take 16) k (List.length_take_of_le (by omega)) (by simp; omega)
+  have hcat : ∀ k, k + 16 ≤ 144 → bs.take k ++ (bs.drop k).take 16 = bs.take (k + 16) := fun k _ => by
+    rw [← show (bs.take (k + 16)).take k = bs.take k by rw [List.take_take]; simp,
+        ← show (bs.take (k + 16)).drop k = (bs.drop k).take 16 by rw [List.drop_take]; simp, List.take_append_drop]
+  rw [← sepConj_assoc, hm 16 (by decide), hcat 16 (by decide), ← sepConj_assoc, hm 32 (by decide), hcat 32 (by decide),
+      ← sepConj_assoc, hm 48 (by decide), hcat 48 (by decide), ← sepConj_assoc, hm 64 (by decide), hcat 64 (by decide),
+      ← sepConj_assoc, hm 80 (by decide), hcat 80 (by decide), ← sepConj_assoc, hm 96 (by decide), hcat 96 (by decide),
+      ← sepConj_assoc, hm 112 (by decide), hcat 112 (by decide), hm 128 (by decide), hcat 128 (by decide),
+      List.take_of_length_le (by omega)]
 
-private theorem ptsToUninit_split5 (p : BitVec 64) :
+private theorem ptsToUninit_split16_9 (p : BitVec 64) :
     ptsToUninit p 144 =
-      (ptsToUninit p 32 ∗ ptsToUninit (p + 32#64) 32 ∗ ptsToUninit (p + 64#64) 32 ∗
-        ptsToUninit (p + 96#64) 32 ∗ ptsToUninit (p + 128#64) 16) := by
-  rw [show (144 : Nat) = 32 + (32 + (32 + (32 + 16))) from rfl, ptsToUninit_add (by decide),
-      ptsToUninit_add (by decide), ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
+      (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 16 ∗ ptsToUninit (p + 32#64) 16 ∗
+       ptsToUninit (p + 48#64) 16 ∗ ptsToUninit (p + 64#64) 16 ∗ ptsToUninit (p + 80#64) 16 ∗
+       ptsToUninit (p + 96#64) 16 ∗ ptsToUninit (p + 112#64) 16 ∗ ptsToUninit (p + 128#64) 16) := by
+  rw [show (144 : Nat) = 16 + (16 + (16 + (16 + (16 + (16 + (16 + (16 + 16))))))) from rfl]
+  repeat rw [ptsToUninit_add (by decide)]
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
 
 private theorem demote_take_at (base : BitVec 64) (bs : List (BitVec 8)) (n : Nat)
@@ -525,314 +603,191 @@ private theorem demote_take_at (base : BitVec 64) (bs : List (BitVec 8)) (n : Na
         ptsTo_append (by rw [List.length_take_of_le hn, List.length_drop]; omega), List.length_take_of_le hn]
   exact Entails.trans (sepConj_mono (ptsTo_demote_eq base _ (List.length_take_of_le hn)) Entails.rfl) (bupd_frame_r _ _)
 
-private theorem alloca336_facts {ab : AllocaId → BitVec 64} (hab : AllocaBaseOk [336] ab) :
-    (ab 0).toNat % 4 = 0 ∧ (ab 0).toNat + 336 ≤ 2 ^ 64 ∧
-      ∀ k, k ≤ 336 → (ab 0 + BitVec.ofNat 64 k).toNat = (ab 0).toNat + k ∧
-        (k % 4 = 0 → (ab 0 + BitVec.ofNat 64 k).toNat % 4 = 0) := by
-  obtain ⟨_, hal8, hva⟩ := hab 0 336 rfl
-  have h264 : (ab 0).toNat + 336 < 2 ^ 64 := Nat.lt_of_le_of_lt hva (by unfold Arm64.USER_VA_LIMIT; decide)
-  refine ⟨by omega, by omega, fun k hk => ?_⟩
-  have hadd : (ab 0 + BitVec.ofNat 64 k).toNat = (ab 0).toNat + k := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  exact ⟨hadd, fun _ => by omega⟩
+private theorem encodeLE_decodeLE_take16 {c : List (BitVec 8)} (h : c.length = 16) :
+    Val.encodeLE .w128 (Val.decodeLE .w128 ((c.drop 0).take ProofLib.V4.MemW.w128.bytes)) = c := by
+  simp only [List.drop_zero, ProofLib.V4.MemW.bytes]
+  rw [List.take_of_length_le (by omega), Val.encodeLE_decodeLE .w128 h]
 
-private def hkdfExtractCallees (pl : LinkPlacement) (F : ShaCompress) (shaInv : SepProp) : CalleeEnv :=
-  calleeEnvOfList pl protoHkdfExtractMachCFG.symSigs [
-    fun s => ∃ stPtr blkPtr dqBlk st n bs,
-      s = abiCallSpec 3 0 (sha256CompressBlocksCallSpec F 4096 shaInv stPtr blkPtr dqBlk st n bs),
-    fun s => ∃ dq srcBs, s = abiCallSpec 3 1 (memcpyUninitSpec dq srcBs),
-    fun s => ∃ outPtr keyPtr dqKey key,
-      s = abiCallSpec 3 1 (hmacNewFromSliceSpec F shaInv outPtr keyPtr dqKey key),
-    fun s => ∃ outPtr selfPtr key streamed,
-      s = abiCallSpec 2 1 (hmacFinalizeFixedSpec F shaInv outPtr selfPtr key streamed)
-  ]
+private theorem hmacOwn_open_entails (F : ShaCompress) (p : BitVec 64) (key streamed : List (BitVec 8)) :
+    HmacSha256Own F p key streamed ⊢
+      ∃ₛ bufPad : List (BitVec 8),
+        ⌜p.toNat % 4 = 0 ∧ p.toNat + 144 ≤ 2 ^ 64 ∧ bufPad.length = 63 - streamed.length % 64⌝ ∗
+        ptsTo p .full (hmacSha256Bytes F key streamed bufPad) :=
+  Entails.rfl
 
-private theorem hkdfExtractCallees_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (F : ShaCompress) (shaInv : SepProp)
-    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl) (hven : ∀ id off, pl.veneerAt id off = none)
-    (hsha256 : ∀ stPtr blkPtr dqBlk st n bs,
-      AbiCallOk onExit (pl.symAddr sha256CompressSym) ctx
-        (sha256CompressBlocksCallSpec F 4096 shaInv stPtr blkPtr dqBlk st n bs))
-    (hmemcpy : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
-    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
-    VDec.Lift.CalleeAbiEnv onExit hkdfExtractAtom pl ctx 4640 protoHkdfExtractMachCFG.symSigs
-      (hkdfExtractCallees pl F shaInv) := by
-  refine calleeAbiEnv_4 ?_ ?_ ?_ ?_
-  · refine calleeEntryOk_abi (symName := sha256CompressSym) rfl (fun r _ _ _ => hven _ _) ?_
-    rintro _ ⟨stPtr, blkPtr, dqBlk, st, n, bs, rfl⟩
-    exact ⟨_, rfl, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [sha256CompressBlocksCallSpec]; omega,
-      hsha256 stPtr blkPtr dqBlk st n bs⟩
-  · refine calleeEntryOk_abi (symName := "memcpy") rfl (fun r _ _ _ => hven _ _) ?_
-    rintro _ ⟨dq, srcBs, rfl⟩
-    exact ⟨_, rfl, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [memcpyUninitSpec]; omega, hmemcpy dq srcBs⟩
-  · refine calleeEntryOk_abi_atom (calleeId := hmacNewFromSliceAtom.id) rfl (fun r _ _ _ => hven _ _) ?_
-    rintro _ ⟨outPtr, keyPtr, dqKey, key, rfl⟩
-    exact ⟨_, rfl, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [hmacNewFromSliceSpec]; omega,
-      hmac_new_from_slice_atom_ok F shaInv outPtr keyPtr dqKey key hcrypto hven hsha256 hmemcpy hmemset⟩
-  · refine calleeEntryOk_abi_atom (calleeId := hmacFinalizeFixedAtom.id) rfl (fun r _ _ _ => hven _ _) ?_
-    rintro _ ⟨outPtr, selfPtr, key, streamed, rfl⟩
-    exact ⟨_, rfl, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [hmacFinalizeFixedSpec]; omega,
-      hmac_finalize_fixed_atom_ok F shaInv outPtr selfPtr key streamed hcrypto hven hsha256 hmemset⟩
-
-private theorem wpOps_open_hmacOwn {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {ops : List Op} {env : List Val} {P R : SepProp} {F : ShaCompress} {p : BitVec 64}
-    {key streamed : List (BitVec 8)} {k : List Val → SepProp → Prop}
-    (hpull : P ⊢ HmacSha256Own F p key streamed ∗ R)
-    (hnext : ∀ bufPad : List (BitVec 8),
-      p.toNat % 4 = 0 → p.toNat + 144 ≤ 2 ^ 64 → bufPad.length = 63 - streamed.length % 64 →
-      wpOps callees ab ops env (ptsTo p .full (hmacSha256Bytes F key streamed bufPad) ∗ R) k) :
-    wpOps callees ab ops env P k := by
-  refine wpOps.conseq hpull ?_
-  dsimp only [HmacSha256Own, HmacSha256At]
-  refine wpOps.conseq (by simp only [sepExists_sepConj_left]; exact Entails.rfl)
-    (wpOps.exists_left fun bufPad =>
-      wpOps.conseq (Q := ⌜p.toNat % 4 = 0 ∧ p.toNat + 144 ≤ 2 ^ 64 ∧ bufPad.length = 63 - streamed.length % 64⌝ ∗
-        (ptsTo p .full (hmacSha256Bytes F key streamed bufPad) ∗ R))
-        (Entails.of_eq (sepConj_assoc _ _ _))
-        (wpOps.pure_left fun ⟨h1, h2, h3⟩ => hnext bufPad h1 h2 h3))
-
-private theorem wpOps_call_memcpy {pl : LinkPlacement} {F : ShaCompress} {shaInv : SepProp}
-    {ab : AllocaId → BitVec 64} {a0 a1 a2 : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {dq : Dfrac} {srcBs : List (BitVec 8)} {dst src lenBv : BitVec 64} {n : Nat} {k : List Val → SepProp → Prop}
-    (hdst : envGet env a0 = .i64 dst) (hsrc : envGet env a1 = .i64 src)
-    (hlenBv : envGet env a2 = .i64 lenBv) (hlen : lenBv.toNat = n)
-    (hcond : srcBs.length = n ∧ dst.toNat + n ≤ 2 ^ 64 ∧ src.toNat + n ≤ 2 ^ 64)
-    (hpull : P ⊢ (ptsToUninit dst n ∗ ptsTo src dq srcBs) ∗ R)
-    (hnext : ∀ r : BitVec 64, wpOps (hkdfExtractCallees pl F shaInv) ab rest (.i64 r :: env)
-      (ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ R) k) :
-    wpOps (hkdfExtractCallees pl F shaInv) ab (.call 1 [a0, a1, a2] 1 :: rest) env P k := by
-  refine wpOps_call1 (spec := abiCallSpec 3 1 (memcpyUninitSpec dq srcBs)) (R := R)
-    (by dsimp [hkdfExtractCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact ⟨_, _, rfl⟩) ?_ fun r => ?_
-  · refine Entails.trans hpull ?_; dsimp only [VDec.IR.envGetList, List.map]; rw [hdst, hsrc, hlenBv]
-    ir_abi_simp; dsimp only [memcpyUninitSpec]; rw [hlen]; exact sepPure_frame_intro hcond (by sep_perm)
-  · refine wpOps.conseq ?_ (hnext r); dsimp only [VDec.IR.envGetList, List.map]; rw [hdst, hsrc, hlenBv]
-    ir_abi_simp; dsimp only [memcpyUninitSpec]; sep_cancel
-
-private theorem wpOps_call_sha256 {pl : LinkPlacement} {F : ShaCompress} {shaInv : SepProp}
-    {ab : AllocaId → BitVec 64} {a0 a1 a2 : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {stPtr blkPtr : BitVec 64} {dqBlk : Dfrac} {st : ShaState} {n : Nat} {bs : List (BitVec 8)}
-    {k : List Val → SepProp → Prop}
-    (hst : envGet env a0 = .i64 stPtr) (hblk : envGet env a1 = .i64 blkPtr)
-    (hn : envGet env a2 = .i64 (BitVec.ofNat 64 n))
-    (hcond : 1 ≤ n ∧ n < 2 ^ 58 ∧ bs.length = 64 * n ∧ stPtr.toNat % 4 = 0 ∧
-      stPtr.toNat + 32 ≤ 2 ^ 64 ∧ blkPtr.toNat + bs.length ≤ 2 ^ 64)
-    (hpull : P ⊢ (shaInv ∗ ptsTo stPtr .full (shaStateBytes st) ∗ ptsTo blkPtr dqBlk bs) ∗ R)
-    (hnext : wpOps (hkdfExtractCallees pl F shaInv) ab rest env
-      (shaInv ∗ ptsTo stPtr .full (shaStateBytes ((chunks64 bs).foldl F st)) ∗ ptsTo blkPtr dqBlk bs ∗ R) k) :
-    wpOps (hkdfExtractCallees pl F shaInv) ab (.call 0 [a0, a1, a2] 0 :: rest) env P k := by
-  refine wpOps_call0 (spec := abiCallSpec 3 0 (sha256CompressBlocksCallSpec F 4096 shaInv stPtr blkPtr dqBlk st n bs))
-    (R := R) (by dsimp [hkdfExtractCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact ⟨_, _, _, _, _, _, rfl⟩) ?_ ?_
-  · refine Entails.trans hpull ?_; dsimp only [VDec.IR.envGetList, List.map]; rw [hst, hblk, hn]
-    ir_abi_simp; dsimp only [sha256CompressBlocksCallSpec]
-    exact sepPure_frame_intro ⟨rfl, rfl, rfl, hcond.1, hcond.2.1, hcond.2.2.1, hcond.2.2.2.1, hcond.2.2.2.2.1, hcond.2.2.2.2.2⟩ (by sep_perm)
-  · refine wpOps.conseq ?_ hnext; dsimp only [VDec.IR.envGetList, List.map]; rw [hst, hblk, hn]
-    ir_abi_simp; dsimp only [sha256CompressBlocksCallSpec]; sep_perm
-
-private theorem wpOps_call_hmacNew {pl : LinkPlacement} {F : ShaCompress} {shaInv : SepProp}
-    {ab : AllocaId → BitVec 64} {a0 a1 a2 : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {outPtr keyPtr : BitVec 64} {dqKey : Dfrac} {key : List (BitVec 8)} {k : List Val → SepProp → Prop}
-    (hout : envGet env a0 = .i64 outPtr) (hkey : envGet env a1 = .i64 keyPtr)
-    (hlen : envGet env a2 = .i64 (BitVec.ofNat 64 key.length))
-    (hcond : outPtr.toNat % 4 = 0 ∧ outPtr.toNat + 152 ≤ 2 ^ 64 ∧ keyPtr.toNat + key.length ≤ 2 ^ 64 ∧ key.length < 2 ^ 60)
-    (hpull : P ⊢ (ptsToUninit outPtr 152 ∗ ptsTo keyPtr dqKey key ∗ shaInv) ∗ R)
-    (hnext : ∀ r : BitVec 64, wpOps (hkdfExtractCallees pl F shaInv) ab rest (.i64 r :: env)
-      (ptsToU64 outPtr .full 0#64 ∗ HmacSha256Own F (outPtr + 8#64) key [] ∗ ptsTo keyPtr dqKey key ∗ shaInv ∗ R) k) :
-    wpOps (hkdfExtractCallees pl F shaInv) ab (.call 2 [a0, a1, a2] 1 :: rest) env P k := by
-  refine wpOps_call1 (spec := abiCallSpec 3 1 (hmacNewFromSliceSpec F shaInv outPtr keyPtr dqKey key))
-    (R := R) (by dsimp [hkdfExtractCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact ⟨_, _, _, _, rfl⟩) ?_ fun r => ?_
-  · refine Entails.trans hpull ?_; dsimp only [VDec.IR.envGetList, List.map]; rw [hout, hkey, hlen]
-    ir_abi_simp; dsimp only [hmacNewFromSliceSpec]
-    exact sepPure_frame_intro ⟨rfl, rfl, rfl, hcond.1, hcond.2.1, hcond.2.2.1, hcond.2.2.2⟩ (by sep_perm)
-  · refine wpOps.conseq ?_ (hnext r); dsimp only [VDec.IR.envGetList, List.map]; rw [hout, hkey, hlen]
-    ir_abi_simp; dsimp only [hmacNewFromSliceSpec]; sep_perm
-
-private theorem wpOps_call_hmacFin {pl : LinkPlacement} {F : ShaCompress} {shaInv : SepProp}
-    {ab : AllocaId → BitVec 64} {a0 a1 : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
-    {outPtr selfPtr : BitVec 64} {key streamed : List (BitVec 8)} {k : List Val → SepProp → Prop}
-    (hout : envGet env a0 = .i64 outPtr) (hself : envGet env a1 = .i64 selfPtr)
-    (hcond : outPtr.toNat + 32 ≤ 2 ^ 64 ∧ streamed.length < 2 ^ 59)
-    (hpull : P ⊢ (ptsToUninit outPtr 32 ∗ HmacSha256Own F selfPtr key streamed ∗ shaInv) ∗ R)
-    (hnext : ∀ r : BitVec 64, wpOps (hkdfExtractCallees pl F shaInv) ab rest (.i64 r :: env)
-      (ptsTo outPtr .full (hmacWith F key streamed) ∗ ptsToUninit selfPtr 144 ∗ shaInv ∗ R) k) :
-    wpOps (hkdfExtractCallees pl F shaInv) ab (.call 3 [a0, a1] 1 :: rest) env P k := by
-  refine wpOps_call1 (spec := abiCallSpec 2 1 (hmacFinalizeFixedSpec F shaInv outPtr selfPtr key streamed))
-    (R := R) (by dsimp [hkdfExtractCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact ⟨_, _, _, _, rfl⟩) ?_ fun r => ?_
-  · refine Entails.trans hpull ?_; dsimp only [VDec.IR.envGetList, List.map]; rw [hout, hself]
-    ir_abi_simp; dsimp only [hmacFinalizeFixedSpec]
-    exact sepPure_frame_intro ⟨rfl, rfl, hcond.1, hcond.2⟩ (by sep_perm)
-  · refine wpOps.conseq ?_ (hnext r); dsimp only [VDec.IR.envGetList, List.map]; rw [hout, hself]
-    ir_abi_simp; dsimp only [hmacFinalizeFixedSpec]; sep_perm
-
-local macro "ext_blk" : tactic =>
-  `(tactic| (
-    refine IRReaches.step rfl ?_
-    dsimp only [VDec.IR.wpBlock, List.reverse, List.reverseAux, List.append,
-      protoHkdfExtract_ir_0, protoHkdfExtract_ir_1, protoHkdfExtract_ir_2, protoHkdfExtract_ir_3,
-      protoHkdfExtract_ir_5, protoHkdfExtract_ir_6, protoHkdfExtract_ir_7, protoHkdfExtract_ir_8,
-      protoHkdfExtract_ir_9]
-    ir_pure))
-
-local macro "ext_loadQ" bs:term "," off:term : tactic =>
-  `(tactic| (
-    refine wpOps_loadQ_slice (bs := $bs) (off := $off) (by omega) (by omega)
-      (by ir_pull_frame) (by simp [envGet, BitVec.add_assoc]; try rfl) ?_
-    ir_pure))
-
-local macro "ext_loadPQ" bs:term "," off:term : tactic =>
-  `(tactic| (
-    refine wpOps_loadPairQ_slice (bs := $bs) (off := $off) (by omega) (by omega)
-      (by ir_pull_frame) (by simp [envGet, BitVec.add_assoc]; try rfl) ?_
-    ir_pure))
-
-local macro "ext_storeQ" addr:term : tactic =>
-  `(tactic| (
-    refine wpOps_storeQ_uninit_at (addr := $addr) (by simp [envGet, BitVec.add_assoc]; try rfl) rfl
-      (by ir_pull_frame) ?_
-    ir_pure))
-
-local macro "ext_storePQ" addr:term : tactic =>
-  `(tactic| (
-    refine wpOps_storePairQ_uninit_at (addr := $addr) (by simp [envGet, BitVec.add_assoc]; try rfl) rfl rfl
-      (by ir_pull_frame) ?_
-    ir_pure))
-
-private abbrev ExtractIRPost (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
+private abbrev hkdfCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (F : ShaCompress) (shaInv : SepProp) (outPtr : BitVec 64)
     (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
-    (args : List Val) (ab : AllocaId → BitVec 64) : List Val → SepProp :=
-  fun rv =>
-    abiCallPost (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm) args 1 rv ∗
-      allocasUninit ab protoHkdfExtractIR.allocas 0
+    (R : SepProp) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64) :
+    MidBlockCtx arm64V4Arch .erased where
+  prog := hkdfProg; ext := hkdfExt pl F shaInv; cfg := cfg
+  onExit := fun o _ => onExit o; fn := protoHkdfExtract_l2; ab := ab
+  post := fun rets =>
+    |==> (midAllocaRes AtomSep.IPM.instIpmLogicAtomSep protoHkdfExtract_l2.allocas ab ∗
+      ProofLib.Arm64.V4.Bridges.matchGprList 1 rets fun _ =>
+        let prk := hkdfExtractRawBytes F salt? ikm
+        ptsTo outPtr .full prk ∗ HmacSha256Own F (outPtr + 32#64) prk [] ∗ shaInv ∗ R)
 
-private theorem extract_from_ir8 {pl : LinkPlacement} (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
+private theorem extract_from_blk8 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (F : ShaCompress) (shaInv : SepProp) (outPtr : BitVec 64)
     (salt? : Option (List (BitVec 8))) (ikm bufPad0 : List (BitVec 8))
-    {args : List Val} (ab : AllocaId → BitVec 64) {tailPost : List Val → SepProp}
-    (hab : AllocaBaseOk [336] ab) (houtAl : outPtr.toNat % 4 = 0) (hout176 : outPtr.toNat + 176 ≤ 2 ^ 64)
+    (R : SepProp) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
+    (habAl : (ab 0).toNat % 4 = 0) (hAbNw : (ab 0).toNat + 336 ≤ 2 ^ 64)
+    (houtAl : outPtr.toNat % 4 = 0) (hout176 : outPtr.toNat + 176 ≤ 2 ^ 64)
     (hikmMax : ikm.length < 2 ^ 59) (hpad0 : bufPad0.length = 63) :
     let saltEff := salt?.getD (List.replicate 32 0#8)
     let bs1 := hmacSha256Bytes F saltEff ikm (bufPad0.drop (ikm.length % 64))
-    IRReaches protoHkdfExtractIR (hkdfExtractCallees pl F shaInv) ab
-      (ExtractIRPost F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm args ab)
-      8 [.i64 outPtr]
-      (ptsTo (ab 0) .full bs1 ∗ ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
-        ptsToUninit (ab 0 + 176#64) 152 ∗ ptsToUninit (ab 0 + 328#64) 8 ∗
-        ptsToUninit outPtr 176 ∗ HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv)
-      (tailPost := tailPost) := by
-  dsimp only; obtain ⟨_, ha336, ha_k⟩ := alloca336_facts hab
+    (ptsTo (ab 0) .full bs1 ∗ ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
+      ptsToUninit (ab 0 + 176#64) 152 ∗ ptsToUninit (ab 0 + 328#64) 8 ∗
+      ptsToUninit outPtr 176 ∗ R ∗ shaInv) ⊢
+    (hkdfCtx onExit pl F shaInv outPtr salt? ikm R cfg ab).wpBlk 8
+      [.int .w64 outPtr, .int .w64 (ab 0 + 336#64), .int .w64 (ab 0 + 176#64)] := by
+  dsimp only
   set saltEff := salt?.getD (List.replicate 32 0#8)
-  set pad1 := bufPad0.drop (ikm.length % 64); set bs1 := hmacSha256Bytes F saltEff ikm pad1
+  set pad1 := bufPad0.drop (ikm.length % 64)
+  set bs1 := hmacSha256Bytes F saltEff ikm pad1
   have hpad1 : pad1.length = 63 - ikm.length % 64 := by simp [pad1, hpad0]
   have hbs1 : bs1.length = 144 := hmacSha256Bytes_length F saltEff ikm pad1 hpad1
-  have h144_n := (ha_k 144 (by decide)).1; have h176_n := (ha_k 176 (by decide)).1
-  have h176_a := (ha_k 176 (by decide)).2 (by decide)
-  have hsp152 : ptsToUninit (ab 0 + 176#64) 152 =
+  have h144_n := (ab0_off_facts habAl hAbNw 144 (by decide)).1
+  have h176_n := (ab0_off_facts habAl hAbNw 176 (by decide)).1
+  have h176_a := (ab0_off_facts habAl hAbNw 176 (by decide)).2 (by decide)
+  obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, _, hspBs1⟩ :=
+    ptsTo_chunks9_ex bs1 hbs1
+  rw [hspBs1 (ab 0)]
+  rw [show (152 : Nat) = 144 + 8 from rfl, ptsToUninit_add (by decide),
+    ptsToUninit_split16_9 (ab 0 + 176#64)]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
+  dsimp only [MidBlockCtx.wpBlk, hkdfCtx]
+  prog_enter
+  prog_steps_block
+  simp only [encodeLE_decodeLE_take16 hl0, encodeLE_decodeLE_take16 hl1, encodeLE_decodeLE_take16 hl2,
+    encodeLE_decodeLE_take16 hl3, encodeLE_decodeLE_take16 hl4, encodeLE_decodeLE_take16 hl5,
+    encodeLE_decodeLE_take16 hl6, encodeLE_decodeLE_take16 hl7, encodeLE_decodeLE_take16 hl8]
+  -- Reassemble bs1 at ab 0 + 176 (for hmacFin) and at ab 0 (for reclaim), demote ab 0 + 144 (32B zeros)
+  have h152 : ptsToUninit (ab 0 + 176#64) 152 =
       (ptsToUninit (ab 0 + 176#64) 144 ∗ ptsToUninit (ab 0 + 320#64) 8) := by
     rw [show (152 : Nat) = 144 + 8 from rfl, ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add]
-  have hsp152_5 : ptsToUninit (ab 0 + 176#64) 152 =
-      ((ptsToUninit (ab 0 + 176#64) 32 ∗ ptsToUninit (ab 0 + 208#64) 32 ∗
-        ptsToUninit (ab 0 + 240#64) 32 ∗ ptsToUninit (ab 0 + 272#64) 32 ∗
-        ptsToUninit (ab 0 + 304#64) 16) ∗ ptsToUninit (ab 0 + 320#64) 8) := by
-    rw [hsp152, ptsToUninit_split5 (ab 0 + 176#64)]; simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-  ext_blk
-  refine wpOps_sub (A := ptsToUninit (ab 0 + 176#64) 152) (by ir_pull_frame) (Entails.of_eq hsp152_5) ?_
-  ext_loadPQ bs1, 96; ext_loadQ bs1, 128; ext_storePQ (ab 0 + 272#64)
-  ext_loadPQ bs1, 32; ext_storeQ (ab 0 + 304#64); ext_storePQ (ab 0 + 208#64)
-  ext_loadPQ bs1, 64; ext_storePQ (ab 0 + 240#64); ext_loadPQ bs1, 0; ext_storePQ (ab 0 + 176#64)
-  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-  have hm176 := ptsTo_merge_144_leBytes (ab 0 + 176#64) bs1 hbs1
+  have hm176 := hspBs1 (ab 0 + 176#64)
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hm176
-  refine wpOps_bupd_sub (A := ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8)) (by ir_pull_frame)
-    (ptsTo_demote_eq (ab 0 + 144#64) _ rfl) ?_
-  refine wpOps_bupd_sub (A := ptsTo (ab 0 + 176#64) .full bs1) (by rw [← hm176]; ir_pull_frame)
-    (hmacOwn_intro F (ab 0 + 176#64) saltEff ikm pad1 h176_a (by omega) hpad1) ?_
-  refine wpOps_call_hmacFin (outPtr := ab 0 + 144#64) (selfPtr := ab 0 + 176#64)
-    (by simp [envGet]) (by simp [envGet]) ⟨by omega, hikmMax⟩ (by ir_pull_frame) fun _ => ?_; ir_pure
+  refine Entails.trans (Q := ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
+      ptsTo (ab 0 + 176#64) .full bs1 ∗ ptsTo (ab 0) .full bs1 ∗
+      ptsToUninit (ab 0 + 320#64) 8 ∗ ptsToUninit (ab 0 + 328#64) 8 ∗
+      ptsToUninit outPtr 176 ∗ R ∗ shaInv) (by rw [hspBs1 (ab 0), hm176]; sep_perm) ?_
+  ipm enter as [hZ32, hBs176, hRest]
+  ipm update hU144 consuming hZ32 by ptsTo_demote_eq (ab 0 + 144#64) (List.replicate 32 0#8) (n := 32) rfl
+  ipm update hHmac176 consuming hBs176 by hmacOwn_intro F (ab 0 + 176#64) saltEff ikm pad1 h176_a (by omega) hpad1
+  ipm exit
+  prog_ext_call! (hkdfExt_hmacFin pl F shaInv (ab 0 + 144#64) (ab 0 + 176#64) saltEff ikm) => r1
+  · exact ⟨rfl, by bv_solve, by omega, hikmMax⟩
   set prk := hkdfExtractRawBytes F salt? ikm
   have hprk32 : prk.length = 32 := hkdfExtractRawBytes_length F salt? ikm
   rw [show hmacWith F saltEff ikm = prk from rfl]
-  refine wpOps_sub (A := ptsToUninit (ab 0 + 176#64) 144 ∗ ptsToUninit (ab 0 + 320#64) 8) (by ir_pull_frame)
-    (Entails.of_eq hsp152.symm) ?_
-  refine wpOps_call_hmacNew (outPtr := ab 0 + 176#64) (keyPtr := ab 0 + 144#64) (key := prk)
-    (by simp [envGet]) (by simp [envGet]) (by simp [envGet, hprk32])
-    ⟨h176_a, by omega, by omega, by omega⟩ (by ir_pull_frame) fun _ => ?_; ir_pure
-  refine wpOps_load64_at (addr := ab 0 + 176#64) (v := 0#64) (by simp [envGet, BitVec.add_assoc])
-    (by ir_pull_frame) ?_; ir_pure
-  ir_branch_bv hbr
-  · exfalso; simp at hbr
-  · ext_blk
-    refine wpOps_open_hmacOwn (by ir_pull_frame) fun bufPadPrk _ _ hpadPrk => ?_
-    have hspOut176 : ptsToUninit outPtr 176 =
-        (ptsToUninit outPtr 32 ∗ (ptsToUninit (outPtr + 32#64) 32 ∗ ptsToUninit (outPtr + 64#64) 32 ∗
-          ptsToUninit (outPtr + 96#64) 32 ∗ ptsToUninit (outPtr + 128#64) 32 ∗
-          ptsToUninit (outPtr + 160#64) 16)) := by
-      rw [show (176 : Nat) = 32 + 144 from rfl, ptsToUninit_add (by decide), ptsToUninit_split5 (outPtr + 32#64)]
-      simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-    refine wpOps_sub (A := ptsToUninit outPtr 176) (by ir_pull_frame) (Entails.of_eq hspOut176) ?_
-    set bsPrk := hmacSha256Bytes F prk [] bufPadPrk
-    have hbsPrk : bsPrk.length = 144 := hmacSha256Bytes_length F prk [] bufPadPrk hpadPrk
-    ext_loadQ bsPrk, 96; ext_loadQ bsPrk, 112; ext_loadQ bsPrk, 128; ext_storePQ (outPtr + 128#64)
-    ext_loadQ bsPrk, 32; ext_loadQ bsPrk, 48; ext_storeQ (outPtr + 160#64); ext_loadQ bsPrk, 80; ext_storePQ (outPtr + 64#64)
-    ext_loadQ bsPrk, 64; ext_loadQ bsPrk, 16; ext_storePQ (outPtr + 96#64); ext_loadQ bsPrk, 0; ext_storePQ (outPtr + 32#64)
-    ext_loadPQ prk, 0
-    refine wpOps_storePairQ_uninit_at (addr := outPtr) (by simp [envGet]) rfl rfl (by ir_pull_frame) ?_
-    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-    have hmOut := ptsTo_merge_144_leBytes (outPtr + 32#64) bsPrk hbsPrk
-    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmOut
-    have hmPrk := ptsTo_merge_32_leBytes outPtr prk hprk32
-    have hout32_n : (outPtr + 32#64).toNat = outPtr.toNat + 32 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp; omega
-    refine wpOps_sub (A := ptsTo outPtr .full prk) (by rw [← hmPrk]; ir_pull_frame) Entails.rfl ?_
-    refine wpOps_bupd_sub (A := ptsTo (outPtr + 32#64) .full bsPrk) (by rw [← hmOut]; ir_pull_frame)
-      (hmacOwn_intro F (outPtr + 32#64) prk [] bufPadPrk (by omega) (by omega) hpadPrk) ?_
-    refine wpOps_bupd_sub (A := ptsTo (ab 0) .full bs1) (by ir_pull_frame) (ptsTo_demote_eq _ bs1 hbs1) ?_
-    refine wpOps_bupd_sub (A := ptsTo (ab 0 + 144#64) .full prk) (by ir_pull_frame) (ptsTo_demote_eq _ prk hprk32) ?_
-    refine wpOps_bupd_sub (A := ptsToU64 (ab 0 + 176#64) .full 0#64) (by ir_pull_frame)
-      (by unfold ptsToU64; exact ptsTo_demote_eq _ _ (n := 8) (by simp [AtomSep.Pure.leBytes64_length])) ?_
-    refine wpOps_bupd_sub (A := ptsTo (ab 0 + 184#64) .full bsPrk) (by ir_pull_frame) (ptsTo_demote_eq _ bsPrk hbsPrk) ?_
-    ir_pure; ir_ret
-    simp only [ExtractIRPost, abiCallPost, hkdfExtractSpec, protoHkdfExtractIR, allocasUninit, AtomSep.sepConj_emp]
-    rw [show (336 : Nat) = 144 + (32 + (8 + (144 + 8))) from rfl, ptsToUninit_add (by decide),
-        ptsToUninit_add (by decide), ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
+  prog_steps_block
+  refine Entails.trans (Q := ptsToUninit (ab 0 + 176#64) 152 ∗ ptsTo (ab 0 + 144#64) .full prk ∗
+      ptsTo (ab 0) .full bs1 ∗ ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit outPtr 176 ∗ R ∗ shaInv)
+    (by rw [h152]; sep_perm) ?_
+  prog_ext_call! (hkdfExt_hmacNew pl F shaInv (ab 0 + 176#64) (ab 0 + 144#64) .full prk) => r2
+  · exact ⟨by bv_solve, rfl, by rw [hprk32], h176_a, by omega, by omega, by omega⟩
+  prog_steps_block
+  -- Now in Block 9!
+  ipm enter as [[hTag, hHmacPrk, hPrk, hSha], hBs1, hPad8, hOut, hR]
+  ipm have exists bufPadPrk, [pure hPrkCond, hBsPrk] consuming hHmacPrk by
+    hmacOwn_open_entails F (ab 0 + 176#64 + 8#64) prk []
+  rcases hPrkCond with ⟨_, _, hpadPrk⟩
+  ipm exit
+  set bsPrk := hmacSha256Bytes F prk [] bufPadPrk
+  have hbsPrk : bsPrk.length = 144 := hmacSha256Bytes_length F prk [] bufPadPrk hpadPrk
+  obtain ⟨p0, p1, p2, p3, p4, p5, p6, p7, p8,
+      hp0, hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, _, hspPrkBs⟩ := ptsTo_chunks9_ex bsPrk hbsPrk
+  obtain ⟨k0, k1, hk0, hk1, hspPrk⟩ := ptsTo_chunks2_ex prk hprk32
+  have hmPrkSrc := hspPrkBs (ab 0 + 184#64)
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmPrkSrc
+  have hmPrkDst := hspPrkBs (outPtr + 32#64)
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmPrkDst
+  rw [show ab 0 + 176#64 + 8#64 = ab 0 + 184#64 by bv_solve, hmPrkSrc, hspPrk (ab 0 + 144#64),
+      show (176 : Nat) = 16 + (16 + 144) from rfl, ptsToUninit_add (by decide),
+      ptsToUninit_add (by decide), ptsToUninit_split16_9]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
+  prog_steps_block
+  simp only [encodeLE_decodeLE_take16 hp0, encodeLE_decodeLE_take16 hp1, encodeLE_decodeLE_take16 hp2,
+    encodeLE_decodeLE_take16 hp3, encodeLE_decodeLE_take16 hp4, encodeLE_decodeLE_take16 hp5,
+    encodeLE_decodeLE_take16 hp6, encodeLE_decodeLE_take16 hp7, encodeLE_decodeLE_take16 hp8,
+    encodeLE_decodeLE_take16 hk0, encodeLE_decodeLE_take16 hk1]
+  have hout32_n : (outPtr + 32#64).toNat = outPtr.toNat + 32 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp; omega
+  -- Pack HmacSha256Own at outPtr + 32 and reclaim alloca ab 0 (336B)
+  simp only [ProofLib.Arm64.V4.Bridges.matchGprList]
+  refine Entails.trans (Q := (ptsTo outPtr .full prk ∗ ptsTo (outPtr + 32#64) .full bsPrk ∗ R ∗ shaInv) ∗
+      (ptsTo (ab 0) .full bs1 ∗ ptsTo (ab 0 + 144#64) .full prk ∗
+        ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ ptsTo (ab 0 + 184#64) .full bsPrk ∗
+        ptsToUninit (ab 0 + 328#64) 8)) ?_ ?_
+  · rw [hspPrk outPtr, hmPrkDst, hspPrk (ab 0 + 144#64), hmPrkSrc]
     simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]; sep_perm
+  · ipm enter as [[hOutPrk, hOutBs, hR, hSha], [hBs1, hPrk, hTag, hBsPrk, hPad8]]
+    ipm update hOutHmac consuming hOutBs by
+      hmacOwn_intro F (outPtr + 32#64) prk [] bufPadPrk (by omega) (by omega) hpadPrk
+    ipm exit
+    prog_reclaim
+    sep_perm
 
-private theorem extract_from_ir1 {pl : LinkPlacement} (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
-    (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
-    {args : List Val} (ab : AllocaId → BitVec 64) {tailPost : List Val → SepProp}
-    (hab : AllocaBaseOk [336] ab) (houtAl : outPtr.toNat % 4 = 0) (hout176 : outPtr.toNat + 176 ≤ 2 ^ 64)
+private theorem extract_from_blk1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (F : ShaCompress) (shaInv : SepProp) (outPtr ikmPtr : BitVec 64)
+    (dqIkm : Dfrac) (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
+    (R : SepProp) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
+    (habAl : (ab 0).toNat % 4 = 0) (hAbNw : (ab 0).toNat + 336 ≤ 2 ^ 64)
+    (houtAl : outPtr.toNat % 4 = 0) (hout176 : outPtr.toNat + 176 ≤ 2 ^ 64)
     (hikmNw : ikmPtr.toNat + ikm.length ≤ 2 ^ 64) (hikmMax : ikm.length < 2 ^ 59) :
     let saltEff := salt?.getD (List.replicate 32 0#8)
-    IRReaches protoHkdfExtractIR (hkdfExtractCallees pl F shaInv) ab
-      (ExtractIRPost F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm args ab)
-      1 [.i64 (BitVec.ofNat 64 ikm.length), .i64 ikmPtr, .i64 outPtr]
-      (ptsToUninit (ab 0) 144 ∗ ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
-        ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ HmacSha256Own F (ab 0 + 184#64) saltEff [] ∗
-        ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit outPtr 176 ∗
-        HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv) (tailPost := tailPost) := by
-  dsimp only; obtain ⟨_, ha336, ha_k⟩ := alloca336_facts hab
+    (ptsToUninit (ab 0) 144 ∗ ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
+      ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ HmacSha256Own F (ab 0 + 184#64) saltEff [] ∗
+      ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit outPtr 176 ∗ R ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv) ⊢
+    (hkdfCtx onExit pl F shaInv outPtr salt? ikm (R ∗ ptsTo ikmPtr dqIkm ikm) cfg ab).wpBlk 1
+      [.int .w64 outPtr, .int .w64 ikmPtr, .int .w64 (BitVec.ofNat 64 ikm.length),
+        .int .w64 (ab 0 + 336#64)] := by
+  dsimp only
   set saltEff := salt?.getD (List.replicate 32 0#8)
-  have h64_n := (ha_k 64 (by decide)).1; have h64_a := (ha_k 64 (by decide)).2 (by decide)
-  ext_blk
-  refine wpOps_open_hmacOwn (by ir_pull_frame) fun bufPad0 _ _ hpad0' => ?_
-  refine wpOps_sub (A := ptsToUninit (ab 0) 144) (by ir_pull_frame) (Entails.of_eq (ptsToUninit_split5 (ab 0))) ?_
+  have h64_n := (ab0_off_facts habAl hAbNw 64 (by decide)).1
+  have h64_a := (ab0_off_facts habAl hAbNw 64 (by decide)).2 (by decide)
+  ipm enter as [hU0, hZ32, hTag, hHmac0, hPad8, hOut, hR, hIkm, hSha]
+  ipm have exists bufPad0, [pure hPadCond, hBs0] consuming hHmac0 by
+    hmacOwn_open_entails F (ab 0 + 184#64) saltEff []
+  rcases hPadCond with ⟨_, _, hpad0'⟩
+  ipm exit
   have hpad0 : bufPad0.length = 63 := by simpa using hpad0'
   set bs0 := hmacSha256Bytes F saltEff [] bufPad0
   have hbs0 : bs0.length = 144 := hmacSha256Bytes_length F saltEff [] bufPad0 hpad0'
-  ext_loadQ bs0, 96; ext_loadQ bs0, 112; ext_loadQ bs0, 32; ext_storePQ (ab 0 + 96#64)
-  ext_loadQ bs0, 48; ext_loadQ bs0, 128; ext_storePQ (ab 0 + 32#64); ext_loadQ bs0, 16; ext_loadQ bs0, 80; ext_storeQ (ab 0 + 128#64)
-  have hbs0_63 : ((bs0.drop 48).take 16)[15]'(by simp; omega) = 0#8 := by
-    simp only [bs0, hmacSha256Bytes, List.length_nil, Nat.zero_div, Nat.zero_mod, Nat.mul_zero,
-      List.drop_nil, List.nil_append, List.getElem_take, List.getElem_drop, List.append_assoc]
-    rw [List.getElem_append_right (by omega)]; simp [hpad0]
-  refine wpOps_load8_slice (base := ab 0 + 48#64) (bs := (bs0.drop 48).take 16) (off := 15) (by simp; omega) (by simp)
-    (by rw [leBytes128_chunk (by omega : 48 + 16 ≤ bs0.length), AtomSep.atomAddr_add_off_add]; ir_pull_frame)
-    (by simp [envGet, BitVec.add_assoc]) ?_
-  rw [hbs0_63]; ir_pure; ext_loadQ bs0, 0; ext_storePQ (ab 0); ext_loadQ bs0, 64
-  refine wpOps_storePairQ_uninit_at (addr := ab 0 + 64#64) (by simp [envGet]) rfl rfl (by ir_pull_frame) ?_
-  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-  have hm0 := ptsTo_merge_144_leBytes (ab 0) bs0 hbs0
-  rw [leBytes128_chunk (by omega : 48 + 16 ≤ bs0.length)] at hm0
-  have hspBs0 : ptsTo (ab 0) .full bs0 =
+  obtain ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8,
+      hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hc3, hspBs0⟩ := ptsTo_chunks9_ex bs0 hbs0
+  have hmBs0Src := hspBs0 (ab 0 + 184#64)
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmBs0Src
+  rw [hmBs0Src, ptsToUninit_split16_9 (ab 0)]
+  dsimp only [MidBlockCtx.wpBlk, hkdfCtx]
+  prog_enter
+  prog_steps_block
+  simp only [encodeLE_decodeLE_take16 hl3]
+  have hc3_15 : c3 = c3.take 15 ++ [0#8] := by
+    have hlast : c3[15]'(by omega) = 0#8 := by
+      simp only [hc3, bs0, hmacSha256Bytes, List.length_nil, Nat.zero_div, Nat.zero_mod,
+        Nat.mul_zero, List.drop_nil, List.nil_append, List.getElem_take, List.getElem_drop,
+        List.append_assoc]
+      rw [List.getElem_append_right (by omega)]; simp [hpad0]
+    have hdrop : c3.drop 15 = [0#8] := by
+      rw [List.drop_eq_getElem_cons (by omega), hlast, List.drop_of_length_le (by omega)]
+    rw [← hdrop, List.take_append_drop]
+  have hsp_c3 : ptsTo (ab 0 + 48#64) .full c3 =
+      (ptsTo (ab 0 + 48#64) .full (c3.take 15) ∗ ptsTo (ab 0 + 63#64) .full [0#8]) := by
+    conv_lhs => rw [hc3_15]
+    rw [ptsTo_append (by simp)]
+    rw [List.length_take_of_le (by omega), AtomSep.atomAddr_add_off_add]
+  conv_lhs => rw [hsp_c3]
+  prog_steps_block
+  have hz0 : BitVec.zeroExtend 64 0#8 = 0#64 := rfl
+  simp only [encodeLE_decodeLE_take16 hl0, encodeLE_decodeLE_take16 hl1, encodeLE_decodeLE_take16 hl2,
+    encodeLE_decodeLE_take16 hl4, encodeLE_decodeLE_take16 hl5, encodeLE_decodeLE_take16 hl6,
+    encodeLE_decodeLE_take16 hl7, encodeLE_decodeLE_take16 hl8,
+    List.getElem_cons_zero, hz0, BitVec.sub_zero]
+  -- Split bs0 at ab 0 into 6 HMAC fields, and reassemble bs0 at ab 0 + 184 for later demotion
+  have hspBs0_6 : ptsTo (ab 0) .full bs0 =
       (ptsTo (ab 0) .full bufPad0 ∗ ptsToU8 (ab 0 + 63#64) .full 0#8 ∗
         ptsTo (ab 0 + 64#64) .full (shaStateBytes (F sha256IV (hmacIpadBlock F saltEff))) ∗
         ptsToU64 (ab 0 + 96#64) .full 1#64 ∗
@@ -842,150 +797,158 @@ private theorem extract_from_ir1 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
     simp only [List.length_nil, Nat.zero_div, Nat.zero_mod, Nat.mul_zero, List.drop_nil, List.take_nil,
       chunks64_of_length_lt (by simp : ([] : List (BitVec 8)).length < 64), List.foldl_nil,
       ptsTo_nil, AtomSep.emp_sepConj, BitVec.add_zero]
-  refine wpOps_sub (A := ptsTo (ab 0) .full bs0) (by rw [← hm0]; ir_pull_frame) (Entails.of_eq hspBs0) ?_
-  refine wpOps_bupd_sub (A := ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ ptsTo (ab 0 + 184#64) .full bs0) (by ir_pull_frame)
-    (by
-      unfold ptsToU64; rw [show ab 0 + 184#64 = (ab 0 + 176#64) + 8#64 by rw [AtomSep.atomAddr_add_off_add],
-        ptsTo_merge_at (ab 0 + 176#64) .full _ _ 8 (by simp [AtomSep.Pure.leBytes64_length]) (by omega)]
-      exact ptsTo_demote_eq (ab 0 + 176#64) _ (n := 152) (by simp [AtomSep.Pure.leBytes64_length, hbs0])) ?_
-  ir_pure; ir_branch_bv hge
-  · have hge64 : 64 ≤ ikm.length := by
-      have h := of_decide_eq_true hge
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ikm.length < 2 ^ 64)] at h; exact h
-    ext_blk; ir_branch hpos0
-    · ext_blk
-      rw [bv_lsr6_eq (by omega), bv_and_align64_eq (by omega), bv_and_mod64_eq (by omega)]
-      set nblk := ikm.length / 64; set pos := ikm.length % 64; set rem := ikm.drop (64 * nblk)
-      have hnblk1 : 1 ≤ nblk := by omega
-      have hpos64 : pos < 64 := Nat.mod_lt _ (by decide)
-      have hremLen : rem.length = pos := by simp [rem, nblk, pos]; omega
-      ir_branch hnz
-      · exfalso; have h := congrArg BitVec.toNat (beq_iff_eq.mp hnz); simp [BitVec.toNat_ofNat] at h; omega
-      · ext_blk
-        refine wpOps_load64 (v := 1#64) (by ir_pull_frame) ?_; ir_pure
-        refine wpOps_store64 (oldV := 1#64) (by ir_pull_frame) ?_; ir_pure
-        have hikmSp : ptsTo ikmPtr dqIkm ikm =
-            (ptsTo ikmPtr dqIkm (ikm.take (64 * nblk)) ∗ ptsTo (ikmPtr + BitVec.ofNat 64 (64 * nblk)) dqIkm rem) := by
-          conv_lhs => rw [← List.take_append_drop (64 * nblk) ikm,
-            ptsTo_append (by rw [List.length_take_of_le (by omega), List.length_drop]; omega), List.length_take_of_le (by omega)]
-        refine wpOps_call_sha256 (stPtr := ab 0 + 64#64) (blkPtr := ikmPtr) (bs := ikm.take (64 * nblk))
-          (by simp [envGet]) rfl rfl
-          ⟨hnblk1, by omega, List.length_take_of_le (by omega), h64_a, by omega, by rw [List.length_take_of_le (by omega)]; omega⟩
-          (by rw [hikmSp]; ir_pull_frame) ?_; ir_pure
-        ext_blk
-        refine wpOps_store8 (oldB := 0#8) (by ir_pull_frame) ?_; ir_pure
-        refine wpOps_bupd_sub (by ir_pull_frame) (demote_take_at (ab 0) bufPad0 pos (by omega) (by omega)) ?_
-        have hrem_nw : (ikmPtr + BitVec.ofNat 64 (64 * nblk)).toNat + rem.length ≤ 2 ^ 64 := by
-          rcases Nat.eq_zero_or_pos pos with hp0 | hppos
-          · rw [hremLen, hp0, Nat.add_zero]; exact Nat.le_of_lt (BitVec.isLt _)
-          · have hdm : 64 * nblk + pos = ikm.length := Nat.div_add_mod ikm.length 64
-            have hadd : (ikmPtr + BitVec.ofNat 64 (64 * nblk)).toNat = ikmPtr.toNat + 64 * nblk := by
-              rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 64 * nblk < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-            rw [hadd, hremLen]; omega
-        refine wpOps_call_memcpy rfl rfl rfl (by simp [BitVec.toNat_ofNat]; omega)
-          ⟨hremLen, by omega, by rw [← hremLen]; exact hrem_nw⟩ (by ir_pull_frame) fun _ => ?_; ir_pure
-        have htr : ((BitVec.ofNat 64 pos).truncate 32).truncate 8 = BitVec.ofNat 8 pos := by
-          apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]
-        have hmg := merge_hmac_parts7 (ab 0) (ab 0 + BitVec.ofNat 64 pos) (ab 0 + 63#64) (ab 0 + 64#64) (ab 0 + 96#64)
-          (ab 0 + 104#64) (ab 0 + 136#64) rem (bufPad0.drop pos) (BitVec.ofNat 8 pos)
-          ((chunks64 (ikm.take (64 * nblk))).foldl F (F sha256IV (hmacIpadBlock F saltEff)))
-          (1#64 + BitVec.ofNat 64 nblk) (F sha256IV (hmacOpadBlock F saltEff))
-          (hmacSha256Bytes F saltEff ikm (bufPad0.drop pos))
-          (by rw [hremLen]) (by simp [hremLen, hpad0]; omega) rfl rfl rfl rfl rfl (by omega)
-          (hmacSha256Bytes_stream0_ge64 F saltEff ikm (bufPad0.drop pos))
-        refine IRReaches.conseq ?_ (extract_from_ir8 F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm
-          salt? ikm bufPad0 ab hab houtAl hout176 hikmMax hpad0)
-        rw [← hmg, hikmSp]; unfold ptsToU8; rw [htr]; sep_perm
-    · exfalso; simp at hpos0
-  · have hlt64 : ikm.length < 64 := by
-      have h := of_decide_eq_false hge
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ikm.length < 2 ^ 64)] at h; exact Nat.lt_of_not_ge h
-    ext_blk
-    refine wpOps_bupd_sub (by ir_pull_frame) (demote_take_at (ab 0) bufPad0 ikm.length (by omega) (by omega)) ?_
-    refine wpOps_call_memcpy (by simp [envGet]; rfl) rfl rfl (by simp [BitVec.toNat_ofNat]; omega)
-      ⟨rfl, by omega, hikmNw⟩ (by ir_pull_frame) fun _ => ?_; ir_pure
-    refine wpOps_store8 (oldB := 0#8) (by ir_pull_frame) ?_; ir_pure
-    have htr : ((BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 0#8)) +
-        (BitVec.ofNat 64 ikm.length).truncate 32).truncate 8) =
-        BitVec.ofNat 8 ikm.length := by apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]
-    have hmg := merge_hmac_parts7 (ab 0) (ab 0 + BitVec.ofNat 64 ikm.length) (ab 0 + 63#64) (ab 0 + 64#64) (ab 0 + 96#64)
-      (ab 0 + 104#64) (ab 0 + 136#64) ikm (bufPad0.drop ikm.length) (BitVec.ofNat 8 ikm.length)
+  have hDem152 : (ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ ptsTo (ab 0 + 184#64) .full bs0) ⊢
+      |==> ptsToUninit (ab 0 + 176#64) 152 := by
+    unfold ptsToU64
+    rw [show ab 0 + 184#64 = (ab 0 + 176#64) + 8#64 by bv_solve,
+      ptsTo_merge_at (ab 0 + 176#64) .full _ _ 8 (by simp [AtomSep.Pure.leBytes64_length]) (by omega)]
+    exact ptsTo_demote_eq (ab 0 + 176#64) _ (n := 152) (by simp [AtomSep.Pure.leBytes64_length, hbs0])
+  refine Entails.trans (Q := ptsTo (ab 0) .full bs0 ∗ ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) ∗
+      ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ ptsTo (ab 0 + 184#64) .full bs0 ∗
+      ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit outPtr 176 ∗ R ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv)
+    (by rw [hspBs0 (ab 0), hmBs0Src, hsp_c3]; sep_cancel) ?_
+  rw [hspBs0_6]
+  split_ifs with hbr
+  · -- Branch: 64 ≤ ikm.length (Blocks 3 -> 5 -> 6 -> 7 -> 8)
+    have hge64 : 64 ≤ ikm.length := by
+      simp only [BitVec.ule, BitVec.toNat_ofNat, decide_eq_true_eq] at hbr
+      have : ikm.length % 2 ^ 64 = ikm.length := Nat.mod_eq_of_lt (by omega)
+      omega
+    prog_enter; prog_steps_block; prog_enter; prog_steps_block
+    set nblk := ikm.length / 64; set pos := ikm.length % 64; set rem := ikm.drop (64 * nblk)
+    have hnblk1 : 1 ≤ nblk := by omega
+    have hpos64 : pos < 64 := Nat.mod_lt _ (by decide)
+    have hremLen : rem.length = pos := by simp [rem, nblk, pos]; omega
+    rw [bv_lsr6_eq (by omega), bv_and_align64_eq (by omega), bv_and_mod64_eq (by omega)]
+    have hnz : (BitVec.ofNat 64 (ikm.length / 64) == 0#64) = false := by
+      rw [beq_eq_false_iff_ne]; intro h
+      have := congrArg BitVec.toNat h; simp [BitVec.toNat_ofNat] at this; omega
+    rw [hnz]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_enter; prog_steps_block
+    have hikmSp : ptsTo ikmPtr dqIkm ikm =
+        (ptsTo ikmPtr dqIkm (ikm.take (64 * nblk)) ∗ ptsTo (ikmPtr + BitVec.ofNat 64 (64 * nblk)) dqIkm rem) := by
+      conv_lhs => rw [← List.take_append_drop (64 * nblk) ikm,
+        ptsTo_append (by rw [List.length_take_of_le (by omega), List.length_drop]; omega), List.length_take_of_le (by omega)]
+    conv_lhs => rw [hikmSp]
+    prog_ext_call! (hkdfExt_sha256 pl F shaInv (ab 0 + 64#64) ikmPtr dqIkm
+      (F sha256IV (hmacIpadBlock F saltEff)) nblk (ikm.take (64 * nblk))) => _
+    · exact ⟨rfl, rfl, rfl, hnblk1, by omega, List.length_take_of_le (by omega),
+        h64_a, by omega, by rw [List.length_take_of_le (by omega)]; omega⟩
+    prog_steps_block
+    ipm enter as [hPos, hCnt, hShaOut, [hBuf, hOpad, hOcnt], hZ32, hTag, hBs0, hRest]
+    ipm update [hU, hDrop] consuming hBuf by demote_take_at (ab 0) bufPad0 pos (by omega) (by omega)
+    ipm update hU152 consuming [hTag, hBs0] by hDem152
+    ipm exit
+    have hrem_nw : (ikmPtr + BitVec.ofNat 64 (64 * nblk)).toNat + rem.length ≤ 2 ^ 64 := by
+      rcases Nat.eq_zero_or_pos pos with hp0 | hppos
+      · rw [hremLen, hp0, Nat.add_zero]; exact Nat.le_of_lt (BitVec.isLt _)
+      · have hdm : 64 * nblk + pos = ikm.length := Nat.div_add_mod ikm.length 64
+        have hadd : (ikmPtr + BitVec.ofNat 64 (64 * nblk)).toNat = ikmPtr.toNat + 64 * nblk := by
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 64 * nblk < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+        rw [hadd, hremLen]; omega
+    have hposToNat : (BitVec.ofNat 64 pos).toNat = pos := by simp [BitVec.toNat_ofNat]; omega
+    rw [show ptsToUninit (ab 0) pos = ptsToUninit (ab 0) (BitVec.ofNat 64 pos).toNat by rw [hposToNat]]
+    prog_ext_call! (hkdfExt_memcpy pl F shaInv dqIkm rem) => r3
+    · rw [hposToNat]; exact ⟨hremLen, by omega, by rw [← hremLen]; exact hrem_nw⟩
+    prog_term; prog_term
+    have hmg := merge_hmac_parts7 (ab 0) (ab 0 + BitVec.ofNat 64 pos) (ab 0 + 63#64) (ab 0 + 64#64)
+      (ab 0 + 96#64) (ab 0 + 104#64) (ab 0 + 136#64) rem (bufPad0.drop pos) (BitVec.ofNat 8 pos)
+      ((chunks64 (ikm.take (64 * nblk))).foldl F (F sha256IV (hmacIpadBlock F saltEff)))
+      (1#64 + BitVec.ofNat 64 nblk) (F sha256IV (hmacOpadBlock F saltEff))
+      (hmacSha256Bytes F saltEff ikm (bufPad0.drop pos))
+      (by rw [hremLen]) (by simp [hremLen, hpad0]; omega) rfl rfl rfl rfl rfl (by omega)
+      (hmacSha256Bytes_stream0_ge64 F saltEff ikm (bufPad0.drop pos))
+    refine Entails.trans ?_ (extract_from_blk8 F shaInv outPtr salt? ikm bufPad0
+      (R ∗ ptsTo ikmPtr dqIkm ikm) cfg ab habAl hAbNw houtAl hout176 hikmMax hpad0)
+    have htr : Val.encodeLE .w8 (.int .w8 ((BitVec.ofNat 64 pos).truncate 8)) = [BitVec.ofNat 8 pos] := by
+      rw [show (BitVec.ofNat 64 pos).truncate 8 = BitVec.ofNat 8 pos by bv_solve]; rfl
+    rw [← hmg, hikmSp]; unfold ptsToU8 ptsToU64; rw [htr]; sep_perm
+  · -- Branch: ikm.length < 64 (Blocks 2 -> 8)
+    have hlt64 : ikm.length < 64 := by
+      simp only [BitVec.ule, BitVec.toNat_ofNat, decide_eq_true_eq, Nat.not_le] at hbr
+      have : ikm.length % 2 ^ 64 = ikm.length := Nat.mod_eq_of_lt (by omega)
+      omega
+    prog_enter; prog_steps_block
+    ipm enter as [[hBuf, h63, hSt, hCnt, hOpad, hOcnt], hZ32, hTag, hBs0, hRest]
+    ipm update [hU, hDrop] consuming hBuf by demote_take_at (ab 0) bufPad0 ikm.length (by omega) (by omega)
+    ipm update hU152 consuming [hTag, hBs0] by hDem152
+    ipm exit
+    have hikmToNat : (BitVec.ofNat 64 ikm.length).toNat = ikm.length := by simp [BitVec.toNat_ofNat]; omega
+    rw [show ptsToUninit (ab 0) ikm.length = ptsToUninit (ab 0) (BitVec.ofNat 64 ikm.length).toNat by rw [hikmToNat]]
+    prog_ext_call! (hkdfExt_memcpy pl F shaInv dqIkm ikm) => r3
+    prog_pure_n 5; prog_store; prog_term
+    have hmg := merge_hmac_parts7 (ab 0) (ab 0 + BitVec.ofNat 64 ikm.length) (ab 0 + 63#64) (ab 0 + 64#64)
+      (ab 0 + 96#64) (ab 0 + 104#64) (ab 0 + 136#64) ikm (bufPad0.drop ikm.length) (BitVec.ofNat 8 ikm.length)
       (F sha256IV (hmacIpadBlock F saltEff)) 1#64 (F sha256IV (hmacOpadBlock F saltEff))
       (hmacSha256Bytes F saltEff ikm (bufPad0.drop ikm.length))
       rfl (by simp [hpad0]; omega) rfl rfl rfl rfl rfl (by omega)
       (hmacSha256Bytes_stream0_lt64 F saltEff ikm bufPad0 hpad0 hlt64)
-    refine IRReaches.conseq ?_ (extract_from_ir8 F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm
-      salt? ikm bufPad0 ab hab houtAl hout176 hikmMax hpad0)
+    refine Entails.trans ?_ (extract_from_blk8 F shaInv outPtr salt? ikm bufPad0
+      (R ∗ ptsTo ikmPtr dqIkm ikm) cfg ab habAl hAbNw houtAl hout176 hikmMax hpad0)
+    have htr : Val.encodeLE .w8 (.int .w8 (((BitVec.ofNat 64 ikm.length).truncate 32).truncate 8)) = [BitVec.ofNat 8 ikm.length] := by
+      rw [show ((BitVec.ofNat 64 ikm.length).truncate 32).truncate 8 = BitVec.ofNat 8 ikm.length by bv_solve]; rfl
     rw [Nat.mod_eq_of_lt hlt64, ← hmg]; unfold ptsToU8; rw [htr]; sep_perm
 
-private theorem hkdf_extract_ir_ok {pl : LinkPlacement} (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
-    (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8)) :
-    IRFnOkAlloca protoHkdfExtractIR (hkdfExtractCallees pl F shaInv)
-      (abiCallSpec 5 1 (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm)) := by
-  apply irFnOkAlloca_abi5; intro ab a0 a1 a2 a3 a4 hab
-  have hab' : AllocaBaseOk [336] ab := hab
-  refine IRReaches.conseq (P' :=
-    ⌜a0 = outPtr ∧ HkdfSaltRegs a1 a2 saltPtr salt? ∧ a3 = ikmPtr ∧ a4 = BitVec.ofNat 64 ikm.length ∧
-      outPtr.toNat % 4 = 0 ∧ outPtr.toNat + 176 ≤ 2 ^ 64 ∧
-      ikmPtr.toNat + ikm.length ≤ 2 ^ 64 ∧ ikm.length < 2 ^ 59⌝ ∗
-    (ptsToUninit outPtr 176 ∗ HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv ∗
-      ptsToUninit (ab 0) 336))
-    (by dsimp only [hkdfExtractSpec]; rw [show protoHkdfExtractIR.allocas = [336] from rfl]; dsimp only [allocasUninit]; sep_perm) ?_
-  refine IRReaches.pure_left fun ⟨hx0, hsaltR, hx3, hx4, houtAl, hout176, hikmNw, hikmMax⟩ => ?_
-  subst a0 a3 a4
-  obtain ⟨_, ha336, ha_k⟩ := alloca336_facts hab'
-  have h144_n := (ha_k 144 (by decide)).1; have h176_n := (ha_k 176 (by decide)).1
-  have h176_a := (ha_k 176 (by decide)).2 (by decide)
-  have hz32 : (ptsTo (ab 0 + 144#64) .full (leBytes128 0#128) ∗
-      ptsTo ((ab 0 + 144#64) + 16#64) .full (leBytes128 0#128)) =
-      ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8) := by
-    rw [ptsTo_merge_at (ab 0 + 144#64) .full _ _ 16 (by decide) (by decide)]; congr 1
-  have hsp336 : ptsToUninit (ab 0) 336 =
-      (ptsToUninit (ab 0) 144 ∗ ptsToUninit (ab 0 + 144#64) 32 ∗ ptsToUninit (ab 0 + 176#64) 152 ∗ ptsToUninit (ab 0 + 328#64) 8) := by
-    rw [show (336 : Nat) = 144 + (32 + (152 + 8)) from rfl, ptsToUninit_add (by decide),
-        ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
-    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
-  ext_blk
-  refine wpOps_sub (A := ptsToUninit (ab 0) 336) (by ir_pull_frame) (Entails.of_eq hsp336) ?_
-  ext_storePQ (ab 0 + 144#64)
-  refine wpOps_sub (A := ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8)) (by rw [← hz32]; ir_pull_frame) Entails.rfl ?_
+private abbrev hkdfPre (shaInv : SepProp) (outPtr saltPtr ikmPtr : BitVec 64)
+    (dqSalt dqIkm : Dfrac) (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
+    (a0 a1 a2 a3 a4 : BitVec 64) : SepProp :=
+  ⌜a0 = outPtr ∧ HkdfSaltRegs a1 a2 saltPtr salt? ∧ a3 = ikmPtr ∧ a4 = BitVec.ofNat 64 ikm.length ∧
+    outPtr.toNat % 4 = 0 ∧ outPtr.toNat + 176 ≤ 2 ^ 64 ∧ ikmPtr.toNat + ikm.length ≤ 2 ^ 64 ∧ ikm.length < 2 ^ 59⌝ ∗
+  ptsToUninit outPtr 176 ∗ HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv
+
+private abbrev hkdfPost (F : ShaCompress) (shaInv : SepProp) (outPtr saltPtr ikmPtr : BitVec 64)
+    (dqSalt dqIkm : Dfrac) (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8)) : SepProp :=
+  let prk := hkdfExtractRawBytes F salt? ikm
+  ptsTo outPtr .full prk ∗ HmacSha256Own F (outPtr + 32#64) prk [] ∗
+  shaInv ∗ HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm
+
+private theorem hkdf_extract_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (F : ShaCompress) (shaInv : SepProp) (outPtr saltPtr ikmPtr : BitVec 64)
+    (dqSalt dqIkm : Dfrac) (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
+    (cfg : Arm64CallCfg) (a0 a1 a2 a3 a4 : BitVec 64) :
+    hkdfPre shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm a0 a1 a2 a3 a4 ⊢
+    wpProgCall arm64V4Arch .erased hkdfProg (hkdfExt pl F shaInv) cfg (fun o _ => onExit o)
+      hkdfSym 0 ([a0, a1, a2, a3, a4].map (Val.int .w64))
+      (fun rets => ProofLib.Arm64.V4.Bridges.matchGprList 1 rets fun _ =>
+        hkdfPost F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm) := by
+  ipm enter as [pure hPure, hPre]
+  rcases hPure with ⟨rfl, hsaltR, rfl, rfl, houtAl, hout176, hikmNw, hikmMax⟩
+  ipm exit
+  prog_inline
+  intro ab hlay
+  have habAl := ab0_align4 hlay
+  prog_alloca_split (ab 0) into [144, 16, 16, 152, 8]
+  ipm enter as [hPre, pure hAbNw, [hAb0, hAb144, hAb160, hAb176, hAb328], _]
+  ipm exit
+  have h144_n := (ab0_off_facts habAl hAbNw 144 (by decide)).1
+  have h176_n := (ab0_off_facts habAl hAbNw 176 (by decide)).1
+  have h176_a := (ab0_off_facts habAl hAbNw 176 (by decide)).2 (by decide)
+  prog_enter; prog_steps_block
+  ipm enter as [hz160, hz144, hRest]
+  ipm have hz32 consuming [hz144, hz160] by ptsTo_merge_zero32 (ab 0 + 144#64) (ab 0 + 160#64) (by bv_solve)
+  ipm exit
   cases salt? with
   | none =>
     dsimp only [HkdfSaltRegs, HkdfSaltMem] at hsaltR ⊢; subst hsaltR
-    refine wpOps_call_hmacNew (outPtr := ab 0 + 176#64) (keyPtr := ab 0 + 144#64) (key := List.replicate 32 0#8)
-      (by simp [envGet]) (by simp [envGet, ConditionHolds, AtomSep.subPState_z])
-      (by simp [envGet, ConditionHolds, AtomSep.subPState_z]) ⟨h176_a, by omega, by simp; omega, by decide⟩
-      (by ir_pull_frame) fun _ => ?_; ir_pure
-    refine wpOps_load64_at (addr := ab 0 + 176#64) (v := 0#64) (by simp [envGet, BitVec.add_assoc])
-      (by ir_pull_frame) ?_; ir_pure
-    ir_branch_bv hbr
-    · exfalso; simp at hbr
-    · refine IRReaches.conseq ?_ (extract_from_ir1 (pl := pl)
-        (args := [.i64 outPtr, .i64 0#64, .i64 a2, .i64 ikmPtr, .i64 (BitVec.ofNat 64 ikm.length)])
-        F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm none ikm ab hab' houtAl hout176 hikmNw hikmMax)
-      dsimp only [HkdfSaltMem, Option.getD_none]
-      rw [show ab 0 + 176#64 + 8#64 = ab 0 + 184#64 by rw [BitVec.add_assoc]; rfl]; sep_perm
+    prog_ext_call! (hkdfExt_hmacNew pl F shaInv (ab 0 + 176#64) (ab 0 + 144#64) .full (List.replicate 32 0#8)) => r
+    · refine ⟨by bv_solve, by simp, by simp, h176_a, by omega, by simp; omega, by decide⟩
+    prog_steps_block
+    refine Entails.trans ?_ (extract_from_blk1 F shaInv a0 a3 dqIkm none ikm emp cfg ab
+      habAl hAbNw houtAl hout176 hikmNw hikmMax)
+    dsimp only [Option.getD_none]; rw [show ab 0 + 176#64 + 8#64 = ab 0 + 184#64 by bv_solve]; sep_cancel
   | some salt =>
     dsimp only [HkdfSaltRegs, HkdfSaltMem] at hsaltR ⊢
-    rcases hsaltR with ⟨ha1, hne0, rfl, hsaltNw, hsaltMax⟩; subst a1
-    have hcond : ConditionHolds .EQ (AtomSep.subPState saltPtr 0#64) = false := by
-      simp [ConditionHolds, AtomSep.subPState_z, hne0]
-    refine wpOps_call_hmacNew (outPtr := ab 0 + 176#64) (keyPtr := saltPtr) (key := salt)
-      (by simp [envGet]) (by simp [envGet, hcond]) (by simp [envGet, hcond])
-      ⟨h176_a, by omega, hsaltNw, hsaltMax⟩ (by ir_pull_frame) fun _ => ?_; ir_pure
-    refine wpOps_load64_at (addr := ab 0 + 176#64) (v := 0#64) (by simp [envGet, BitVec.add_assoc])
-      (by ir_pull_frame) ?_; ir_pure
-    ir_branch_bv hbr
-    · exfalso; simp at hbr
-    · refine IRReaches.conseq ?_ (extract_from_ir1 (pl := pl)
-        (args := [.i64 outPtr, .i64 saltPtr, .i64 (BitVec.ofNat 64 salt.length), .i64 ikmPtr, .i64 (BitVec.ofNat 64 ikm.length)])
-        F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm (some salt) ikm ab hab' houtAl hout176 hikmNw hikmMax)
-      dsimp only [HkdfSaltMem, Option.getD_some]
-      rw [show ab 0 + 176#64 + 8#64 = ab 0 + 184#64 by rw [BitVec.add_assoc]; rfl]; sep_perm
+    rcases hsaltR with ⟨rfl, hne0, rfl, hsaltNw, hsaltMax⟩
+    have hneq : (a1 == 0#64) = false := beq_eq_false_iff_ne.mpr hne0
+    prog_ext_call! (hkdfExt_hmacNew pl F shaInv (ab 0 + 176#64) a1 dqSalt salt) => r
+    · exact ⟨by bv_solve, by simp [hneq], by simp [hneq], h176_a, by omega, hsaltNw, hsaltMax⟩
+    prog_steps_block
+    refine Entails.trans ?_ (extract_from_blk1 F shaInv a0 a3 dqIkm (some salt) ikm (ptsTo a1 dqSalt salt) cfg ab
+      habAl hAbNw houtAl hout176 hikmNw hikmMax)
+    dsimp only [Option.getD_some]; rw [show ab 0 + 176#64 + 8#64 = ab 0 + 184#64 by bv_solve]; sep_cancel
 
 /-- `GenericHkdf<Hmac<Sha256>>::extract` satisfies `hkdfExtractSpec` (`0-sorry`). -/
-theorem hkdf_extract_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem hkdf_extract_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (F : ShaCompress) (shaInv : SepProp) (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
     (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8))
@@ -998,14 +961,19 @@ theorem hkdf_extract_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
     AbiCallOk onExit (pl.atomAddr hkdfExtractAtom.id) ctx
       (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm) :=
-  liftFnAtom_abi_sound_withMaxCalleeStack_alloca
-    hkdfExtractAtom protoHkdfExtractMachCFG protoHkdfExtractHints protoHkdfExtractIR
-    (hkdfExtractCallees pl F shaInv)
-    (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm) 5 1 4640
-    (Entails.trans hcrypto (by unfold ProtocolCryptoCtx; sep_cancel))
-    protoHkdfExtract_decompiled protoHkdfExtract_all64 rfl rfl rfl rfl
-    ⟨fun _ => rfl, fun _ _ => rfl⟩
-    (hkdfExtractCallees_ok F shaInv hcrypto hven hsha256 hmemcpy hmemset)
-    (hkdf_extract_ir_ok F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm)
+  abiCallOk_of_wpProgCall_gpr
+    (hkdfLinked F shaInv hcrypto hven hsha256 hmemcpy hmemset)
+    (sym := hkdfSym) (ccId := 0) (nArgs := 5) (nRets := 1) (tp := 0#64) rfl (Nat.le_refl 5072)
+    (fun | [a0, a1, a2, a3, a4] => hkdfPre shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm a0 a1 a2 a3 a4
+         | _ => ⌜False⌝)
+    (fun _ _ => hkdfPost F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm)
+    (fun _ => by dsimp [hkdfExtractSpec, hkdfPre, aapcs64GprVals]; exact Entails.rfl)
+    (fun _ _ => by dsimp [hkdfExtractSpec, hkdfPost, aapcs64GprVals]; sep_perm)
+    (fun xs hlen => by
+      rcases xs with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;> simp at hlen
+      exact Entails.trans (by dsimp only; sep_cancel)
+        (hkdf_extract_wp F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm _ a0 a1 a2 a3 a4))
+
+end V5Proof
 
 end LibsignalBinary.Proofs.Protocol.CryptoHkdf1

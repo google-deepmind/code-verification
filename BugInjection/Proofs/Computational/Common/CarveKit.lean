@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64
+public import ProofLib.Arm64.Process.StaticCarve
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
@@ -18,8 +18,8 @@ public import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv -- proof-setup: allow-pu
 public import LibsignalBinary.Proofs.Cli.LinkExtProtocol -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers
 public meta import Lean
-public meta import ProofLib.Logic
-public meta import ProofLib.Object.StaticTypes
+public meta import ProofLib.Arm64.Logic
+public meta import ProofLib.Arm64.Object.StaticTypes
 
 /-!
 # Shared Mutant-ELF Carving, Aliasing & Context Projection Kit (`Common.CarveKit`)

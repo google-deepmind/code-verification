@@ -116,7 +116,8 @@ without mutating `s` on the first out-of-class query. -/
 @[expose] noncomputable def queryGuardImpl {ι : Type} {W : OracleSpec ι}
     (Q_in : W.Domain → Prop) (dflt : (t : W.Domain) → W.Range t) {σ : Type}
     (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)) :
-    QueryImpl (unifSpec + W) (StateT (σ × Bool) ProbComp)
+    QueryImpl (unifSpec + W) (StateT (σ × Bool) ProbComp) where
+  toFun
   | .inl u => StateT.mk fun sb => (fun p => (p.1, (p.2, sb.2))) <$> (impl (.inl u)).run sb.1
   | .inr t => StateT.mk fun sb =>
       if !sb.2 && decide (Q_in t) then
@@ -349,7 +350,8 @@ open Classical in
 @[expose] noncomputable def clampAnsImpl {κ : Type} {G : OracleSpec κ}
     (dflt : (t : G.Domain) → G.Range t)
     (WF_G : ∀ t : G.Domain, G.Range t → Prop) :
-    QueryImpl (unifSpec + G) (OracleComp (unifSpec + G))
+    QueryImpl (unifSpec + G) (OracleComp (unifSpec + G)) where
+  toFun
   | .inl u => (query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _)
   | .inr t =>
       (fun y => if WF_G t y then y else dflt t) <$>

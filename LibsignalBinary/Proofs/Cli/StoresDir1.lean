@@ -9,9 +9,13 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Core.Pure
+public import ProofLib.Arm64.Logic
+public import ProofLib.Arm64.Core.ObjUnit
 public import LibsignalBinary.Proofs.Cli.StoresDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.StoresSpecs -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5ParseAlloc2Decomp
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Cli.AutoCliEngine
 
@@ -31,27 +35,33 @@ namespace LibsignalBinary.Proofs.Cli.StoresDir1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
+open AtomSep (AbiCallOk AbiSpec Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
   Entails Reaches ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add
   sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
-  pure_sepConj_elim_left pure_sepConj_intro_left emp_sepConj sepConj_assoc bupd_mono emp)
-open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RelocSite)
+  pure_sepConj_elim_left pure_sepConj_intro_left emp_sepConj sepConj_assoc emp)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (atomVeneersLoaded_of_noVeneers)
+open ProofLib.V4 (SymId V4CallSpec)
+open ProofLib.Arm64.V4 (Arm64EnvCtx)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg midAllocaRes midAllocaRes_singleton)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked aapcs64GprVals fnSpecAt_of_abiCallOk_gpr
+  arm64ProgLinked_empty arm64ProgLinked_add arm64NoTpidr_to_with abiCallOk_of_wpProgCall_gpr
+  wpProgOps_call_ext_gpr0)
+open GeneratedLean.VDec.CliV5ParseAlloc2Decomp (cliParseAlloc2_ccTable cliParseAlloc2_hints
+  cliParseAlloc2_l2 cliParseAlloc2_lowerSoundWith)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
-open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-  rdlAllocSpec_frameX16 rdlAllocSpec_frameX30 finishGrowFreshSpec finishGrowFreshSpec_frameX16
-  finishGrowFreshSpec_frameX30 finishGrowReallocSpec finishGrowReallocSpec_frameX16
-  finishGrowReallocSpec_frameX30)
+open VerifiedLibraries.RustStd (finishGrowFreshSpec finishGrowReallocSpec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_alloc_in_runtime_ctx rust_realloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.AutoCliEngine (CliAllocIface)
 open LibsignalBinary.Proofs.Cli.ParseDefs (growOneDirEntrySym)
 open LibsignalBinary.Proofs.Cli.ParseAlloc (cliFinishGrowAtom growOneDirEntryAtom rawVecGrowOneCap
-  rawVecGrowOneFreshSpec rawVecGrowOneFreshSpec_frameX16 rawVecGrowOneFreshSpec_frameX30
-  rawVecGrowOneGrowSpec rawVecGrowOneGrowSpec_frameX16 rawVecGrowOneGrowSpec_frameX30
+  rawVecGrowOneFreshSpec rawVecGrowOneGrowSpec
   cli_finish_grow_fresh_code_gen_ok cli_finish_grow_realloc_code_gen_ok
-  ptsToU64_pair_eq reaches_pure_4th)
+  ptsToU64_pair_eq)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (DirEntrySliceOwn DirOwn CliStoresDropPlacement
   reaches_forget_vec_data)
 open LibsignalBinary.Proofs.Cli.StoresDefs (dirLookup dirUpsert)
@@ -64,11 +74,6 @@ open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresPlacement CliStoresCodeCtx
 @[local simp] theorem leBytes128_word128_pair (a b : BitVec 64) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0) = leBytes64 a ++ leBytes64 b :=
   AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 a ++ leBytes64 b) (off := 0) (by simp)
-
-attribute [local simp]
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
-  finishGrowFreshSpec_frameX16 finishGrowFreshSpec_frameX30 finishGrowReallocSpec_frameX16 finishGrowReallocSpec_frameX30
-  rawVecGrowOneFreshSpec_frameX16 rawVecGrowOneFreshSpec_frameX30 rawVecGrowOneGrowSpec_frameX16 rawVecGrowOneGrowSpec_frameX30
 
 /-! ## 1. Shared Pure, `RustVecU8Own` Slice-Peek, & `DirEntrySliceOwn` Helpers -/
 
@@ -342,35 +347,130 @@ private theorem stores_finish_grow_realloc_ok {onExit : ProcessOutcome → Prop}
 
 theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
 
-private theorem sp_out_no_wrap {sp : BitVec 64} (h64 : 64 ≤ sp.toNat) : ((sp - 64#64) + 8#64).toNat + 24 ≤ 2 ^ 64 := by
-  have := sp.isLt
-  have hsub : (sp - 64#64).toNat = sp.toNat - 64 := by rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact h64)]; rfl
-  rw [BitVec.toNat_add, hsub, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+private def regsOfGpr6 : List (BitVec 64) → MachineRegs
+  | [x0, x1, x2, x3, x4, x5] => { (default : MachineRegs) with x0, x1, x2, x3, x4, x5 }
+  | _ => default
 
-private theorem bv_max_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (if BitVec.ofNat 64 y < BitVec.ofNat 64 x then BitVec.ofNat 64 x else BitVec.ofNat 64 y) = BitVec.ofNat 64 (Nat.max x y) := by
-  have hlt_iff : (BitVec.ofNat 64 y < BitVec.ofNat 64 x) ↔ y < x := by
-    rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
+private theorem regsOfGpr6_aapcs6 (rb : MachineRegs) :
+    regsOfGpr6 (aapcs64GprVals 6 rb) =
+      { (default : MachineRegs) with x0 := rb.x0, x1 := rb.x1, x2 := rb.x2, x3 := rb.x3, x4 := rb.x4, x5 := rb.x5 } := rfl
+
+private abbrev fgGprSpec (abi : AbiSpec) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 6 0 (fun xs => abi.pre (regsOfGpr6 xs))
+    (fun xs _ => ∃ₛ newPtr : BitVec 64, abi.post (regsOfGpr6 xs) { (default : MachineRegs) with x0 := newPtr })
+
+private def growOneSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.atomAddr cliFinishGrowAtom.id
+  | _ => pl.atomAddr growOneDirEntryAtom.id
+
+private def growOneProg : MidProg :=
+  MidProg.add MidProg.empty 1 { fn := cliParseAlloc2_l2, cc := 0 }
+
+private def fgParamExt (pl : LinkPlacement) (fgAbi : BitVec 64 → AbiSpec) : Arm64EnvCtx :=
+  { symAddr := growOneSymAddr pl, callConvs := cliParseAlloc2_ccTable
+    calls := fun s c sp => s = 0 ∧ c = 1 ∧ ∃ outPtr, sp = fgGprSpec (fgAbi outPtr)
+    callsInd := fun _ _ _ => False }
+
+private theorem growOne_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (fgAbi : BitVec 64 → AbiSpec) (fgStack : Nat)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none) (hcode : ctx ⊢ CodeAtomLoaded growOneDirEntryAtom pl)
+    (hStack : ∀ outPtr, (fgAbi outPtr).stackNeed ≤ fgStack)
+    (hPre : ∀ outPtr rb, (fgAbi outPtr).pre (regsOfGpr6 (aapcs64GprVals 6 rb)) ⊢ (fgAbi outPtr).pre rb)
+    (hPost : ∀ outPtr rb rb', (fgAbi outPtr).post rb rb' ⊢
+      ∃ₛ newPtr : BitVec 64, (fgAbi outPtr).post (regsOfGpr6 (aapcs64GprVals 6 rb)) { (default : MachineRegs) with x0 := newPtr })
+    (hOk : ∀ outPtr, AbiCallOk onExit (pl.atomAddr cliFinishGrowAtom.id) ctx (fgAbi outPtr)) :
+    Arm64ProgLinked onExit ctx growOneProg (fgParamExt pl fgAbi) (fun s => if s = 0 then fgStack else 64 + fgStack) .sysv := by
+  have hExt : Arm64ExtSound onExit ctx (fgParamExt pl fgAbi) (fun s => if s = 0 then fgStack else 64 + fgStack) .sysv := by
+    intro s cId c sig sp ⟨hs, hc, outPtr, hsp⟩ hCc hSig
+    subst hs; subst hc; subst hsp; dsimp only [fgParamExt, cliParseAlloc2_ccTable] at hCc hSig ⊢
+    have hcEq : c = ProofLib.Arm64.V4.aapcs64CallConv 6 0 0 0 false := by injection hCc with h; exact h.symm
+    subst hcEq
+    have hsigEq : sig = AtomSep.ABI.V2.CallSig.c 6 0 fgStack .sysv := by
+      simp only [ProofLib.Arm64.V4.callConvToCallSig?, ProofLib.Arm64.V4.aapcs64CallConv] at hSig; injection hSig with h; exact h.symm
+    subst hsigEq; exact fnSpecAt_of_abiCallOk_gpr (hStack outPtr) (hPre outPtr) (hPost outPtr) (hOk outPtr)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx _hSym _hInd _hConvs hCalls => ?_
+  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded growOneDirEntryAtom pl :=
+    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (hno_ven _))
+  have hLower := cliParseAlloc2_lowerSoundWith onExit pl ctx envCtx fgStack (fun _ => fgStack)
+    hcode hven (by intro _ _; exact Nat.le_refl _) fun desc calleeCc sig spec hMem hCc hSig hCall => by
+      simp only [cliParseAlloc2_hints, List.mem_singleton] at hMem; subst hMem; refine ⟨rfl, ?_⟩
+      have hRes : pl.resolveTarget (.atom cliFinishGrowAtom.id 0) 0 = (fgParamExt pl fgAbi).symAddr 0 := by
+        simp [AtomSep.ObjLink.LinkPlacement.resolveTarget, fgParamExt, growOneSymAddr]
+      change ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.resolveTarget (.atom cliFinishGrowAtom.id 0) 0) _
+      rw [hRes]; exact hCalls 0 1 calleeCc sig spec hCc hSig hCall
+  exact arm64NoTpidr_to_with hLower.forget
+
+private theorem bv_ult_max_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
+    (if (BitVec.ofNat 64 y).ult (BitVec.ofNat 64 x) = true then BitVec.ofNat 64 x else BitVec.ofNat 64 y) = BitVec.ofNat 64 (Nat.max x y) := by
+  have hlt_iff : ((BitVec.ofNat 64 y).ult (BitVec.ofNat 64 x) = true) ↔ y < x := by
+    simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
   by_cases hlt : y < x
   · simp [hlt_iff.mpr hlt, Nat.max_eq_left (Nat.le_of_lt hlt)]
-  · simp [show ¬ (BitVec.ofNat 64 y < BitVec.ofNat 64 x) from fun h => hlt (hlt_iff.mp h), Nat.max_eq_right (Nat.le_of_not_lt hlt)]
+  · simp [show ¬ ((BitVec.ofNat 64 y).ult (BitVec.ofNat 64 x) = true) from fun h => hlt (hlt_iff.mp h), Nat.max_eq_right (Nat.le_of_not_lt hlt)]
 
-private theorem grow_one_cap_reg {oldCap : Nat} (hmax : 48 * rawVecGrowOneCap oldCap ≤ MAX_MALLOC_REQ) :
-    (let dbl := if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then BitVec.ofNat 64 oldCap <<< 1
-      else (BitVec.ofNat 64 oldCap &&& BitVec.ofNat 64 (Nat.shiftLeft 1 63 - 1)) <<< 1
-     if decide (4#64 < dbl) = true then dbl else BitVec.zeroExtend 64 (BitVec.truncate 32 4#64)) = BitVec.ofNat 64 (rawVecGrowOneCap oldCap) := by
-  have := max_malloc_req_lt_pow63; have h2le : 2 * oldCap ≤ rawVecGrowOneCap oldCap := Nat.le_max_left _ _
-  have hdbl_eq : (BitVec.ofNat 64 oldCap) <<< 1 = BitVec.ofNat 64 (2 * oldCap) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]; omega
-  dsimp only; simp only [decide_eq_true_eq, hdbl_eq]; exact bv_max_if (by omega) (by decide)
-
-private theorem movw_8 : BitVec.zeroExtend 64 (BitVec.truncate 32 8#64) = 8#64 := rfl
-private theorem movw_48 : BitVec.zeroExtend 64 (BitVec.truncate 32 48#64) = 48#64 := rfl
-private theorem cap0_reg :
-    (if decide (4#64 < if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then 0#64
-        else (0#64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 63 - 1)) <<< 1) = true then
-      if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then 0#64 else (0#64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 63 - 1)) <<< 1
-     else BitVec.zeroExtend 64 (BitVec.truncate 32 4#64)) = 4#64 := rfl
+private theorem growOne_dir_entry_v5_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (fgAbi : BitVec 64 → AbiSpec) (fgStack : Nat)
+    (selfPtr oldPtr : BitVec 64) (oldCap newCap : Nat) (preGuard : Prop) (preExtra : SepProp)
+    (postGuard : BitVec 64 → Prop) (postExtra : BitVec 64 → SepProp)
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hFgStack : ∀ outPtr, (fgAbi outPtr).stackNeed ≤ fgStack)
+    (hFgPreAbi : ∀ outPtr rb, (fgAbi outPtr).pre (regsOfGpr6 (aapcs64GprVals 6 rb)) ⊢ (fgAbi outPtr).pre rb)
+    (hFgPostAbi : ∀ outPtr rb rb', (fgAbi outPtr).post rb rb' ⊢
+      ∃ₛ newPtr : BitVec 64, (fgAbi outPtr).post (regsOfGpr6 (aapcs64GprVals 6 rb)) { (default : MachineRegs) with x0 := newPtr })
+    (hFgOk : ∀ outPtr, AbiCallOk onExit (pl.atomAddr cliFinishGrowAtom.id) ctx (fgAbi outPtr))
+    (hNewCap : preGuard → (if (4#64).ult ((BitVec.ofNat 64 oldCap) <<< 1) = true then (BitVec.ofNat 64 oldCap) <<< 1 else 4#64) = BitVec.ofNat 64 newCap)
+    (hFgPre : ∀ a : BitVec 64, preGuard → (a + 8#64).toNat + 24 ≤ 2 ^ 64 →
+      (preExtra ∗ ptsToUninit (a + 8#64) 24) ⊢
+        (fgAbi (a + 8#64)).pre (regsOfGpr6 [a + 8#64, BitVec.ofNat 64 oldCap, oldPtr, BitVec.ofNat 64 newCap, 8#64, 48#64]))
+    (hFgPost : ∀ a newPtr : BitVec 64, preGuard →
+      (fgAbi (a + 8#64)).post (regsOfGpr6 [a + 8#64, BitVec.ofNat 64 oldCap, oldPtr, BitVec.ofNat 64 newCap, 8#64, 48#64])
+        { (default : MachineRegs) with x0 := newPtr } ⊢
+        ⌜postGuard newPtr⌝ ∗ ptsToU64 (a + 8#64) .full 0#64 ∗ ptsToU64 ((a + 8#64) + 8#64) .full newPtr ∗
+          ptsToU64 ((a + 8#64) + 16#64) .full (BitVec.ofNat 64 (48 * newCap)) ∗ postExtra newPtr)
+    {spec : AbiSpec} (hStack : 64 + fgStack ≤ spec.stackNeed)
+    (hSpecPre : ∀ rb, spec.pre rb ⊢ ⌜rb.x0 = selfPtr ∧ preGuard⌝ ∗
+      ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗ preExtra)
+    (hSpecPost : ∀ rb rb', (∃ₛ newPtr : BitVec 64, ⌜postGuard newPtr⌝ ∗
+      ptsToU64 selfPtr .full (BitVec.ofNat 64 newCap) ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗ postExtra newPtr) ⊢ spec.post rb rb') :
+    AbiCallOk onExit (pl.symAddr growOneDirEntrySym) ctx spec := by
+  rw [hpl.sym_grow_one_dir_entry]
+  have hcode : ctx ⊢ CodeAtomLoaded growOneDirEntryAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
+  have hLinked := growOne_linked fgAbi fgStack hpl.no_veneers hcode hFgStack hFgPreAbi hFgPostAbi hFgOk
+  refine abiCallOk_of_wpProgCall_gpr (P := growOneProg) (ext := fgParamExt pl fgAbi) (tp := 0#64) (sym := 1) (ccId := 0)
+    (nArgs := 1) (nRets := 0) hLinked rfl (by change 64 + fgStack ≤ _; exact hStack)
+    (fun xs => match xs with
+      | [x0] => ⌜x0 = selfPtr ∧ preGuard⌝ ∗ ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗ preExtra
+      | _ => ⌜False⌝)
+    (fun _ _ => ∃ₛ newPtr : BitVec 64, ⌜postGuard newPtr⌝ ∗ ptsToU64 selfPtr .full (BitVec.ofNat 64 newCap) ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗ postExtra newPtr)
+    hSpecPre hSpecPost ?_
+  intro xs hxs; rcases xs with _ | ⟨x0, _ | _⟩
+  · simp at hxs
+  · dsimp only
+    let R := ctx ∗ ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗ preExtra
+    refine Entails.trans (Q := ⌜x0 = selfPtr ∧ preGuard⌝ ∗ R) (by dsimp only [R]; sep_perm) (pure_sepConj_elim_left fun ⟨hx0, hguard⟩ => ?_)
+    subst hx0; prog_inline; intro ab _; dsimp only [List.map]
+    rw [show cliParseAlloc2_l2.allocas = [{ size := 32, align := 16 }] from rfl, midAllocaRes_singleton]
+    change (R ∗ (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 32 ∗ emp)) ⊢ _
+    refine Entails.trans (Q := ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ R ∗ ptsToUninit (ab 0) 32) (by sep_perm) (pure_sepConj_elim_left fun hab32 => ?_)
+    have ha24 : (ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 := by
+      rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+    rw [ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide)]; dsimp only [R]
+    prog_enter; prog_steps_block; rw [hNewCap hguard]
+    refine wpProgOps_call_ext_gpr0 (sym := 0) (cc := 1) (nArgs := 6)
+      (xs := [ab 0 + 8#64, BitVec.ofNat 64 oldCap, oldPtr, BitVec.ofNat 64 newCap, 8#64, 48#64])
+      (preFn := fun xs => (fgAbi (ab 0 + 8#64)).pre (regsOfGpr6 xs))
+      (postFn := fun xs _ => ∃ₛ newPtr : BitVec 64, (fgAbi (ab 0 + 8#64)).post (regsOfGpr6 xs) { (default : MachineRegs) with x0 := newPtr })
+      (F := ctx ∗ ptsToU64 x0 .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (x0 + 8#64) .full oldPtr ∗ ptsToUninit (ab 0) 8)
+      rfl ⟨rfl, rfl, ab 0 + 8#64, rfl⟩ rfl rfl ?_ ?_
+    · refine Entails.trans (Q := (preExtra ∗ ptsToUninit (ab 0 + 8#64) 24) ∗
+        (ctx ∗ ptsToU64 x0 .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (x0 + 8#64) .full oldPtr ∗ ptsToUninit (ab 0) 8)) (by sep_perm) ?_
+      sep_rw [hFgPre (ab 0) hguard ha24]; exact Entails.rfl
+    · rw [sepExists_sepConj_left]; apply sepExists_elim; intro newPtr
+      sep_rw [hFgPost (ab 0) newPtr hguard]
+      rw [show (ab 0 + 8#64) + 8#64 = ab 0 + 16#64 by bv_omega, show (ab 0 + 8#64) + 16#64 = ab 0 + 24#64 by bv_omega]
+      prog_steps_block; prog_enter; prog_steps_block; prog_reclaim
+      exact Entails.trans (by sep_perm) (sepExists_intro _ newPtr)
+  · simp at hxs
 
 theorem stores_grow_one_dir_entry_fresh_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -378,22 +478,21 @@ theorem stores_grow_one_dir_entry_fresh_sym_ok {onExit : ProcessOutcome → Prop
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.symAddr growOneDirEntrySym) ctx
       (rawVecGrowOneFreshSpec m.Heap m.Block selfPtr oldPtr 48 physAvail slotsAvail m.mallocStackNeed) := by
-  rw [hpl.sym_grow_one_dir_entry]
-  have hcode : ctx ⊢ CodeAtomLoaded growOneDirEntryAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  have hven_fg := hpl.no_veneers growOneDirEntryAtom.id 0x38
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rawVecGrowOneFreshSpec]
-  refine reaches_pure_4th fun ⟨hx0, _hself16, hreqMax, hphys, hslots⟩ => ?_
-  subst hx0; sep_rw [Entails.of_eq (ptsToU64_pair_eq rb.x0 0#64 oldPtr)]; sym_stack_alloc 64; sym_steps; rw [cap0_reg, movw_8, movw_48]
-  have hsretBnd := sp_out_no_wrap hsp_bound
-  have h1_fg : 1 ≤ (48#64 : BitVec 64).toNat * (4#64 : BitVec 64).toNat := by decide
-  have hmax_fg : (48#64 : BitVec 64).toNat * (4#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ := hreqMax
-  have h8_fg : (8#64 : BitVec 64).toNat ≤ 16 := by decide
-  have h8_le : (8#64 : BitVec 64).toNat ≤ (48#64 : BitVec 64).toNat * (4#64 : BitVec 64).toNat := by decide
-  have hp_fg : mallocPhysCost ((48#64 : BitVec 64).toNat * (4#64 : BitVec 64).toNat) ≤ physAvail := hphys
-  have hs_fg : mallocSlotsCost ((48#64 : BitVec 64).toNat * (4#64 : BitVec 64).toNat) ≤ slotsAvail := hslots
-  sym_call (stores_finish_grow_fresh_ok m ((rb.sp - 64#64) + 8#64) physAvail slotsAvail hpl hctx hrt hm)
-  sym_steps; sym_stack_free; rw [← ptsToU64_pair_eq]; sym_ret
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ rb_ret.x0)); sep_frame
+  let fgAbi : BitVec 64 → AbiSpec := fun outPtr => finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed
+  refine growOne_dir_entry_v5_ok fgAbi (48 + m.mallocStackNeed) selfPtr oldPtr 0 4
+    (selfPtr.toNat + 16 ≤ 2 ^ 64 ∧ 48 * 4 ≤ MAX_MALLOC_REQ ∧ mallocPhysCost (48 * 4) ≤ physAvail ∧ mallocSlotsCost (48 * 4) ≤ slotsAvail)
+    (m.Heap physAvail slotsAvail)
+    (fun newPtr => newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 48 * 4 ≤ USER_VA_LIMIT ∧ newPtr.toNat + 48 * 4 ≤ 2 ^ 64)
+    (fun newPtr => ptsToUninit newPtr (48 * 4) ∗ m.Block newPtr (48 * 4) ∗ m.Heap (physAvail - mallocPhysCost (48 * 4)) (slotsAvail - mallocSlotsCost (48 * 4)))
+    hpl hctx (fun _ => Nat.le_refl _) (fun _ rb => by rw [regsOfGpr6_aapcs6]; exact Entails.rfl)
+    (fun _ rb rb' => by rw [regsOfGpr6_aapcs6]; dsimp only [fgAbi, finishGrowFreshSpec]; refine Entails.trans ?_ (sepExists_intro _ rb'.x0); exact Entails.rfl)
+    (fun outPtr => stores_finish_grow_fresh_ok m outPtr physAvail slotsAvail hpl hctx hrt hm)
+    (fun _ => rfl) ?_ ?_ (by dsimp only [rawVecGrowOneFreshSpec]; omega) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+  · intro a ⟨_, hreqMax, hphys, hslots⟩ ha
+    dsimp only [fgAbi, finishGrowFreshSpec, regsOfGpr6]
+    rw [show (48#64 : BitVec 64).toNat = 48 from rfl, show (8#64 : BitVec 64).toNat = 8 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl]
+    exact pure_sepConj_intro_left ⟨rfl, ha, rfl, by decide, hreqMax, by decide, by decide, hphys, hslots⟩ (by sep_perm)
+  · intro a newPtr _; dsimp only [fgAbi, finishGrowFreshSpec, regsOfGpr6]; exact Entails.rfl
 
 theorem stores_grow_one_dir_entry_grow_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -401,33 +500,43 @@ theorem stores_grow_one_dir_entry_grow_sym_ok {onExit : ProcessOutcome → Prop}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.symAddr growOneDirEntrySym) ctx
       (rawVecGrowOneGrowSpec m.Heap m.Block selfPtr oldPtr 48 oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by
-  rw [hpl.sym_grow_one_dir_entry]
-  have hcode : ctx ⊢ CodeAtomLoaded growOneDirEntryAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  have hven_fg := hpl.no_veneers growOneDirEntryAtom.id 0x38
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rawVecGrowOneGrowSpec]
-  refine reaches_pure_4th fun ⟨hx0, _hself16, hold1, holdNe, hbsOld, hreqMax, hphys, hslots⟩ => ?_
-  subst hx0; have := max_malloc_req_lt_pow63
-  have hc_ge4 : 4 ≤ rawVecGrowOneCap oldCap := Nat.le_max_right _ _
-  have hc_ge2 : 2 * oldCap ≤ rawVecGrowOneCap oldCap := Nat.le_max_left _ _
-  have ho : (BitVec.ofNat 64 oldCap).toNat = oldCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hc : (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat = rawVecGrowOneCap oldCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have holdBvNe : BitVec.ofNat 64 oldCap ≠ 0#64 := by intro hz; have ht := congrArg BitVec.toNat hz; rw [ho] at ht; change oldCap = 0 at ht; omega
-  have hmo : (48#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap).toNat = 48 * oldCap := by change 48 * _ = _; rw [ho]
-  sep_rw [Entails.of_eq (ptsToU64_pair_eq rb.x0 (BitVec.ofNat 64 oldCap) oldPtr)]; sym_stack_alloc 64; sym_steps; rw [grow_one_cap_reg hreqMax, movw_8, movw_48]
-  have hsretBnd := sp_out_no_wrap hsp_bound
-  have hbs_fg : bs.length ≤ 48 * (BitVec.ofNat 64 oldCap).toNat := by rwa [ho]
-  have hle_fg : 48 * (BitVec.ofNat 64 oldCap).toNat ≤ 48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat := by rw [ho, hc]; exact Nat.mul_le_mul_left 48 (by omega)
-  have h1_fg : 1 ≤ 48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat := by rw [hc]; omega
-  have hmax_fg : 48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat ≤ MAX_MALLOC_REQ := by rwa [hc]
-  have h8_fg : 8 ≤ 48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat := by rw [hc]; omega
-  have hp_fg : reallocPhysCost (48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat) ≤ physAvail := by rwa [hc]
-  have hs_fg : reallocSlotsCost (48 * (BitVec.ofNat 64 (rawVecGrowOneCap oldCap)).toNat) ≤ slotsAvail := by rwa [hc]
-  sep_rw [Entails.of_eq (show m.Block oldPtr (48 * oldCap) = m.Block oldPtr ((48#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap).toNat) by rw [hmo])]
-  sep_rw [Entails.of_eq (show ptsToUninit (oldPtr + BitVec.ofNat 64 bs.length) (48 * oldCap - bs.length) =
-    ptsToUninit (oldPtr + BitVec.ofNat 64 bs.length) ((48#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap).toNat - bs.length) by rw [hmo])]
-  sym_call (stores_finish_grow_realloc_ok m ((rb.sp - 64#64) + 8#64) oldPtr bs physAvail slotsAvail hpl hctx hrt hm)
-  rw [ho, hc]; sym_steps; sym_stack_free; rw [← ptsToU64_pair_eq]; sym_ret
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ rb_ret.x0)); sep_frame
+  let fgAbi : BitVec 64 → AbiSpec := fun outPtr => finishGrowReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)
+  let newCap := rawVecGrowOneCap oldCap
+  refine growOne_dir_entry_v5_ok fgAbi (48 + Nat.max 64 m.reallocStackNeed) selfPtr oldPtr oldCap newCap
+    (selfPtr.toNat + 16 ≤ 2 ^ 64 ∧ 1 ≤ oldCap ∧ oldPtr ≠ 0#64 ∧ bs.length ≤ 48 * oldCap ∧
+      48 * newCap ≤ MAX_MALLOC_REQ ∧ reallocPhysCost (48 * newCap) ≤ physAvail ∧ reallocSlotsCost (48 * newCap) ≤ slotsAvail)
+    (ptsTo oldPtr .full bs ∗ ptsToUninit (oldPtr + BitVec.ofNat 64 bs.length) (48 * oldCap - bs.length) ∗
+      m.Block oldPtr (48 * oldCap) ∗ m.Heap physAvail slotsAvail)
+    (fun newPtr => newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 48 * newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + 48 * newCap ≤ 2 ^ 64)
+    (fun newPtr => ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (48 * newCap - bs.length) ∗
+      m.Block newPtr (48 * newCap) ∗
+      m.Heap (physAvail - reallocPhysCost (48 * newCap) + VerifiedLibraries.Mallocng.Pure.freePhysRefund (48 * oldCap))
+        (slotsAvail - reallocSlotsCost (48 * newCap)))
+    hpl hctx (fun _ => Nat.le_refl _) (fun _ rb => by rw [regsOfGpr6_aapcs6]; exact Entails.rfl)
+    (fun _ rb rb' => by rw [regsOfGpr6_aapcs6]; dsimp only [fgAbi, finishGrowReallocSpec]; refine Entails.trans ?_ (sepExists_intro _ rb'.x0); exact Entails.rfl)
+    (fun outPtr => stores_finish_grow_realloc_ok m outPtr oldPtr bs physAvail slotsAvail hpl hctx hrt hm)
+    ?_ ?_ ?_ (by dsimp only [rawVecGrowOneGrowSpec]; omega) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+  · intro ⟨_, _, _, _, hreqMax, _, _⟩
+    have := max_malloc_req_lt_pow63; have hc_ge2 : 2 * oldCap ≤ newCap := Nat.le_max_left _ _
+    have hdbl : (BitVec.ofNat 64 oldCap) <<< 1 = BitVec.ofNat 64 (2 * oldCap) := by
+      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]; omega
+    rw [hdbl]; exact bv_ult_max_if (by omega) (by decide)
+  · intro a ⟨_, hold1, holdNe, hbsOld, hreqMax, hphys, hslots⟩ ha
+    have := max_malloc_req_lt_pow63; have hc_ge4 : 4 ≤ newCap := Nat.le_max_right _ _; have hc_ge2 : 2 * oldCap ≤ newCap := Nat.le_max_left _ _
+    have ho : (BitVec.ofNat 64 oldCap).toNat = oldCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hc : (BitVec.ofNat 64 newCap).toNat = newCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have holdBvNe : BitVec.ofNat 64 oldCap ≠ 0#64 := by intro hz; have ht := congrArg BitVec.toNat hz; rw [ho] at ht; change oldCap = 0 at ht; omega
+    dsimp only [fgAbi, finishGrowReallocSpec, regsOfGpr6]
+    rw [show (48#64 : BitVec 64).toNat = 48 from rfl, show (8#64 : BitVec 64).toNat = 8 from rfl, ho, hc]
+    exact pure_sepConj_intro_left
+      ⟨rfl, ha, holdBvNe, rfl, holdNe, hbsOld, Nat.mul_le_mul_left 48 (by omega), by omega, hreqMax, by decide, by omega, hphys, hslots⟩
+      (by sep_perm)
+  · intro a newPtr ⟨_, _, _, _, hreqMax, _, _⟩
+    have := max_malloc_req_lt_pow63; have hc_ge2 : 2 * oldCap ≤ newCap := Nat.le_max_left _ _
+    have ho : (BitVec.ofNat 64 oldCap).toNat = oldCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hc : (BitVec.ofNat 64 newCap).toNat = newCap := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    dsimp only [fgAbi, finishGrowReallocSpec, regsOfGpr6]
+    rw [show (48#64 : BitVec 64).toNat = 48 from rfl, ho, hc]; exact Entails.rfl
 
 /-! ## 3. Callee-Saved & Arithmetic Helpers for `Dir::put` -/
 

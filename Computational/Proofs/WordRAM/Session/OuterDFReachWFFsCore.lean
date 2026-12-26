@@ -380,7 +380,8 @@ queries (returning `none` past `2 * q`), satisfying `ImplWFit MultiFsAnsWF`. -/
 private noncomputable def routerGuardedImpl (q : ℕ) {σ : Type}
     (impl : QueryImpl (unifSpec + FsG Pt ℓ) (StateT σ ProbComp)) :
     QueryImpl (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ))
-      (StateT (((routerStTy ℓ Pt).denote × ℕ) × σ) ProbComp)
+      (StateT (((routerStTy ℓ Pt).denote × ℕ) × σ) ProbComp) where
+  toFun
   | .inl u => StateT.mk fun ⟨ru, s⟩ =>
       (fun p => (p.1, (ru, p.2))) <$> (impl (.inl u)).run s
   | .inr ⟨sIdx, fq⟩ => StateT.mk fun ⟨⟨rSt, u⟩, s⟩ =>
@@ -391,6 +392,24 @@ private noncomputable def routerGuardedImpl (q : ℕ) {σ : Type}
       else
         pure (fsRangeDefault fq, ((rSt, u), s))
 
+private theorem routerGuardedImpl_inl (q : ℕ) {σ : Type}
+    (impl : QueryImpl (unifSpec + FsG Pt ℓ) (StateT σ ProbComp)) (u : unifSpec.Domain) :
+    routerGuardedImpl C Dh encPt encT idOf lam stage la j qR q impl (.inl u) =
+      StateT.mk fun ⟨ru, s⟩ =>
+        (fun p => (p.1, (ru, p.2))) <$> (impl (.inl u)).run s := rfl
+
+private theorem routerGuardedImpl_inr (q : ℕ) {σ : Type}
+    (impl : QueryImpl (unifSpec + FsG Pt ℓ) (StateT σ ProbComp))
+    (sIdx : ℕ) (fq : (FsG Pt ℓ).Domain) :
+    routerGuardedImpl C Dh encPt encT idOf lam stage la j qR q impl (.inr ⟨sIdx, fq⟩) =
+      StateT.mk fun ⟨⟨rSt, u⟩, s⟩ =>
+        if u < 2 * q then
+          (fun p => (p.1.1, ((p.1.2, u + 1), p.2))) <$>
+            (simulateQ impl ((dslRouterImpl ℓ Pt C Dh encPt encT idOf lam stage la j qR
+                (.inr ⟨sIdx, fq⟩)).run rSt)).run s
+        else
+          pure (fsRangeDefault fq, ((rSt, u), s)) := rfl
+
 private theorem routerGuardedImpl_wfit [BitCodec Pt] {w n q : ℕ}
     (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) {σ : Type}
     {impl : QueryImpl (unifSpec + FsG Pt ℓ) (StateT σ ProbComp)} {Inv : σ → Prop}
@@ -399,10 +418,11 @@ private theorem routerGuardedImpl_wfit [BitCodec Pt] {w n q : ℕ}
       (routerGuardedImpl C Dh encPt encT idOf lam stage la j qR q impl)
       (fun ⟨⟨rSt, u⟩, s⟩ => u ≤ 2 * q ∧ RouterStInv ℓ Pt u rSt ∧ Inv s) where
   coin_inv u := fun ⟨⟨rSt, cnt⟩, s⟩ ⟨hcnt, hrSt, hs⟩ p hp => by
-    supp_norm [routerGuardedImpl]
+    supp_norm [routerGuardedImpl_inl]
     exact ⟨hcnt, hrSt, hFit.coin_inv u s hs _ ‹_›⟩
   chal_fit := fun ⟨sIdx, fq⟩ ⟨⟨rSt, cnt⟩, s⟩ ⟨hcnt, hrSt, hs⟩ p hp => by
-    dsimp only [routerGuardedImpl, StateT.run_mk] at hp
+    rw [routerGuardedImpl_inr] at hp
+    dsimp only [StateT.run_mk] at hp
     split_ifs at hp with hlt
     · supp_norm
       have hu60 : (cnt + 1) * (maxForwardJumps + 1) < 2 ^ 60 := by bound_solve [maxForwardJumps]
@@ -446,7 +466,7 @@ private theorem support_simulateQ_routerGuardedImpl (q : ℕ) {σ α : Type}
       obtain ⟨u', hu', hmem⟩ := ih v (hkB v) hub rSt s1 hout
       refine ⟨u', hu', ?_⟩
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, StateT.run_bind, routerGuardedImpl, StateT.run_mk, bind_map_left,
+        id_map, StateT.run_bind, routerGuardedImpl_inl, StateT.run_mk, bind_map_left,
         mem_support_bind_iff]
       exact ⟨(v, s1), hv, hmem⟩
     · have hbPos : 0 < b := hb.1.resolve_left (by simp)
@@ -460,7 +480,7 @@ private theorem support_simulateQ_routerGuardedImpl (q : ℕ) {σ α : Type}
       obtain ⟨u', hu', hmem⟩ := ih ans (hkB ans) hub' rSt1 s1 hout
       refine ⟨u', by omega, ?_⟩
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, StateT.run_bind, routerGuardedImpl, StateT.run_mk, huLt, ↓reduceIte,
+        id_map, StateT.run_bind, routerGuardedImpl_inr, StateT.run_mk, huLt, ↓reduceIte,
         bind_map_left, mem_support_bind_iff]
       exact ⟨((ans, rSt1), s1), hstep, hmem⟩
 
@@ -692,7 +712,8 @@ private theorem dslRedWFit_substQueryRed_router {Q_in : (Fig8DFG Pt ℓ).Domain 
     refine ⟨u, hu, hrSt, hCoinM k uCoin sM ((rSt, u), s) (vCoin, ((rSt, u), s')) hInvM
       ⟨by omega, hrSt, hs⟩ ?_⟩
     simp only [simulateQ_spec_query] at hmem ⊢
-    dsimp only [routerGuardedImpl, StateT.run_mk]
+    rw [routerGuardedImpl_inl]
+    dsimp only [StateT.run_mk]
     rw [support_map, Set.mem_image]; exact ⟨(vCoin, s'), hmem, rfl⟩
   · intro s₀ hs₀ ⟨⟨⟨⟩, sM, rSt⟩, s'⟩ hp
     have hInitEq : (substQueryRed (I₁ := I₁) (I₂ := I₂)

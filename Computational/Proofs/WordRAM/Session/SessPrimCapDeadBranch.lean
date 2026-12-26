@@ -128,7 +128,8 @@ variable {ιG ιW : Type} {G : OracleSpec ιG} {W : OracleSpec ιW}
 
 /-- Answer `G` queries by `impl`; forward coins and `W` queries unchanged. -/
 @[expose] def simPrimAdvOf (impl : QueryImpl G ProbComp) (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (G + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (G + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec u))
   | .inr (.inl p) => liftM (impl p)
   | .inr (.inr t) => (query (spec := unifSpec + W) (.inr t) : OracleComp (unifSpec + W) (W t))
@@ -159,7 +160,8 @@ private theorem map_val_liftProbSub {α : Type} (c : ProbComp α) (P : α → Pr
 private noncomputable def simPrimSubAt (impl : QueryImpl G ProbComp) (bP : G.Domain → ℕ)
     (ansB : W.Domain → ℕ) (hFit : AnswersFitAt bP impl) :
     QueryImpl (unifSpec + specAnsAt (G + W) (ansBudgetSum bP ansB))
-      (OracleComp (unifSpec + specAnsAt W ansB))
+      (OracleComp (unifSpec + specAnsAt W ansB)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt W ansB) (.inl u) :
       OracleComp (unifSpec + specAnsAt W ansB) (unifSpec.Range u))
   | .inr (.inl p) =>
@@ -177,7 +179,7 @@ private theorem simulateQ_restrictAnsAt_simPrimAdvOf (impl : QueryImpl G ProbCom
       simulateQ (simPrimSubAt impl bP ansB hFit)
         (simulateQ (restrictAnsAt (spec := G + W) (ansBudgetSum bP ansB)) X) := by
   rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]
-  refine congrArg (fun f => simulateQ f X) (funext fun q => ?_)
+  refine congrArg (fun f => simulateQ f X) (QueryImpl.ext fun q => ?_)
   have liftR : ∀ {β} (c : ProbComp β),
       simulateQ (restrictAnsAt (spec := W) ansB) (liftM c : OracleComp (unifSpec + W) β) =
         liftM c := fun c => by
@@ -205,20 +207,22 @@ private theorem simulateQ_restrictAnsAt_simPrimAdvOf (impl : QueryImpl G ProbCom
         rw [map_bind]; exact congrArg _ (funext ih)
   rcases q with u | (p | wq)
   · rfl
-  · dsimp only [QueryImpl.compose, restrictAnsAt, simPrimAdvOf]
-    rw [liftR (impl p), simulateQ_map]
-    change _ = Subtype.val <$> simulateQ (simPrimSubAt impl bP ansB hFit)
-      (liftM ((unifSpec + specAnsAt (G + W) (ansBudgetSum bP ansB)).query (.inr (.inl p))))
-    rw [simulateQ_spec_query]
-    dsimp only [simPrimSubAt]
+  · change simulateQ (restrictAnsAt (spec := W) ansB) (liftM (impl p)) =
+      simulateQ (simPrimSubAt impl bP ansB hFit) (Subtype.val <$>
+        liftM ((unifSpec + specAnsAt (G + W) (ansBudgetSum bP ansB)).query (.inr (.inl p))))
+    rw [liftR (impl p), simulateQ_map, simulateQ_spec_query]
+    change liftM (impl p) = Subtype.val <$>
+      ((fun u => ⟨u.1, (shortAnsAt_sum_inl_iff G W bP ansB p u.1).2 u.2⟩) <$>
+        liftM (liftProbSub (impl p) (MainSecurity.ShortAnsAt G bP p) (hFit p)))
     rw [Functor.map_map, liftMap]
     exact congrArg liftM (map_val_liftProbSub (impl p) _ (hFit p)).symm
-  · dsimp only [QueryImpl.compose, restrictAnsAt, simPrimAdvOf]
-    change simulateQ (restrictAnsAt (spec := W) ansB) (liftM ((unifSpec + W).query (.inr wq))) =
+  · change simulateQ (restrictAnsAt (spec := W) ansB) (liftM ((unifSpec + W).query (.inr wq))) =
       simulateQ (simPrimSubAt impl bP ansB hFit) (Subtype.val <$>
         liftM ((unifSpec + specAnsAt (G + W) (ansBudgetSum bP ansB)).query (.inr (.inr wq))))
     rw [simulateQ_spec_query, simulateQ_map, simulateQ_spec_query]
-    dsimp only [restrictAnsAt, simPrimSubAt]
+    change _ = Subtype.val <$>
+      ((fun u : (specAnsAt W ansB).Range wq =>
+        ⟨u.1, (shortAnsAt_sum_inr_iff G W bP ansB wq u.1).2 u.2⟩) <$> _)
     rw [Functor.map_map]; rfl
 
 private theorem eqOnAnsAt_simPrimAdvOf (impl : QueryImpl G ProbComp) (bP : G.Domain → ℕ)
@@ -242,26 +246,26 @@ theorem eqOnAnsAt_mono {ι : Type} {V : OracleSpec ι}
   have hImp : ∀ q (a : V.Range q), MainSecurity.ShortAnsAt V ans₁ q a →
       MainSecurity.ShortAnsAt V ans₂ q a := fun q _ ha =>
     le_trans ha (Nat.add_le_add_left (hle q) _)
-  let narrow : QueryImpl (unifSpec + specAnsAt V ans₂) (OracleComp (unifSpec + specAnsAt V ans₁))
-    | .inl u => (query (spec := unifSpec + specAnsAt V ans₁) (.inl u) :
-        OracleComp (unifSpec + specAnsAt V ans₁) (unifSpec.Range u))
-    | .inr q =>
-        (fun s => ⟨s.1, hImp q s.1 s.2⟩) <$>
-          (query (spec := unifSpec + specAnsAt V ans₁) (.inr q) :
-            OracleComp (unifSpec + specAnsAt V ans₁) ((specAnsAt V ans₁).Range q))
+  let narrow : QueryImpl (unifSpec + specAnsAt V ans₂) (OracleComp (unifSpec + specAnsAt V ans₁)) :=
+    QueryImpl.mk fun
+      | .inl u => (query (spec := unifSpec + specAnsAt V ans₁) (.inl u) :
+          OracleComp (unifSpec + specAnsAt V ans₁) (unifSpec.Range u))
+      | .inr q =>
+          (fun s => ⟨s.1, hImp q s.1 s.2⟩) <$>
+            (query (spec := unifSpec + specAnsAt V ans₁) (.inr q) :
+              OracleComp (unifSpec + specAnsAt V ans₁) ((specAnsAt V ans₁).Range q))
   have hFac : ∀ Z : OracleComp (unifSpec + V) α,
       simulateQ narrow (simulateQ (restrictAnsAt (spec := V) ans₂) Z) =
         simulateQ (restrictAnsAt (spec := V) ans₁) Z := fun Z => by
     rw [← QueryImpl.simulateQ_compose]
-    refine congrArg (fun f => simulateQ f Z) (funext fun t => ?_)
+    refine congrArg (fun f => simulateQ f Z) (QueryImpl.ext fun t => ?_)
     rcases t with u | q
     · exact simulateQ_spec_query narrow (.inl u)
-    · dsimp only [QueryImpl.compose, restrictAnsAt]
-      rw [simulateQ_map]
-      change Subtype.val <$> simulateQ narrow
-        (liftM ((unifSpec + specAnsAt V ans₂).query (.inr q))) = _
-      rw [simulateQ_spec_query]
-      dsimp only [narrow]
+    · change simulateQ narrow (Subtype.val <$>
+          liftM ((unifSpec + specAnsAt V ans₂).query (.inr q))) = _
+      rw [simulateQ_map, simulateQ_spec_query]
+      change Subtype.val <$>
+        ((fun s : (specAnsAt V ans₁).Range q => ⟨s.1, hImp q s.1 s.2⟩) <$> _) = _
       rw [Functor.map_map]; rfl
   unfold eqOnAnsAt at h ⊢
   rw [← hFac X, ← hFac Y, h]
@@ -285,7 +289,7 @@ theorem simSessAdv_eqOnAnsAt_of_allCap (hPt : ∀ p : Pt, (BitCodec.encode p).le
       (simulateQ (simSessAdv ℓ Pt sP W) X) (simulateQ (simSessAdv ℓ Pt sP W) Y) := by
   have hSim : simSessAdv ℓ Pt sP W =
       simPrimAdvOf (sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam) W :=
-    funext fun | .inl _ | .inr (.inl _) | .inr (.inr _) => rfl
+    QueryImpl.ext fun | .inl _ | .inr (.inl _) | .inr (.inr _) => rfl
   rw [hSim]
   exact eqOnAnsAt_simPrimAdvOf _ (sessPrimAllCapBudget ℓ) bChal
     (sessPrimImpl_shortAnsAt_allCapBudget hPt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam) hEq
@@ -297,7 +301,7 @@ theorem simSessCoin_eq_of_eqOnAnsAt_allCap (hPt : ∀ p : Pt, (BitCodec.encode p
     simulateQ (simSessCoin ℓ Pt sP) X = simulateQ (simSessCoin ℓ Pt sP) Y := by
   have hSim : simSessCoin ℓ Pt sP = QueryImpl.ofLift unifSpec ProbComp +
       sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam :=
-    funext fun | .inl _ | .inr _ => rfl
+    QueryImpl.ext fun | .inl _ | .inr _ => rfl
   rw [hSim]
   exact Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.simulateQ_eq_of_eqOnAnsAt
     (sessPrimImpl_shortAnsAt_allCapBudget hPt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam) hEq
@@ -313,7 +317,7 @@ theorem simMPrimAdv_eqOnAnsAt_of_allCap (hPt : ∀ p : Pt, (BitCodec.encode p).l
       (simulateQ (simMPrimAdv ℓ Pt MP W) X) (simulateQ (simMPrimAdv ℓ Pt MP W) Y) := by
   have hSim : simMPrimAdv ℓ Pt MP W = simPrimAdvOf (primImpl MP.P +
       sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam) W :=
-    funext fun | .inl _ | .inr (.inl (.inl _)) | .inr (.inl (.inr _)) | .inr (.inr _) => rfl
+    QueryImpl.ext fun | .inl _ | .inr (.inl (.inl _)) | .inr (.inl (.inr _)) | .inr (.inr _) => rfl
   rw [hSim]
   exact eqOnAnsAt_simPrimAdvOf _ (mprimAllCapBudget ℓ) bChal
     (mprim_shortAnsAt_allCap hPt MP hP hSpqr) hEq
@@ -326,7 +330,7 @@ theorem simMPrimCoin_eq_of_eqOnAnsAt_allCap (hPt : ∀ p : Pt, (BitCodec.encode 
     simulateQ (simMPrimCoin ℓ Pt MP) X = simulateQ (simMPrimCoin ℓ Pt MP) Y := by
   have hSim : simMPrimCoin ℓ Pt MP = QueryImpl.ofLift unifSpec ProbComp + (primImpl MP.P +
       sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam) :=
-    funext fun | .inl _ | .inr (.inl _) | .inr (.inr _) => rfl
+    QueryImpl.ext fun | .inl _ | .inr (.inl _) | .inr (.inr _) => rfl
   rw [hSim]
   exact Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.simulateQ_eq_of_eqOnAnsAt
     (mprim_shortAnsAt_allCap hPt MP hP hSpqr) hEq

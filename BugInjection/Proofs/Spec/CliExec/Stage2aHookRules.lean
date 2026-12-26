@@ -11,9 +11,9 @@ module
 
 public import Arm64
 public import ProofLib.Core.GroundDefs
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.ABI
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Object.StaticTypes
 public import ProofLib.Arm64.FastExec.HoareHookBridge
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
@@ -123,7 +123,20 @@ theorem hook_edwards_mul_base_compress_seq_stepReaches
     (hpl : EdwardsPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice)) :
+      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp
@@ -202,6 +215,7 @@ theorem hook_edwards_mul_base_compress_seq_stepReaches
       rcases List.mem_singleton.mp hr with rfl
       exact Entails.trans (sepConj_elim_right _ _)
         (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)))
+    hicache hfpcr
   refine stepReaches_mono ?_ hreach
   intro sf ⟨hpost, _, _, _, hrel, hpost_at⟩
   have hpost_out := hpost_at.entails (Entails.trans (sepConj_elim_right _ _)
@@ -272,7 +286,20 @@ private theorem hook_xeddsa_site_stepReaches
     (hpl : EdwardsPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice)) :
+      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp
@@ -297,7 +324,7 @@ private theorem hook_xeddsa_site_stepReaches
       · exact disjoint_stack_above hsp_ge (by decide) hb_sc a hst
       · exact disjoint_sp_ranges (by decide) (by decide) hb_tmp hb_sc hd_tmp_sc a htmp
       · exact disjoint_sp_ranges (by decide) (by decide) hb_out hb_sc hd_out_sc a hout)
-    hva hsig hfrozen hns_svc hpl hctx
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
 
 /-- Specialization of `hook_edwards_mul_base_compress_seq_stepReaches` to **Site 1** (`+0x098 → +0x0a8`). -/
 theorem hook_xeddsa_site1_stepReaches
@@ -325,7 +352,20 @@ theorem hook_xeddsa_site1_stepReaches
     (hpl : EdwardsPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice)) :
+      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp (s0.sp + 0xc0#64) (s0.sp + 0x160#64))
@@ -336,7 +376,7 @@ theorem hook_xeddsa_site1_stepReaches
     (by omega) (by omega) (by omega)
     (Or.inl (by decide)) (Or.inr (by decide)) (Or.inr (by decide))
     hx8 hx0 hx1 hseq hsLen hsMsb hstack_rw htmp_rw hout_rw hscalar_rd
-    hva hsig hfrozen hns_svc hpl hctx
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
 
 /-- Specialization of `hook_edwards_mul_base_compress_seq_stepReaches` to **Site 2** (`+0x298 → +0x2a8`). -/
 theorem hook_xeddsa_site2_stepReaches
@@ -364,7 +404,20 @@ theorem hook_xeddsa_site2_stepReaches
     (hpl : EdwardsPlacement pl)
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
-      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice)) :
+      memPool m frozenDom ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt pc0 slice))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.icacheSynced
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hfpcr : s0.fpcr = 0#32 := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
     StepReaches Program.pureMem (fun sf =>
       Stage2aHookPost
         (edwardsMulCompressWritableDom s0.sp (s0.sp + 0x380#64) (s0.sp + 0x270#64))
@@ -375,7 +428,7 @@ theorem hook_xeddsa_site2_stepReaches
     (by omega) (by omega) (by omega)
     (Or.inr (by decide)) (Or.inr (by decide)) (Or.inr (by decide))
     hx8 hx0 hx1 hseq hsLen hsMsb hstack_rw htmp_rw hout_rw hscalar_rd
-    hva hsig hfrozen hns_svc hpl hctx
+    hva hsig hfrozen hns_svc hpl hctx hicache hfpcr
 
 end Symbolic.BugInjection.Proofs.CliExec.Stage2aHookRules
 

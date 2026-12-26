@@ -14,7 +14,7 @@ public import Computational.Proofs.SignalPqxdh.Security.FgGapDhE -- proof-setup:
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhOpk -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhD -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Case D (`DH4`) State Erasure, Invariant, and Terminal Win

@@ -17,156 +17,177 @@ import Computational.Proofs.E2E.Dsl.SpqrSimChain
 import Computational.Proofs.E2E.Dsl.SpqrSimHist
 import Computational.Proofs.E2E.Dsl.SpqrSimRecv
 import Computational.Proofs.E2E.Dsl.SpqrSimSend
-import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine
-import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
+import Computational.Proofs.E2E.Dsl.TablesHonest
+import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
+import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
+import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
+import Computational.Proofs.ReductionDsl.CostAlg.Work
+import Computational.Proofs.ReductionDsl.Fig8Atomic
+import Computational.Proofs.ReductionDsl.OpQuery
+import Computational.Proofs.ReductionDsl.OpQuerySess
+import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables
+import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 import Computational.Proofs.WordRAM.Compile.CompCompileOn
 import Computational.Proofs.WordRAM.Compile.CompXBCongrA
+import Computational.Proofs.WordRAM.Compile.DynSites
+import Computational.Proofs.WordRAM.Compile.ExtAssembleC
 import Computational.Proofs.WordRAM.Compile.Fits
-import Computational.Proofs.WordRAM.Compile.InlineGhostState
+import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
-import Computational.Proofs.WordRAM.Compile.MacroWordAtomic
+import Computational.Proofs.WordRAM.Compile.NatRange
+import Computational.Proofs.WordRAM.Compile.Phase
 import Computational.Proofs.WordRAM.Compile.ReSamp
+import Computational.Proofs.WordRAM.Compile.Spec
 import Computational.Proofs.WordRAM.Compile.Templates.ConvFin
-import Computational.Proofs.WordRAM.DslBitCodecProofs
+import Computational.Proofs.WordRAM.Form1.BlobLenLe
 import Computational.Proofs.WordRAM.Native.Layout
+import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Native.SessAnsBridge
 import Computational.Proofs.WordRAM.Native.SessLay
 import Computational.Proofs.WordRAM.Native.SessLayPt
-import Computational.Proofs.WordRAM.Native.SessQuerySer
+import Computational.Proofs.WordRAM.Session.AutoSessOuterdfSimPolyBase
+import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs
+import Computational.Proofs.WordRAM.Session.Fig8Compile
+import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
+import Computational.Proofs.WordRAM.Session.Fig8WireBij
+import Computational.Proofs.WordRAM.Session.LinkSlices
+import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift
+import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase
+import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKInit
+import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift
+import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
+import Computational.Proofs.WordRAM.Session.SessLiftSOK
+import Computational.Proofs.WordRAM.Session.SessOpAnsCap
+import Computational.Proofs.WordRAM.Session.SpkDrSimCombinators
 import Computational.Proofs.WordRAM.Session.SpkDrSimSpqr
+import Computational.Proofs.WordRAM.Session.SpkHop2LiftKit
+import Computational.Proofs.WordRAM.Session.SpkSessOKLib
 
 /-!
-# Polymorphic `SessOK` Certificates for SPQR Send/Recv, Wire/Curve Helpers, & Snapshot Seed Decryption (`OuterDFSimCryptoSOK`)
+# Polymorphic `SessOK` Certificates for SPQR, Wire/Curve Helpers, & Snapshot Seed Decryption
 
 **Not trusted.** Shared cryptographic `SessOK` module consumed by both `#51` (`simFig8` on
 `Fig8G Pt ℓ`) and `#52` (`simDeliverForge` on `Fig8DFG Pt ℓ`), polymorphic over any target oracle
 interface `{ιW : Type} {W : OracleSpec ιW} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}`.
 
 Internal proofs are parameterized over a single `CryptoSOKCtx` record carrying the regime bounds,
-answer predicate `A`, query code `qc`, and `CryptoQuerySuite` certificate; public exports preserve
+answer predicate `A`, query code `qc`, and `CryptoQuerySuite` certificate. Public exports preserve
 the exact standalone signatures expected by `#51` and `#52` callers.
 -/
 
 public section
 
 set_option autoImplicit false
-set_option linter.unusedSimpArgs false
-
-open OracleComp OracleSpec
-open CryptoGames (Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto GhostState IdentityKey Params PublicKey)
-open CryptoGames.Ratchet (chainKeySeed messageKeySeed)
-open CryptoGames.SM (boolEq leN minN minN_eval otherE pGet sendsInE)
-open CryptoVerification.E2E (Bytes paramsV1 toU8)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits RAMWidthOK ramQueryIOK ramTime ramTime0 ramTimeK)
-open ReductionDsl (AtomicCurveCheckOp AtomicGroupOp AtomicPtDecOp AtomicPureOp AtomicSort
-  AtomicSpqrKemOp AtomicSymOp B BV128 BV256 BV512 Comp Env Expr GhostStT IdKey Iface Ops PB PK
-  PlainT PtT SMTag SMTagDF Sig Ty U32 U64 U8 UniformSamplerTag Var atomicCurveCheckOps
-  atomicFig8Ops atomicPtDecOps atomicPureOps atomicSessionOps atomicSig bits drRecvChainT
-  drSenderChainT fig8CtT fig8HdrT fig8SmIface fig8SmIfaceDF ghostPartsT ghostSplitEval lctT
-  liftRen lpubT signalParsedT spqrChainT spqrDirT spqrEpochLinkT spqrParamsT spqrPrevEntryT
-  spqrStatePartsT spqrVnT wireSaltCtT)
-open SessionPrim (SessOp curveOpList grpOpList sessPrimSpec spqrOpList symOpList)
 
 namespace Computational.Proofs.WordRAM.Session.OuterDFSimCryptoSOK
 
-open Computational.Proofs.E2E.Dsl.SpqrSimChain (spqrBraidRecvC spqrBraidSendC
+open Computational.Proofs.E2E.Dsl.SpqrSimChain (clearLinkSendNextExpr linksClearSendPrefixExpr
+  listDropExpr listGetExpr listSetExpr spqrAddEpochOptComp spqrBraidRecvC spqrBraidSendC
+  spqrChainAddEpochC spqrChainFromVnC spqrChainNextKeyC spqrChainSendKeyComp spqrEpochIdxExpr
   spqrNegotiateInitC spqrResolveChainComp)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (queriesIn_liftE queriesIn_renameM)
-open Computational.Proofs.WordRAM.Compile.ReSamp (queriesIn_reSampC)
-open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SpkLiftCtx spkCod_adm
-  spkOpCapTight spkOpDomSlope spkOpQConst spkSessOpOf)
-open Computational.Proofs.WordRAM.Session.SpkDrSimCombinators (SpqrChainJoinable SpqrChainRaw
-  bitCodec_encode_len_le_shpEncCap ok_spqrStateJoin ok_spqrStateSplit sat_capShp_of_encode_le
-  shpEncCap spqrChainWorkShp spqrChain_noTbl spqrVnWorkShp)
-open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (emptyE2ECompLift
-  ok_spqrRecvGreaterComp ok_spqrResolveChainComp ok_spqrRunRecvChainComp ok_spqrRunSendChainComp)
+open Computational.Proofs.E2E.Dsl.SpqrSimHist (spqrChainRecvKeyComp spqrDirKeyComp
+  spqrDirKeyFwdComp spqrKeyAdvanceComp spqrKeyAdvanceFuelComp spqrKeyAdvanceStep spqrListRevExpr
+  spqrPrevGcExpr spqrPrevGcFuelExpr spqrPrevGetExpr spqrPrevGetFuelExpr)
 open Computational.Proofs.E2E.Dsl.SpqrSimRecv (spqrPreambleT spqrRecvComp spqrRecvGreaterComp
   spqrRecvPrepStateComp spqrRecvV1BodyComp spqrRunRecvChainComp)
 open Computational.Proofs.E2E.Dsl.SpqrSimSend (spqrRunSendChainComp spqrSendComp)
-open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (emptyE2EIface
-  eval_sessPureOp liftCompEmpty liftCtx liftExpr liftOpExpr liftPureOpExpr liftSort liftTy
-  liftVar renComp renExpr sessCurveOp sessGroupOp sessPtDecOp sessPureOp sessSpqrKemOp sessSymOp
-  spqrRecvAtomicC spqrSendAtomicC wk1Comp wk1Ren zeroPqxdhPrims)
+open Computational.Proofs.E2E.Dsl.TablesHonest (e2eCryptoOp e2ePureOp)
+open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (emptyE2EIface eval_sessPureOp
+  liftCompEmpty liftCtx liftExpr liftTy sessPtDecOp sessPureOp
+  sessSpqrKemOp sessSymOp spqrRecvAtomicC spqrSendAtomicC wk1Comp wk1Ren zeroPqxdhPrims)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto (addrCheckE candFinishIterC
-  candK1EntryE candK2EntryE candK3EntryE candK4CurE candK4CurT candK4InnerE candT chainCountStepE
-  chainSeedIterC ckCandNatE effSaltE findSomeOptB getLastOptB gpRecvChains gpRootKey gpSenderChain
-  hmacOneE injOKAtomicE isZeroPtOptAtomicE kDecOutT kDecryptAtomicE kDecryptAtomicPE
-  knownSeedBAtomicC knownSeedBAtomicFastC knownSeedDecryptAtomicC knownSeedDecryptAtomicFastC
-  lctSaltEqAtomicE lctSaltEqOfLctAtomicE mkPubAtomicC mkPubInpE mkPubRawAtomicC optBytesLitE
-  orElseOptE parseBodyE parseOutT parseRecvAtomicC parseRecvRawAtomicC
-  ratchetKeyAdmissibleAtomicE serializedPartyAddresses_len_le_36 snapCandFastE toWireAtomicE)
+  candK1EntryE candK2EntryE candK3EntryE candK4CurE candK4InnerE candT chainCountStepE
+  ckCandNatE effSaltE findSomeOptB getLastOptB gpRecvChains gpSenderChain
+  hmacOneE kDecryptAtomicE kDecryptAtomicPE knownSeedBAtomicFastC
+  knownSeedDecryptAtomicFastC mkPubAtomicC mkPubRawAtomicC optBytesLitE orElseOptE parseBodyE
+  parseRecvAtomicC parseRecvRawAtomicC serializedPartyAddresses_len_le_36 snapCandFastE)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (simBaseT snapT)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8State (eLet idKeyAtomLitE liftFig8Expr
-  sOpCurve sOpGrp sOpPtDec sOpPure sOpSym ssPq ssUnackA)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2eCryptoOp e2ePureOp)
-open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork foldrX foldrX_le_length_mul
-  loopX loopX_le_mul)
-open Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables (E2EPureOp e2eOps
-  e2eSig)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (lPubOfExpr opPure)
-open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl TEmbed guardQ liftC liftE qFree withOpQ)
-open Computational.Proofs.ReductionDsl.OpQuerySess (curveTbl fig8Tbl fsTbl grpTbl ptDecTbl
-  ptEncTbl sessTbl sessTblL spqrTbl symTbl)
-open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
+  sOpPure sOpSym ssPq ssUnackA)
+open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork foldrX loopX_le_mul)
+open Computational.Proofs.ReductionDsl.Fig8Atomic (lPubOfExpr)
+open Computational.Proofs.ReductionDsl.OpQuery (TEmbed WireBij guardQ liftC liftE qFree withOpQ)
+open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
+open Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables (e2eOps e2eSig)
+open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open Computational.Proofs.WordRAM.Compile.CompXBCongrA (wireEval_gsupp_congr)
+open Computational.Proofs.WordRAM.Compile.DynSites (SiteD dynX)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
-open Computational.Proofs.WordRAM.Compile.InlineGhostState (encode_identityKey_len)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW ansGuard exprFitsW
-  gsupp opFitsK wireSpec)
-open Computational.Proofs.WordRAM.Compile.MacroWordAtomic (pk_len)
-open Computational.Proofs.WordRAM.Compile.NatRange (Caps Sat Shp sat_mono valFitsW_of_sat)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
+  opFitsK wireEval)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (queriesIn_liftE queriesIn_renameM)
+open Computational.Proofs.WordRAM.Compile.NatRange (Caps Sat Shp valFitsW_of_sat)
+open Computational.Proofs.WordRAM.Compile.Phase (fits_mono)
+open Computational.Proofs.WordRAM.Compile.ReSamp (queriesIn_reSampC reSampC reSampI)
+open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (encode_bv_length)
-open Computational.Proofs.WordRAM.Native.Layout (layEnc layEncList)
+open Computational.Proofs.WordRAM.Form1.BlobLenLe (bits_mono)
+open Computational.Proofs.WordRAM.Native.Layout (Lay layEnc)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl grpCod_adm grpCod_layEnc
-  spqrCod_adm spqrCod_layEnc symCod_adm symCod_layEnc)
-open Computational.Proofs.WordRAM.Native.SessLay (adm sLay sLay_layEnc)
-open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt sLayPt_layEnc sLayPt_layEnc_eq_sLay)
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl grpCod_adm spqrCod_adm
+  symCod_adm)
+open Computational.Proofs.WordRAM.Native.SessLay (adm)
+open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt sLayPt_layEnc)
+open Computational.Proofs.WordRAM.Session.AutoSessOuterdfSimPolyBase (dropSamplePtC_eq_poly
+  dropSamplePtC_renameM_poly exprFitsW_of_noGrowE exprWork_of_exprNoOp exprWork_of_noOpE
+  liftSessReC_caseOpt_sessOK liftSessReC_caseSum_qFree_sessOK liftSessReE_not_sessOK noGrowE
+  noGrow_sessOK noOpE_of_noGrowE noSamp_renameM_poly pure_mem_gsupp_poly qFree_of_exprNoOp
+  reSampC_renameM_poly renComp_eq_renameM sLayPtK_spqr_cod_le sat_bv256 sat_bytes32_of_len_le
+  sat_idKey sat_pk sat_u32)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8CapNat)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC dropSamplePtSamp isSamplePt
-  noSamp noSamplePt_liftC ptStbl sessBaseIface sessBaseWireBij sessPtIface sessReSampFn
-  withAtomicSmp withBaseSmp)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC isSamplePt noSamp
+  noSamplePt_liftC ptStbl sessBaseIface sessPtIface sessReSampFn withAtomicSmp withBaseSmp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (fig8SmDFWireBij fig8SmWireBij)
 open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt)
-open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (sLayPtK)
-open Computational.Proofs.WordRAM.Session.AutoSessOuterdfSimPolyBase (dropSamplePtC_eq_poly
-  dropSamplePtC_renameM_poly exprNoOp exprWork_of_exprNoOp liftSessReC_caseOpt_sessOK
-  liftSessReC_caseSum_qFree_sessOK liftSessReE_caseSum_sessOK liftSessReE_not_sessOK
-  noSamp_renameM_poly pure_mem_gsupp_poly qFree_of_exprNoOp reSampC_renameM_poly
-  renComp_eq_renameM renExpr_eq_renameM sat_bv256 sat_idKey sat_pk sat_u32)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (sessOpTagBits)
-open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (caps_primAnsShp
+open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (dfChalQC_tight sLayPtK)
+open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (L_honest L_inj caps_primAnsShp
   dom_noTbl_of_primTag_poly layEnc_len_le_tyDomBits mkSessQueryCodeAll_cap_prim_XQ_le_exact
-  outerPrimCap primAnsShp primHmacTagExtraPoly prim_cod_adm_and_noNat_poly
-  sat_primAnsShp_of_layEnc spqrSiteD1600 toQ_prim_encode_len_le_poly tyDomBits)
+  outerPrimCap primHmacTagExtraPoly prim_cod_adm_and_noNat_poly
+  sat_primAnsShp_of_layEnc spqrSiteD1600 tagQuerySlope toQ_prim_encode_len_le_poly tyDomBits)
 open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKInit (isFixedShpTy
-  liftSessReE_caseOpt_sessOK liftSessReE_fst_sessOK liftSessReE_ite_sessOK
-  liftSessReE_letE_sessOK liftSessReE_pair_sessOK liftSessReE_snd_sessOK
-  liftSessReE_some_sessOK pureOp_siteD1600_le sat_primAnsShp_of_isFixedShpTy)
+  liftSessReE_caseOpt_sessOK liftSessReE_ite_sessOK liftSessReE_letE_sessOK liftSessReE_pair_sessOK
+  liftSessReE_some_sessOK optBytesLitE_ok pureOp_siteD1600_le sat_primAnsShp_of_isFixedShpTy)
 open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift (liftSessReC liftSessReC_bind
-  liftSessReC_caseOpt_qFree liftSessReC_caseSum_qFree liftSessReC_ite_qFree
-  liftSessReC_iter_qFree liftSessReC_renameM liftSessReE liftSessReE_of_qFree
-  liftSessReE_renameM)
+  liftSessReC_caseOpt_qFree liftSessReC_ite_qFree liftSessReC_iter_qFree liftSessReC_renameM
+  liftSessReE liftSessReE_of_qFree)
+open _root_.CryptoGames.CBC (Plain)
+open _root_.CryptoGames.CKA (DHFun)
+open _root_.CryptoGames.LibsignalSession (Crypto GhostState IdentityKey PublicKey maxForwardJumps)
+open _root_.CryptoGames.Ratchet (chainKeySeed messageKeySeed)
+open _root_.CryptoGames.SM (boolEq minN_eval otherE pGet sendsInE)
+open _root_.CryptoVerification.E2E (Bytes paramsV1 ratchetCostBudgetN toU8)
+open _root_.CryptoVerification.E2E.RAM (sessionRAMTimeMax)
+open _root_.CryptoVerification.LibsignalSpqrV1 (MlKem)
+open _root_.MainSecurity (BitCodec Fits RAMWidthOK ramQueryIOK ramTime ramTime0 ramTimeK)
+open _root_.ReductionDsl (AtomicPureOp AtomicSort AtomicSpqrKemOp AtomicSymOp B BV128 BV256 BV512 Comp Env
+  Expr GhostStT IdKey Iface Ops PK PlainT PtT SMTag SMTagDF Sig Ty U32 U64 U8 Var
+  atomicPureOps atomicSessionOps atomicSig bits drSenderChainT fig8CtT fig8SmIface
+  fig8SmIfaceDF ghostPartsT lctT liftRen lpubT signalParsedT spqrChainT spqrDirT spqrEpochLinkT
+  spqrParamsT spqrPrevEntryT spqrStatePartsT spqrVnT wireSaltCtT)
+open _root_.SessionPrim (SessOp sessPrimSpec)
 open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (GhostSnapWF ghostSnapWF_ioW_split
-  ghostSnapWF_valFitsW_parts spqrStatePartsConstShp)
+  ghostSnapWF_valFitsW_parts outerPureHooks_sound spqrStatePartsConstShp)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length aEnc_pbytes_length)
-open Computational.Proofs.WordRAM.Session.SessOpAnsCap (dfChalAnsA_opCap
-  dfSessQueryCodeAll_opCap f8SessQueryCodeAll_opCap fig8ChalAnsA_opCap sessAnsPred_opCap
-  sessOpAnsCap sessOpAnsCap_le_primCap sessOpOfBaseTag)
+open Computational.Proofs.WordRAM.Session.SessOpAnsCap (dfChalAnsA_opCap dfSessQueryCodeAll_opCap
+  f8ChalQC_tight35 f8SessQueryCodeAll_opCap fig8ChalAnsA_opCap mkSessQueryCodeAll_opCap
+  sessAnsPred_opCap sessOpAnsCap sessOpAnsCap_le_primCap sessOpOfBaseTag)
+open Computational.Proofs.WordRAM.Session.SpkDrSimCombinators (SpqrChainJoinable SpqrChainRaw
+  bitCodec_encode_len_le_shpEncCap capShp minEncBits ok_spqrStateSplit sat_capShp_of_encode_le
+  shpEncCap spqrChain_noTbl spqrDirWorkShp spqrVnWorkShp)
+open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (emptyE2ECompLift ok_spqrRecvGreaterComp
+  ok_spqrResolveChainComp ok_spqrRunRecvChainComp ok_spqrRunSendChainComp)
+open Computational.Proofs.WordRAM.Session.SpkHop2LiftKit (list_io_le_c noPtUnit_io_le_two_mul_encode
+  ok_spqrParsePreamble_core opt_io_le_c prod_io_le_c)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (SpkLiftCtx spkOpCapTight spkOpDomSlope
+  spkOpQConst)
 
 local notation:25 h:25 " <~ " hB:26 =>
-  (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ hq => hq) hB)
+  SessOK.conseq h (fun _ hp => hp) (fun _ _ _ hq => hq) hB
 local notation:25 h:25 " <~T " hB:26 =>
-  (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ _ => trivial) hB)
+  SessOK.conseq h (fun _ hp => hp) (fun _ _ _ _ => trivial) hB
 
 /-! ## §1. `CryptoQuerySuite` & Concrete `#51`/`#52` Instances -/
 
@@ -206,13 +227,14 @@ theorem cod_adm_of_primTag {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
     (g₁ : { o // (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true }) :
     adm ℓ Pt ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).cod (.inl g₁)) = true := by
-  rcases g₁ with ⟨(((p | (o | o)) | o) | (o | o)) | o, h⟩
+  rcases g₁ with ⟨(((_ | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o, h⟩
   · exact nomatch h
-  · cases o; rfl
+  · rfl
   · exact symCod_adm o
   · exact grpCod_adm o
-  · cases o; rfl
-  · cases o <;> rfl
+  · rfl
+  · rfl
+  · rfl
   · exact spqrCod_adm o
 
 /-- Target-polymorphic primitive-query certificate on `sessBaseIface … I` giving per-`SessOp`
@@ -254,40 +276,47 @@ private theorem mkCryptoQuerySuite_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
     (decT : PublicKey → Option Pt) (lam : Pt) {ιW : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [MainSecurity.OracleRangeCodec W]
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
-    (wb : Computational.Proofs.ReductionDsl.OpQuery.WireBij W I) (hw0 : 0 < w)
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (wb : WireBij W I) (hw0 : 0 < w)
     (A_chal : (g₀ : I.Tag) → (I.dom g₀).denote → (I.cod g₀).denote → Prop) (qcC : QueryCode I) :
     CryptoQuerySuite C K Dh encPt encT decT lam I w hw0
       (sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ) A_chal)
-      (SessOpAnsCap.mkSessQueryCodeAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (mkSessQueryCodeAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) wb w hw0 (sessOpAnsCap ℓ) qcC) where
   ans_prim g₁ x y hy := by
     obtain ⟨_, hlenEq, hnl⟩ := prim_cod_adm_and_noNat_poly wb g₁ x y
     dsimp only [sessAnsPred_opCap] at hy
     refine ⟨hlenEq.trans_le ?_, hnl⟩
-    cases hs : sessOpOfBaseTag (I := I) (.inl g₁) <;> rw [hs] at hy <;>
-      [exact hy.trans (Nat.zero_le _); exact hy]
+    cases hs : sessOpOfBaseTag (I := I) (.inl g₁) with
+    | none =>
+        rw [hs] at hy
+        exact hy.trans (Nat.zero_le _)
+    | some _ =>
+        rw [hs] at hy
+        exact hy
   xq_prim g₁ qbits x hx := by
     let capAt : ℕ := match sessOpOfBaseTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (I := I) (.inl g₁) with
-      | some o => sessOpAnsCap ℓ o | none => 0
-    have hqlen := toQ_prim_encode_len_le_poly wb g₁ qbits x hx
-    have hex := mkSessQueryCodeAll_cap_prim_XQ_le_exact
-      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      (cap := capAt) wb hw0 qcC (.inl g₁) (fun _ h => nomatch h) x
-    have hcapEq : capAt ≤ match sessOpOfBaseTag (I := I) (.inl g₁) with
-        | some o => sessOpAnsCap ℓ o | none => outerPrimCap ℓ := by
+      | some o => sessOpAnsCap ℓ o
+      | none => 0
+    have hex := mkSessQueryCodeAll_cap_prim_XQ_le_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) (cap := capAt) wb hw0 qcC (.inl g₁)
+      (fun _ h => nomatch h) x
+    have hslopeEq : tagQuerySlope (I := I) (.inl g₁) = primQuerySlope g₁ := by
+      rcases g₁ with ⟨_ | (_ | _), _⟩
+      all_goals rfl
+    have hcap : capAt ≤
+        match sessOpOfBaseTag (I := I) (.inl g₁) with
+        | some o => sessOpAnsCap ℓ o
+        | none => outerPrimCap ℓ := by
       dsimp only [capAt]
-      cases sessOpOfBaseTag (I := I) (.inl g₁) <;> [exact Nat.zero_le _; exact le_rfl]
-    have hslopeEq : Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase.tagQuerySlope
-        (I := I) (.inl g₁) = primQuerySlope g₁ := by
-      rcases g₁ with ⟨(((p | (o | o)) | o) | (o | o)) | o, h⟩
-      · exact nomatch h
-      all_goals (try cases o) <;> rfl
-    refine hex.trans ?_; rw [hslopeEq]
-    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
-      (Nat.add_le_add (Nat.mul_le_mul_left _ hqlen) (Nat.mul_le_mul_left _ hcapEq)) _) _) _
+      cases sessOpOfBaseTag (I := I) (.inl g₁) with
+      | none => exact Nat.zero_le _
+      | some _ => exact le_rfl
+    rw [hslopeEq] at hex
+    exact hex.trans (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
+      (Nat.add_le_add (Nat.mul_le_mul_left _ (toQ_prim_encode_len_le_poly wb g₁ qbits x hx))
+        (Nat.mul_le_mul_left _ hcap)) _) _) _)
 
 /-- Concrete `CryptoQuerySuite` instance for `#52` (`simDeliverForge`) at
 `(dfChalAnsA_opCap, dfSessQueryCodeAll_opCap)`. -/
@@ -301,8 +330,7 @@ theorem dfCryptoQuerySuite_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabi
       (dfSessQueryCodeAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) capTag fig8CapNat) :=
   mkCryptoQuerySuite_opCap C K Dh encPt encT decT lam (fig8SmDFWireBij ℓ Pt) hw0 _
-    (Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift.dfChalQC_tight
-      w hw0 capTag fig8CapNat)
+    (dfChalQC_tight w hw0 capTag fig8CapNat)
 
 /-- Concrete `CryptoQuerySuite` instance for `#51` (`simFig8`) at
 `(fig8ChalAnsA_opCap, f8SessQueryCodeAll_opCap)`. -/
@@ -316,7 +344,7 @@ theorem f8CryptoQuerySuite_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabi
       (f8SessQueryCodeAll_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) capTag fig8CapNat) :=
   mkCryptoQuerySuite_opCap C K Dh encPt encT decT lam (fig8SmWireBij ℓ Pt) hw0 _
-    (SessOpAnsCap.f8ChalQC_tight35 w hw0 capTag fig8CapNat)
+    (f8ChalQC_tight35 w hw0 capTag fig8CapNat)
 
 end CryptoSuite
 
@@ -325,376 +353,298 @@ end CryptoSuite
 @[expose] def SnapEntryWF (e : Bool × ℕ × GhostState Bytes) : Prop :=
   e.2.1 ≤ 2 ^ 62 ∧ GhostSnapWF e.2.2
 
-/-! ## §2. Generic Pure-Expression, `foldrB`, & Query-Subset Helpers -/
+/-! ## §2. Generic `PureE` Combinators & Query-Subset Bridge -/
 
 section GenericHelpers
 
 variable {S : Sig} {O : Ops S} {w : ℕ}
 
-private theorem exprFitsW_ite {enc : (b : S.Base) → S.den b → List Bool} {Γ : List (Ty S)}
-    {t : Ty S} {c : Expr O Γ .bool} {a b : Expr O Γ t} {ρ : Env Γ} (hc : exprFitsW w enc c ρ)
-    (ha : c.eval ρ = true → exprFitsW w enc a ρ)
-    (hb : c.eval ρ = false → exprFitsW w enc b ρ) : exprFitsW w enc (.ite c a b) ρ := by
-  refine ⟨hc, ?_⟩
-  cases h : c.eval ρ
-  · simp only [Bool.false_eq_true, ↓reduceIte]; exact hb h
-  · simp only [↓reduceIte]; exact ha h
+section PureEHelpers
 
-private theorem exprWork_ite_le {wf : (o : O.Op) → (O.dom o).denote → ℕ} {Γ : List (Ty S)}
-    {t : Ty S} {c : Expr O Γ .bool} {a b : Expr O Γ t} {ρ : Env Γ} {Bc B : ℕ}
-    (hc : exprWork wf c ρ ≤ Bc) (ha : exprWork wf a ρ ≤ B) (hb : exprWork wf b ρ ≤ B) :
-    exprWork wf (.ite c a b) ρ ≤ Bc + B :=
-  Nat.add_le_add hc (Nat.max_le.mpr ⟨ha, hb⟩)
+variable {enc : (b : S.Base) → S.den b → List Bool} {wf : (o : O.Op) → (O.dom o).denote → ℕ}
 
-private theorem expr_ite_eval_cases {Γ : List (Ty S)} {t : Ty S} (c : Expr O Γ .bool)
-    (a b : Expr O Γ t) (ρ : Env Γ) (P : t.denote → Prop) (ha : c.eval ρ = true → P (a.eval ρ))
-    (hb : c.eval ρ = false → P (b.eval ρ)) : P ((Expr.ite c a b).eval ρ) := by
-  simp only [Expr.eval]
-  cases h : c.eval ρ
-  · simp only [Bool.false_eq_true, ↓reduceIte]; exact hb h
-  · simp only [↓reduceIte]; exact ha h
-
-private theorem exprFitsW_caseOpt {enc : (b : S.Base) → S.den b → List Bool} {Γ : List (Ty S)}
-    {a b : Ty S} {e : Expr O Γ (.opt a)} {n : Expr O Γ b} {s : Expr O (a :: Γ) b} {ρ : Env Γ}
-    (he : exprFitsW w enc e ρ) (hn : e.eval ρ = none → exprFitsW w enc n ρ)
-    (hs : ∀ v, e.eval ρ = some v → exprFitsW w enc s (.cons v ρ)) :
-    exprFitsW w enc (.caseOpt e n s) ρ := by
-  refine ⟨he, ?_⟩
-  cases h : e.eval ρ with
-  | none => exact hn h
-  | some v => exact hs v h
-
-private theorem exprWork_caseOpt_le {wf : (o : O.Op) → (O.dom o).denote → ℕ} {Γ : List (Ty S)}
-    {a b : Ty S} {e : Expr O Γ (.opt a)} {n : Expr O Γ b} {s : Expr O (a :: Γ) b} {ρ : Env Γ}
-    {Be B : ℕ} (he : exprWork wf e ρ ≤ Be) (hn : e.eval ρ = none → exprWork wf n ρ ≤ B)
-    (hs : ∀ v, e.eval ρ = some v → exprWork wf s (.cons v ρ) ≤ B) :
-    exprWork wf (.caseOpt e n s) ρ ≤ Be + B := by
-  dsimp only [exprWork]
-  cases h : e.eval ρ with
-  | none => exact Nat.add_le_add he (hn h)
-  | some v => exact Nat.add_le_add he (hs v h)
-
-private theorem expr_caseOpt_eval_cases {Γ : List (Ty S)} {a b : Ty S} (e : Expr O Γ (.opt a))
-    (n : Expr O Γ b) (s : Expr O (a :: Γ) b) (ρ : Env Γ) (P : b.denote → Prop)
-    (hn : e.eval ρ = none → P (n.eval ρ))
-    (hs : ∀ v, e.eval ρ = some v → P (s.eval (.cons v ρ))) :
-    P ((Expr.caseOpt e n s).eval ρ) := by
-  simp only [Expr.eval]
-  cases h : e.eval ρ with
-  | none => exact hn h
-  | some v => exact hs v h
-
-private theorem pGet_pure_ok (enc : (b : S.Base) → S.den b → List Bool)
+/-- Bundled pure-expression certificate: `exprFitsW`, evaluation postcondition `Q`, and `exprWork ≤ B`. -/
+private def PureE (enc : (b : S.Base) → S.den b → List Bool)
     (wf : (o : O.Op) → (O.dom o).denote → ℕ) {Γ : List (Ty S)} {t : Ty S}
-    (m : Expr O Γ (.prod t t)) (p : Expr O Γ .bool) (ρ : Env Γ) {Bm Bp : ℕ}
-    (hm : exprFitsW w enc m ρ ∧ exprWork wf m ρ ≤ Bm)
-    (hp : exprFitsW w enc p ρ ∧ exprWork wf p ρ ≤ Bp) :
-    exprFitsW w enc (pGet m p) ρ ∧
-      (pGet m p).eval ρ = (if p.eval ρ = true then (m.eval ρ).2 else (m.eval ρ).1) ∧
-      exprWork wf (pGet m p) ρ ≤ Bm + Bp := by
-  refine ⟨⟨⟨hm.1, hp.1⟩, exprFitsW_ite trivial (fun _ => trivial) (fun _ => trivial)⟩, rfl, ?_⟩
-  dsimp only [pGet, Expr.v0, Expr.eval, exprWork]
-  have := hm.2; have := hp.2; omega
+    (e : Expr O Γ t) (ρ : Env Γ) (Q : t.denote → Prop) (B : ℕ) : Prop :=
+  exprFitsW w enc e ρ ∧ Q (e.eval ρ) ∧ exprWork wf e ρ ≤ B
 
-private theorem foldrB_pure_ok (enc : (b : S.Base) → S.den b → List Bool)
-    (wf : (o : O.Op) → (O.dom o).denote → ℕ) {Γ : List (Ty S)} {t u : Ty S}
-    (K : ℕ) (l : Expr O Γ (.list t)) (z : Expr O Γ u) (fb : Expr O (t :: u :: Γ) u) (ρ : Env Γ)
-    (XElem : t.denote → Prop) (AccInv : ℕ → u.denote → Prop) (Bl Bz Bf : ℕ) (hK : Fits w K)
-    (hl : exprFitsW w enc l ρ ∧ (∀ x ∈ (l.eval ρ).take K, XElem x) ∧ exprWork wf l ρ ≤ Bl)
-    (hz : exprFitsW w enc z ρ ∧ AccInv 0 (z.eval ρ) ∧ exprWork wf z ρ ≤ Bz)
-    (hfb : ∀ j x acc, j < ((l.eval ρ).take K).length → XElem x → AccInv j acc →
-      exprFitsW w enc fb (.cons x (.cons acc ρ)) ∧
-        AccInv (j + 1) (fb.eval (.cons x (.cons acc ρ))) ∧
-        exprWork wf fb (.cons x (.cons acc ρ)) ≤ Bf) :
-    exprFitsW w enc (.foldrB K l z fb) ρ ∧
-      AccInv ((l.eval ρ).take K).length ((Expr.foldrB K l z fb).eval ρ) ∧
-      exprWork wf (.foldrB K l z fb) ρ ≤ Bl + Bz + K * Bf := by
-  have hlenK : ((l.eval ρ).take K).length ≤ K := List.length_take_le K (l.eval ρ)
-  have hdrop : ∀ m : ℕ, m ≤ ((l.eval ρ).take K).length →
-      AccInv m ((((l.eval ρ).take K).drop (((l.eval ρ).take K).length - m)).foldr
-        (fun y acc => fb.eval (.cons y (.cons acc ρ))) (z.eval ρ)) ∧
-      foldrX (fun y acc => fb.eval (.cons y (.cons acc ρ)))
-        (fun y acc => exprWork wf fb (.cons y (.cons acc ρ)))
-        (((l.eval ρ).take K).drop (((l.eval ρ).take K).length - m)) (z.eval ρ) ≤ m * Bf := by
-    intro m; induction m with
-    | zero => intro _; rw [Nat.sub_zero, List.drop_length]; exact ⟨hz.2.1, Nat.zero_le _⟩
-    | succ m ih =>
+private theorem PureE.weaken {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {ρ : Env Γ}
+    {Q Q' : t.denote → Prop} {B B' : ℕ} (h : PureE (w := w) enc wf e ρ Q B)
+    (hQ : Q (e.eval ρ) → Q' (e.eval ρ)) (hB : B ≤ B') : PureE (w := w) enc wf e ρ Q' B' :=
+  ⟨h.1, hQ h.2.1, h.2.2.trans hB⟩
+
+private theorem PureE.leB {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {ρ : Env Γ}
+    {Q : t.denote → Prop} {B B' : ℕ} (h : PureE (w := w) enc wf e ρ Q B) (hB : B ≤ B') :
+    PureE (w := w) enc wf e ρ Q B' :=
+  ⟨h.1, h.2.1, h.2.2.trans hB⟩
+
+private theorem PureE.triv {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {ρ : Env Γ}
+    {Q : t.denote → Prop} {B B' : ℕ} (h : PureE (w := w) enc wf e ρ Q B) (hB : B ≤ B') :
+    PureE (w := w) enc wf e ρ (fun _ => True) B' :=
+  ⟨h.1, trivial, h.2.2.trans hB⟩
+
+private theorem PureE.noGrow {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {ρ : Env Γ}
+    {Q : t.denote → Prop} (hng : noGrowE e = true := by rfl) (hQ : Q (e.eval ρ)) :
+    PureE (w := w) enc wf e ρ Q 0 :=
+  ⟨exprFitsW_of_noGrowE w enc e hng ρ, hQ, le_of_eq (exprWork_of_noOpE wf e (noOpE_of_noGrowE e hng) ρ)⟩
+
+private theorem PureE.noGrowT {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {ρ : Env Γ}
+    (hng : noGrowE e = true := by rfl) : PureE (w := w) enc wf e ρ (fun _ => True) 0 :=
+  PureE.noGrow hng trivial
+
+private theorem PureE.noneE {Γ : List (Ty S)} {a : Ty S} {ρ : Env Γ}
+    {Q : Option a.denote → Prop} {B : ℕ} (hQ : Q none) :
+    PureE (w := w) enc wf (.none : Expr O Γ (.opt a)) ρ Q B :=
+  ⟨trivial, hQ, Nat.zero_le B⟩
+
+private theorem PureE.pair {Γ : List (Ty S)} {t u : Ty S} {a : Expr O Γ t} {b : Expr O Γ u}
+    {ρ : Env Γ} {Qa : t.denote → Prop} {Qb : u.denote → Prop} {Ba Bb : ℕ}
+    (ha : PureE (w := w) enc wf a ρ Qa Ba) (hb : PureE (w := w) enc wf b ρ Qb Bb) :
+    PureE (w := w) enc wf (.pair a b) ρ (fun p => Qa p.1 ∧ Qb p.2) (Ba + Bb) :=
+  ⟨⟨ha.1, hb.1⟩, ⟨ha.2.1, hb.2.1⟩, Nat.add_le_add ha.2.2 hb.2.2⟩
+
+private theorem PureE.letE {Γ : List (Ty S)} {a b : Ty S} {e : Expr O Γ a}
+    {body : Expr O (a :: Γ) b} {ρ : Env Γ} {Qa : a.denote → Prop} {Qb : b.denote → Prop}
+    {Ba Bb : ℕ} (ha : PureE (w := w) enc wf e ρ Qa Ba)
+    (hb : Qa (e.eval ρ) → PureE (w := w) enc wf body (.cons (e.eval ρ) ρ) Qb Bb) :
+    PureE (w := w) enc wf (.letE e body) ρ Qb (Ba + Bb) :=
+  let hb' := hb ha.2.1
+  ⟨⟨ha.1, hb'.1⟩, hb'.2.1, Nat.add_le_add ha.2.2 hb'.2.2⟩
+
+private theorem PureE.ite {Γ : List (Ty S)} {t : Ty S} {c : Expr O Γ .bool}
+    {a b : Expr O Γ t} {ρ : Env Γ} {Q : t.denote → Prop} {Bc B : ℕ}
+    (hc : PureE (w := w) enc wf c ρ (fun _ => True) Bc)
+    (ha : c.eval ρ = true → exprFitsW w enc a ρ ∧ Q (a.eval ρ))
+    (hb : c.eval ρ = false → exprFitsW w enc b ρ ∧ Q (b.eval ρ))
+    (hwa : exprWork wf a ρ ≤ B) (hwb : exprWork wf b ρ ≤ B) :
+    PureE (w := w) enc wf (.ite c a b) ρ Q (Bc + B) := by
+  have hwk := Nat.add_le_add hc.2.2 (Nat.max_le.mpr ⟨hwa, hwb⟩)
+  cases h : c.eval ρ with
+  | false =>
+      have ⟨h1, h2⟩ := hb h
+      exact ⟨⟨hc.1, by simp only [h, Bool.false_eq_true, ↓reduceIte, h1]⟩,
+        by simp only [Expr.eval, h, Bool.false_eq_true, ↓reduceIte, h2], hwk⟩
+  | true =>
+      have ⟨h1, h2⟩ := ha h
+      exact ⟨⟨hc.1, by simp only [h, ↓reduceIte, h1]⟩, by simp only [Expr.eval, h, ↓reduceIte, h2], hwk⟩
+
+private theorem PureE.iteChoice {Γ : List (Ty S)} {t : Ty S} {c : Expr O Γ .bool}
+    {a b : Expr O Γ t} {ρ : Env Γ} {Q : t.denote → Prop} {Bc B : ℕ}
+    (hc : PureE (w := w) enc wf c ρ (fun _ => True) Bc)
+    (ha : PureE (w := w) enc wf a ρ Q B) (hb : PureE (w := w) enc wf b ρ Q B) :
+    PureE (w := w) enc wf (.ite c a b) ρ Q (Bc + B) :=
+  PureE.ite hc (fun _ => ⟨ha.1, ha.2.1⟩) (fun _ => ⟨hb.1, hb.2.1⟩) ha.2.2 hb.2.2
+
+private theorem PureE.iteNone {Γ : List (Ty S)} {t : Ty S} {c : Expr O Γ .bool}
+    {a : Expr O Γ (.opt t)} {ρ : Env Γ} {Q : Option t.denote → Prop} {Bc B : ℕ}
+    (hc : PureE (w := w) enc wf c ρ (fun _ => True) Bc)
+    (ha : PureE (w := w) enc wf a ρ Q B) (hNone : Q none) :
+    PureE (w := w) enc wf (.ite c a .none) ρ Q (Bc + B) :=
+  PureE.iteChoice hc ha (PureE.noneE hNone)
+
+private theorem PureE.caseOpt {Γ : List (Ty S)} {a b : Ty S} {e : Expr O Γ (.opt a)}
+    {n : Expr O Γ b} {s : Expr O (a :: Γ) b} {ρ : Env Γ} {Qa : a.denote → Prop}
+    {Qb : b.denote → Prop} {Be B : ℕ}
+    (he : PureE (w := w) enc wf e ρ (fun x => ∀ v, x = some v → Qa v) Be)
+    (hn : e.eval ρ = none → PureE (w := w) enc wf n ρ Qb B)
+    (hs : ∀ v, e.eval ρ = some v → Qa v → PureE (w := w) enc wf s (.cons v ρ) Qb B) :
+    PureE (w := w) enc wf (.caseOpt e n s) ρ Qb (Be + B) := by
+  cases h : e.eval ρ with
+  | none =>
+      have h' := hn h
+      exact ⟨⟨he.1, by simp only [h, h'.1]⟩, by simp only [Expr.eval, h, h'.2.1],
+        by simpa only [exprWork, h, Option.elim_none] using Nat.add_le_add he.2.2 h'.2.2⟩
+  | some v =>
+      have h' := hs v h (he.2.1 v h)
+      exact ⟨⟨he.1, by simp only [h, h'.1]⟩, by simp only [Expr.eval, h, h'.2.1],
+        by simpa only [exprWork, h, Option.elim_some] using Nat.add_le_add he.2.2 h'.2.2⟩
+
+private theorem PureE.findB {Γ : List (Ty S)} {t : Ty S} {K : ℕ}
+    {l : Expr O Γ (.list t)} {p : Expr O (t :: Γ) .bool} {ρ : Env Γ} {Bl Bp : ℕ}
+    (hK : Fits w K) (hl : PureE (w := w) enc wf l ρ (fun _ => True) Bl)
+    (hp : ∀ x, PureE (w := w) enc wf p (.cons x ρ) (fun _ => True) Bp) :
+    PureE (w := w) enc wf (.findB K l p) ρ (fun _ => True) (Bl + K * Bp) :=
+  ⟨⟨hK, hl.1, fun x _ => (hp x).1⟩, trivial,
+    Nat.add_le_add hl.2.2 (loopX_le_mul K Bp _ fun x => (hp x).2.2)⟩
+
+private theorem PureE.foldrB {Γ : List (Ty S)} {α β : Ty S} {K : ℕ}
+    {xs : Expr O Γ (.list α)} {z : Expr O Γ β} {f : Expr O (α :: β :: Γ) β} {ρ : Env Γ}
+    {X : α.denote → Prop} {Inv : β.denote → Prop} {Bxs Bz Bf : ℕ}
+    (hK : Fits w K) (hxs : PureE (w := w) enc wf xs ρ (fun l => ∀ x ∈ l.take K, X x) Bxs)
+    (hz : PureE (w := w) enc wf z ρ Inv Bz)
+    (hf : ∀ x acc, X x → Inv acc → PureE (w := w) enc wf f (.cons x (.cons acc ρ)) Inv Bf) :
+    PureE (w := w) enc wf (.foldrB K xs z f) ρ Inv (Bxs + Bz + K * Bf) := by
+  let step := fun x a => f.eval (.cons x (.cons a ρ))
+  have haux : ∀ ys : List α.denote, (∀ x ∈ ys, X x) →
+      Inv (ys.foldr step (z.eval ρ)) ∧
+      foldrX step (fun x a => exprWork wf f (.cons x (.cons a ρ))) ys (z.eval ρ) ≤ ys.length * Bf ∧
+      (∀ j x, ys[j]? = some x →
+        exprFitsW w enc f (.cons x (.cons ((ys.drop (j + 1)).foldr step (z.eval ρ)) ρ))) := by
+    intro ys
+    induction ys with
+    | nil =>
+        intro _
+        exact ⟨hz.2.1, Nat.zero_le _, fun _ _ h => nomatch h⟩
+    | cons y ys ih =>
         intro hm
-        have hlt : ((l.eval ρ).take K).length - (m + 1) < ((l.eval ρ).take K).length := by omega
-        have heqDrop : ((l.eval ρ).take K).drop (((l.eval ρ).take K).length - (m + 1)) =
-            ((l.eval ρ).take K)[((l.eval ρ).take K).length - (m + 1)] ::
-              ((l.eval ρ).take K).drop (((l.eval ρ).take K).length - m) := by
-          rw [List.drop_eq_getElem_cons hlt, show ((l.eval ρ).take K).length - (m + 1) + 1 =
-            ((l.eval ρ).take K).length - m by omega]
-        obtain ⟨hinv, hwk⟩ := ih (Nat.le_of_succ_le hm)
-        have hstep := hfb m ((l.eval ρ).take K)[((l.eval ρ).take K).length - (m + 1)] _
-          (by omega) (hl.2.1 _ (List.getElem_mem hlt)) hinv
-        rw [heqDrop, List.foldr_cons]; refine ⟨hstep.2.1, ?_⟩
-        dsimp only [foldrX]; rw [Nat.succ_mul]
-        have := hstep.2.2; have := hwk; omega
-  refine ⟨⟨hK, hl.1, hz.1, fun j x hjx => ?_⟩, ?_, ?_⟩
-  · obtain ⟨hjlt, rfl⟩ := List.getElem?_eq_some_iff.mp hjx
-    have hacc := (hdrop (((l.eval ρ).take K).length - (j + 1)) (Nat.sub_le _ _)).1
-    rw [show ((l.eval ρ).take K).length - (((l.eval ρ).take K).length - (j + 1)) =
-      j + 1 by omega] at hacc
-    exact (hfb _ ((l.eval ρ).take K)[j] _ (by omega) (hl.2.1 _ (List.getElem_mem hjlt)) hacc).1
-  · have h := (hdrop ((l.eval ρ).take K).length le_rfl).1; rwa [Nat.sub_self, List.drop_zero] at h
-  · have h := (hdrop ((l.eval ρ).take K).length le_rfl).2; rw [Nat.sub_self, List.drop_zero] at h
-    exact (Nat.add_le_add (Nat.add_le_add hl.2.2 hz.2.2)
-      (h.trans (Nat.mul_le_mul_right Bf hlenK))).trans (by omega)
+        obtain ⟨hi, hw, hfit⟩ := ih fun x hx => hm x (List.mem_cons_of_mem y hx)
+        have hs := hf y _ (hm y List.mem_cons_self) hi
+        refine ⟨hs.2.1, ?_, fun j x hj => match j, hj with
+          | 0, hj => Option.some.inj hj ▸ hs.1
+          | j + 1, hj => hfit j x hj⟩
+        simp only [foldrX, List.length_cons, Nat.succ_mul]
+        have := hs.2.2
+        omega
+  obtain ⟨hi, hw, hfit⟩ := haux ((xs.eval ρ).take K) hxs.2.1
+  exact ⟨⟨hK, hxs.1, hz.1, hfit⟩, hi,
+    Nat.add_le_add (Nat.add_le_add hxs.2.2 hz.2.2)
+      (hw.trans (Nat.mul_le_mul_right Bf (List.length_take_le K (xs.eval ρ))))⟩
 
-private theorem ty_io_opt_none (t : Ty S) : (Ty.opt t).io none = 1 := rfl
-private theorem ty_io_opt_some (t : Ty S) (x : t.denote) : (Ty.opt t).io (some x) = 1 + t.io x := rfl
-private theorem ty_io_prod (t u : Ty S) (x : t.denote) (y : u.denote) :
-    (Ty.prod t u).io (x, y) = 1 + t.io x + u.io y := rfl
+end PureEHelpers
+
+private theorem eval_v0 {a : Ty S} {Γ : List (Ty S)} :
+    ∀ ρ : Env (a :: Γ), (Expr.v0 : Expr O (a :: Γ) a).eval ρ = envHd ρ
+  | .cons _ _ => rfl
+private theorem eval_v1 {a b : Ty S} {Γ : List (Ty S)} :
+    ∀ ρ : Env (a :: b :: Γ), (Expr.v1 : Expr O (a :: b :: Γ) b).eval ρ = envHd (envTl ρ)
+  | .cons _ (.cons _ _) => rfl
+private theorem eval_v2 {a b c : Ty S} {Γ : List (Ty S)} :
+    ∀ ρ : Env (a :: b :: c :: Γ),
+      (Expr.v2 : Expr O (a :: b :: c :: Γ) c).eval ρ = envHd (envTl (envTl ρ))
+  | .cons _ (.cons _ (.cons _ _)) => rfl
+private theorem eval_v3 {a b c d : Ty S} {Γ : List (Ty S)} :
+    ∀ ρ : Env (a :: b :: c :: d :: Γ),
+      (Expr.v3 : Expr O (a :: b :: c :: d :: Γ) d).eval ρ = envHd (envTl (envTl (envTl ρ)))
+  | .cons _ (.cons _ (.cons _ (.cons _ _))) => rfl
+private theorem eval_v4 {a b c d e : Ty S} {Γ : List (Ty S)} :
+    ∀ ρ : Env (a :: b :: c :: d :: e :: Γ),
+      (Expr.v4 : Expr O (a :: b :: c :: d :: e :: Γ) e).eval ρ =
+        envHd (envTl (envTl (envTl (envTl ρ))))
+  | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ _)))) => rfl
 
 section QuerySubsetBridge
 
 variable {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
-private theorem gsupp_wireEval_eq_of_queriesIn {A₁ A₂ : AnsPred I} {U : I.Tag → Prop}
-    (hA : ∀ g, U g → ∀ x y, A₁ g x y ↔ A₂ g x y)
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) (hc : QueriesIn U c) (ρ : Env Γ) :
-    gsupp I A₁ (Computational.Proofs.WordRAM.Compile.Interface.wireEval c ρ) =
-      gsupp I A₂ (Computational.Proofs.WordRAM.Compile.Interface.wireEval c ρ) :=
-  Computational.Proofs.WordRAM.Compile.CompXBCongrA.wireEval_gsupp_congr A₁ A₂ hA c hc ρ
-
-private theorem compFitsW_iff_of_queriesIn {enc : (b : S.Base) → S.den b → List Bool}
+private theorem compFitsW_anti_of_queriesIn {enc : (b : S.Base) → S.den b → List Bool}
     {A₁ A₂ : AnsPred I} {U : I.Tag → Prop} (hA : ∀ g, U g → ∀ x y, A₁ g x y ↔ A₂ g x y) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), QueriesIn U c → ∀ ρ : Env Γ,
-      Computational.Proofs.WordRAM.Compile.Spec.compFitsW w enc A₁ c ρ ↔
-        Computational.Proofs.WordRAM.Compile.Spec.compFitsW w enc A₂ c ρ
-  | _, _, .ret _, _, _ | _, _, .sample _ _, _, _ => Iff.rfl
-  | _, _, .bind c k, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      rw [compFitsW_iff_of_queriesIn hA c hc.1 ρ, gsupp_wireEval_eq_of_queriesIn hA c hc.1 ρ]
-      exact and_congr_right fun _ => forall₂_congr fun x _ =>
-        and_congr_right fun _ => compFitsW_iff_of_queriesIn hA k hc.2 (.cons x ρ)
-  | _, _, .ite b c d, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      cases b.eval ρ <;> exact and_congr_right fun _ =>
-        compFitsW_iff_of_queriesIn hA _ (by first | exact hc.2 | exact hc.1) ρ
-  | _, _, .caseOpt e n s, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      cases e.eval ρ with
-      | none => exact and_congr_right fun _ => compFitsW_iff_of_queriesIn hA n hc.1 ρ
-      | some x => exact and_congr_right fun _ => compFitsW_iff_of_queriesIn hA s hc.2 (.cons x ρ)
-  | _, _, .caseSum e l r, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      cases e.eval ρ with
-      | inl x => exact and_congr_right fun _ => compFitsW_iff_of_queriesIn hA l hc.1 (.cons x ρ)
-      | inr y => exact and_congr_right fun _ => compFitsW_iff_of_queriesIn hA r hc.2 (.cons y ρ)
-  | _, _, .query g e, hq, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      exact and_congr_right fun _ => forall_congr' fun y => imp_congr_left (hA g hq (e.eval ρ) y)
-  | _, _, .iter _ e body, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      exact and_congr_right fun _ => and_congr_right fun _ => forall₂_congr fun j _ => by
-        have hg : gsupp I A₁ (ReductionDsl.iterM (fun a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) j (e.eval ρ)) =
-            gsupp I A₂ (ReductionDsl.iterM (fun a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) j (e.eval ρ)) :=
-          gsupp_wireEval_eq_of_queriesIn hA (.iter j e body) hc ρ
-        rw [hg]
-        exact forall₂_congr fun a _ =>
-          and_congr_right fun _ => compFitsW_iff_of_queriesIn hA body hc (.cons a ρ)
-  | _, _, .findM _ _ p, hc, ρ | _, _, .anyM _ _ p, hc, ρ | _, _, .mapM _ _ p, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      exact and_congr_right fun _ => and_congr_right fun _ =>
-        forall₂_congr fun x _ => compFitsW_iff_of_queriesIn hA p hc (.cons x ρ)
-  | _, _, .consumeFirstM _ _ p _, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      exact and_congr_right fun _ => and_congr_right fun _ => forall₂_congr fun x _ =>
-        and_congr_left fun _ => compFitsW_iff_of_queriesIn hA p hc (.cons x ρ)
-  | _, _, .foldM _ l z f, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW]
-      exact and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ =>
-        forall₂_congr fun j _ => forall₂_congr fun x _ => by
-          have hg : gsupp I A₁ (ReductionDsl.foldML (fun x a =>
-                Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-                (z.eval ρ) ((l.eval ρ).take j)) =
-              gsupp I A₂ (ReductionDsl.foldML (fun x a =>
-                Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-                (z.eval ρ) ((l.eval ρ).take j)) :=
-            gsupp_wireEval_eq_of_queriesIn hA (.foldM j l z f) hc ρ
-          rw [hg]
-          exact forall₂_congr fun a _ =>
-            and_congr_right fun _ => compFitsW_iff_of_queriesIn hA f hc (.cons x (.cons a ρ))
+      compFitsW w enc A₂ c ρ → compFitsW w enc A₁ c ρ
+  | _, _, .ret _, _, _, h | _, _, .sample _ _, _, _, h => h
+  | _, _, .query g _, hg, _, h => ⟨h.1, fun y hy => h.2 y ((hA g hg _ y).mp hy)⟩
+  | _, _, .bind c k, hc, ρ, h =>
+      ⟨compFitsW_anti_of_queriesIn hA c hc.1 ρ h.1, fun x hx =>
+        let ⟨hvx, hkx⟩ := h.2 x (wireEval_gsupp_congr A₁ A₂ hA c hc.1 ρ ▸ hx)
+        ⟨hvx, compFitsW_anti_of_queriesIn hA k hc.2 (.cons x ρ) hkx⟩⟩
+  | _, _, .ite b c d, hc, ρ, h => ⟨h.1, by
+      cases hx : b.eval ρ
+      · exact compFitsW_anti_of_queriesIn hA d hc.2 ρ (by simpa [hx] using h.2)
+      · exact compFitsW_anti_of_queriesIn hA c hc.1 ρ (by simpa [hx] using h.2)⟩
+  | _, _, .caseOpt e n s, hc, ρ, h => ⟨h.1, by
+      cases hx : e.eval ρ
+      · exact compFitsW_anti_of_queriesIn hA n hc.1 ρ (by simpa [hx] using h.2)
+      · exact compFitsW_anti_of_queriesIn hA s hc.2 (.cons _ ρ) (by simpa [hx] using h.2)⟩
+  | _, _, .caseSum e l r, hc, ρ, h => ⟨h.1, by
+      cases hx : e.eval ρ
+      · exact compFitsW_anti_of_queriesIn hA l hc.1 (.cons _ ρ) (by simpa [hx] using h.2)
+      · exact compFitsW_anti_of_queriesIn hA r hc.2 (.cons _ ρ) (by simpa [hx] using h.2)⟩
+  | _, _, .iter _ e body, hc, ρ, h =>
+      ⟨h.1, h.2.1, fun j hj a ha =>
+        let ⟨hva, hba⟩ := h.2.2 j hj a (wireEval_gsupp_congr A₁ A₂ hA (.iter j e body) hc ρ ▸ ha)
+        ⟨hva, compFitsW_anti_of_queriesIn hA body hc (.cons a ρ) hba⟩⟩
+  | _, _, .findM _ _ p, hc, ρ, h | _, _, .anyM _ _ p, hc, ρ, h | _, _, .mapM _ _ p, hc, ρ, h =>
+      ⟨h.1, h.2.1, fun x hx => compFitsW_anti_of_queriesIn hA p hc (.cons x ρ) (h.2.2 x hx)⟩
+  | _, _, .consumeFirstM _ _ p _, hc, ρ, h =>
+      ⟨h.1, h.2.1, fun x hx =>
+        ⟨compFitsW_anti_of_queriesIn hA p hc (.cons x ρ) (h.2.2 x hx).1, (h.2.2 x hx).2⟩⟩
+  | _, _, .foldM _ l z f, hc, ρ, h =>
+      ⟨h.1, h.2.1, h.2.2.1, fun j hj x hx a ha =>
+        let ⟨hva, hfa⟩ := h.2.2.2 j hj x hx a (wireEval_gsupp_congr A₁ A₂ hA (.foldM j l z f) hc ρ ▸ ha)
+        ⟨hva, compFitsW_anti_of_queriesIn hA f hc (.cons x (.cons a ρ)) hfa⟩⟩
 
 private theorem dynX_eq_of_queriesIn {A₁ A₂ : AnsPred I} {W₁ W₂ : SiteD O I} {U : I.Tag → Prop}
     (hWf : W₁.f = W₂.f) (hWs : W₁.s = W₂.s) (hA : ∀ g, U g → ∀ x y, A₁ g x y ↔ A₂ g x y)
     (hWq : ∀ g, U g → ∀ x, W₁.q g x = W₂.q g x) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), QueriesIn U c → ∀ ρ : Env Γ,
-      Computational.Proofs.WordRAM.Compile.DynSites.dynX A₁ W₁ c ρ =
-        Computational.Proofs.WordRAM.Compile.DynSites.dynX A₂ W₂ c ρ
-  | _, _, .ret _, _, _ => by simp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX, hWf]
-  | _, _, .sample _ _, _, _ => by
-      simp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX, hWf, hWs]
-  | _, _, .query g e, hq, ρ => by
-      simp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX, hWf, hWq g hq (e.eval ρ)]
+      dynX A₁ W₁ c ρ = dynX A₂ W₂ c ρ
+  | _, _, .ret _, _, _ => by simp only [dynX, hWf]
+  | _, _, .sample _ _, _, _ => by simp only [dynX, hWf, hWs]
+  | _, _, .query g e, hq, ρ => by simp only [dynX, hWf, hWq g hq (e.eval ρ)]
   | _, _, .bind c k, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]
-      rw [dynX_eq_of_queriesIn hWf hWs hA hWq c hc.1 ρ, gsupp_wireEval_eq_of_queriesIn hA c hc.1 ρ]
-      congr 1; congr 1; ext v
+      dsimp only [dynX]
+      rw [dynX_eq_of_queriesIn hWf hWs hA hWq c hc.1 ρ, wireEval_gsupp_congr A₁ A₂ hA c hc.1 ρ]
+      congr 2
+      ext v
       exact exists_congr fun x => and_congr_right fun _ => by
-        dsimp only; rw [dynX_eq_of_queriesIn hWf hWs hA hWq k hc.2 (.cons x ρ)]
+        simp only [dynX_eq_of_queriesIn hWf hWs hA hWq k hc.2 (.cons x ρ)]
   | _, _, .ite b c d, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
-      cases b.eval ρ
-      · simp only [Bool.false_eq_true, ↓reduceIte, dynX_eq_of_queriesIn hWf hWs hA hWq d hc.2 ρ]
-      · simp only [↓reduceIte, dynX_eq_of_queriesIn hWf hWs hA hWq c hc.1 ρ]
+      simp only [dynX, hWf]
+      cases b.eval ρ with
+      | false => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq d hc.2 ρ)
+      | true => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq c hc.1 ρ)
   | _, _, .caseOpt e n s, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
+      simp only [dynX, hWf]
       cases e.eval ρ with
       | none => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq n hc.1 ρ)
-      | some x => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq s hc.2 (.cons x ρ))
+      | some _ => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq s hc.2 (.cons _ ρ))
   | _, _, .caseSum e l r, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
+      simp only [dynX, hWf]
       cases e.eval ρ with
-      | inl x => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq l hc.1 (.cons x ρ))
-      | inr y => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq r hc.2 (.cons y ρ))
-  | _, _, .iter n e body, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
-      have hset : {v | ∃ k < n, ∃ a ∈ gsupp I A₁ (ReductionDsl.iterM (fun a =>
-            Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) k (e.eval ρ)),
-            v = Computational.Proofs.WordRAM.Compile.DynSites.dynX A₁ W₁ body (.cons a ρ)} =
-          {v | ∃ k < n, ∃ a ∈ gsupp I A₂ (ReductionDsl.iterM (fun a =>
-            Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) k (e.eval ρ)),
-            v = Computational.Proofs.WordRAM.Compile.DynSites.dynX A₂ W₂ body (.cons a ρ)} := by
-        ext v; refine exists_congr fun k => and_congr_right fun _ => exists_congr fun a => ?_
-        have hg : gsupp I A₁ (ReductionDsl.iterM (fun a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) k (e.eval ρ)) =
-            gsupp I A₂ (ReductionDsl.iterM (fun a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval body (.cons a ρ)) k (e.eval ρ)) :=
-          gsupp_wireEval_eq_of_queriesIn hA (.iter k e body) hc ρ
-        rw [hg, dynX_eq_of_queriesIn hWf hWs hA hWq body hc (.cons a ρ)]
-      rw [hset]
-  | _, _, .findM _ _ p, hc, ρ | _, _, .anyM _ _ p, hc, ρ | _, _, .mapM _ _ p, hc, ρ
+      | inl _ => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq l hc.1 (.cons _ ρ))
+      | inr _ => exact congrArg (_ + ·) (dynX_eq_of_queriesIn hWf hWs hA hWq r hc.2 (.cons _ ρ))
+  | _, _, .iter _ e body, hc, ρ => by
+      simp only [dynX, hWf]
+      congr 3
+      ext v
+      exact exists_congr fun k => and_congr_right fun _ => exists_congr fun a =>
+        and_congr
+          (show a ∈ gsupp I A₁ (wireEval (.iter k e body) ρ) ↔
+              a ∈ gsupp I A₂ (wireEval (.iter k e body) ρ) by
+            rw [wireEval_gsupp_congr A₁ A₂ hA (.iter k e body) hc ρ])
+          (by rw [dynX_eq_of_queriesIn hWf hWs hA hWq body hc (.cons a ρ)])
+  | _, _, .findM _ _ p, hc, ρ | _, _, .anyM _ _ p, hc, ρ | _, _, .mapM _ _ p, hc, ρ => by
+      simp only [dynX, hWf]
+      congr 2
+      funext x
+      exact dynX_eq_of_queriesIn hWf hWs hA hWq p hc (.cons x ρ)
   | _, _, .consumeFirstM _ _ p _, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
-      congr 1; congr 1; funext x; rw [dynX_eq_of_queriesIn hWf hWs hA hWq p hc (.cons x ρ)]
-  | _, _, .foldM K l z f, hc, ρ => by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX]; rw [hWf]
-      have hset : {v | ∃ k < K, ∃ x ∈ (l.eval ρ).take K,
-            ∃ acc ∈ gsupp I A₁ (ReductionDsl.foldML (fun x a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-              (z.eval ρ) ((l.eval ρ).take k)),
-            v = Computational.Proofs.WordRAM.Compile.DynSites.dynX A₁ W₁ f
-              (.cons x (.cons acc ρ))} =
-          {v | ∃ k < K, ∃ x ∈ (l.eval ρ).take K,
-            ∃ acc ∈ gsupp I A₂ (ReductionDsl.foldML (fun x a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-              (z.eval ρ) ((l.eval ρ).take k)),
-            v = Computational.Proofs.WordRAM.Compile.DynSites.dynX A₂ W₂ f
-              (.cons x (.cons acc ρ))} := by
-        ext v
-        refine exists_congr fun k => and_congr_right fun _ => exists_congr fun x =>
-          and_congr_right fun _ => exists_congr fun acc => ?_
-        have hg : gsupp I A₁ (ReductionDsl.foldML (fun x a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-              (z.eval ρ) ((l.eval ρ).take k)) =
-            gsupp I A₂ (ReductionDsl.foldML (fun x a =>
-              Computational.Proofs.WordRAM.Compile.Interface.wireEval f (.cons x (.cons a ρ)))
-              (z.eval ρ) ((l.eval ρ).take k)) :=
-          gsupp_wireEval_eq_of_queriesIn hA (.foldM k l z f) hc ρ
-        rw [hg, dynX_eq_of_queriesIn hWf hWs hA hWq f hc (.cons x (.cons acc ρ))]
-      rw [hset]
-
-private theorem sessOK_of_queriesIn {enc : (b : S.Base) → S.den b → List Bool}
-    {A₁ A₂ : AnsPred I} {W₁ W₂ : SiteD O I} {U : I.Tag → Prop} (hWf : W₁.f = W₂.f)
-    (hWs : W₁.s = W₂.s) (hA : ∀ g, U g → ∀ x y, A₁ g x y ↔ A₂ g x y)
-    (hWq : ∀ g, U g → ∀ x, W₁.q g x = W₂.q g x) {Γ : List (Ty S)} {t : Ty S} {P : Env Γ → Prop}
-    {c : Comp O I Γ t} {Q : Env Γ → t.denote → Prop} {B : ℕ} (hc : QueriesIn U c)
-    (h : SessOK w enc A₂ W₂ P c Q B) : SessOK w enc A₁ W₁ P c Q B where
-  fits ρ hp hρ := (compFitsW_iff_of_queriesIn hA c hc ρ).mpr (h.fits ρ hp hρ)
-  post ρ hp hρ y hy := h.post ρ hp hρ y ((gsupp_wireEval_eq_of_queriesIn hA c hc ρ) ▸ hy)
-  dyn ρ hp hρ := (dynX_eq_of_queriesIn hWf hWs hA hWq c hc ρ).le.trans (h.dyn ρ hp hρ)
-
-private def CompNoSQ : {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → Prop
-  | _, _, .ret _ => True
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
-      CompNoSQ c ∧ CompNoSQ k
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => CompNoSQ b
-  | _, _, .sample _ _ | _, _, .query _ _ => False
-
-private theorem queriesIn_liftC_noSQ {ι' : Type} {T' : OracleSpec ι'} {Emb : TEmbed T T'}
-    {tbl : OpQTbl O T'} {stbl : Computational.Proofs.ReductionDsl.OpQuery.SampQTbl I T'}
-    {U : (withOpQ I Emb tbl stbl).Tag → Prop} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      CompOps (fun o => ∀ (h : (tbl o).isSome = true), U (.inl ⟨o, h⟩)) c →
-      CompNoSQ c → QueriesIn U (liftC I Emb tbl stbl c)
-  | _, _, .ret e, ho, _ => queriesIn_liftE e ho
-  | _, _, .bind c k, ho, hns =>
-      ⟨queriesIn_liftC_noSQ c ho.1 hns.1, queriesIn_liftC_noSQ k ho.2 hns.2⟩
-  | _, _, .ite b c d, ho, hns | _, _, .caseOpt b c d, ho, hns | _, _, .caseSum b c d, ho, hns => by
-      simp only [liftC]; split_ifs
-      · exact ⟨queriesIn_liftC_noSQ c ho.2.1 hns.1, queriesIn_liftC_noSQ d ho.2.2 hns.2⟩
-      · exact ⟨queriesIn_liftE b ho.1, (queriesIn_renameM _ _).2 (queriesIn_liftC_noSQ c ho.2.1 hns.1),
-          (queriesIn_renameM _ _).2 (queriesIn_liftC_noSQ d ho.2.2 hns.2)⟩
-  | _, _, .sample _ _, _, hns | _, _, .query _ _, _, hns => hns.elim
-  | _, _, .iter _ e b, ho, hns | _, _, .findM _ e b, ho, hns | _, _, .anyM _ e b, ho, hns
-  | _, _, .mapM _ e b, ho, hns => by
-      simp only [liftC]; split_ifs
-      · exact queriesIn_liftC_noSQ b ho.2 hns
-      · exact ⟨queriesIn_liftE e ho.1, (queriesIn_renameM _ _).2 (queriesIn_liftC_noSQ b ho.2 hns)⟩
-  | _, _, .consumeFirstM _ l p mk, ho, hns => by
-      simp only [liftC]; split_ifs
-      · exact queriesIn_liftC_noSQ p ho.2.1 hns
-      · exact ⟨queriesIn_liftE l ho.1, ⟨(queriesIn_renameM _ _).2 (queriesIn_liftE mk ho.2.2), trivial⟩,
-          ⟨trivial, (queriesIn_renameM _ _).2 (queriesIn_liftC_noSQ p ho.2.1 hns)⟩, trivial⟩
-  | _, _, .foldM _ l z f, ho, hns => by
-      simp only [liftC]; split_ifs
-      · exact queriesIn_liftC_noSQ f ho.2.2 hns
-      · exact ⟨queriesIn_liftE l ho.1, (queriesIn_renameM _ _).2 (queriesIn_liftE z ho.2.1),
-          (queriesIn_renameM _ _).2 (queriesIn_liftC_noSQ f ho.2.2 hns)⟩
+      simp only [dynX, hWf]
+      congr 2
+      funext x
+      exact congrArg (· + _) (dynX_eq_of_queriesIn hWf hWs hA hWq p hc (.cons x ρ))
+  | _, _, .foldM _ l z f, hc, ρ => by
+      simp only [dynX, hWf]
+      congr 3
+      ext v
+      exact exists_congr fun k => and_congr_right fun _ => exists_congr fun x =>
+        and_congr_right fun _ => exists_congr fun acc =>
+          and_congr
+            (show acc ∈ gsupp I A₁ (wireEval (.foldM k l z f) ρ) ↔
+                acc ∈ gsupp I A₂ (wireEval (.foldM k l z f) ρ) by
+              rw [wireEval_gsupp_congr A₁ A₂ hA (.foldM k l z f) hc ρ])
+            (by rw [dynX_eq_of_queriesIn hWf hWs hA hWq f hc (.cons x (.cons acc ρ))])
 
 end QuerySubsetBridge
 
 end GenericHelpers
 
-private abbrev EU8 {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U8
-private abbrev EU32 {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U32
-private abbrev EU64 {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U64
-private abbrev EBV256 {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.BV256
-private abbrev EBV512 {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.BV512
-private abbrev EB {ℓ : ℕ} (bw : ℕ+) : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.B bw
-private abbrev EVnT {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnT
-private abbrev EChainT {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainT
-private abbrev EPartsT {ℓ : ℕ} : Ty (e2eSig ℓ) :=
-  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrStatePartsT
+local macro "ev_simp" : tactic =>
+  `(tactic| simp only [Expr.eval, eval_v0, eval_v1, eval_v2, eval_v3, eval_v4])
+local macro "ev_use" t:term : tactic =>
+  `(tactic| simpa only [Expr.eval, eval_v0, eval_v1, eval_v2, eval_v3, eval_v4] using $t)
 
 private def isSpqrChainOp : AtomicSpqrKemOp → Bool
   | .spqrChainFromVn | .spqrChainAddEpoch | .spqrChainNextKey => true
   | _ => false
 
-private def isE2ESpqrChainOp :
-    Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECryptoOp → Bool
-  | .spqrChainFromVn | .spqrChainAddEpoch | .spqrChainNextKey => true
-  | _ => false
-
-private def isE2EAllowedSpqrChainOp :
-    E2EPureOp ⊕
-      (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECurveCheckOp ⊕
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECryptoOp) → Prop
+private def isE2EAllowedSpqrChainOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    {C : Crypto} {K_ml : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+    (e2eOps ℓ zeroPqxdhPrims C K_ml decT encT).Op → Prop
   | .inl _ => True
-  | .inr (.inr c) => isE2ESpqrChainOp c = true
-  | .inr (.inl _) => False
-
-local macro "scalar_io" : tactic =>
-  `(tactic| (simp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
-    Ops.ioW, U8, U32, U64, BV256, B, PB, PK, Ty.io, atomicSig, AtomicSort.io]; norm_num))
-
-local macro "scalar_cost" : tactic =>
-  `(tactic| (simp only [atomicPureOps, AtomicPureOp.cost]; norm_num))
+  | .inr (.inr .spqrChainFromVn) | .inr (.inr .spqrChainAddEpoch)
+  | .inr (.inr .spqrChainNextKey) => True
+  | .inr (.inr _) | .inr (.inl _) => False
 
 /-! ## §3. Shared `CryptoSOKCtx` Parameterized Engine -/
 
@@ -727,6 +677,8 @@ local notation "sEnc" => aEnc ℓ Pt
 local notation "SatE" => Sat (aEnc ℓ Pt)
 local notation "aOps" => atomicSessionOps ℓ Pt C K_ml Dh encPt encT decT lam
 local notation "sTbl" => sessTblL ℓ Pt W C K_ml Dh encPt encT decT lam
+local notation "sLiftC" =>
+  liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) sTbl (ptStbl ℓ Pt W I)
 local notation "sBaseI" => sessBaseIface ℓ Pt W C K_ml Dh encPt encT decT lam I
 local notation "sReFn" => sessReSampFn ℓ Pt W C K_ml Dh encPt encT decT lam I w
 local notation "WD16" => spqrSiteD1600 (w := w)
@@ -740,21 +692,77 @@ local notation "csLiftCE" => liftCompEmpty (C := C) (K := K_ml) (Dh := Dh) (encP
   (encT := encT) (decT := decT) (lam := lam) (I' := withAtomicSmp I)
 
 local notation "CCtx" => CryptoSOKCtx ℓ w Pt C K_ml Dh encPt encT decT lam W I
+local notation "EU8" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U8 (ℓ := ℓ)
+local notation "EU32" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U32 (ℓ := ℓ)
+local notation "EU64" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.U64 (ℓ := ℓ)
+local notation "EBV256" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.BV256 (ℓ := ℓ)
+local notation "EBV512" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.BV512 (ℓ := ℓ)
+local notation "EB" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.B (ℓ := ℓ)
+local notation "EVnT" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrVnT (ℓ := ℓ)
+local notation "EChainT" => Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrChainT (ℓ := ℓ)
+local notation "EPartsT" =>
+  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.spqrStatePartsT (ℓ := ℓ)
 
-private theorem CryptoSOKCtx.hw0 (ctx : CCtx) : 0 < w := by have := ctx.hw64; omega
+private theorem CryptoSOKCtx.hw0 (ctx : CCtx) : 0 < w := by
+  have := ctx.hw64
+  omega
+
 private theorem CryptoSOKCtx.hPt768 (ctx : CCtx) : ∀ p : Pt, (BitCodec.encode p).length ≤ 768 :=
   fun p => (ctx.hPt p).trans (by decide)
-private theorem CryptoSOKCtx.h2pow (ctx : CCtx) : 2 ^ 64 ≤ 2 ^ w :=
-  Nat.pow_le_pow_right (by decide) ctx.hw64
+
 private theorem CryptoSOKCtx.fits64 (ctx : CCtx) {n : ℕ} (hn : n < 2 ^ 64) : Fits w n :=
-  lt_of_lt_of_le hn ctx.h2pow
+  lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) ctx.hw64)
+
 private noncomputable abbrev CryptoSOKCtx.WD (ctx : CCtx) := WD16 ctx.hw0 ctx.qc
+
 private abbrev CryptoSOKCtx.OK (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig} :=
   SOKw ctx.A ctx.WD (Γ := Γ) (t := t)
+
 private abbrev CryptoSOKCtx.lE (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig} :=
   lReE ctx.hw0 (Γ := Γ) (t := t)
+
 private abbrev CryptoSOKCtx.lC (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig} :=
   lReC ctx.hw0 (Γ := Γ) (t := t)
+
+private abbrev CryptoSOKCtx.PE (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig} :=
+  PureE (O := aOps) (w := w) sEnc ctx.WD.f (Γ := Γ) (t := t)
+
+@[local simp] private theorem ty_io_bytes (bw : ℕ+) (bs : Bytes) :
+    (B (ℓ := ℓ) (Pt := Pt) bw).io bs = (bs.length + 31) / 32 + 1 := rfl
+
+private theorem eval_lift_v0 {a : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: Γ)), (csLiftE (.v0 : Expr eOps (a :: Γ) a)).eval ρ = envHd ρ
+  | .cons _ _ => rfl
+private theorem eval_lift_v1 {a b : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: b :: Γ)),
+      (csLiftE (.v1 : Expr eOps (a :: b :: Γ) b)).eval ρ = envHd (envTl ρ)
+  | .cons _ (.cons _ _) => rfl
+private theorem eval_lift_v2 {a b c : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: b :: c :: Γ)),
+      (csLiftE (.v2 : Expr eOps (a :: b :: c :: Γ) c)).eval ρ = envHd (envTl (envTl ρ))
+  | .cons _ (.cons _ (.cons _ _)) => rfl
+private theorem eval_lift_v3 {a b c d : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: b :: c :: d :: Γ)),
+      (csLiftE (.v3 : Expr eOps (a :: b :: c :: d :: Γ) d)).eval ρ =
+        envHd (envTl (envTl (envTl ρ)))
+  | .cons _ (.cons _ (.cons _ (.cons _ _))) => rfl
+private theorem eval_lift_v4 {a b c d e : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: b :: c :: d :: e :: Γ)),
+      (csLiftE (.v4 : Expr eOps (a :: b :: c :: d :: e :: Γ) e)).eval ρ =
+        envHd (envTl (envTl (envTl (envTl ρ))))
+  | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ _)))) => rfl
+private theorem eval_lift_v5 {a b c d e f : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    ∀ ρ : Env (liftCtx (Pt := Pt) (a :: b :: c :: d :: e :: f :: Γ)),
+      (csLiftE (.v5 : Expr eOps (a :: b :: c :: d :: e :: f :: Γ) f)).eval ρ =
+        envHd (envTl (envTl (envTl (envTl (envTl ρ)))))
+  | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ (.cons _ _))))) => rfl
+
+local macro "lev_simp" : tactic =>
+  `(tactic| simp only [liftExpr, Expr.eval, eval_lift_v0, eval_lift_v1, eval_lift_v2,
+    eval_lift_v3, eval_lift_v4, eval_lift_v5])
+local macro "lev_use" t:term : tactic =>
+  `(tactic| simpa only [liftExpr, Expr.eval, eval_lift_v0, eval_lift_v1, eval_lift_v2,
+    eval_lift_v3, eval_lift_v4, eval_lift_v5] using $t)
 
 /-! ### §3A. Primitive Query Combinators & `SessOK` Control Rules -/
 
@@ -765,202 +773,231 @@ local macro "rw_primOp_lift" ctx:term:max g1:term:max e:term:max a:term:max : ta
         (.bind (Comp.query (I := reSampI sBaseI (sReFn ($ctx).hw0)) (.inl $g1) .v0) (.ret .v0)) from
       congrArg (reSampC _) (dropSamplePtC_eq_poly
         (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
-        (c₂ := .bind (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) sTbl
-          (ptStbl ℓ Pt W I) (.ret $a))
+        (c₂ := .bind (sLiftC (.ret $a))
           (.bind (Comp.query (I := withAtomicSmp
             (sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)) (.inl $g1) .v0) (.ret .v0)))
         rfl _ (Bool.and_eq_true_iff.mpr ⟨noSamplePt_liftC W I sTbl (.ret $a), rfl⟩))]))
 
-private theorem primCryptoQuery_lay_sessOK (ctx : CCtx)
-    (g₁ : { o // (sTbl o).isSome = true }) (qbits : ℕ) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
-    {ca : Comp aOps (reSampI sBaseI (sReFn ctx.hw0)) Γ ((sBaseI).dom (.inl g₁))} {Ba Bq : ℕ}
-    (ha : ctx.OK P ca (fun _ va =>
+private def symOpExtra : AtomicSymOp → ℕ
+  | .hmacSha256Op k => 2 * bits k.1
+  | _ => 0
+
+private theorem CryptoSOKCtx.noGrow (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} (e : Expr aOps Γ t)
+    (hng : noGrowE e = true := by rfl)
+    (hpost : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → Q ρ (e.eval ρ)) :
+    ctx.OK P (ctx.lE e) Q 0 :=
+  noGrow_sessOK e hng hpost
+
+private theorem CryptoSOKCtx.noGrowT (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+    {P : Env Γ → Prop} (e : Expr aOps Γ t) (hng : noGrowE e = true := by rfl) :
+    ctx.OK P (ctx.lE e) (fun _ _ => True) 0 :=
+  ctx.noGrow e hng fun _ _ _ => trivial
+
+private theorem CryptoSOKCtx.retQF (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {e : Expr aOps Γ t} {B : ℕ}
+    (hq : qFree sTbl e = true)
+    (h : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → ctx.PE e ρ (Q ρ) B) :
+    ctx.OK P (ctx.lE e) Q B := by
+  dsimp only [CryptoSOKCtx.lE]
+  rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 e hq]
+  exact SessOK.ret ctx.A ctx.WD (fun ρ hp hρ => (h ρ hp hρ).1)
+    (fun ρ hp hρ => (h ρ hp hρ).2.1) (fun ρ hp hρ => (h ρ hp hρ).2.2)
+
+private theorem CryptoSOKCtx.retCQF (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {e : Expr aOps Γ t} {B : ℕ}
+    (hq : qFree sTbl e = true)
+    (h : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → ctx.PE e ρ (Q ρ) B) :
+    ctx.OK P (ctx.lC (.ret e)) Q B :=
+  ctx.retQF hq h
+
+private theorem CryptoSOKCtx.noneOK' (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
+    {P : Env Γ → Prop} {Q : Env Γ → Option a.denote → Prop} {B : ℕ}
+    (hQ : ∀ ρ, P ρ → Q ρ none) :
+    ctx.OK P (ctx.lE (.none : Expr _ Γ (.opt a))) Q B :=
+  (ctx.noGrow .none rfl fun ρ hp _ => hQ ρ hp) <~ Nat.zero_le B
+
+private theorem CryptoSOKCtx.noneOK (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
+    {P : Env Γ → Prop} {R : Env Γ → a.denote → Prop} {B : ℕ} :
+    ctx.OK P (ctx.lE (.none : Expr _ Γ (.opt a))) (fun ρ y => ∀ o, y = some o → R ρ o) B :=
+  ctx.noneOK' fun _ _ _ h => nomatch h
+
+/-- Shared primitive-op `SessOK` wrapper unifying `spqrOp8M`, `symOpTrue`, and `ptDecOK`. -/
+private theorem CryptoSOKCtx.primOp_lay_sessOK (ctx : CCtx)
+    (g₁ : { o // (sTbl o).isSome = true }) (so : SessOp)
+    (htag : sessOpOfBaseTag (I := I) (.inl g₁) = some so) (qbits Kmax Bmax : ℕ)
+    {Γ : List (Ty sSig)} {P : Env Γ → Prop} {a : Expr aOps Γ ((sBaseI).dom (.inl g₁))}
+    {Q : Env Γ → ((sBaseI).cod (.inl g₁)).denote → Prop} {Ba : ℕ}
+    (ha : ctx.OK P (ctx.lE a) (fun _ va =>
       (layEnc sEnc (sLayPt ℓ Pt _ (dom_noTbl_of_primTag (I := I) g₁)) va).length ≤ qbits) Ba)
-    (hBq : let codTy := (sBaseI).cod (.inl g₁)
-      let cap := match sessOpOfBaseTag (I := I) (.inl g₁) with
-        | some o => sessOpAnsCap ℓ o | none => outerPrimCap ℓ
-      primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + qbits) +
-        (sLayPtK codTy + 2) * cap + sLayPtK codTy + w + 33000 ≤ Bq) :
-    let codTy := (sBaseI).cod (.inl g₁)
-    let cap := match sessOpOfBaseTag (I := I) (.inl g₁) with
-      | some o => sessOpAnsCap ℓ o | none => outerPrimCap ℓ
-    ctx.OK P (.bind ca (.bind (Comp.query (I := reSampI sBaseI (sReFn ctx.hw0)) (.inl g₁) .v0)
-      (.ret .v0)))
-      (fun _ y => SatE codTy (primAnsShp ℓ cap 0 codTy) y ∧
-        (layEnc sEnc (sLayPt ℓ Pt codTy (adm_noTbl codTy (cod_adm_of_primTag (I := I) g₁)))
-          y).length ≤ cap ∧
-        (isFixedShpTy codTy = true → SatE codTy (primAnsShp ℓ 0 0 codTy) y))
-      (Ba + Bq) := by
-  intro codTy cap
-  have hcapLe : cap ≤ outerPrimCap ℓ := by
-    dsimp only [cap]
-    cases sessOpOfBaseTag (I := I) (.inl g₁) with
-    | none => exact le_rfl
-    | some o => exact sessOpAnsCap_le_primCap ℓ o
-  have hcapFits : Fits w cap := ctx.fits64 (lt_of_le_of_lt hcapLe
-    (lt_trans (by dsimp only [outerPrimCap]; have := ctx.hℓ; omega : outerPrimCap ℓ < 2 ^ 30)
-      (by norm_num)))
-  have hcaps := caps_primAnsShp ctx.hw64 ctx.hℓ hcapFits (Nat.two_pow_pos w) codTy
-  have hq := SessOK.query (I := reSampI sBaseI (sReFn ctx.hw0)) (W := ctx.WD) (.inl g₁) .v0
-    (Be := 0) (Bq := Bq)
+    (hK : sLayPtK ((sBaseI).cod (.inl g₁)) ≤ Kmax)
+    (hQ : ∀ ρ y, P ρ →
+      (layEnc sEnc (sLayPt ℓ Pt _ (adm_noTbl _ (cod_adm_of_primTag (I := I) g₁))) y).length ≤
+        sessOpAnsCap ℓ so → Q ρ y)
+    (hB : Ba + (primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + qbits) +
+      (Kmax + 2) * sessOpAnsCap ℓ so + Kmax + w + 33000) ≤ Bmax) :
+    ctx.OK P (.bind (ctx.lE a) (.bind (Comp.query (I := reSampI sBaseI (sReFn ctx.hw0)) (.inl g₁) .v0)
+      (.ret .v0))) Q Bmax := by
+  have hcapFits : Fits w (sessOpAnsCap ℓ so) := ctx.fits64 (lt_of_le_of_lt (sessOpAnsCap_le_primCap ℓ so)
+    (by
+      have := ctx.hℓ
+      omega))
+  have hq := SessOK.query (w := w) (enc := sEnc) (I := reSampI sBaseI (sReFn ctx.hw0))
+    (A := ctx.A) (W := ctx.WD) (.inl g₁) .v0 (Be := 0)
+    (Bq := primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + qbits) +
+      (Kmax + 2) * sessOpAnsCap ℓ so + Kmax + w + 33000)
     (P := fun ρ' => P (envTl ρ') ∧
       (layEnc sEnc (sLayPt ℓ Pt _ (dom_noTbl_of_primTag (I := I) g₁)) (envHd ρ')).length ≤ qbits)
-    (Q := fun _ y => SatE codTy (primAnsShp ℓ cap 0 codTy) y ∧
-      (layEnc sEnc (sLayPt ℓ Pt codTy (adm_noTbl codTy (cod_adm_of_primTag (I := I) g₁)))
-        y).length ≤ cap ∧
-      (isFixedShpTy codTy = true → SatE codTy (primAnsShp ℓ 0 0 codTy) y))
+    (Q := fun ρ' y => Q (envTl ρ') y)
     (fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨va, _⟩
-      exact ⟨trivial, le_rfl, (ctx.hCrypto.xq_prim g₁ qbits va hp'.2).trans hBq⟩)
-    (fun ρ' _ _ y hy => by
-      rcases ρ' with _ | ⟨va, _⟩
-      obtain ⟨hlay, hnl⟩ := ctx.hCrypto.ans_prim g₁ va y hy
-      have hsat := sat_primAnsShp_of_layEnc ctx.hPt768 codTy
-        (cod_adm_of_primTag (I := I) g₁) y hlay hnl
-      exact ⟨valFitsW_of_sat sEnc w codTy _ y hcaps hsat, hsat, hlay,
-        fun hf => sat_primAnsShp_of_isFixedShpTy ctx.hPt768 codTy hf y⟩)
+      rcases ρ' with _ | ⟨x, ρ0⟩
+      have hxq := ctx.hCrypto.xq_prim g₁ qbits x hp'.2
+      rw [htag] at hxq
+      have hm := Nat.mul_le_mul_right (sessOpAnsCap ℓ so) (Nat.add_le_add_right hK 2)
+      dsimp only [CryptoSOKCtx.WD, spqrSiteD1600, SiteD.ofSize] at hK hxq hm ⊢
+      exact ⟨trivial, le_rfl, by
+        change ctx.qc.XQ (.inl g₁) x + 6 ≤ _
+        omega⟩)
+    (fun ρ' hp' _ y hy => by
+      rcases ρ' with _ | ⟨x, ρ0⟩
+      obtain ⟨hlay, hnl⟩ := ctx.hCrypto.ans_prim g₁ x y hy
+      rw [htag] at hlay
+      exact ⟨valFitsW_of_sat sEnc w _ _ y
+        (caps_primAnsShp ctx.hw64 ctx.hℓ hcapFits (Nat.two_pow_pos w) _)
+        (sat_primAnsShp_of_layEnc ctx.hPt768 _ (cod_adm_of_primTag (I := I) g₁) y hlay hnl),
+        hQ _ y hp'.1 hlay⟩)
   exact (SessOK.bind ha (SessOK.bind hq (SessOK.ret ctx.A ctx.WD (e := .v0) (B := 0)
-    (fun _ _ _ => trivial) (fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _⟩; exact hp''.2)
-    (fun _ _ _ => le_rfl)))) <~ (by omega)
+    (fun _ _ _ => trivial) (fun ρ'' hp'' _ => eval_v0 ρ'' ▸ hp''.2) (fun _ _ _ => le_rfl)))) <~ (by
+    simpa only [Nat.zero_add, Nat.add_zero] using hB)
 
-private theorem liftSessReE_spqrOp_lay_sessOK (ctx : CCtx) (o : AtomicSpqrKemOp) (qbits : ℕ)
-    {Γ : List (Ty sSig)} {P : Env Γ → Prop} {a : Expr aOps Γ (o.dom ℓ Pt)} {Ba : ℕ}
-    (ha : ctx.OK P (ctx.lE a) (fun _ va =>
-      (layEnc sEnc (sLayPt ℓ Pt (o.dom ℓ Pt) (noTbl_of_check _ (by cases o <;> rfl))) va).length ≤
-        qbits) Ba) :
-    let cap := sessOpAnsCap ℓ (.spqr o)
-    ctx.OK P (ctx.lE (sessSpqrKemOp o a))
-      (fun _ y => SatE (o.cod ℓ Pt) (primAnsShp ℓ cap 0 (o.cod ℓ Pt)) y ∧
-        (layEnc sEnc (sLayPt ℓ Pt (o.cod ℓ Pt) (adm_noTbl _ (spqrCod_adm o))) y).length ≤ cap ∧
-        (isFixedShpTy (o.cod ℓ Pt) = true → SatE (o.cod ℓ Pt) (primAnsShp ℓ 0 0 (o.cod ℓ Pt)) y))
-      (Ba + (if o == .spqrChainAddEpoch then 4097 else 97) * (24 + qbits) +
-        (sLayPtK (o.cod ℓ Pt) + 2) * sessOpAnsCap ℓ (.spqr o) +
-        sLayPtK (o.cod ℓ Pt) + w + 33000) := by
-  intro cap
+/-- Shared `SessOK` wrapper for the three `8 MiB`-capped SPQR braid/negotiate ops. -/
+private theorem CryptoSOKCtx.spqrOp8M (ctx : CCtx) (o : AtomicSpqrKemOp)
+    (qbits Kmax B0 : ℕ) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
+    {Q : Env Γ → (o.cod ℓ Pt).denote → Prop} {a : Expr aOps Γ (o.dom ℓ Pt)}
+    (hng : noGrowE a = true := by rfl)
+    (hdom : ∀ ρ, P ρ →
+      (layEnc sEnc (sLayPt ℓ Pt (o.dom ℓ Pt)
+        (dom_noTbl_of_primTag (I := I) (⟨.inr o, rfl⟩ : { op // (sTbl op).isSome = true })))
+        (a.eval ρ)).length ≤ qbits)
+    (hQ : ∀ ρ y, P ρ →
+      (layEnc sEnc (sLayPt ℓ Pt (o.cod ℓ Pt) (adm_noTbl _ (spqrCod_adm o))) y).length ≤ 2 ^ 23 →
+      Q ρ y)
+    (hB : 97 * (24 + qbits) + (Kmax + 2) * 8388608 + Kmax + 33000 ≤ B0)
+    (hcap : sessOpAnsCap ℓ (.spqr o) = 2 ^ 23 := by rfl)
+    (hK : sLayPtK (o.cod ℓ Pt) ≤ Kmax := by
+      dsimp only [AtomicSpqrKemOp.cod, sLayPtK, B, U64, BV256]
+      decide)
+    (hslope : primQuerySlope (⟨.inr o, rfl⟩ : { op // (sTbl op).isSome = true }) = 97 := by rfl)
+    (hhex : primHmacTagExtra (⟨.inr o, rfl⟩ : { op // (sTbl op).isSome = true }) = 0 := by rfl) :
+    ctx.OK P (ctx.lE (sessSpqrKemOp o a)) Q (w + B0) := by
   let g₁ : { op // (sTbl op).isSome = true } := ⟨.inr o, rfl⟩
   rw_primOp_lift ctx g₁ (sessSpqrKemOp o a) a
-  have htag : sessOpOfBaseTag (I := I) (.inl g₁) = some (.spqr o) := by cases o <;> rfl
-  have hBq : primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + qbits) +
-        (sLayPtK ((sBaseI).cod (.inl g₁)) + 2) * (match sessOpOfBaseTag (I := I) (.inl g₁) with
-          | some op => sessOpAnsCap ℓ op | none => outerPrimCap ℓ) +
-        sLayPtK ((sBaseI).cod (.inl g₁)) + w + 33000 ≤
-      (if o == .spqrChainAddEpoch then 4097 else 97) * (24 + qbits) +
-        (sLayPtK (o.cod ℓ Pt) + 2) * sessOpAnsCap ℓ (.spqr o) +
-        sLayPtK (o.cod ℓ Pt) + w + 33000 := by
-    rw [htag]; cases o <;> (
-      dsimp only [g₁, primQuerySlope, primHmacTagExtra, sessBaseIface, withBaseSmp, sessPtIface,
-        withOpQ, Sum.elim, Option.get, Option.map, sessTblL, sessTbl,
-        Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum, fig8Tbl, fsTbl, spqrTbl,
-        atomicSessionOps, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
-        ReductionDsl.atomicSpqrKemOps, Ops.sum]
-      simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte, Nat.add_zero]; exact le_rfl)
-  exact (primCryptoQuery_lay_sessOK ctx g₁ qbits
-    (ha.conseq (fun _ h => h) (fun _ _ _ h => by cases o <;> exact h) le_rfl) hBq).conseq
-    (fun _ h => h) (fun _ _ _ hy => by rw [htag] at hy; cases o <;> exact hy)
-    (by simp only [Nat.add_assoc]; exact le_rfl)
+  refine ctx.primOp_lay_sessOK g₁ (.spqr o) rfl qbits Kmax (w + B0)
+    (ctx.noGrow a hng fun ρ hp _ => hdom ρ hp) hK (fun ρ y hp hy => hQ ρ y hp (hcap ▸ hy)) ?_
+  rw [hslope, hhex, hcap]
+  exact (Nat.le_of_eq (by ring)).trans (Nat.add_le_add_left hB w)
 
-private theorem liftSessReE_symOp_sessOK (ctx : CCtx) (o : AtomicSymOp) (sh : Shp (o.dom ℓ Pt))
-    {Γ : List (Ty sSig)} {P : Env Γ → Prop} {a : Expr aOps Γ (o.dom ℓ Pt)} {Ba : ℕ}
-    (ha : ctx.OK P (ctx.lE a) (fun _ va => SatE (o.dom ℓ Pt) sh va) Ba) :
-    let cap := sessOpAnsCap ℓ (.sym o)
-    ctx.OK P (ctx.lE (sessSymOp o a))
-      (fun _ y => SatE (o.cod ℓ Pt) (primAnsShp ℓ cap 0 (o.cod ℓ Pt)) y ∧
-        (isFixedShpTy (o.cod ℓ Pt) = true → SatE (o.cod ℓ Pt) (primAnsShp ℓ 0 0 (o.cod ℓ Pt)) y))
-      (Ba + 97 * (24 + (match o with | .hmacSha256Op k => 2 * bits k.1 | _ => 0) +
-        tyDomBits (o.dom ℓ Pt) sh) + 632 * sessOpAnsCap ℓ (.sym o) + w + 33630) := by
-  intro cap
+private theorem CryptoSOKCtx.symOpTrue (ctx : CCtx) (o : AtomicSymOp)
+    (sh : Shp (o.dom ℓ Pt)) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
+    {a : Expr aOps Γ (o.dom ℓ Pt)} {Ba Bmax : ℕ}
+    (ha : ctx.OK P (ctx.lE a) (fun _ va => SatE (o.dom ℓ Pt) sh va) Ba)
+    (hB : Ba + (97 * (24 + symOpExtra o + tyDomBits (o.dom ℓ Pt) sh) +
+        632 * sessOpAnsCap ℓ (.sym o) + w + 33630) ≤ Bmax) :
+    ctx.OK P (ctx.lE (sessSymOp o a)) (fun _ _ => True) Bmax := by
   let g₁ : { op // (sTbl op).isSome = true } := ⟨.inl (.inl (.inl (.inr (.inr o)))), rfl⟩
   rw_primOp_lift ctx g₁ (sessSymOp o a) a
-  have htag : sessOpOfBaseTag (I := I) (.inl g₁) = some (.sym o) := by cases o <;> rfl
-  have hK : sLayPtK ((sBaseI).cod (.inl g₁)) ≤ 630 := by
-    cases o <;> (
-      dsimp only [g₁, sessBaseIface, withBaseSmp, sessPtIface, withOpQ, Sum.elim, Option.get,
-        Option.map, sessTblL, sessTbl, Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-        fig8Tbl, fsTbl, symTbl, atomicSessionOps, ReductionDsl.atomicFig8Ops,
-        ReductionDsl.atomicFsOps, ReductionDsl.atomicSymOps, Ops.sum, sLayPtK, AtomicSymOp.cod,
-        B, BV128, BV256, PK, PlainT, U32]
-      decide)
-  have hBq : primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + tyDomBits (o.dom ℓ Pt) sh) +
-        (sLayPtK ((sBaseI).cod (.inl g₁)) + 2) * (match sessOpOfBaseTag (I := I) (.inl g₁) with
-          | some op => sessOpAnsCap ℓ op | none => outerPrimCap ℓ) +
-        sLayPtK ((sBaseI).cod (.inl g₁)) + w + 33000 ≤
-      97 * (24 + (match (generalizing := false) o with | .hmacSha256Op k => 2 * bits k.1 | _ => 0) +
-        tyDomBits (o.dom ℓ Pt) sh) + 632 * sessOpAnsCap ℓ (.sym o) + w + 33630 := by
-    simp only [htag]
-    have h1 : primQuerySlope g₁ = 97 := rfl
-    have h2 : primHmacTagExtra g₁ =
-        (match (generalizing := false) o with | .hmacSha256Op k => 2 * bits k.1 | _ => 0) := by
-      cases o <;> rfl
-    rw [h1, h2]
-    have hK' : sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod (.inl g₁)) ≤ 630 := hK
-    have hm := Nat.mul_le_mul_right (sessOpAnsCap ℓ (.sym o)) (by omega : sLayPtK
-      ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod (.inl g₁)) + 2 ≤ 632)
-    omega
-  exact (primCryptoQuery_lay_sessOK ctx g₁ (tyDomBits (o.dom ℓ Pt) sh)
-    (ha.conseq (fun _ h => h) (fun _ va _ hva => by
-      cases o <;> exact layEnc_len_le_tyDomBits _ (noTbl_of_check _ rfl) sh va hva) le_rfl)
-    hBq).conseq (fun _ h => h) (fun _ _ _ hy => by rw [htag] at hy; cases o <;> exact ⟨hy.1, hy.2.2⟩)
-    (by cases o <;> simp only [Nat.add_assoc] <;> exact le_rfl)
+  refine ctx.primOp_lay_sessOK g₁ (.sym o) rfl (tyDomBits (o.dom ℓ Pt) sh) 630 Bmax
+    (ha.conseq (fun _ h => h) (fun _ va _ hva =>
+      layEnc_len_le_tyDomBits (o.dom ℓ Pt) (dom_noTbl_of_primTag (I := I) g₁) sh va hva) le_rfl)
+    (by
+      change sLayPtK (o.cod ℓ Pt) ≤ 630
+      cases o
+      all_goals
+        dsimp only [AtomicSymOp.cod, B, BV128, BV256, PK, PlainT, U32, sLayPtK]
+        decide) (fun _ _ _ _ => trivial) (by
+      rw [show primQuerySlope g₁ = 97 from rfl,
+        show primHmacTagExtra g₁ = symOpExtra o by
+          cases o
+          all_goals rfl]
+      exact (Nat.le_of_eq (by ring)).trans hB)
 
-private theorem liftSessReE_ptDec_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
+private theorem CryptoSOKCtx.symOp1024 (ctx : CCtx) (o : AtomicSymOp) (sh : Shp (o.dom ℓ Pt))
+    (hcap : sessOpAnsCap ℓ (.sym o) = 1024 := by rfl) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
+    {a : Expr aOps Γ (o.dom ℓ Pt)} {Ba Bmax : ℕ}
+    (ha : ctx.OK P (ctx.lE a) (fun _ va => SatE (o.dom ℓ Pt) sh va) Ba)
+    (hB : Ba + 97 * (24 + symOpExtra o + tyDomBits (o.dom ℓ Pt) sh) + w + 680798 ≤ Bmax) :
+    ctx.OK P (ctx.lE (sessSymOp o a)) (fun _ _ => True) Bmax :=
+  ctx.symOpTrue o sh ha (by
+    rw [hcap]
+    exact (Nat.le_of_eq (by ring)).trans hB)
+
+private theorem CryptoSOKCtx.ptDecOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
     {a : Expr aOps Γ PK} {Ba : ℕ} (ha : ctx.OK P (ctx.lE a) (fun _ va => SatE PK (2, 256) va) Ba) :
     ctx.OK P (ctx.lE (sessPtDecOp .ptDecPk a)) (fun _ y => SatE (.opt PtT) (1, 768) y)
       (Ba + w + 800000) := by
   let g₁ : { op // (sTbl op).isSome = true } := ⟨.inl (.inr (.inl .ptDecPk)), rfl⟩
   rw_primOp_lift ctx g₁ (sessPtDecOp .ptDecPk a) a
-  let K0 := sLayPtK ((sBaseI).cod (.inl g₁))
-  have hK : K0 ≤ 600 := by
-    dsimp only [K0, g₁, sessBaseIface, withBaseSmp, sessPtIface, withOpQ, Sum.elim, Option.get,
-      Option.map, sessTblL, sessTbl, Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-      fig8Tbl, ptDecTbl, atomicSessionOps, ReductionDsl.atomicFig8Ops, atomicPtDecOps, Ops.sum,
-      sLayPtK, PtT]
-    decide
-  have hBq : primQuerySlope g₁ * (24 + primHmacTagExtra g₁ + tyDomBits (PK (ℓ := ℓ) (Pt := Pt))
-        (2, 256)) + (K0 + 2) * (match sessOpOfBaseTag (I := I) (.inl g₁) with
-          | some op => sessOpAnsCap ℓ op | none => outerPrimCap ℓ) + K0 + w + 33000 ≤
-      w + 800000 := by
-    have htag : sessOpOfBaseTag (I := I) (.inl g₁) = some .ptDec := rfl
-    have hdom : tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (2, 256) ≤ 1000 := by
-      dsimp only [tyDomBits, PK, B]; decide
-    have hcap : sessOpAnsCap ℓ .ptDec = 1024 := rfl
-    rw [htag]; dsimp only; rw [hcap]
-    have h1 : primQuerySlope g₁ = 97 := rfl; have h2 : primHmacTagExtra g₁ = 0 := rfl
-    rw [h1, h2]
-    have hm := Nat.mul_le_mul_right 1024 (by omega : K0 + 2 ≤ 602)
-    omega
-  exact (primCryptoQuery_lay_sessOK ctx g₁ (tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (2, 256))
+  exact ctx.primOp_lay_sessOK g₁ .ptDec rfl (tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (2, 256)) 600
+    (Ba + w + 800000)
     (ha.conseq (fun _ h => h) (fun _ va _ hva =>
-      layEnc_len_le_tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (noTbl_of_check _ rfl) (2, 256) va hva)
-      le_rfl) hBq).conseq (fun _ h => h)
-    (fun _ y _ _ => sat_primAnsShp_of_isFixedShpTy ctx.hPt768 (.opt PtT) rfl y)
-    (by simp only [Nat.add_assoc]; exact le_rfl)
+      layEnc_len_le_tyDomBits _ (dom_noTbl_of_primTag (I := I) g₁) (2, 256) va hva) le_rfl)
+    (by
+      change sLayPtK (Ty.opt (PtT (ℓ := ℓ) (Pt := Pt))) ≤ 600
+      dsimp only [sLayPtK, PtT]
+      decide)
+    (fun _ y _ _ => sat_primAnsShp_of_isFixedShpTy ctx.hPt768 (.opt PtT) rfl y) (by
+      have hdom : tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (2, 256) ≤ 1000 := by
+        dsimp only [tyDomBits, PK, B]
+        decide
+      change Ba + (97 * (24 + 0 + tyDomBits (PK (ℓ := ℓ) (Pt := Pt)) (2, 256)) +
+        602 * 1024 + 600 + w + 33000) ≤ Ba + w + 800000
+      omega)
 
-private theorem liftSessReC_bind_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
+private theorem CryptoSOKCtx.bindC (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
     {P : Env Γ → Prop} {R : Env Γ → a.denote → Prop} {Q : Env Γ → b.denote → Prop}
     {c : Comp aOps (withAtomicSmp I) Γ a} {k : Comp aOps (withAtomicSmp I) (a :: Γ) b}
     {B₁ B₂ B : ℕ} (hc : ctx.OK P (ctx.lC c) R B₁)
     (hk : ctx.OK (fun ρ' => P (envTl ρ') ∧ R (envTl ρ') (envHd ρ')) (ctx.lC k)
       (fun ρ' y => Q (envTl ρ') y) B₂) (hB : B₁ + B₂ ≤ B) :
     ctx.OK P (ctx.lC (.bind c k)) Q B := by
-  dsimp only [CryptoSOKCtx.lC]; rw [liftSessReC_bind]; exact (SessOK.bind hc hk) <~ hB
+  dsimp only [CryptoSOKCtx.lC]
+  rw [liftSessReC_bind]
+  exact (SessOK.bind hc hk) <~ hB
 
-private theorem liftSessReC_ite_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+private theorem CryptoSOKCtx.bindNG (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
+    {P : Env Γ → Prop} {R : Env Γ → a.denote → Prop} {Q : Env Γ → b.denote → Prop}
+    {e : Expr aOps Γ a} {k : Comp aOps (withAtomicSmp I) (a :: Γ) b} {B : ℕ}
+    (hng : noGrowE e = true := by rfl) (hR : ∀ ρ, P ρ → R ρ (e.eval ρ))
+    (hk : ctx.OK (fun ρ' => P (envTl ρ') ∧ R (envTl ρ') (envHd ρ')) (ctx.lC k)
+      (fun ρ' y => Q (envTl ρ') y) B) :
+    ctx.OK P (ctx.lC (.bind (.ret e) k)) Q B :=
+  ctx.bindC (ctx.noGrow e hng fun ρ hp _ => hR ρ hp) hk (Nat.zero_add B).le
+
+private theorem CryptoSOKCtx.iteC (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
     {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {b : Expr aOps Γ .bool}
     {c d : Comp aOps (withAtomicSmp I) Γ t} {Bb Bt B : ℕ} (hq : qFree sTbl b = true)
-    (hb : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc b ρ ∧ exprWork ctx.WD.f b ρ ≤ Bb)
+    (hb : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → ctx.PE b ρ (fun _ => True) Bb)
     (ht : ctx.OK (fun ρ => P ρ ∧ b.eval ρ = true) (ctx.lC c) Q Bt)
     (hf : ctx.OK (fun ρ => P ρ ∧ b.eval ρ = false) (ctx.lC d) Q Bt) (hB : Bb + Bt ≤ B) :
     ctx.OK P (ctx.lC (.ite b c d)) Q B := by
   dsimp only [CryptoSOKCtx.lC]
   rw [liftSessReC_ite_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 b c d hq]
-  exact (SessOK.ite hb ht hf) <~ hB
+  exact (SessOK.ite (fun ρ hp hρ => ⟨(hb ρ hp hρ).1, (hb ρ hp hρ).2.2⟩) ht hf) <~ hB
 
-private theorem liftSessReC_caseOpt_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
+private theorem CryptoSOKCtx.iteC_none (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
+    {P : Env Γ → Prop} {R : Env Γ → a.denote → Prop} {b : Expr aOps Γ .bool}
+    {d : Comp aOps (withAtomicSmp I) Γ (.opt a)} {Bb Bt B : ℕ} (hq : qFree sTbl b = true)
+    (hb : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → ctx.PE b ρ (fun _ => True) Bb)
+    (hf : ctx.OK (fun ρ => P ρ ∧ b.eval ρ = false) (ctx.lC d)
+      (fun ρ y => ∀ o, y = some o → R ρ o) Bt) (hB : Bb + Bt ≤ B) :
+    ctx.OK P (ctx.lC (.ite b (.ret .none) d)) (fun ρ y => ∀ o, y = some o → R ρ o) B :=
+  ctx.iteC hq hb ctx.noneOK hf hB
+
+private theorem CryptoSOKCtx.caseOptC (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
     {P : Env Γ → Prop} {Q : Env Γ → b.denote → Prop} (Qa : Env Γ → a.denote → Prop)
     {e : Expr aOps Γ (.opt a)} {n : Comp aOps (withAtomicSmp I) Γ b}
     {s : Comp aOps (withAtomicSmp I) (a :: Γ) b} {Be Bn B : ℕ} (hq : qFree sTbl e = true)
-    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc e ρ ∧ exprWork ctx.WD.f e ρ ≤ Be ∧ ∀ x, e.eval ρ = some x → Qa ρ x)
+    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → ctx.PE e ρ (fun v => ∀ x, v = some x → Qa ρ x) Be)
     (hn : ctx.OK (fun ρ => P ρ ∧ e.eval ρ = none) (ctx.lC n) Q Bn)
     (hs : ctx.OK (fun ρ' => (P (envTl ρ') ∧ e.eval (envTl ρ') = some (envHd ρ')) ∧
       Qa (envTl ρ') (envHd ρ')) (ctx.lC s) (fun ρ' y => Q (envTl ρ') y) Bn) (hB : Be + Bn ≤ B) :
@@ -968,228 +1005,82 @@ private theorem liftSessReC_caseOpt_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSi
   dsimp only [CryptoSOKCtx.lC]
   rw [liftSessReC_caseOpt_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 e n s hq]
   exact (SessOK.caseOpt (Qa := fun ρ x => e.eval ρ = some x ∧ Qa ρ x)
-    (fun ρ hp hρ => let ⟨hf, hw, hqa⟩ := he ρ hp hρ; ⟨hf, hw, fun x hx => ⟨hx, hqa x hx⟩⟩) hn
+    (fun ρ hp hρ =>
+      let ⟨hf, hqa, hw⟩ := he ρ hp hρ
+      ⟨hf, hw, fun x hx => ⟨hx, hqa x hx⟩⟩) hn
     (hs.conseq (fun _ h => ⟨⟨h.1, h.2.1⟩, h.2.2⟩) (fun _ _ _ h => h) le_rfl)) <~ hB
 
-private theorem liftSessReE_ret_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
-    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {e : Expr aOps Γ t} {B : ℕ}
-    (hq : qFree sTbl e = true)
-    (h : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc e ρ ∧ Q ρ (e.eval ρ) ∧ exprWork ctx.WD.f e ρ ≤ B) :
-    ctx.OK P (ctx.lE e) Q B := by
-  dsimp only [CryptoSOKCtx.lE]
-  rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 e hq]
-  exact SessOK.ret ctx.A ctx.WD (fun ρ hp hρ => (h ρ hp hρ).1)
-    (fun ρ hp hρ => (h ρ hp hρ).2.1) (fun ρ hp hρ => (h ρ hp hρ).2.2)
-
-private theorem liftSessReC_ret_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
-    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {e : Expr aOps Γ t} {B : ℕ}
-    (hq : qFree sTbl e = true)
-    (h : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc e ρ ∧ Q ρ (e.eval ρ) ∧ exprWork ctx.WD.f e ρ ≤ B) :
-    ctx.OK P (ctx.lC (.ret e)) Q B :=
-  liftSessReE_ret_qFree_sessOK ctx hq h
-
-private theorem liftSessReE_none_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
-    {P : Env Γ → Prop} {Q : Env Γ → Option a.denote → Prop} {B : ℕ}
-    (hQ : ∀ ρ, P ρ → Q ρ none) : ctx.OK P (ctx.lE (.none : Expr _ Γ (.opt a))) Q B :=
-  liftSessReE_ret_qFree_sessOK ctx rfl fun ρ hp _ => ⟨trivial, hQ ρ hp, Nat.zero_le _⟩
-
-private theorem ret_none_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
-    {P : Env Γ → Prop} {R : Env Γ → a.denote → Prop} {B : ℕ} :
-    ctx.OK P (ctx.lC (.ret (.none : Expr _ Γ (.opt a)))) (fun ρ y => ∀ o, y = some o → R ρ o) B :=
-  liftSessReE_none_sessOK ctx fun _ _ _ h => nomatch h
-
-private theorem liftSessReC_caseOpt_v0_none_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
-    {P : Env (.opt a :: Γ) → Prop} {R : Env (.opt a :: Γ) → b.denote → Prop}
-    (Qa : Env (.opt a :: Γ) → a.denote → Prop)
-    {s : Comp aOps (withAtomicSmp I) (a :: .opt a :: Γ) (.opt b)} {B : ℕ}
-    (hQa : ∀ ρ, P ρ → ∀ x, envHd ρ = some x → Qa ρ x)
-    (hs : ctx.OK (fun ρ' => (P (envTl ρ') ∧ envHd (envTl ρ') = some (envHd ρ')) ∧
+private theorem CryptoSOKCtx.caseOptNGNone (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
+    {P : Env Γ → Prop} {R : Env Γ → b.denote → Prop} (Qa : Env Γ → a.denote → Prop)
+    {e : Expr aOps Γ (.opt a)} {s : Comp aOps (withAtomicSmp I) (a :: Γ) (.opt b)} {B : ℕ}
+    (hng : noGrowE e = true := by rfl)
+    (hQa : ∀ ρ, P ρ → ∀ x, e.eval ρ = some x → Qa ρ x)
+    (hs : ctx.OK (fun ρ' => (P (envTl ρ') ∧ e.eval (envTl ρ') = some (envHd ρ')) ∧
       Qa (envTl ρ') (envHd ρ')) (ctx.lC s) (fun ρ' y => ∀ o, y = some o → R (envTl ρ') o) B) :
-    ctx.OK P (ctx.lC (.caseOpt .v0 (.ret .none) s)) (fun ρ y => ∀ o, y = some o → R ρ o) B :=
-  liftSessReC_caseOpt_qFree_sessOK ctx Qa (Be := 0) (Bn := B) rfl
-    (fun ρ hp _ => by rcases ρ with _ | ⟨_, _⟩; exact ⟨trivial, le_rfl, hQa _ hp⟩)
-    (ret_none_sessOK ctx)
-    (hs.conseq (fun ρ' h => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact h)
-      (fun _ _ _ h => h) le_rfl) (Nat.zero_add B).le
+    ctx.OK P (ctx.lC (.caseOpt e (.ret .none) s)) (fun ρ y => ∀ o, y = some o → R ρ o) B :=
+  ctx.caseOptC Qa (Be := 0) (Bn := B) (qFree_of_exprNoOp _ e (noOpE_of_noGrowE _ hng))
+    (fun ρ hp _ => PureE.noGrow hng (hQa ρ hp)) (ctx.noneOK) hs (Nat.zero_add B).le
 
-private theorem liftSessReC_iter_qFree_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a : Ty sSig}
-    {P : Env Γ → Prop} (Inv : Env Γ → ℕ → a.denote → Prop) {n : ℕ} {init : Expr aOps Γ a}
-    {body : Comp aOps (withAtomicSmp I) (a :: Γ) a} {Bi Bb B : ℕ} (hn : Fits w n)
-    (hq : qFree sTbl init = true)
-    (hinit : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc init ρ ∧ Inv ρ 0 (init.eval ρ) ∧ exprWork ctx.WD.f init ρ ≤ Bi)
-    (hstep : ∀ i, i < n → ctx.OK (fun ρ' => P (envTl ρ') ∧ Inv (envTl ρ') i (envHd ρ'))
-      (ctx.lC body) (fun ρ' y => Inv (envTl ρ') (i + 1) y) Bb) (hB : Bi + n * Bb ≤ B) :
-    ctx.OK P (ctx.lC (.iter n init body)) (fun ρ y => Inv ρ n y) B := by
-  dsimp only [CryptoSOKCtx.lC]
-  rw [liftSessReC_iter_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 n init body hq]
-  exact (SessOK.iter n init _ Inv hn
-    (fun ρ hp hρ => let h0 := hinit ρ hp hρ; ⟨h0.1, h0.2.2, h0.2.1⟩) hstep) <~ hB
+private theorem CryptoSOKCtx.bindOptProjNone (ctx : CCtx) {Γ : List (Ty sSig)} {a b d : Ty sSig}
+    {P : Env Γ → Prop} {Ra : Env Γ → a.denote → Prop} {Qb : Env (a :: Γ) → b.denote → Prop}
+    {R : Env Γ → d.denote → Prop}
+    {c : Comp aOps (withAtomicSmp I) Γ a} {proj : Expr aOps (a :: Γ) (.opt b)}
+    {s : Comp aOps (withAtomicSmp I) (b :: a :: Γ) (.opt d)} {B₁ B₂ B : ℕ}
+    (hng : noGrowE proj = true := by rfl) (hc : ctx.OK P (ctx.lC c) Ra B₁)
+    (hQb : ∀ ρ₁, P (envTl ρ₁) → Ra (envTl ρ₁) (envHd ρ₁) → ∀ x, proj.eval ρ₁ = some x → Qb ρ₁ x)
+    (hs : ctx.OK (fun ρ₂ => ((P (envTl (envTl ρ₂)) ∧ Ra (envTl (envTl ρ₂)) (envHd (envTl ρ₂))) ∧
+      proj.eval (envTl ρ₂) = some (envHd ρ₂)) ∧ Qb (envTl ρ₂) (envHd ρ₂))
+      (ctx.lC s) (fun ρ₂ y => ∀ o, y = some o → R (envTl (envTl ρ₂)) o) B₂)
+    (hB : B₁ + B₂ ≤ B) :
+    ctx.OK P (ctx.lC (.bind c (.caseOpt proj (.ret .none) s)))
+      (fun ρ y => ∀ o, y = some o → R ρ o) B :=
+  ctx.bindC hc (ctx.caseOptNGNone Qb hng (fun ρ₁ hp₁ => hQb ρ₁ hp₁.1 hp₁.2) hs) hB
+
+private theorem CryptoSOKCtx.bindOptNone (ctx : CCtx) {Γ : List (Ty sSig)} {a d : Ty sSig}
+    {P : Env Γ → Prop} {Qa : a.denote → Prop} {R : Env Γ → d.denote → Prop}
+    {c : Comp aOps (withAtomicSmp I) Γ (.opt a)}
+    {s : Comp aOps (withAtomicSmp I) (a :: .opt a :: Γ) (.opt d)} {B₁ B₂ B : ℕ}
+    (hc : ctx.OK P (ctx.lC c) (fun _ y => ∀ x, y = some x → Qa x) B₁)
+    (hs : ctx.OK (fun ρ₂ => ((P (envTl (envTl ρ₂)) ∧ ∀ x, envHd (envTl ρ₂) = some x → Qa x) ∧
+      envHd (envTl ρ₂) = some (envHd ρ₂)) ∧ Qa (envHd ρ₂))
+      (ctx.lC s) (fun ρ₂ y => ∀ o, y = some o → R (envTl (envTl ρ₂)) o) B₂)
+    (hB : B₁ + B₂ ≤ B) :
+    ctx.OK P (ctx.lC (.bind c (.caseOpt .v0 (.ret .none) s)))
+      (fun ρ y => ∀ o, y = some o → R ρ o) B :=
+  ctx.bindOptProjNone (Qb := fun _ x => Qa x) rfl hc
+    (fun ρ₁ _ h => eval_v0 ρ₁ ▸ h)
+    (hs.conseq (fun ρ₂ h => by simpa only [eval_v0] using h) (fun _ _ _ h => h) le_rfl) hB
 
 private theorem orElseOptE_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {α : Ty sSig}
     {P : Env Γ → Prop} {x y : Expr aOps Γ (.opt α)} {Qα : Env Γ → α.denote → Prop} {Bx By : ℕ}
     (hx : ctx.OK P (ctx.lE x) (fun ρ r => ∀ v, r = some v → Qα ρ v) Bx)
     (hy : ctx.OK P (ctx.lE y) (fun ρ r => ∀ v, r = some v → Qα ρ v) By) :
-    ctx.OK P (ctx.lE (orElseOptE x y)) (fun ρ r => ∀ v, r = some v → Qα ρ v) (Bx + By) := by
-  dsimp only [orElseOptE]
-  refine liftSessReE_caseOpt_sessOK hx hy ?_
-  exact (liftSessReE_some_sessOK (Qa := fun ρ' v => Qα (envTl ρ') v) (Ba := 0)
-    (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨_, _⟩; exact ⟨trivial, hp'.2, le_rfl⟩)).conseq
-    (fun _ hp => hp) (fun _ _ _ hv v hvEq => by
-      obtain ⟨_, rfl, hqx⟩ := hv; injection hvEq with hv'; subst hv'; exact hqx) (Nat.zero_le By)
+    ctx.OK P (ctx.lE (orElseOptE x y)) (fun ρ r => ∀ v, r = some v → Qα ρ v) (Bx + By) :=
+  liftSessReE_caseOpt_sessOK hx hy
+    ((ctx.noGrow (.some .v0) rfl fun ρ' hp' _ _ hv => by
+      rw [Expr.eval, eval_v0] at hv
+      exact Option.some.inj hv ▸ hp'.2) <~ Nat.zero_le By)
 
-private theorem liftSessReE_findSomeOptB_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {α β : Ty sSig}
-    {P : Env Γ → Prop} (Ls : ℕ) (hLsFits : Fits w (Ls + 1)) {xs : Expr aOps Γ (.list α)}
-    {f : Expr aOps (α :: .opt β :: Γ) (.opt β)} {XElem : Env Γ → α.denote → Prop}
-    {Qβ : Env Γ → β.denote → Prop} {Bxs Bf : ℕ}
-    (hxs : ctx.OK P (ctx.lE xs) (fun ρ l => ∀ x ∈ l.take Ls, XElem ρ x) Bxs)
-    (hf : ctx.OK (fun ρ' => P (envTl (envTl ρ')) ∧ XElem (envTl (envTl ρ')) (envHd ρ'))
-      (ctx.lE f) (fun ρ' y => ∀ b, y = some b → Qβ (envTl (envTl ρ')) b) Bf) :
-    ctx.OK P (ctx.lE (findSomeOptB Ls xs f)) (fun ρ y => ∀ b, y = some b → Qβ ρ b)
-      (Bxs + Ls * Bf) := by
-  have hLs : Fits w Ls := Nat.lt_of_le_of_lt (Nat.le_succ Ls) hLsFits
-  let stepE : Expr aOps (α :: .opt β :: Γ) (.opt β) := .caseOpt f .v1 (.some .v0)
-  have hstep : ctx.OK (fun ρ' : Env (α :: .opt β :: Γ) =>
-      P (envTl (envTl ρ')) ∧ XElem (envTl (envTl ρ')) (envHd ρ') ∧
-        (∀ b, envHd (envTl ρ') = some b → Qβ (envTl (envTl ρ')) b)) (ctx.lE stepE)
-      (fun ρ' y => ∀ b, y = some b → Qβ (envTl (envTl ρ')) b) Bf := by
-    refine (liftSessReE_caseOpt_sessOK
-      (hf.conseq (fun _ hp => ⟨hp.1, hp.2.1⟩) (fun _ _ _ h => h) le_rfl)
-      (Bbody := 0)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨trivial, hp'.2.2, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ'' hp'' _ => by
-        rcases ρ'' with _ | ⟨_, _⟩
-        exact ⟨trivial, fun _ hb => by cases hb; exact hp''.2, le_rfl⟩)) <~ (by omega)
-  by_cases hq : qFree sTbl (findSomeOptB Ls xs f) = true
-  · have hqxs : qFree sTbl xs = true :=
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hq).1).1
-    have hqst : qFree sTbl stepE = true := (Bool.and_eq_true_iff.mp hq).2
-    dsimp only [CryptoSOKCtx.lE] at hxs hstep ⊢
-    rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 _ hq]
-    rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 xs hqxs] at hxs
-    rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 stepE hqst] at hstep
-    have hfold : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-        exprFitsW w sEnc (.foldrB Ls xs .none stepE) ρ ∧
-        (ValFitsW w sEnc (.opt β) ((Expr.foldrB Ls xs .none stepE).eval ρ) ∧
-          ∀ b, (Expr.foldrB Ls xs .none stepE).eval ρ = some b → Qβ ρ b) ∧
-        exprWork ctx.WD.f (.foldrB Ls xs .none stepE) ρ ≤ Bxs + 0 + Ls * Bf := fun ρ hp hρ =>
-      let hfxs := hxs.fits ρ hp hρ
-      foldrB_pure_ok sEnc ctx.WD.f Ls xs .none stepE ρ
-        (fun x => ValFitsW w sEnc α x ∧ XElem ρ x)
-        (fun _ acc => ValFitsW w sEnc (.opt β) acc ∧ (∀ b, acc = some b → Qβ ρ b)) Bxs 0 Bf hLs
-        ⟨hfxs, fun x hx => ⟨(exprFitsW_val w sEnc xs ρ hρ hfxs).2 x (List.mem_of_mem_take hx),
-          hxs.post ρ hp hρ _ (pure_mem_gsupp_poly _) x hx⟩, hxs.dyn ρ hp hρ⟩
-        ⟨trivial, ⟨trivial, fun _ h => nomatch h⟩, le_rfl⟩
-        fun _ x acc _ hx hacc =>
-          let ρ' : Env (α :: .opt β :: Γ) := .cons x (.cons acc ρ)
-          let hfs := hstep.fits ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩
-          ⟨hfs, ⟨exprFitsW_val w sEnc stepE ρ' ⟨hx.1, hacc.1, hρ⟩ hfs,
-            hstep.post ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩ _ (pure_mem_gsupp_poly _)⟩,
-            hstep.dyn ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩⟩
-    exact SessOK.ret ctx.A ctx.WD (fun ρ hp hρ => (hfold ρ hp hρ).1)
-      (fun ρ hp hρ => (hfold ρ hp hρ).2.1.2)
-      (fun ρ hp hρ => (hfold ρ hp hρ).2.2.trans (by omega))
-  · have hqf : qFree sTbl (.foldrB Ls xs .none stepE) = false := Bool.eq_false_iff.mpr hq
-    let ξ₃ : ∀ ⦃u⦄, Var Γ u → Var (.opt β :: .list α :: .list α :: Γ) u :=
-      fun ⦃_⦄ v => .succ (.succ (.succ v))
-    let J0 := withAtomicSmp (sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
-    let lst : Comp _ J0 (α :: .opt β :: Γ) (.opt β) :=
-      liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) sTbl (ptStbl ℓ Pt W I) (.ret stepE)
-    have hnsst : noSamp (J := J0) isSamplePt (lst.renameM (liftRen (liftRen ξ₃))) = true :=
-      (noSamp_renameM_poly (J := J0) isSamplePt (liftRen (liftRen ξ₃)) lst).trans
-        (noSamplePt_liftC W I sTbl (.ret stepE))
-    have heq : ctx.lE (findSomeOptB Ls xs f) = .bind (ctx.lE xs)
-        (.bind (.foldM Ls .v0 .nil (.ret (.cons .v0 .v1))) (.bind (.ret .none)
-          (.foldM Ls .v1 .v0 ((ctx.lE stepE).renameM (liftRen (liftRen ξ₃)))))) := by
-      dsimp only [CryptoSOKCtx.lE, liftSessReE, liftSessReC]
-      rw [dropSamplePtC_eq_poly (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
-        (c₂ := .bind (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) sTbl
-            (ptStbl ℓ Pt W I) (.ret xs))
-          (.bind (.foldM Ls .v0 .nil (.ret (.cons .v0 .v1)))
-            (.bind (.ret .none) (.foldM Ls .v1 .v0 (lst.renameM (liftRen (liftRen ξ₃)))))))
-        (by dsimp only [findSomeOptB, liftC, liftE, guardQ, Comp.wk2, Comp.wk1, Comp.renameM,
-              Expr.renameM]
-            change (if qFree sTbl (.foldrB Ls xs .none stepE) = true then _ else _) = _
-            rw [hqf]; rfl)
-        (noSamplePt_liftC W I sTbl (.ret (findSomeOptB Ls xs f)))
-        (Bool.and_eq_true_iff.mpr ⟨noSamplePt_liftC W I sTbl (.ret xs),
-          Bool.and_eq_true_iff.mpr ⟨rfl, Bool.and_eq_true_iff.mpr ⟨rfl, hnsst⟩⟩⟩)]
-      dsimp only [dropSamplePtC, reSampC]; congr 1; congr 1; congr 1; congr 1
-      rw [dropSamplePtC_renameM_poly (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
-        (liftRen (liftRen ξ₃)) lst (noSamplePt_liftC W I sTbl (.ret stepE)) hnsst,
-        reSampC_renameM_poly]
-    rw [heq]
-    have hrev : ctx.OK (fun ρ₁ : Env (.list α :: Γ) =>
-        P (envTl ρ₁) ∧ ∀ x ∈ (envHd ρ₁).take Ls, XElem (envTl ρ₁) x)
-        (.foldM Ls .v0 .nil (.ret (.cons .v0 .v1)))
-        (fun ρ₁ rev => rev.length ≤ Ls ∧ ∀ x ∈ rev, XElem (envTl ρ₁) x) 0 :=
-      (SessOK.foldM (enc := sEnc) (W := ctx.WD) (u := .list α) Ls .v0 .nil (.ret (.cons .v0 .v1))
-        (fun ρ₁ x => XElem (envTl ρ₁) x)
-        (fun ρ₁ j rev => rev.length = j ∧ ∀ x ∈ rev, XElem (envTl ρ₁) x)
-        (Bl := 0) (Bz := 0) (Bf := 0) hLs
-        (fun ρ₁ hp₁ _ => by rcases ρ₁ with _ | ⟨_, _⟩; exact ⟨trivial, le_rfl, hp₁.2⟩)
-        (fun _ _ _ => ⟨trivial, le_rfl, rfl, fun _ h => by cases h⟩)
-        fun j hjLs => SessOK.ret ctx.A ctx.WD
-          (fun ρf hpf _ => by
-            rcases ρf with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-            exact ⟨trivial, trivial, lt_of_le_of_lt (by
-              simp only [Expr.eval, Expr.v0, Expr.v1, envHd, envTl, Env.get_cons_zero,
-                Env.get_cons_succ] at hpf ⊢
-              rw [hpf.2.2.1]; exact Nat.succ_le_of_lt hjLs) hLs⟩)
-          (fun ρf hpf _ => by
-            rcases ρf with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-            simp only [Expr.eval, Expr.v0, Expr.v1, envHd, envTl, Env.get_cons_zero,
-              Env.get_cons_succ] at hpf ⊢
-            exact ⟨by rw [List.length_cons, hpf.2.2.1],
-              fun y hy => (List.mem_cons.mp hy).elim (· ▸ hpf.2.1) (hpf.2.2.2 y)⟩)
-          (fun _ _ _ => le_rfl)).conseq (fun _ hp => hp)
-        (fun ρ₁ _ _ ⟨hlen, hm⟩ => by
-          rcases ρ₁ with _ | ⟨_, _⟩; exact ⟨by rw [hlen]; exact Nat.min_le_left Ls _, hm⟩) (by omega)
-    let P₂ : Env (.list α :: .list α :: Γ) → Prop := fun ρ₂ =>
-      (P (envTl (envTl ρ₂)) ∧ ∀ x ∈ (envHd (envTl ρ₂)).take Ls, XElem (envTl (envTl ρ₂)) x) ∧
-        ((envHd ρ₂).length ≤ Ls ∧ ∀ x ∈ envHd ρ₂, XElem (envTl (envTl ρ₂)) x)
-    let P₃ : Env (.opt β :: .list α :: .list α :: Γ) → Prop :=
-      fun ρ₃ => P₂ (envTl ρ₃) ∧ envHd ρ₃ = none
-    have hnone : ctx.OK P₂ (.ret .none) (fun _ (z : Option β.denote) => z = none) 0 :=
-      SessOK.ret ctx.A ctx.WD (fun _ _ _ => trivial) (fun _ _ _ => rfl) (fun _ _ _ => le_rfl)
-    have hrun : ctx.OK P₃ (.foldM Ls .v1 .v0 ((ctx.lE stepE).renameM (liftRen (liftRen ξ₃))))
-        (fun ρ₃ y => ∀ b, y = some b → Qβ (envTl (envTl (envTl ρ₃))) b) (Ls * Bf) :=
-      (SessOK.foldM (enc := sEnc) (W := ctx.WD) (u := .opt β) Ls .v1 .v0
-        ((ctx.lE stepE).renameM (liftRen (liftRen ξ₃)))
-        (fun ρ₃ x => XElem (envTl (envTl (envTl ρ₃))) x)
-        (fun ρ₃ _ acc => ∀ b, acc = some b → Qβ (envTl (envTl (envTl ρ₃))) b)
-        (Bl := 0) (Bz := 0) (Bf := Bf) hLs
-        (fun ρ₃ hp₃ _ => by
-          rcases ρ₃ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-          exact ⟨trivial, le_rfl, fun x hx => hp₃.1.2.2 x (List.mem_of_mem_take hx)⟩)
-        (fun ρ₃ hp₃ _ => by
-          rcases ρ₃ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-          exact ⟨trivial, le_rfl, fun _ hb => by
-            simp only [P₃, Expr.eval, Expr.v0, envHd, Env.get_cons_zero] at hb hp₃
-            rw [hp₃.2] at hb; cases hb⟩)
-        fun _ _ => hstep.renameM (liftRen (liftRen ξ₃)) fun ρf hpf hρf => by
-          rcases ρf with _ | ⟨x, _ | ⟨acc, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ₀⟩⟩⟩⟩⟩
-          exact ⟨.cons x (.cons acc ρ₀), ⟨hpf.1.1.1.1, hpf.2.1, hpf.2.2⟩,
-            ⟨hρf.1, hρf.2.1, hρf.2.2.2.2.2⟩,
-            fun _ v => by rcases v with _ | (_ | _) <;> rfl, fun _ hy => hy⟩) <~ (by omega)
-    exact (SessOK.bind hxs (SessOK.bind hrev (SessOK.bind hnone hrun))) <~ (by omega)
+/-! ### §3B. `SpkLiftCtx` Bridge, Pure-Op Helpers, & `findSomeOptB` -/
 
-/-! ### §3B. `SpkLiftCtx` Bridge, Pure-Op Helpers, & `SpkDrSimSpqr` Wrappers -/
-
-private theorem hlcBind {Δ a b} (c : Comp eOps (emptyE2EIface (withAtomicSmp I)) Δ a)
+@[local simp] private theorem hlcBind {Δ a b} (c : Comp eOps (emptyE2EIface (withAtomicSmp I)) Δ a)
     (k : Comp _ _ (a :: Δ) b) : csLiftCE (.bind c k) = .bind (csLiftCE c) (csLiftCE k) := rfl
-private theorem hlcRet {Δ a} (x : Expr eOps Δ a) :
+@[local simp] private theorem hlcRet {Δ a} (x : Expr eOps Δ a) :
     csLiftCE (.ret x) = .ret (csLiftE x) := rfl
-private theorem hlcIte {Δ a} (b : Expr eOps Δ .bool)
+@[local simp] private theorem hlcIte {Δ a} (b : Expr eOps Δ .bool)
     (t f : Comp _ (emptyE2EIface (withAtomicSmp I)) Δ a) :
     csLiftCE (.ite b t f) = .ite (csLiftE b) (csLiftCE t) (csLiftCE f) := rfl
-private theorem hlcOpt {Δ a b} (x : Expr eOps Δ (.opt a))
+@[local simp] private theorem hlcOpt {Δ a b} (x : Expr eOps Δ (.opt a))
     (n : Comp _ (emptyE2EIface (withAtomicSmp I)) Δ b) (s : Comp _ _ (a :: Δ) b) :
     csLiftCE (.caseOpt x n s) = .caseOpt (csLiftE x) (csLiftCE n) (csLiftCE s) := rfl
+@[local simp] private theorem hleV0 {Δ a} :
+    csLiftE (.v0 : Expr eOps (a :: Δ) a) = .v0 := rfl
+@[local simp] private theorem hleNone {Δ a} :
+    csLiftE (.none : Expr eOps Δ (.opt a)) = .none := rfl
+
+private theorem layEnc_opt_some {t : Ty sSig} {l : Lay t} (x : t.denote) :
+    layEnc sEnc (.opt l) (some x) = true :: layEnc sEnc l x := by
+  rw [layEnc]
 
 private theorem queriesIn_dropSamplePtC_local {O : Ops sSig} {ι : Type} {T : OracleSpec ι}
     {J : Iface sSig T} (U : J.Tag → Prop) :
@@ -1198,7 +1089,9 @@ private theorem queriesIn_dropSamplePtC_local {O : Ops sSig} {ι : Type} {T : Or
       QueriesIn (I := withAtomicSmp J) U c → QueriesIn (I := withBaseSmp J) U (dropSamplePtC c h)
   | _, _, .ret _, _, _ => trivial
   | _, _, .query _ _, _, hc => hc
-  | _, _, .sample s _, _, _ => by rcases s with _ | _ | (_ | _ | _ | _) <;> trivial
+  | _, _, .sample s _, _, _ => by
+      rcases s with _ | _ | (_ | _ | _ | _)
+      all_goals trivial
   | _, _, .bind c k, h, hc | _, _, .ite _ c k, h, hc | _, _, .caseOpt _ c k, h, hc
   | _, _, .caseSum _ c k, h, hc => by
       simp only [noSamp, Bool.and_eq_true] at h
@@ -1209,650 +1102,13 @@ private theorem queriesIn_dropSamplePtC_local {O : Ops sSig} {ι : Type} {T : Or
   | _, _, .foldM _ _ _ b, h, hc => queriesIn_dropSamplePtC_local U b h hc
 
 private def isSpqrChainTag (g : (sBaseI).Tag) : Bool :=
-  match g with | .inl ⟨.inr o, _⟩ => isSpqrChainOp o | _ => false
-
-private theorem compNoSQ_liftCompEmpty {ι : Type} {T : OracleSpec ι} {I' : Iface sSig T} :
-    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (c : Comp eOps (emptyE2EIface I') Γ t),
-      CompNoSQ (liftCompEmpty (C := C) (K := K_ml) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) c)
-  | _, _, .ret _ => trivial
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
-      ⟨compNoSQ_liftCompEmpty c, compNoSQ_liftCompEmpty k⟩
-  | _, _, .sample s _ => s.elim
-  | _, _, .query g _ => g.elim
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compNoSQ_liftCompEmpty b
-
-private theorem queriesIn_liftSessReC_noSQ (hw0 : 0 < w) (U : (sBaseI).Tag → Prop)
-    {Γ : List (Ty sSig)} {t : Ty sSig} (c : Comp aOps (withAtomicSmp I) Γ t)
-    (ho : CompOps (fun o => ∀ (h : (sTbl o).isSome = true), U (.inl ⟨o, h⟩)) c)
-    (hns : CompNoSQ c) : QueriesIn (I := reSampI sBaseI (sReFn hw0)) U (lReC hw0 c) :=
-  (queriesIn_reSampC _ U _).mpr
-    (queriesIn_dropSamplePtC_local (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I) U _
-      (noSamplePt_liftC W I sTbl c) (queriesIn_liftC_noSQ c ho hns))
-
-/-- Parameterized `SpkLiftCtx` base constructor unifying `mkPureSpkCtx`, `mkIoSpkCtx`, and
-`mkSpqrChainCtx` (all share the identical `sessBaseIface`/`ptStbl` plumbing). -/
-private noncomputable abbrev mkSpkCtxBase (ctx : CCtx)
-    (A' : AnsPred (reSampI sBaseI (sReFn ctx.hw0)))
-    (W' : SiteD aOps (reSampI sBaseI (sReFn ctx.hw0)))
-    (hwf : ∀ o, o ≠ .inl (.inl (.inr .ptEq)) → ∀ x,
-      W'.f o x ≤ 1600 * (aOps).cost o + 1600 *
-        Computational.Proofs.WordRAM.Session.Fig8ExtCode.sessPureOpSz ℓ Pt
-          (C := C) (K := K_ml) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) w o x)
-    (hws : ∀ s x, W'.s s x ≤ 6)
-    (hsamp : ∀ (hs : (ptStbl ℓ Pt W I (.base .pt)).isSome = true),
-      W'.q (.inr (.inl ⟨.base .pt, hs⟩)) () ≤ 524288 ∧
-        ∀ y, A' (.inr (.inl ⟨.base .pt, hs⟩)) () y → ValFitsW w sEnc PtT y)
-    (hop : ∀ (o : AtomicSpqrKemOp) (h : (sTbl (.inr o)).isSome = true),
-      (∀ x, W'.q (.inl ⟨.inr o, h⟩) x ≤
-        spkOpDomSlope (.spqr o) * (1 + (sessOpTagBits (.spqr o)).length +
-          ((((aOps).dom (.inr o)).bitCodec (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩)).encode
-            x).length) + spkOpQConst ℓ (.spqr o)) ∧
-      (∀ x y, A' (.inl ⟨.inr o, h⟩) x y →
-        ValFitsW w sEnc ((aOps).cod (.inr o)) y ∧
-          (layEnc sEnc (sLayPt ℓ Pt ((aOps).cod (.inr o))
-            (adm_noTbl _ (spkCod_adm (.inr o) (.spqr o) rfl)))
-            y).length ≤ spkOpCapTight ℓ (.spqr o)))
-    (hnonSpqr : ∀ (o : (aOps).Op) (h : (sTbl o).isSome = true), (∀ so, o ≠ .inr so) →
-      (∀ x, W'.q (.inl ⟨o, h⟩) x = 0) ∧ (∀ x y, ¬ A' (.inl ⟨o, h⟩) x y)) :
-    SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam where
-  I₀ := I
-  Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
-  tbl := sTbl
-  stbl := ptStbl ℓ Pt W I
-  hbad := by rintro (_ | _ | (_ | _ | _ | _)) h <;> first | exact Bool.noConfusion h | rfl
-  stbl_nonPt := by rintro (_ | _ | (_ | _ | _ | _)) h <;> first | exact Bool.noConfusion h | rfl
-  f := sReFn ctx.hw0
-  A := A'
-  W := W'
-  hw64 := ctx.hw64
-  hw192 := ctx.hw192
-  hPt768 := ctx.hPt768
-  hCapFit := ctx.fits64 (by have := ctx.hℓ; omega)
-  tbl_isSome_nonPtEq := by rintro ((((p | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o) _ <;> rfl
-  wf_le_nonPtEq := hwf
-  ws_le := hws
-  samplePt_ok := hsamp
-  op_query_ok := fun o so _ hso h => by
-    rcases o with (((_ | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o
-    · exact nomatch hso
-    case inr =>
-      injection hso with h'; subst h'
-      obtain ⟨hq, ha⟩ := hop o h
-      exact ⟨rfl, fun _ => rfl, hq, ha⟩
-    all_goals
-      injection hso with h'; subst h'
-      obtain ⟨hq, ha⟩ := hnonSpqr _ h (fun _ heq => by cases heq)
-      exact ⟨rfl, fun _ => rfl, fun x => (hq x).le.trans (Nat.zero_le _),
-        fun x y hy => (ha x y hy).elim⟩
-
-private noncomputable abbrev mkPureSpkCtx (ctx : CCtx) :
-    SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam :=
-  mkSpkCtxBase ctx (fun _ _ _ => False) { ctx.WD with q := fun _ _ => 0 }
-    (fun _ _ _ => le_rfl) (fun _ _ => le_rfl)
-    (fun _ => ⟨Nat.zero_le _, fun _ h => h.elim⟩)
-    (fun _ _ => ⟨fun _ => Nat.zero_le _, fun _ _ h => h.elim⟩)
-    (fun _ _ _ => ⟨fun _ => rfl, fun _ _ h => h⟩)
-
-private noncomputable abbrev mkIoSpkCtx (ctx : CCtx) :
-    SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam :=
-  mkSpkCtxBase ctx (fun _ _ _ => False)
-    { f := fun o x => 1600 * (aOps).cost o + 1600 *
-        Computational.Proofs.WordRAM.Session.Fig8ExtCode.sessPureOpSz ℓ Pt
-          (C := C) (K := K_ml) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) w o x
-      s := fun _ _ => 0, q := fun _ _ => 0 }
-    (fun _ _ _ => le_rfl) (fun _ _ => Nat.zero_le _)
-    (fun _ => ⟨Nat.zero_le _, fun _ h => h.elim⟩)
-    (fun _ _ => ⟨fun _ => Nat.zero_le _, fun _ _ h => h.elim⟩)
-    (fun _ _ _ => ⟨fun _ => rfl, fun _ _ h => h⟩)
-
-private noncomputable abbrev mkSpqrChainCtx (ctx : CCtx) :
-    SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam :=
-  mkSpkCtxBase ctx
-    (fun g x y => if isSpqrChainTag (I := I) g = true then ctx.A g x y else False)
-    { ctx.WD with q := fun g x => if isSpqrChainTag (I := I) g = true then ctx.WD.q g x else 0 }
-    (fun _ _ _ => le_rfl) (fun _ _ => le_rfl)
-    (fun _ => ⟨Nat.zero_le _, fun _ h => h.elim⟩)
-    (fun o h => by
-      refine ⟨fun x => ?_, fun x y hy => ?_⟩
-      · have hxEq : (layEnc sEnc (sLayPt ℓ Pt ((sBaseI).dom (.inl ⟨.inr o, h⟩))
-            (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩)) x).length =
-            ((((aOps).dom (.inr o)).bitCodec (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩)).encode
-              x).length :=
-          congrArg List.length (sLayPt_layEnc (ℓ := ℓ) (Pt := Pt) ((sBaseI).dom (.inl ⟨.inr o, h⟩))
-            (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩) x)
-        cases o with
-        | spqrChainFromVn | spqrChainAddEpoch =>
-            have hxq := ctx.hCrypto.xq_prim ⟨.inr _, h⟩ _ x hxEq.le
-            have hK : sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
-                (.inl ⟨.inr _, h⟩)) ≤ 3050 := by
-              dsimp only [sessPtIface, withOpQ, Sum.elim, Option.get, Option.map, sessTblL, sessTbl,
-                Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum, spqrTbl,
-                atomicSessionOps, ReductionDsl.atomicSpqrKemOps, Ops.sum, AtomicSpqrKemOp.cod,
-                spqrChainT, spqrEpochLinkT, spqrDirT, spqrPrevEntryT, spqrParamsT, U8, U32, U64,
-                BV256, B, sLayPtK]
-              norm_num
-            dsimp only [isSpqrChainTag, isSpqrChainOp, CryptoSOKCtx.WD, spqrSiteD1600,
-              Computational.Proofs.WordRAM.Compile.DynSites.SiteD.ofSize,
-              primQuerySlope, primHmacTagExtra, primHmacTagExtraPoly, sessOpOfBaseTag,
-              sessOpAnsCap, spkOpDomSlope, spkOpQConst, sessBaseIface, withBaseSmp] at hxq ⊢
-            simp only [↓reduceIte]
-            have hm : (sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
-                (.inl ⟨.inr _, h⟩)) + 2) * 2 ^ 23 ≤ 3052 * 2 ^ 23 :=
-              Nat.mul_le_mul_right _ (by omega)
-            have h36 : (2 ^ 36 : ℕ) = 68719476736 := by norm_num
-            have h23 : (2 ^ 23 : ℕ) = 8388608 := by norm_num
-            have := ctx.hw192; nlinarith
-        | spqrChainNextKey =>
-            have hxq := ctx.hCrypto.xq_prim ⟨.inr .spqrChainNextKey, h⟩ _ x hxEq.le
-            have hK : sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
-                (.inl ⟨.inr .spqrChainNextKey, h⟩)) ≤ 800 := by
-              dsimp only [sessPtIface, withOpQ, Sum.elim, Option.get, Option.map, sessTblL, sessTbl,
-                Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum, spqrTbl,
-                atomicSessionOps, ReductionDsl.atomicSpqrKemOps, Ops.sum, AtomicSpqrKemOp.cod,
-                U32, BV256, B, sLayPtK]
-              norm_num
-            dsimp only [isSpqrChainTag, isSpqrChainOp, CryptoSOKCtx.WD, spqrSiteD1600,
-              Computational.Proofs.WordRAM.Compile.DynSites.SiteD.ofSize,
-              primQuerySlope, primHmacTagExtra, primHmacTagExtraPoly, sessOpOfBaseTag,
-              sessOpAnsCap, spkOpDomSlope, spkOpQConst, sessBaseIface, withBaseSmp] at hxq ⊢
-            simp only [↓reduceIte]
-            have hm : (sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
-                (.inl ⟨.inr .spqrChainNextKey, h⟩)) + 2) * 1024 ≤ 802 * 1024 :=
-              Nat.mul_le_mul_right _ (by omega)
-            have := ctx.hw192; omega
-        | _ => exact Nat.zero_le _
-      · cases ho : isSpqrChainOp o with
-        | false => simp only [isSpqrChainTag, ho, Bool.false_eq_true, ↓reduceIte] at hy
-        | true =>
-            simp only [isSpqrChainTag, ho, ↓reduceIte] at hy
-            obtain ⟨hlay, hnl⟩ := ctx.hCrypto.ans_prim ⟨.inr o, h⟩ x y hy
-            have htag : sessOpOfBaseTag (I := I) (.inl ⟨.inr o, h⟩) = some (.spqr o) := rfl
-            have hcapLe : (match sessOpOfBaseTag (I := I) (.inl ⟨.inr o, h⟩) with
-                | some op => sessOpAnsCap ℓ op | none => outerPrimCap ℓ) ≤
-                spkOpCapTight ℓ (.spqr o) := by
-              rw [htag]; cases o <;> first
-                | exact absurd ho (by decide)
-                | (dsimp only [sessOpAnsCap, spkOpCapTight]; norm_num)
-            have hcapFits : Fits w (match sessOpOfBaseTag (I := I) (.inl ⟨.inr o, h⟩) with
-                | some op => sessOpAnsCap ℓ op | none => outerPrimCap ℓ) :=
-              ctx.fits64 (lt_of_le_of_lt hcapLe (by
-                cases o <;> first
-                  | exact absurd ho (by decide)
-                  | (dsimp only [spkOpCapTight]; norm_num)))
-            let codTy : Ty sSig := (sBaseI).cod (.inl ⟨.inr o, h⟩)
-            have hcaps := caps_primAnsShp ctx.hw64 ctx.hℓ hcapFits (Nat.two_pow_pos w) codTy
-            have hsat := sat_primAnsShp_of_layEnc ctx.hPt768 codTy
-              (cod_adm_of_primTag (I := I) ⟨.inr o, h⟩) y hlay hnl
-            exact ⟨valFitsW_of_sat sEnc w codTy _ y hcaps hsat, hlay.trans hcapLe⟩)
-    (fun o h hne => by
-      cases o with
-      | inr so => exact (hne so rfl).elim
-      | inl _ => exact ⟨fun _ => rfl, fun _ _ hf => hf⟩)
-
-private theorem dropSamplePtC_liftCompile_eq_fig8 {O : Ops sSig} {ι : Type} {T : OracleSpec ι}
-    {J : Iface sSig T} {Γ : List (Ty sSig)} {t : Ty sSig} (c : Comp O (withAtomicSmp J) Γ t)
-    (h₁ : Computational.Proofs.WordRAM.Session.LiftCompileSessPt.noSamp
-      Computational.Proofs.WordRAM.Session.LiftCompileSessPt.isSamplePt c = true)
-    (h₂ : Computational.Proofs.WordRAM.Session.Fig8Compile.noSamp
-      Computational.Proofs.WordRAM.Session.Fig8Compile.isSamplePt c = true) :
-    Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC c h₁ =
-      Computational.Proofs.WordRAM.Session.Fig8Compile.dropSamplePtC c h₂ := by
-  induction c with
-  | ret _ | query _ _ => rfl
-  | bind _ _ i1 i2 => exact congrArg₂ Comp.bind (i1 _ _) (i2 _ _)
-  | ite b _ _ i1 i2 => exact congrArg₂ (Comp.ite b) (i1 _ _) (i2 _ _)
-  | caseOpt e _ _ i1 i2 => exact congrArg₂ (Comp.caseOpt e) (i1 _ _) (i2 _ _)
-  | caseSum e _ _ i1 i2 => exact congrArg₂ (Comp.caseSum e) (i1 _ _) (i2 _ _)
-  | sample s _ =>
-      cases s with
-      | base b => cases b with | pt => exact Bool.noConfusion h₁ | bv128 | bv256 | bv512 => rfl
-      | bool | index _ => rfl
-  | iter n e _ ih => exact congrArg (Comp.iter n e) (ih _ _)
-  | findM K l _ ih => exact congrArg (Comp.findM K l) (ih _ _)
-  | anyM K l _ ih => exact congrArg (Comp.anyM K l) (ih _ _)
-  | mapM K l _ ih => exact congrArg (Comp.mapM K l) (ih _ _)
-  | consumeFirstM K l _ mk ih => exact congrArg (fun p' => Comp.consumeFirstM K l p' mk) (ih _ _)
-  | foldM K l z _ ih => exact congrArg (Comp.foldM K l z) (ih _ _)
-
-private theorem lift_spqrChain_sessOK_of_ctx (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
-    {P : Env Γ → Prop} {c : Comp aOps (withAtomicSmp I) Γ t} {Q : Env Γ → t.denote → Prop} {B : ℕ}
-    (ho : CompOps (fun o => ∀ (h : (sTbl o).isSome = true),
-      isSpqrChainTag (I := I) (.inl ⟨o, h⟩) = true) c)
-    (hns : CompNoSQ c) (hctx : (mkSpqrChainCtx ctx).OK P c Q B) :
-    ctx.OK P (ctx.lC c) Q B := by
-  have hEq : (mkSpqrChainCtx ctx).liftReC c = ctx.lC c := by
-    dsimp only [SpkLiftCtx.liftReC, mkSpqrChainCtx, mkSpkCtxBase, CryptoSOKCtx.lC, liftSessReC]
-    exact congrArg (reSampC (sReFn ctx.hw0))
-      (dropSamplePtC_liftCompile_eq_fig8
-        (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I) _ _ _)
-  have hctx' : SOKw (mkSpqrChainCtx ctx).A (mkSpqrChainCtx ctx).W P (ctx.lC c) Q B := by
-    change SOKw (mkSpqrChainCtx ctx).A (mkSpqrChainCtx ctx).W P ((mkSpqrChainCtx ctx).liftReC c) Q B
-      at hctx
-    rwa [hEq] at hctx
-  exact sessOK_of_queriesIn (A₁ := ctx.A) (A₂ := (mkSpqrChainCtx ctx).A) (W₁ := ctx.WD)
-    (W₂ := (mkSpqrChainCtx ctx).W) rfl rfl
-    (fun g hg _ _ => by simp only [mkSpqrChainCtx, mkSpkCtxBase, hg, ↓reduceIte])
-    (fun g hg _ => by simp only [mkSpqrChainCtx, mkSpkCtxBase, hg, ↓reduceIte])
-    (queriesIn_liftSessReC_noSQ ctx.hw0 (fun g => isSpqrChainTag (I := I) g = true) c ho hns)
-    hctx'
-
-private theorem ok_ret_qFree_of_pure {sctx : SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam}
-    {Γ : List (Ty sSig)} {t : Ty sSig} {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {B : ℕ}
-    (e : Expr aOps Γ t) (hq : qFree sctx.tbl e = true)
-    (h : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc e ρ ∧ Q ρ (e.eval ρ) ∧ exprWork sctx.W.f e ρ ≤ B) :
-    sctx.OK P (.ret e) Q B := by
-  change SOKw sctx.A sctx.W P (sctx.liftReC (.ret e)) Q B
-  rw [sctx.liftReC_ret, sctx.liftReE_of_qFree e hq]
-  exact SessOK.ret sctx.A sctx.W (fun ρ hp hρ => (h ρ hp hρ).1)
-    (fun ρ hp hρ => (h ρ hp hρ).2.1) (fun ρ hp hρ => (h ρ hp hρ).2.2)
-
-private theorem layEnc_sLayPt_opt_some {t : Ty sSig} (h : (Ty.opt t).NoTbl) (ht : t.NoTbl)
-    (x : t.denote) : layEnc sEnc (sLayPt ℓ Pt (.opt t) h) (some x) =
-      true :: layEnc sEnc (sLayPt ℓ Pt t ht) x := by dsimp only [sLayPt]; simp only [layEnc]
-private theorem layEnc_sLayPt_prod {t u : Ty sSig} (h : (Ty.prod t u).NoTbl) (ht : t.NoTbl)
-    (hu : u.NoTbl) (x : t.denote) (y : u.denote) :
-    layEnc sEnc (sLayPt ℓ Pt (.prod t u) h) (x, y) =
-      layEnc sEnc (sLayPt ℓ Pt t ht) x ++ layEnc sEnc (sLayPt ℓ Pt u hu) y := by
-  dsimp only [sLayPt]; simp only [layEnc]
-private theorem layEnc_sLayPt_base {b : AtomicSort} (h : (Ty.base (S := sSig) b).NoTbl)
-    (x : (sSig).den b) : layEnc sEnc (sLayPt ℓ Pt (.base b) h) x = sEnc b x := by
-  dsimp only [sLayPt]; simp only [layEnc]
-private theorem layEnc_sLayPt_bool (h : (Ty.bool (S := sSig)).NoTbl) (b : Bool) :
-    layEnc sEnc (sLayPt ℓ Pt .bool h) b = [b] := by dsimp only [sLayPt]; simp only [layEnc]
-private theorem ty_io_bytes (bw : ℕ+) (bs : Bytes) :
-    (B (ℓ := ℓ) (Pt := Pt) bw).io bs = (bs.length + 31) / 32 + 1 := rfl
-private theorem ty_io_u32 (x : BitVec 32) : (U32 (ℓ := ℓ) (Pt := Pt)).io x = 1 := rfl
-private theorem ty_io_u64 (x : BitVec 64) : (U64 (ℓ := ℓ) (Pt := Pt)).io x = 1 := rfl
-private theorem ty_io_bv256 (x : BitVec 256) : (BV256 (ℓ := ℓ) (Pt := Pt)).io x = 1 := rfl
-
-private theorem valFitsW_bv8 (ctx : CCtx) (x : BitVec 8) : ValFitsW w sEnc U8 x := by
-  change (BitCodec.encode x).length < 2 ^ w; rw [encode_bv_length]; exact ctx.fits64 (by norm_num)
-private theorem valFitsW_bv32 (ctx : CCtx) (x : BitVec 32) : ValFitsW w sEnc U32 x := by
-  change (BitCodec.encode x).length < 2 ^ w; rw [encode_bv_length]; exact ctx.fits64 (by norm_num)
-private theorem valFitsW_bv64 (ctx : CCtx) (x : BitVec 64) : ValFitsW w sEnc U64 x := by
-  change (BitCodec.encode x).length < 2 ^ w; rw [encode_bv_length]; exact ctx.fits64 (by norm_num)
-private theorem valFitsW_bv256 (ctx : CCtx) (x : BitVec 256) : ValFitsW w sEnc BV256 x := by
-  change (BitCodec.encode x).length < 2 ^ w; rw [encode_bv_length]; exact ctx.fits64 (by norm_num)
-
-private theorem valFitsW_bytes_of_le (ctx : CCtx) (bw : ℕ+) (bs : Bytes) (hlen : bs.length ≤ 2 ^ 28) :
-    ValFitsW w sEnc (B bw) bs := by
-  show (sEnc (.bytes bw) bs).length < 2 ^ w; rw [aEnc_bytes_length]
-  have h28 : 9 * (2 ^ 28 : ℕ) + 1 < 2 ^ 64 := by norm_num
-  exact ctx.fits64 (by omega)
-
-private theorem bits_le_64_of_lt {n : ℕ} (hn : n < 2 ^ 64) : bits n ≤ 64 := by
-  dsimp only [bits]; by_cases hn0 : n = 0
-  · subst hn0; simp
-  · have := (Nat.log_lt_iff_lt_pow (by norm_num) hn0).mpr hn; omega
-
-private theorem sessPureOp_fits_ok (ctx : CCtx) {Γ : List (Ty sSig)} (p : AtomicPureOp)
-    (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ) {Ba Bio : ℕ} (hBio : Fits w (3072 * (Bio + 1)))
-    (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ Ba)
-    (hvf : ValFitsW w sEnc (p.cod ℓ Pt) (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
-    (hio : (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ Bio) :
-    exprFitsW w sEnc (sessPureOp p a) ρ ∧
-      exprWork ctx.WD.f (sessPureOp p a) ρ ≤ Ba + 1600 * ((atomicPureOps ℓ Pt).cost p + Bio) := by
-  have hfits : Fits w (opFitsK * w * ((atomicPureOps ℓ Pt).ioW p (a.eval ρ) + 1)) := by
-    have hm1 : opFitsK * w ≤ 3072 := by dsimp only [opFitsK]; have := ctx.hw192; omega
-    exact lt_of_le_of_lt (Nat.mul_le_mul hm1 (Nat.add_le_add_right hio 1)) hBio
-  have hpure := pureOp_siteD1600_le (C := C) (K_ml := K_ml) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) ctx.hw64 ctx.qc p (a.eval ρ)
-  refine ⟨⟨ha.1, hvf, hfits⟩, ?_⟩
-  change exprWork ctx.WD.f a ρ + ctx.WD.f (.inl (.inl (.inl (.inl p)))) (a.eval ρ) ≤ _
-  dsimp only [CryptoSOKCtx.WD] at *; have := ha.2
-  have hm := Nat.mul_le_mul_left 1600 (Nat.add_le_add_left hio ((atomicPureOps ℓ Pt).cost p))
-  omega
-
-private theorem sessPureOp_direct_ok (ctx : CCtx) {Γ : List (Ty sSig)} (p : AtomicPureOp)
-    (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ) {Ba Bio : ℕ} (hBio : Bio ≤ 80000000)
-    (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ Ba)
-    (hvf : ValFitsW w sEnc (p.cod ℓ Pt) (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
-    (hio : (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ Bio) :
-    exprFitsW w sEnc (sessPureOp p a) ρ ∧
-      exprWork ctx.WD.f (sessPureOp p a) ρ ≤ Ba + 1600 * ((atomicPureOps ℓ Pt).cost p + Bio) :=
-  sessPureOp_fits_ok ctx p a ρ (ctx.fits64 (by omega)) ha hvf hio
-
-private theorem sessPureScalar_ok (ctx : CCtx) {Γ : List (Ty sSig)} (p : AtomicPureOp)
-    (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ) {Ba : ℕ}
-    (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ Ba)
-    (hvf : ValFitsW w sEnc (p.cod ℓ Pt) (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
-    (hio : (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ 50 := by scalar_io)
-    (hcost : (atomicPureOps ℓ Pt).cost p ≤ 100 := by scalar_cost) :
-    exprFitsW w sEnc (sessPureOp p a) ρ ∧ exprWork ctx.WD.f (sessPureOp p a) ρ ≤ Ba + 250000 := by
-  have hd := sessPureOp_direct_ok ctx p a ρ (Bio := 50) (by norm_num) ha hvf hio
-  exact ⟨hd.1, hd.2.trans (by omega)⟩
-
-private theorem valFitsW_bytes_of_fits {b : ℕ} (hb : Fits w (400 * b + 2 ^ 31)) (bw : ℕ+)
-    (bs : Bytes) (hlen : bs.length ≤ b + 8) : ValFitsW w sEnc (B bw) bs := by
-  show (sEnc (.bytes bw) bs).length < 2 ^ w; rw [aEnc_bytes_length]
-  have h31 : (2 ^ 31 : ℕ) = 2147483648 := by norm_num
-  exact lt_of_le_of_lt (by omega : 9 * bs.length + 1 ≤ 400 * b + 2 ^ 31) hb
-
-private theorem bio_fits_of_fits400 {b Bio : ℕ} (hb : Fits w (400 * b + 2 ^ 31))
-    (hBio : Bio ≤ 4 * (b / 32) + 50) : Fits w (3072 * (Bio + 1)) := by
-  have h31 : (2 ^ 31 : ℕ) = 2147483648 := by norm_num
-  exact lt_of_le_of_lt (by omega : 3072 * (Bio + 1) ≤ 400 * b + 2 ^ 31) hb
-
-private theorem bits_div256_zero_of_fits (ctx : CCtx) {b n : ℕ}
-    (hb : Fits w (400 * b + 2 ^ 31)) (hn : n ≤ b) : bits n / 256 = 0 := by
-  have h31 : (2 ^ 31 : ℕ) = 2147483648 := by norm_num
-  have hlt192 : n < 2 ^ 192 := lt_of_lt_of_le (lt_of_le_of_lt (by omega : n ≤ 400 * b + 2 ^ 31) hb)
-    (Nat.pow_le_pow_right (by norm_num) ctx.hw192)
-  have hb192 : bits n ≤ 192 := by
-    dsimp only [bits]; by_cases hn0 : n = 0
-    · subst hn0; simp
-    · have := (Nat.log_lt_iff_lt_pow (by norm_num) hn0).mpr hlt192; omega
-  omega
-
-private theorem sessPureU32ToNat_ok (ctx : CCtx) {Γ : List (Ty sSig)} (a : Expr aOps Γ U32)
-    (ρ : Env Γ) {Ba : ℕ} (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    exprFitsW w sEnc (sessPureOp .u32ToNat a) ρ ∧
-      exprWork ctx.WD.f (sessPureOp .u32ToNat a) ρ ≤ Ba + 250000 := by
-  have h32pow : 2 ^ 32 ≤ 2 ^ w := Nat.pow_le_pow_right (by norm_num) (by have := ctx.hw64; omega)
-  let xv := a.eval ρ
-  have hb := bits_le_64_of_lt (lt_trans (BitVec.isLt xv) (by norm_num : 2 ^ 32 < 2 ^ 64))
-  exact sessPureScalar_ok ctx .u32ToNat a ρ ha (lt_of_lt_of_le (BitVec.isLt xv) h32pow)
-    (by change Ty.io U32 xv + (bits xv.toNat / 256 + 1) ≤ 50; rw [ty_io_u32]; omega)
-
-private theorem bytesLen32_ok (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
-    {Γ : List (Ty sSig)} (a : Expr aOps Γ (B 32)) (ρ : Env Γ) (ha : exprFitsW w sEnc a ρ)
-    (hlen : (a.eval ρ).length ≤ bW) (hw : exprWork ctx.WD.f a ρ = 0) :
-    exprFitsW w sEnc (sessPureOp (.bytesLen 32) a) ρ ∧
-      exprWork ctx.WD.f (sessPureOp (.bytesLen 32) a) ρ ≤ 50 * bW + 50000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hcostBl : (atomicPureOps ℓ Pt).cost (.bytesLen 32) ≤ 20 := by
-    have hb32 : bits 32 = 6 := by decide
-    simp only [atomicPureOps, AtomicPureOp.cost, hp32, hb32]; omega
-  have hbl := sessPureOp_fits_ok ctx (.bytesLen 32) a ρ (Ba := 0) (Bio := bW / 32 + 5)
-    (bio_fits_of_fits400 hbW (by omega)) ⟨ha, hw.le⟩
-    (lt_of_le_of_lt (by omega : (a.eval ρ).length ≤ 400 * bW + 2 ^ 31) hbW)
-    (by change (B (ℓ := ℓ) (Pt := Pt) 32).io (a.eval ρ) + (bits (a.eval ρ).length / 256 + 1) ≤ _
-        rw [ty_io_bytes, bits_div256_zero_of_fits ctx hbW hlen]; omega)
-  have hm : 1600 * ((atomicPureOps ℓ Pt).cost (.bytesLen 32) + (bW / 32 + 5)) ≤
-      40000 + 1600 * (bW / 32) := by
-    calc 1600 * ((atomicPureOps ℓ Pt).cost (.bytesLen 32) + (bW / 32 + 5))
-        ≤ 1600 * (20 + (bW / 32 + 5)) := Nat.mul_le_mul_left _ (Nat.add_le_add_right hcostBl _)
-      _ = 40000 + 1600 * (bW / 32) := by omega
-  have hdiv : 1600 * (bW / 32) ≤ 50 * bW := by have := Nat.mul_div_le bW 32; omega
-  exact ⟨hbl.1, hbl.2.trans ((Nat.zero_add _).le.trans (hm.trans (by omega)))⟩
-
-private theorem ctrAdd1_ok (ctx : CCtx) {Γ : List (Ty sSig)} (u : Expr aOps Γ U32) (ρ : Env Γ)
-    (hu0 : exprFitsW w sEnc u ρ ∧ exprWork ctx.WD.f u ρ ≤ 0) :
-    let e : Expr aOps Γ .nat := .add (sOpPure .u32ToNat u) (.nat 1)
-    exprFitsW w sEnc e ρ ∧ e.eval ρ = (u.eval ρ).toNat + 1 ∧ exprWork ctx.WD.f e ρ ≤ 250000 := by
-  intro e
-  have hu := sessPureU32ToNat_ok ctx u ρ hu0
-  have hev : (sOpPure .u32ToNat u : Expr aOps Γ .nat).eval ρ = (u.eval ρ).toNat := by
-    change (sessPureOp .u32ToNat u).eval ρ = _; rw [eval_sessPureOp]; rfl
-  have hlt := (u.eval ρ).isLt
-  refine ⟨⟨hu.1, ctx.fits64 (by norm_num), ctx.fits64 (by
-    change (sOpPure .u32ToNat u : Expr aOps Γ .nat).eval ρ + 1 < 2 ^ 64
-    rw [hev]; exact lt_trans (Nat.add_lt_add_right hlt 1) (by norm_num))⟩,
-    by change (sOpPure .u32ToNat u : Expr aOps Γ .nat).eval ρ + 1 = _; rw [hev],
-    by change exprWork ctx.WD.f _ ρ + 0 ≤ 250000; exact hu.2⟩
-
-private theorem bytesLitNil_ok (ctx : CCtx) (m : ℕ+) (hm : m.1 ≤ 64) {Γ : List (Ty sSig)}
-    (ρ : Env Γ) :
-    exprFitsW (O := aOps) w sEnc (sessPureOp (.bytesLit m []) .unit) ρ ∧
-      exprWork ctx.WD.f (sessPureOp (.bytesLit m []) .unit) ρ ≤ 250000 :=
-  sessPureScalar_ok ctx (.bytesLit m []) .unit ρ (Ba := 0) ⟨trivial, le_rfl⟩
-    (valFitsW_bytes_of_le ctx m [] (Nat.zero_le _)) (by scalar_io)
-    (by change m.1 + ([] : Bytes).length ≤ 100; simp only [List.length_nil]; omega)
-
-private theorem optBytesLitE_le36_ok (ctx : CCtx) {Γ : List (Ty sSig)} (o : Option Bytes)
-    (ho : ∀ bs, o = some bs → bs.length ≤ 36) (ρ : Env Γ) :
-    let e : Expr aOps Γ (.opt (B 32)) := optBytesLitE o
-    exprFitsW w sEnc e ρ ∧ (∀ bs, e.eval ρ = some bs → bs.length ≤ 36) ∧
-      exprWork ctx.WD.f e ρ ≤ 250000 := by
-  cases ho' : o with
-  | none => exact ⟨trivial, (fun _ h => by cases h), Nat.zero_le _⟩
-  | some bs =>
-      have hbs36 := ho bs ho'
-      have hlit := sessPureScalar_ok ctx (.bytesLit 32 bs) .unit ρ (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bytes_of_le ctx 32 bs (hbs36.trans (by norm_num)))
-        (by change 1 + ((bs.length + 31) / 32 + 1) ≤ 50; omega)
-        (by change 32 + bs.length ≤ 100; omega)
-      exact ⟨hlit.1, fun addr h => by
-        dsimp only [optBytesLitE, sOpPure] at h
-        rw [Expr.eval, eval_sessPureOp, AtomicPureOp.eval] at h
-        cases h; exact hbs36, hlit.2⟩
-
-private theorem vn_opt_io_le (vn? : Option (spqrVnT (ℓ := ℓ) (Pt := Pt)).denote)
-    (hvn : SatE (.opt spqrVnT) spqrVnWorkShp vn?) :
-    (Ty.opt (spqrVnT (ℓ := ℓ) (Pt := Pt))).io vn? ≤ 25 := by
-  cases vn? with
-  | none => rw [ty_io_opt_none]; omega
-  | some vn =>
-      rcases vn with ⟨auth, dir, minV, p?⟩
-      have hauth : (sEnc (.bytes 32) auth).length ≤ 577 := hvn.1.2
-      rw [aEnc_bytes_length] at hauth
-      have hp : (Ty.opt (spqrParamsT (ℓ := ℓ) (Pt := Pt))).io p? ≤ 4 := by
-        cases p? with
-        | none => rw [ty_io_opt_none]; omega
-        | some p =>
-            change (Ty.opt (.prod U32 U32)).io (some (p.1, p.2)) ≤ 4
-            rw [ty_io_opt_some, ty_io_prod, ty_io_u32, ty_io_u32]
-      change (Ty.opt (.prod (B 32) (.prod U32 (.prod U32 (.opt spqrParamsT))))).io
-        (some (auth, dir, minV, p?)) ≤ 25
-      rw [ty_io_opt_some, ty_io_prod, ty_io_bytes, ty_io_prod, ty_io_u32, ty_io_prod, ty_io_u32]
-      omega
-
-private theorem sat_of_opt_some {t : Ty sSig} {s : Shp t} {o : Option t.denote} {x : t.denote}
-    (h : SatE (.opt t) s o) (ho : o = some x) : SatE t s x := by subst ho; exact h
-
-private abbrev StatePartsWF (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
-    (parts : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).denote) : Prop :=
-  Sat (aEnc ℓ Pt) spqrStatePartsT spqrStatePartsConstShp parts
-
-private theorem spqrStateSplit_parts_post' (ctx : CCtx)
-    {parts : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).denote} (h : StatePartsWF ℓ Pt parts) :
-    (∀ v1, parts.1 = some v1 → v1.length ≤ 64000) ∧
-      SatE (.opt (B 32)) (200000, 2 ^ 20) parts.1 ∧
-      SatE (.opt spqrVnT) spqrVnWorkShp parts.2.1 ∧
-      (∀ ch, parts.2.2 = some ch → SpqrChainRaw ℓ Pt ch) := by
-  refine ⟨fun v1 hv1 => ?_, ?_, h.2.1, fun ch hch => ?_⟩
-  · have hb : (sEnc (.bytes 32) v1).length ≤ 576001 := (sat_of_opt_some h.1 hv1).2
-    rw [aEnc_bytes_length] at hb; omega
-  · cases h1 : parts.1 with
-    | none => exact trivial
-    | some v1 =>
-        have hv1 := sat_of_opt_some h.1 h1
-        exact ⟨hv1.1.trans (by dsimp only [spqrStatePartsConstShp]; omega),
-          hv1.2.trans (by dsimp only [spqrStatePartsConstShp]; omega)⟩
-  · have h22 := sat_of_opt_some h.2.2 hch
-    have henc : (((spqrChainT (ℓ := ℓ) (Pt := Pt)).bitCodec spqrChain_noTbl).encode ch).length ≤
-        2 ^ 23 :=
-      (bitCodec_encode_len_le_shpEncCap spqrChainT spqrChain_noTbl spqrStatePartsConstShp.2.2
-        ch h22).trans (by
-          dsimp only [spqrChainT, spqrParamsT, spqrEpochLinkT, spqrDirT, spqrPrevEntryT,
-            B, U8, U32, U64, BV256, spqrStatePartsConstShp, shpEncCap]; decide)
-    exact ⟨sat_capShp_of_encode_le ctx.hPt768 spqrChainT spqrChain_noTbl rfl ch henc, henc⟩
-
-private theorem sessPureOp_spqrStateSplit_ok (ctx : CCtx) {Γ : List (Ty sSig)}
-    (a : Expr aOps Γ (B 32)) (ρ : Env Γ) {Ba : ℕ}
-    (ha : exprFitsW w sEnc a ρ ∧ (a.eval ρ).length ≤ 3600000 ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    let e := sessPureOp .spqrStateSplit a
-    exprFitsW w sEnc e ρ ∧ (∀ parts, e.eval ρ = some parts → StatePartsWF ℓ Pt parts) ∧
-      exprWork ctx.WD.f e ρ ≤ Ba + 2 ^ 30 := by
-  let sctx := mkPureSpkCtx ctx
-  let a0 : Expr aOps [B 32] (B 32) := .v0
-  have hok := ok_spqrStateSplit sctx (P := fun ρ' => envHd ρ' = a.eval ρ) a0 (Ba := 0)
-    (ok_ret_qFree_of_pure a0 rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨bs, _ | _⟩; dsimp only [envHd] at hp'; subst hp'
-      refine ⟨trivial, ?_, le_rfl⟩
-      rw [show a0.eval (.cons (a.eval ρ) .nil) = a.eval ρ from rfl, aEnc_bytes_length]
-      have h25 : (2 ^ 25 : ℕ) = 33554432 := by norm_num
-      have := ha.2.1; omega)
-  have hρ0 : EnvFitsW w sEnc (Env.cons (a.eval ρ) .nil : Env [B 32]) :=
-    ⟨valFitsW_bytes_of_le ctx 32 (a.eval ρ) (ha.2.1.trans (by norm_num)), trivial⟩
-  have hrew : sctx.liftReC (.ret (sessPureOp .spqrStateSplit a0)) =
-      .ret (sessPureOp .spqrStateSplit a0) := by
-    rw [sctx.liftReC_ret, sctx.liftReE_of_qFree _ rfl]
-  have hfits := hok.fits (.cons (a.eval ρ) .nil) rfl hρ0
-  have hpost := hok.post (.cons (a.eval ρ) .nil) rfl hρ0 _ (by rw [hrew]; exact pure_mem_gsupp_poly _)
-  have hdyn := hok.dyn (.cons (a.eval ρ) .nil) rfl hρ0
-  rw [hrew] at hfits hdyn
-  dsimp only [Computational.Proofs.WordRAM.Compile.Spec.compFitsW, exprFitsW,
-    Computational.Proofs.WordRAM.Compile.DynSites.dynX, exprWork] at hfits hdyn
-  refine ⟨⟨ha.1, hfits.2.1, hfits.2.2⟩, fun parts hp => by
-    have : (sessPureOp .spqrStateSplit a0).eval (.cons (a.eval ρ) .nil) = some parts := hp
-    rw [this] at hpost; exact hpost, ?_⟩
-  have := ha.2.2
-  change exprWork ctx.WD.f a ρ + ctx.WD.f (.inl (.inl (.inl (.inl .spqrStateSplit)))) (a.eval ρ) ≤ _
-  change 0 + ctx.WD.f (.inl (.inl (.inl (.inl .spqrStateSplit)))) (a.eval ρ) ≤ 0 + 2 ^ 30 at hdyn
-  omega
-
-private theorem spqrChain_io_le_of_joinable (ctx : CCtx)
-    (ch : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote) (hch : SpqrChainJoinable ℓ Pt ch) :
-    (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤ 25000000 := by
-  let sctx := mkIoSpkCtx ctx
-  let ep : Expr aOps [spqrChainT] spqrStatePartsT := .pair .none (.pair .none (.some .v0))
-  have hok := ok_spqrStateJoin sctx (P := fun ρ' => envHd ρ' = ch) ep (Ba := 0)
-    (ok_ret_qFree_of_pure ep rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨c0, _ | _⟩; dsimp only [envHd] at hp'; subst hp'
-      exact ⟨⟨trivial, trivial, trivial⟩,
-        ⟨trivial, trivial, fun _ hc => (Option.some.inj hc) ▸ hch⟩, le_rfl⟩)
-  have hvf : ValFitsW w sEnc spqrChainT ch := by
-    have hcaps := caps_primAnsShp ctx.hw64 ctx.hℓ (ctx.fits64 (by norm_num : 2 ^ 23 < 2 ^ 64))
-      (Nat.two_pow_pos w) (spqrChainT (ℓ := ℓ) (Pt := Pt))
-    have hsub : SatE spqrChainT (primAnsShp ℓ (2 ^ 23) 0 spqrChainT) ch := by
-      have h1 := hch.1
-      dsimp only [spqrChainWorkShp, Computational.Proofs.WordRAM.Session.SpkDrSimCombinators.capShp,
-        primAnsShp, OuterDFSimDFSOKBase.primBaseShp, spqrChainT, spqrEpochLinkT, spqrDirT,
-        spqrPrevEntryT, spqrParamsT, U32, U64, BV256, B, Sat] at h1 ⊢
-      refine ⟨h1.1, h1.2.1, ⟨h1.2.2.1.1.trans (Nat.div_le_self _ _), fun lk hlk => ?_⟩,
-        ⟨h1.2.2.2.1.1.trans (by omega), h1.2.2.2.1.2⟩, h1.2.2.2.2.1, h1.2.2.2.2.2⟩
-      have hlk' := h1.2.2.1.2 lk hlk
-      have hdir : ∀ d? : Option (spqrDirT (ℓ := ℓ) (Pt := Pt)).denote,
-          SatE (.opt spqrDirT)
-            (Computational.Proofs.WordRAM.Session.SpkDrSimCombinators.capShp ℓ Pt (2 ^ 23) spqrDirT)
-            d? → SatE (.opt spqrDirT) (primAnsShp ℓ (2 ^ 23) 0 spqrDirT) d? := fun d? hd => by
-        cases d? with
-        | none => exact trivial
-        | some d =>
-            dsimp only [Computational.Proofs.WordRAM.Session.SpkDrSimCombinators.capShp,
-              primAnsShp, OuterDFSimDFSOKBase.primBaseShp, spqrDirT, spqrPrevEntryT, U32, U64,
-              BV256, B, Sat] at hd ⊢
-            exact ⟨hd.1, ⟨hd.2.1.1.trans (by omega), hd.2.1.2⟩,
-              ⟨hd.2.2.1.1.trans (Nat.div_le_self _ _), fun e he => hd.2.2.1.2 e he⟩,
-              ⟨hd.2.2.2.1.trans (by omega), hd.2.2.2.2⟩⟩
-      exact ⟨hdir lk.1 hlk'.1, hdir lk.2 hlk'.2⟩
-    exact valFitsW_of_sat sEnc w spqrChainT _ ch hcaps hsub
-  have hrew : sctx.liftReC (.ret (sessPureOp .spqrStateJoin ep)) =
-      .ret (sessPureOp .spqrStateJoin ep) := by rw [sctx.liftReC_ret, sctx.liftReE_of_qFree _ rfl]
-  have hdyn := hok.dyn (.cons ch .nil) rfl ⟨hvf, trivial⟩; rw [hrew] at hdyn
-  have hdyn' : 1600 * (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).io (none, none, some ch) ≤ 2 ^ 35 := by
-    have hle : 1600 * (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).io (none, none, some ch) ≤
-        Computational.Proofs.WordRAM.Compile.DynSites.dynX sctx.A sctx.W
-          (.ret (sessPureOp .spqrStateJoin ep)) (.cons ch .nil) := by
-      dsimp only [Computational.Proofs.WordRAM.Compile.DynSites.dynX, exprWork, ep, sctx,
-        mkIoSpkCtx, mkSpkCtxBase, sessPureOp,
-        Computational.Proofs.WordRAM.Session.Fig8ExtCode.sessPureOpSz,
-        Computational.Proofs.WordRAM.Compile.CompMFTable.compSz, atomicSessionOps,
-        ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.Ops.ioW,
-        AtomicPureOp.cost, AtomicPureOp.dom, Expr.eval, Expr.v0, Env.get_cons_zero]
-      omega
-    exact hle.trans (hdyn.trans (by omega))
-  have hioGe : (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤
-      (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).io (none, none, some ch) := by
-    change (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤
-      1 + (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io none +
-        (1 + (Ty.opt (spqrVnT (ℓ := ℓ) (Pt := Pt))).io none +
-          (1 + (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch))
-    omega
-  have h35 : (2 ^ 35 : ℕ) = 34359738368 := by norm_num
-  omega
-
-private theorem sessPureOp_spqrStateJoin_ok (ctx : CCtx) {Γ : List (Ty sSig)}
-    (a : Expr aOps Γ spqrStatePartsT) (ρ : Env Γ) {Ba : ℕ}
-    (ha : exprFitsW w sEnc a ρ ∧ (∀ v1, (a.eval ρ).1 = some v1 → v1.length ≤ 2 ^ 20) ∧
-      SatE (.opt spqrVnT) spqrVnWorkShp (a.eval ρ).2.1 ∧
-      (∀ ch, (a.eval ρ).2.2 = some ch → SpqrChainJoinable ℓ Pt ch) ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    let e := sessPureOp .spqrStateJoin a
-    exprFitsW w sEnc e ρ ∧ (e.eval ρ).length ≤ 352000 ∧ exprWork ctx.WD.f e ρ ≤ Ba + 2 ^ 37 := by
-  have hlen : (AtomicPureOp.eval ℓ Pt .spqrStateJoin (a.eval ρ)).length ≤ 352000 :=
-    List.length_take_le (32 * 11000) _
-  have hio : (atomicPureOps ℓ Pt).ioW .spqrStateJoin (a.eval ρ) ≤ 26000000 := by
-    have hv1P := ha.2.1; have hvnS := ha.2.2.1; have hchP := ha.2.2.2.1
-    rcases hav : a.eval ρ with ⟨v1?, vn?, ch?⟩; rw [hav] at hv1P hvnS hchP
-    have hv1Io : (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io v1? ≤ 33000 := by
-      cases hv1' : v1? with
-      | none => rw [ty_io_opt_none]; omega
-      | some v1 =>
-          have := hv1P v1 hv1'; have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-          rw [ty_io_opt_some, ty_io_bytes]; omega
-    have hvnIo := vn_opt_io_le vn? hvnS
-    have hchIo : (Ty.opt (spqrChainT (ℓ := ℓ) (Pt := Pt))).io ch? ≤ 25000001 := by
-      cases hch' : ch? with
-      | none => rw [ty_io_opt_none]; omega
-      | some ch =>
-          have := spqrChain_io_le_of_joinable ctx ch (hchP ch hch')
-          rw [ty_io_opt_some]; omega
-    have houtIo : (B (ℓ := ℓ) (Pt := Pt) 32).io
-        (AtomicPureOp.eval ℓ Pt .spqrStateJoin (v1?, vn?, ch?)) ≤ 11002 := by
-      have : (AtomicPureOp.eval ℓ Pt .spqrStateJoin (v1?, vn?, ch?)).length ≤ 352000 :=
-        List.length_take_le (32 * 11000) _
-      rw [ty_io_bytes]; omega
-    change (Ty.prod (.opt (B 32)) (.prod (.opt spqrVnT) (.opt spqrChainT))).io (v1?, vn?, ch?) +
-      (B (ℓ := ℓ) (Pt := Pt) 32).io (AtomicPureOp.eval ℓ Pt .spqrStateJoin (v1?, vn?, ch?)) ≤
-      26000000
-    rw [ty_io_prod, ty_io_prod]; omega
-  have hd := sessPureOp_direct_ok ctx .spqrStateJoin a ρ (Bio := 26000000) (by norm_num)
-    ⟨ha.1, ha.2.2.2.2⟩ (valFitsW_bytes_of_le ctx 32 _ (hlen.trans (by norm_num))) hio
-  have hcost : (atomicPureOps ℓ Pt).cost .spqrStateJoin = 11200 := rfl
-  have hbd : 1600 * (11200 + 26000000) ≤ 2 ^ 37 := by norm_num
-  exact ⟨hd.1, hlen, hd.2.trans (by rw [hcost]; omega)⟩
-
-private theorem sessPureOp_spqrAssembleMsg_ok (ctx : CCtx) {Γ : List (Ty sSig)}
-    (a : Expr aOps Γ (.prod U64 (.prod U32 (B 64)))) (ρ : Env Γ) {Ba : ℕ}
-    (ha : exprFitsW w sEnc a ρ ∧ (a.eval ρ).2.2.length ≤ 2 ^ 20 ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    let e := sessPureOp .spqrAssembleMsg a
-    exprFitsW w sEnc e ρ ∧ (e.eval ρ).length ≤ 96 ∧ exprWork ctx.WD.f e ρ ≤ Ba + 2 ^ 26 := by
-  have hlen : (AtomicPureOp.eval ℓ Pt .spqrAssembleMsg (a.eval ρ)).length ≤ 96 :=
-    List.length_take_le 96 _
-  have hio : (atomicPureOps ℓ Pt).ioW .spqrAssembleMsg (a.eval ρ) ≤ 40000 := by
-    have hsfx := ha.2.1; rcases hav : a.eval ρ with ⟨ep, idx, sfx⟩; rw [hav] at hsfx; dsimp only at hsfx
-    have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-    have hout : (AtomicPureOp.eval ℓ Pt .spqrAssembleMsg (ep, idx, sfx)).length ≤ 96 :=
-      List.length_take_le 96 _
-    change (Ty.prod U64 (.prod U32 (B (ℓ := ℓ) (Pt := Pt) 64))).io (ep, idx, sfx) +
-      (B (ℓ := ℓ) (Pt := Pt) 32).io (AtomicPureOp.eval ℓ Pt .spqrAssembleMsg (ep, idx, sfx)) ≤ 40000
-    rw [ty_io_prod, ty_io_u64, ty_io_prod, ty_io_u32, ty_io_bytes, ty_io_bytes]; omega
-  have hd := sessPureOp_direct_ok ctx .spqrAssembleMsg a ρ (Bio := 40000) (by norm_num)
-    ⟨ha.1, ha.2.2⟩ (valFitsW_bytes_of_le ctx 32 _ (hlen.trans (by norm_num))) hio
-  have hcost : (atomicPureOps ℓ Pt).cost .spqrAssembleMsg = 6 := rfl
-  have hbd : 1600 * (6 + 40000) ≤ 2 ^ 26 := by norm_num
-  exact ⟨hd.1, hlen, hd.2.trans (by rw [hcost]; omega)⟩
-
-private theorem exprOps_spqrChain_of_qFree {Γ : List (Ty sSig)} {t : Ty sSig} (e : Expr aOps Γ t)
-    (hq : qFree sTbl e = true) :
-    ExprOps (fun o => ∀ (h : (sTbl o).isSome = true),
-      isSpqrChainTag (I := I) (.inl ⟨o, h⟩) = true) e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => trivial
-  | op o _ ih =>
-      dsimp only [qFree] at hq
-      cases htb : sTbl o with
-      | none => rw [htb] at hq; exact ⟨(fun h => by rw [htb] at h; cases h), ih hq⟩
-      | some _ => rw [htb] at hq; cases hq
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih hq
-  | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
-  | pair _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | appendL _ _ _ i1 i2
-  | findB _ _ _ i1 i2 | anyB _ _ _ i1 i2 | mapB _ _ _ i1 i2 | tget _ _ i1 i2 | letE _ _ i1 i2 =>
-      simp only [qFree, Bool.and_eq_true] at hq; exact ⟨i1 hq.1, i2 hq.2⟩
-  | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3
-  | foldrB _ _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
-      simp only [qFree, Bool.and_eq_true] at hq; exact ⟨i1 hq.1.1, i2 hq.1.2, i3 hq.2⟩
+  match g with
+  | .inl ⟨.inr o, _⟩ => isSpqrChainOp o
+  | _ => false
 
 private theorem compOps_spqrChainOps_of_e2e :
     ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr eOps Γ t),
-      ExprOps isE2EAllowedSpqrChainOp e →
+      ExprOps (isE2EAllowedSpqrChainOp (Pt := Pt)) e →
       ExprOps (fun o => ∀ (h : (sTbl o).isSome = true),
         isSpqrChainTag (I := I) (.inl ⟨o, h⟩) = true) (csLiftE e)
   | _, _, .var _, _ | _, _, .unit, _ | _, _, .bool _, _ | _, _, .nat _, _
@@ -1860,11 +1116,12 @@ private theorem compOps_spqrChainOps_of_e2e :
   | _, _, .op o a, ho => by
       have iha := compOps_spqrChainOps_of_e2e a ho.2
       rcases o with p | (_ | c)
-      · cases p <;> exact ⟨(fun h => nomatch h), iha⟩
+      · cases p
+        all_goals exact ⟨(fun h => nomatch h), iha⟩
       · exact ho.1.elim
       · cases c with
         | spqrChainFromVn | spqrChainAddEpoch | spqrChainNextKey => exact ⟨fun _ => rfl, iha⟩
-        | _ => exact Bool.noConfusion ho.1
+        | _ => exact ho.1.elim
   | _, _, .mulK _ a, ho | _, _, .divK _ a, ho | _, _, .modK _ a, ho | _, _, .not a, ho
   | _, _, .fst a, ho | _, _, .snd a, ho | _, _, .inl a, ho | _, _, .inr a, ho
   | _, _, .some a, ho | _, _, .len a, ho | _, _, .tconst a, ho =>
@@ -1879,168 +1136,629 @@ private theorem compOps_spqrChainOps_of_e2e :
       ⟨compOps_spqrChainOps_of_e2e a ho.1, compOps_spqrChainOps_of_e2e b ho.2.1,
        compOps_spqrChainOps_of_e2e c ho.2.2⟩
 
-private theorem compOps_spqrChainComp_of_e2e :
+private theorem queriesIn_liftC_csLiftCE :
     ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
       (c : Comp eOps (emptyE2EIface (withAtomicSmp I)) Γ t),
-      CompOps isE2EAllowedSpqrChainOp c →
-      CompOps (fun o => ∀ (h : (sTbl o).isSome = true),
-        isSpqrChainTag (I := I) (.inl ⟨o, h⟩) = true) (csLiftCE c)
-  | _, _, .ret e, ho => compOps_spqrChainOps_of_e2e e ho
-  | _, _, .bind c k, ho => ⟨compOps_spqrChainComp_of_e2e c ho.1, compOps_spqrChainComp_of_e2e k ho.2⟩
-  | _, _, .ite b c d, ho | _, _, .caseOpt b c d, ho | _, _, .caseSum b c d, ho =>
-      ⟨compOps_spqrChainOps_of_e2e b ho.1, compOps_spqrChainComp_of_e2e c ho.2.1,
-       compOps_spqrChainComp_of_e2e d ho.2.2⟩
+      CompOps (isE2EAllowedSpqrChainOp (Pt := Pt)) c →
+      QueriesIn (I := withOpQ (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W) sTbl (ptStbl ℓ Pt W I))
+        (fun g => isSpqrChainTag (I := I) g = true) (sLiftC (csLiftCE c))
+  | _, _, .ret e, ho => queriesIn_liftE (csLiftE e) (compOps_spqrChainOps_of_e2e e ho)
+  | _, _, .bind c k, ho => ⟨queriesIn_liftC_csLiftCE c ho.1, queriesIn_liftC_csLiftCE k ho.2⟩
   | _, _, .sample s _, _ => s.elim
   | _, _, .query g _, _ => g.elim
-  | _, _, .iter _ e b, ho | _, _, .findM _ e b, ho | _, _, .anyM _ e b, ho | _, _, .mapM _ e b, ho =>
-      ⟨compOps_spqrChainOps_of_e2e e ho.1, compOps_spqrChainComp_of_e2e b ho.2⟩
-  | _, _, .consumeFirstM _ l p mk, ho =>
-      ⟨compOps_spqrChainOps_of_e2e l ho.1, compOps_spqrChainComp_of_e2e p ho.2.1,
-       compOps_spqrChainOps_of_e2e mk ho.2.2⟩
-  | _, _, .foldM _ l z f, ho =>
-      ⟨compOps_spqrChainOps_of_e2e l ho.1, compOps_spqrChainOps_of_e2e z ho.2.1,
-       compOps_spqrChainComp_of_e2e f ho.2.2⟩
+  | _, _, .ite b c d, ho | _, _, .caseOpt b c d, ho | _, _, .caseSum b c d, ho => by
+      simp only [liftCompEmpty, liftC]
+      split_ifs
+      · exact ⟨queriesIn_liftC_csLiftCE c ho.2.1, queriesIn_liftC_csLiftCE d ho.2.2⟩
+      · exact ⟨queriesIn_liftE _ (compOps_spqrChainOps_of_e2e b ho.1),
+          (queriesIn_renameM _ _).2 (queriesIn_liftC_csLiftCE c ho.2.1),
+          (queriesIn_renameM _ _).2 (queriesIn_liftC_csLiftCE d ho.2.2)⟩
+  | _, _, .iter _ e b, ho | _, _, .findM _ e b, ho | _, _, .anyM _ e b, ho | _, _, .mapM _ e b, ho => by
+      simp only [liftCompEmpty, liftC]
+      split_ifs
+      · exact queriesIn_liftC_csLiftCE b ho.2
+      · exact ⟨queriesIn_liftE _ (compOps_spqrChainOps_of_e2e e ho.1),
+          (queriesIn_renameM _ _).2 (queriesIn_liftC_csLiftCE b ho.2)⟩
+  | _, _, .consumeFirstM _ l p mk, ho => by
+      simp only [liftCompEmpty, liftC]
+      split_ifs
+      · exact queriesIn_liftC_csLiftCE p ho.2.1
+      · exact ⟨queriesIn_liftE _ (compOps_spqrChainOps_of_e2e l ho.1),
+          ⟨(queriesIn_renameM _ _).2 (queriesIn_liftE _ (compOps_spqrChainOps_of_e2e mk ho.2.2)), trivial⟩,
+          ⟨trivial, (queriesIn_renameM _ _).2 (queriesIn_liftC_csLiftCE p ho.2.1)⟩, trivial⟩
+  | _, _, .foldM _ l z f, ho => by
+      simp only [liftCompEmpty, liftC]
+      split_ifs
+      · exact queriesIn_liftC_csLiftCE f ho.2.2
+      · exact ⟨queriesIn_liftE _ (compOps_spqrChainOps_of_e2e l ho.1),
+          (queriesIn_renameM _ _).2 (queriesIn_liftE _ (compOps_spqrChainOps_of_e2e z ho.2.1)),
+          (queriesIn_renameM _ _).2 (queriesIn_liftC_csLiftCE f ho.2.2)⟩
 
-local macro "spqr_chain_ops" h:term : tactic =>
+/-- Unified `SpkLiftCtx` restricting answers and query weights to the three SPQR chain ops
+(`spqrChainFromVn`, `spqrChainAddEpoch`, `spqrChainNextKey`) while retaining `ctx.WD.f`. -/
+private noncomputable abbrev mkSpqrChainCtx (ctx : CCtx) :
+    SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam where
+  I₀ := I
+  Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
+  tbl := sTbl
+  stbl := ptStbl ℓ Pt W I
+  hbad := by
+    rintro (_ | _ | (_ | _ | _ | _)) h
+    all_goals
+      first
+      | exact Bool.noConfusion h
+      | rfl
+  stbl_nonPt := by
+    rintro (_ | _ | (_ | _ | _ | _)) h
+    all_goals
+      first
+      | exact Bool.noConfusion h
+      | rfl
+  f := sReFn ctx.hw0
+  A := fun g x y => if isSpqrChainTag (I := I) g = true then ctx.A g x y else False
+  W := { ctx.WD with q := fun g x => if isSpqrChainTag (I := I) g = true then ctx.WD.q g x else 0 }
+  hw64 := ctx.hw64
+  hw192 := ctx.hw192
+  hPt768 := ctx.hPt768
+  hCapFit := ctx.fits64 (by
+    have := ctx.hℓ
+    omega)
+  tbl_isSome_nonPtEq := by
+    rintro ((((p | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o) _
+    all_goals rfl
+  wf_le_nonPtEq := fun _ _ _ => le_rfl
+  ws_le := fun _ _ => le_rfl
+  samplePt_ok := fun _ => ⟨Nat.zero_le _, fun _ h => h.elim⟩
+  op_query_ok := fun o so _ hso h => by
+    rcases o with (((_ | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o
+    · exact nomatch hso
+    case inr =>
+      injection hso with h'
+      subst h'
+      refine ⟨rfl, fun _ => rfl, fun x => ?_, fun x y hy => ?_⟩
+      · have hxEq : (layEnc sEnc (sLayPt ℓ Pt ((sBaseI).dom (.inl ⟨.inr o, h⟩))
+            (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩)) x).length =
+            ((((aOps).dom (.inr o)).bitCodec (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩)).encode
+              x).length :=
+          congrArg List.length (sLayPt_layEnc (ℓ := ℓ) (Pt := Pt) ((sBaseI).dom (.inl ⟨.inr o, h⟩))
+            (dom_noTbl_of_primTag (I := I) ⟨.inr o, h⟩) x)
+        have hxq := ctx.hCrypto.xq_prim ⟨.inr o, h⟩ _ x hxEq.le
+        have hK3500 := sLayPtK_spqr_cod_le (ℓ := ℓ) (Pt := Pt) o
+        have hw192 := ctx.hw192
+        cases o with
+        | spqrChainFromVn | spqrChainAddEpoch =>
+            change sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
+              (.inl ⟨.inr _, h⟩)) ≤ 3500 at hK3500
+            dsimp only [isSpqrChainTag, isSpqrChainOp, CryptoSOKCtx.WD, spqrSiteD1600, SiteD.ofSize,
+              primQuerySlope, primHmacTagExtra, primHmacTagExtraPoly, sessOpOfBaseTag, sessOpAnsCap,
+              spkOpDomSlope, spkOpQConst, sessBaseIface, withBaseSmp] at hxq ⊢
+            simp only [↓reduceIte]
+            have h23 : (2 ^ 23 : ℕ) = 8388608 := by norm_num
+            rw [h23] at hxq
+            omega
+        | spqrChainNextKey =>
+            have hK800 : sLayPtK ((sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I).cod
+                (.inl ⟨.inr .spqrChainNextKey, h⟩)) ≤ 800 := by
+              change sLayPtK (AtomicSpqrKemOp.spqrChainNextKey.cod ℓ Pt) ≤ 800
+              dsimp only [AtomicSpqrKemOp.cod, U32, BV256, B, sLayPtK]
+              decide
+            dsimp only [isSpqrChainTag, isSpqrChainOp, CryptoSOKCtx.WD, spqrSiteD1600, SiteD.ofSize,
+              primQuerySlope, primHmacTagExtra, primHmacTagExtraPoly, sessOpOfBaseTag, sessOpAnsCap,
+              spkOpDomSlope, spkOpQConst, sessBaseIface, withBaseSmp] at hxq ⊢
+            simp only [↓reduceIte]
+            omega
+        | _ => exact Nat.zero_le _
+      · cases ho : isSpqrChainOp o with
+        | false => simp only [isSpqrChainTag, ho, Bool.false_eq_true, ↓reduceIte] at hy
+        | true =>
+            simp only [isSpqrChainTag, ho, ↓reduceIte] at hy
+            obtain ⟨hlay, hnl⟩ := ctx.hCrypto.ans_prim ⟨.inr o, h⟩ x y hy
+            have hcapLe : sessOpAnsCap ℓ (.spqr o) ≤ spkOpCapTight ℓ (.spqr o) ∧
+                spkOpCapTight ℓ (.spqr o) < 2 ^ 64 := by
+              cases o with
+              | spqrChainFromVn | spqrChainAddEpoch | spqrChainNextKey =>
+                  dsimp only [sessOpAnsCap, spkOpCapTight]
+                  norm_num
+              | _ => exact absurd ho (by decide)
+            exact ⟨valFitsW_of_sat sEnc w _ _ y
+              (caps_primAnsShp ctx.hw64 ctx.hℓ (ctx.fits64 (lt_of_le_of_lt hcapLe.1 hcapLe.2))
+                (Nat.two_pow_pos w) _)
+              (sat_primAnsShp_of_layEnc ctx.hPt768 _ (cod_adm_of_primTag (I := I) ⟨.inr o, h⟩) y
+                hlay hnl), hlay.trans hcapLe.1⟩
+    all_goals
+      injection hso with h'
+      subst h'
+      exact ⟨rfl, fun _ => rfl, fun _ => Nat.zero_le _, fun _ _ hy => hy.elim⟩
+
+local macro "spqr_chain_ops" : tactic =>
   `(tactic| (
-    apply compOps_spqrChainComp_of_e2e
     dsimp only [spqrRunSendChainComp, spqrRecvGreaterComp, spqrRunRecvChainComp,
-      spqrResolveChainComp, Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrChainFromVnC,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrAddEpochOptComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrChainAddEpochC,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrChainSendKeyComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrChainNextKeyC,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrEpochIdxExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.linksClearSendPrefixExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.clearLinkSendNextExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.listDropExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.listGetExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimChain.listSetExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrChainRecvKeyComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrDirKeyComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrDirKeyFwdComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrKeyAdvanceComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrKeyAdvanceFuelComp,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrKeyAdvanceStep,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrListRevExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrPrevGetExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrPrevGetFuelExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrPrevGcExpr,
-      Computational.Proofs.E2E.Dsl.SpqrSimHist.spqrPrevGcFuelExpr,
-      CompOps, ExprOps, e2ePureOp, e2eCryptoOp, isE2EAllowedSpqrChainOp, isE2ESpqrChainOp]
-    exact ⟨$h, by repeat' (first | exact trivial | exact rfl | constructor)⟩))
+      spqrResolveChainComp, spqrChainFromVnC, spqrAddEpochOptComp, spqrChainAddEpochC,
+      spqrChainSendKeyComp, spqrChainNextKeyC, spqrEpochIdxExpr, linksClearSendPrefixExpr,
+      clearLinkSendNextExpr, listDropExpr, listGetExpr, listSetExpr, spqrChainRecvKeyComp,
+      spqrDirKeyComp, spqrDirKeyFwdComp, spqrKeyAdvanceComp, spqrKeyAdvanceFuelComp,
+      spqrKeyAdvanceStep, spqrListRevExpr, spqrPrevGetExpr, spqrPrevGetFuelExpr,
+      spqrPrevGcExpr, spqrPrevGcFuelExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
+      Expr.v5, Expr.v6, e2ePureOp, e2eCryptoOp, CompOps, ExprOps, isE2EAllowedSpqrChainOp]
+    repeat' (
+      first
+      | exact trivial
+      | exact rfl
+      | constructor)))
 
-private theorem lift_spqrResolveChainComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
-    {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (vn? : Expr eOps Γ (.opt EVnT))
-    (ch? : Expr eOps Γ (.opt EChainT)) {Bvn Bch : ℕ}
-    (hvn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE vn?) ρ ∧
-      SatE (.opt spqrVnT) spqrVnWorkShp ((csLiftE vn?).eval ρ) ∧
-      exprWork ctx.WD.f (csLiftE vn?) ρ ≤ Bvn)
-    (hch : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE ch?) ρ ∧
-      (∀ ch, (csLiftE ch?).eval ρ = some ch → SpqrChainRaw ℓ Pt ch) ∧
-      exprWork ctx.WD.f (csLiftE ch?) ρ ≤ Bch)
-    (hqvn : qFree sTbl (csLiftE vn?) = true) (hqch : qFree sTbl (csLiftE ch?) = true) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrResolveChainComp (emptyE2EIface (withAtomicSmp I)) vn? ch?)))
-      (fun _ y => ∀ ch, y = some ch → SpqrChainRaw ℓ Pt ch) (Bvn + Bch + 2 ^ 36 + 2 ^ 20) :=
-  lift_spqrChain_sessOK_of_ctx ctx (by
-    dsimp only [spqrResolveChainComp, Computational.Proofs.E2E.Dsl.SpqrSimChain.spqrChainFromVnC,
-      liftCompEmpty, liftExpr, e2eCryptoOp, liftOpExpr, CompOps, ExprOps]
-    exact ⟨exprOps_spqrChain_of_qFree _ hqch,
-      ⟨exprOps_spqrChain_of_qFree _ hqvn, trivial, ⟨fun _ => rfl, trivial⟩⟩, trivial⟩)
-    (compNoSQ_liftCompEmpty _)
-    (ok_spqrResolveChainComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _) vn? ch?
-      (ok_ret_qFree_of_pure (csLiftE vn?) hqvn hvn) (ok_ret_qFree_of_pure (csLiftE ch?) hqch hch))
+private theorem lift_spqrChain_sessOK_of_ctx (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
+    {t : Ty (e2eSig ℓ)} {P : Env (liftCtx (Pt := Pt) Γ) → Prop}
+    {c : Comp eOps (emptyE2EIface (withAtomicSmp I)) Γ t}
+    {Q : Env (liftCtx (Pt := Pt) Γ) → (liftTy (Pt := Pt) t).denote → Prop} {B : ℕ}
+    (hctx : (mkSpqrChainCtx ctx).OK P (csLiftCE c) Q B)
+    (ho : CompOps (isE2EAllowedSpqrChainOp (Pt := Pt)) c := by spqr_chain_ops) :
+    ctx.OK P (ctx.lC (csLiftCE c)) Q B := by
+  have hc : QueriesIn (I := reSampI sBaseI (sReFn ctx.hw0))
+      (fun g => isSpqrChainTag (I := I) g = true) (ctx.lC (csLiftCE c)) :=
+    (queriesIn_reSampC (sReFn ctx.hw0) _ _).mpr
+      (queriesIn_dropSamplePtC_local (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I) _ _
+        (noSamplePt_liftC W I sTbl (csLiftCE c)) (queriesIn_liftC_csLiftCE c ho))
+  have hctx' : SOKw (mkSpqrChainCtx ctx).A (mkSpqrChainCtx ctx).W P (ctx.lC (csLiftCE c)) Q B := hctx
+  have hA : ∀ g : (reSampI sBaseI (sReFn ctx.hw0)).Tag,
+      isSpqrChainTag (I := I) g = true → ∀ x y, ctx.A g x y ↔ (mkSpqrChainCtx ctx).A g x y :=
+    fun g hg _ _ => by simp only [hg, ↓reduceIte]
+  exact ⟨fun ρ hp hρ =>
+      compFitsW_anti_of_queriesIn (I := reSampI sBaseI (sReFn ctx.hw0)) (w := w) (enc := sEnc)
+        hA (ctx.lC (csLiftCE c)) hc ρ (hctx'.fits ρ hp hρ),
+    fun ρ hp hρ y hy => hctx'.post ρ hp hρ y
+      ((wireEval_gsupp_congr (I := reSampI sBaseI (sReFn ctx.hw0)) ctx.A _ hA _ hc ρ) ▸ hy),
+    fun ρ hp hρ => (dynX_eq_of_queriesIn (I := reSampI sBaseI (sReFn ctx.hw0))
+      (W₁ := ctx.WD) (W₂ := (mkSpqrChainCtx ctx).W) rfl rfl hA
+      (fun g hg _ => by simp only [hg, ↓reduceIte]) _ hc ρ).le.trans (hctx'.dyn ρ hp hρ)⟩
 
-private theorem lift_spqrRunSendChainComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
-    {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (vn? : Expr eOps Γ (.opt EVnT))
-    (ch? : Expr eOps Γ (.opt EChainT)) (epSec? : Expr eOps Γ (.opt (.prod EU64 EBV256)))
-    (msgEpoch : Expr eOps Γ EU64)
-    (hvn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE vn?) ρ ∧
-      SatE (.opt spqrVnT) spqrVnWorkShp ((csLiftE vn?).eval ρ) ∧
-      exprWork ctx.WD.f (csLiftE vn?) ρ ≤ 0)
-    (hch : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE ch?) ρ ∧
-      (∀ ch, (csLiftE ch?).eval ρ = some ch → SpqrChainRaw ℓ Pt ch) ∧
-      exprWork ctx.WD.f (csLiftE ch?) ρ ≤ 0)
-    (ho : ExprOps isE2EAllowedSpqrChainOp (.pair (.pair vn? ch?) (.pair epSec? msgEpoch)))
-    (hqvn : qFree sTbl (csLiftE vn?) = true) (hqch : qFree sTbl (csLiftE ch?) = true)
-    (hqep : qFree sTbl (csLiftE epSec?) = true) (hqm : qFree sTbl (csLiftE msgEpoch) = true)
-    (hep : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE epSec?) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE epSec?) ρ ≤ 0)
-    (hm : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgEpoch) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE msgEpoch) ρ ≤ 0) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrRunSendChainComp (emptyE2EIface (withAtomicSmp I))
-      vn? ch? epSec? msgEpoch))) (fun _ y => ∀ out, y = some out → SpqrChainJoinable ℓ Pt out.1)
-      (2 * 2 ^ 36 + 2 ^ 35 + 2 ^ 32) :=
-  (lift_spqrChain_sessOK_of_ctx ctx (by spqr_chain_ops ho) (compNoSQ_liftCompEmpty _)
-    (ok_spqrRunSendChainComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _) vn? ch? epSec? msgEpoch
-      (Bvn := 0) (Bch := 0) (Bep := 0) (Bm := 0)
-      (ok_ret_qFree_of_pure (csLiftE vn?) hqvn hvn) (ok_ret_qFree_of_pure (csLiftE ch?) hqch hch)
-      (ok_ret_qFree_of_pure (csLiftE epSec?) hqep hep)
-      (ok_ret_qFree_of_pure (csLiftE msgEpoch) hqm hm))) <~ (by omega)
+private theorem ok_ret_noGrow {sctx : SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam}
+    {Γ : List (Ty sSig)} {t : Ty sSig} {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop}
+    (e : Expr aOps Γ t) (hng : noGrowE e = true := by rfl)
+    (hQ : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → Q ρ (e.eval ρ)) :
+    sctx.OK P (.ret e) Q 0 := by
+  change SOKw sctx.A sctx.W P (sctx.liftReC (.ret e)) Q 0
+  have hno := noOpE_of_noGrowE e hng
+  rw [sctx.liftReC_ret, sctx.liftReE_of_qFree e (qFree_of_exprNoOp sctx.tbl e hno)]
+  exact SessOK.ret sctx.A sctx.W (fun ρ _ _ => exprFitsW_of_noGrowE w sEnc e hng ρ) hQ
+    (fun ρ _ _ => le_of_eq (exprWork_of_noOpE sctx.W.f e hno ρ))
 
-private theorem lift_spqrRecvGreaterComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
-    {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (parts : Expr eOps Γ EPartsT)
-    (msgIdx : Expr eOps Γ EU32)
-    (hp : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE parts) ρ ∧
-      StatePartsWF ℓ Pt ((csLiftE parts).eval ρ) ∧ exprWork ctx.WD.f (csLiftE parts) ρ ≤ 0)
-    (hm : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgIdx) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE msgIdx) ρ ≤ 0)
-    (ho : ExprOps isE2EAllowedSpqrChainOp (.pair parts msgIdx))
-    (hqp : qFree sTbl (csLiftE parts) = true) (hqm : qFree sTbl (csLiftE msgIdx) = true) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrRecvGreaterComp (emptyE2EIface (withAtomicSmp I)) parts msgIdx)))
-      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000)
-      (2 * 2 ^ 36 + 2 * 2 ^ 35 + 2 ^ 27) :=
-  (lift_spqrChain_sessOK_of_ctx ctx (by spqr_chain_ops ho) (compNoSQ_liftCompEmpty _)
-    (ok_spqrRecvGreaterComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _) parts msgIdx (Bp := 0) (Bm := 0)
-      (ok_ret_qFree_of_pure (csLiftE parts) hqp fun ρ hp0 hρ0 =>
-        let ⟨h1, h2, h3⟩ := hp ρ hp0 hρ0
-        let ⟨_, hv1, hvn, hch⟩ := spqrStateSplit_parts_post' ctx h2
-        ⟨h1, ⟨hv1, hvn, hch⟩, h3⟩)
-      (ok_ret_qFree_of_pure (csLiftE msgIdx) hqm hm))).conseq
-    (fun _ h => h) (fun _ _ _ hy out hout => by
-      subst hout; have hb : (sEnc (.bytes 32) out.1).length ≤ 9 * 352000 + 1 := hy.1.2
-      rw [aEnc_bytes_length] at hb; omega) (by omega)
+private theorem ok_ret_triv {sctx : SpkLiftCtx ℓ w Pt C K_ml Dh encPt encT decT lam}
+    {Γ : List (Ty sSig)} {t : Ty sSig} {P : Env Γ → Prop} (e : Expr aOps Γ t)
+    (hng : noGrowE e = true := by rfl) : sctx.OK P (.ret e) (fun _ _ => True) 0 :=
+  ok_ret_noGrow e hng fun _ _ _ => trivial
 
-private theorem lift_spqrRunRecvChainComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
-    {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (vn? : Expr eOps Γ (.opt EVnT))
-    (ch? : Expr eOps Γ (.opt EChainT)) (epSec? : Expr eOps Γ (.opt (.prod EU64 EBV256)))
-    (msgEpoch : Expr eOps Γ EU64) (msgIdx : Expr eOps Γ EU32)
-    (hvn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE vn?) ρ ∧
-      SatE (.opt spqrVnT) spqrVnWorkShp ((csLiftE vn?).eval ρ) ∧
-      exprWork ctx.WD.f (csLiftE vn?) ρ ≤ 0)
-    (hch : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE ch?) ρ ∧
-      (∀ ch, (csLiftE ch?).eval ρ = some ch → SpqrChainRaw ℓ Pt ch) ∧
-      exprWork ctx.WD.f (csLiftE ch?) ρ ≤ 0)
-    (hep : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE epSec?) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE epSec?) ρ ≤ 0)
-    (hm : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgEpoch) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE msgEpoch) ρ ≤ 0)
-    (hi : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgIdx) ρ ∧ True ∧ exprWork ctx.WD.f (csLiftE msgIdx) ρ ≤ 0)
-    (ho : ExprOps isE2EAllowedSpqrChainOp (.pair (.pair vn? ch?) (.pair epSec? (.pair msgEpoch msgIdx))))
-    (hqvn : qFree sTbl (csLiftE vn?) = true) (hqch : qFree sTbl (csLiftE ch?) = true)
-    (hqep : qFree sTbl (csLiftE epSec?) = true) (hqm : qFree sTbl (csLiftE msgEpoch) = true)
-    (hqi : qFree sTbl (csLiftE msgIdx) = true) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrRunRecvChainComp (emptyE2EIface (withAtomicSmp I))
-      vn? ch? epSec? msgEpoch msgIdx)))
-      (fun _ y => ∀ out, y = some out → SpqrChainJoinable ℓ Pt out.1)
-      (3 * 2 ^ 36 + 2 * 2 ^ 35 + 2 ^ 31) :=
-  (lift_spqrChain_sessOK_of_ctx ctx (by spqr_chain_ops ho) (compNoSQ_liftCompEmpty _)
-    (ok_spqrRunRecvChainComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _) vn? ch? epSec? msgEpoch
-      msgIdx (Bvn := 0) (Bch := 0) (Bep := 0) (Bm := 0) (Bi := 0)
-      (ok_ret_qFree_of_pure (csLiftE vn?) hqvn hvn) (ok_ret_qFree_of_pure (csLiftE ch?) hqch hch)
-      (ok_ret_qFree_of_pure (csLiftE epSec?) hqep hep)
-      (ok_ret_qFree_of_pure (csLiftE msgEpoch) hqm hm)
-      (ok_ret_qFree_of_pure (csLiftE msgIdx) hqi hi))) <~ (by omega)
+/-- Transport any `qFree` `SpkLiftCtx.OK (.ret e)` proof directly to `ctx.OK (ctx.lE e)`. -/
+private theorem CryptoSOKCtx.ofSpkRet (ctx : CCtx) {Γ : List (Ty sSig)} {t : Ty sSig}
+    {P : Env Γ → Prop} {e : Expr aOps Γ t} {Q : Env Γ → t.denote → Prop} {B : ℕ}
+    (hq : qFree sTbl e = true) (h : (mkSpqrChainCtx ctx).OK P (.ret e) Q B) :
+    ctx.OK P (ctx.lE e) Q B := by
+  have h1 : (mkSpqrChainCtx ctx).liftReC (.ret e) = .ret e :=
+    (mkSpqrChainCtx ctx).liftReE_of_qFree e hq
+  dsimp only [CryptoSOKCtx.lE]
+  rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 e hq]
+  have h' : SOKw (mkSpqrChainCtx ctx).A (mkSpqrChainCtx ctx).W P (.ret e) Q B := h1 ▸ h
+  exact SessOK.ret ctx.A ctx.WD h'.fits
+    (fun ρ hp hρ => h'.post ρ hp hρ _ (pure_mem_gsupp_poly _)) h'.dyn
+
+private theorem liftSessReE_findSomeOptB_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {α β : Ty sSig}
+    {P : Env Γ → Prop} (Ls : ℕ) (hLs64 : Ls + 1 < 2 ^ 64) {xs : Expr aOps Γ (.list α)}
+    {f : Expr aOps (α :: .opt β :: Γ) (.opt β)} {XElem : Env Γ → α.denote → Prop}
+    {Qβ : Env Γ → β.denote → Prop} {Bxs Bf : ℕ}
+    (hxs : ctx.OK P (ctx.lE xs) (fun ρ l => ∀ x ∈ l.take Ls, XElem ρ x) Bxs)
+    (hf : ctx.OK (fun ρ' => P (envTl (envTl ρ')) ∧ XElem (envTl (envTl ρ')) (envHd ρ'))
+      (ctx.lE f) (fun ρ' y => ∀ b, y = some b → Qβ (envTl (envTl ρ')) b) Bf) :
+    ctx.OK P (ctx.lE (findSomeOptB Ls xs f)) (fun ρ y => ∀ b, y = some b → Qβ ρ b)
+      (Bxs + Ls * Bf) := by
+  have hLs : Fits w Ls := ctx.fits64 (by omega)
+  let stepE : Expr aOps (α :: .opt β :: Γ) (.opt β) := .caseOpt f .v1 (.some .v0)
+  have hstep : ctx.OK (fun ρ' : Env (α :: .opt β :: Γ) =>
+      P (envTl (envTl ρ')) ∧ XElem (envTl (envTl ρ')) (envHd ρ') ∧
+        (∀ b, envHd (envTl ρ') = some b → Qβ (envTl (envTl ρ')) b)) (ctx.lE stepE)
+      (fun ρ' y => ∀ b, y = some b → Qβ (envTl (envTl ρ')) b) Bf :=
+    (liftSessReE_caseOpt_sessOK
+      (hf.conseq (fun _ hp => ⟨hp.1, hp.2.1⟩) (fun _ _ _ h => h) le_rfl) (Bbody := 0)
+      (ctx.noGrow .v1 rfl fun ρ' hp' _ => by ev_use hp'.2.2)
+      (ctx.noGrow (.some .v0) rfl fun ρ'' hp'' _ _ hb => Option.some.inj (by ev_use hb) ▸ hp''.2)) <~
+      (by omega)
+  by_cases hq : qFree sTbl (findSomeOptB Ls xs f) = true
+  · dsimp only [CryptoSOKCtx.lE] at hxs hstep ⊢
+    rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 xs
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hq).1).1] at hxs
+    rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 stepE
+      (Bool.and_eq_true_iff.mp hq).2] at hstep
+    exact ctx.retQF hq fun ρ hp hρ =>
+      (PureE.foldrB (X := fun x => ValFitsW w sEnc α x ∧ XElem ρ x)
+        (Inv := fun acc => ValFitsW w sEnc (.opt β) acc ∧ ∀ b, acc = some b → Qβ ρ b) hLs
+        ⟨hxs.fits ρ hp hρ, fun x hx =>
+          ⟨(exprFitsW_val w sEnc xs ρ hρ (hxs.fits ρ hp hρ)).2 x (List.mem_of_mem_take hx),
+           hxs.post ρ hp hρ _ (pure_mem_gsupp_poly _) x hx⟩, hxs.dyn ρ hp hρ⟩
+        (PureE.noGrow (e := .none) rfl ⟨trivial, fun _ h => nomatch h⟩)
+        fun x acc hx hacc =>
+          let ρ' : Env (α :: .opt β :: Γ) := .cons x (.cons acc ρ)
+          let hfs := hstep.fits ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩
+          ⟨hfs, ⟨exprFitsW_val w sEnc stepE ρ' ⟨hx.1, hacc.1, hρ⟩ hfs,
+            hstep.post ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩ _ (pure_mem_gsupp_poly _)⟩,
+            hstep.dyn ρ' ⟨hp, hx.2, hacc.2⟩ ⟨hx.1, hacc.1, hρ⟩⟩).weaken (·.2) (by omega)
+  · let ξ₃ : ∀ ⦃u⦄, Var Γ u → Var (.opt β :: .list α :: .list α :: Γ) u :=
+      fun ⦃_⦄ v => .succ (.succ (.succ v))
+    let lst : Comp aOps (withAtomicSmp (sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I))
+        (α :: .opt β :: Γ) (.opt β) := sLiftC (.ret stepE)
+    have hnsst : noSamp (J := withAtomicSmp (sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I))
+        isSamplePt (lst.renameM (liftRen (liftRen ξ₃))) = true :=
+      (noSamp_renameM_poly (J := withAtomicSmp (sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I))
+        isSamplePt (liftRen (liftRen ξ₃)) lst).trans (noSamplePt_liftC W I sTbl (.ret stepE))
+    have heq : ctx.lE (findSomeOptB Ls xs f) = .bind (ctx.lE xs)
+        (.bind (.foldM Ls .v0 .nil (.ret (.cons .v0 .v1))) (.bind (.ret .none)
+          (.foldM Ls .v1 .v0 ((ctx.lE stepE).renameM (liftRen (liftRen ξ₃)))))) := by
+      dsimp only [CryptoSOKCtx.lE, liftSessReE, liftSessReC]
+      rw [dropSamplePtC_eq_poly (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
+        (c₂ := .bind (sLiftC (.ret xs)) (.bind (.foldM Ls .v0 .nil (.ret (.cons .v0 .v1)))
+          (.bind (.ret .none) (.foldM Ls .v1 .v0 (lst.renameM (liftRen (liftRen ξ₃)))))))
+        (by
+          dsimp only [findSomeOptB, liftC, liftE, guardQ, Comp.wk2, Comp.wk1, Comp.renameM,
+            Expr.renameM, lst] at hq ⊢
+          simp only [hq]
+          rfl)
+        (noSamplePt_liftC W I sTbl _)
+        (Bool.and_eq_true_iff.mpr ⟨noSamplePt_liftC W I sTbl _,
+          Bool.and_eq_true_iff.mpr ⟨rfl, Bool.and_eq_true_iff.mpr ⟨rfl, hnsst⟩⟩⟩)]
+      dsimp only [dropSamplePtC, reSampC]
+      congr 4
+      rw [dropSamplePtC_renameM_poly (J := sessPtIface ℓ Pt W C K_ml Dh encPt encT decT lam I)
+        (liftRen (liftRen ξ₃)) lst (noSamplePt_liftC W I sTbl _) hnsst, reSampC_renameM_poly]
+    rw [heq]
+    let tl3 : Env (.opt β :: .list α :: .list α :: Γ) → Env Γ := fun ρ => envTl (envTl (envTl ρ))
+    exact (SessOK.bind hxs (SessOK.bind
+      ((SessOK.foldM (enc := sEnc) (W := ctx.WD) (u := .list α) Ls .v0 .nil (.ret (.cons .v0 .v1))
+        (fun ρ₁ x => XElem (envTl ρ₁) x) (fun ρ₁ j rev => rev.length = j ∧ ∀ x ∈ rev, XElem (envTl ρ₁) x)
+        (Bl := 0) (Bz := 0) (Bf := 0) hLs (fun ρ₁ hp₁ _ => ⟨trivial, le_rfl, eval_v0 ρ₁ ▸ hp₁.2⟩)
+        (fun _ _ _ => ⟨trivial, le_rfl, rfl, fun _ h => nomatch h⟩) fun j hjLs =>
+          SessOK.ret ctx.A ctx.WD
+            (fun _ hpf _ => ⟨trivial, trivial, lt_of_le_of_lt (by
+              simp only [eval_v1, hpf.2.2.1]
+              exact Nat.succ_le_of_lt hjLs) hLs⟩)
+            (fun _ hpf _ => by
+              ev_simp
+              exact ⟨by rw [List.length_cons, hpf.2.2.1],
+                fun y hy => (List.mem_cons.mp hy).elim (· ▸ hpf.2.1) (hpf.2.2.2 y)⟩)
+            (fun _ _ _ => le_rfl)).conseq
+        (Q' := fun ρ₁ (rev : List α.denote) => rev.length ≤ Ls ∧ ∀ x ∈ rev, XElem (envTl ρ₁) x) (B' := 0)
+        (fun _ hp => hp) (fun _ _ _ ⟨hlen, hm⟩ => ⟨hlen ▸ Nat.min_le_left Ls _, hm⟩) (by omega))
+      (SessOK.bind (SessOK.ret ctx.A ctx.WD (Q := fun _ (z : Option β.denote) => z = none) (B := 0)
+          (fun _ _ _ => trivial) (fun _ _ _ => rfl) (fun _ _ _ => le_rfl))
+        ((SessOK.foldM (enc := sEnc) (W := ctx.WD) (u := .opt β) Ls .v1 .v0
+          ((ctx.lE stepE).renameM (liftRen (liftRen ξ₃)))
+          (fun ρ₃ x => XElem (tl3 ρ₃) x) (fun ρ₃ _ acc => ∀ b, acc = some b → Qβ (tl3 ρ₃) b)
+          (Bl := 0) (Bz := 0) (Bf := Bf) hLs
+          (fun ρ₃ hp₃ _ => ⟨trivial, le_rfl, fun x hx =>
+            hp₃.1.2.2 x (List.mem_of_mem_take (by simpa only [eval_v0, eval_v1] using hx))⟩)
+          (fun ρ₃ hp₃ _ => ⟨trivial, le_rfl, fun _ hb => nomatch (eval_v0 ρ₃ ▸ hb).symm.trans hp₃.2⟩)
+          fun _ _ => hstep.renameM (liftRen (liftRen ξ₃)) fun ρf hpf hρf => by
+            rcases ρf with _ | ⟨x, _ | ⟨acc, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ₀⟩⟩⟩⟩⟩
+            exact ⟨.cons x (.cons acc ρ₀), ⟨hpf.1.1.1.1, hpf.2.1, hpf.2.2⟩, ⟨hρf.1, hρf.2.1, hρf.2.2.2.2.2⟩,
+              fun _ v => by
+                rcases v with _ | (_ | _)
+                all_goals rfl,
+              fun _ hy => hy⟩).conseq (B' := Ls * Bf) (fun _ h => h) (fun _ _ _ h => h) (by omega))))) <~ (by omega)
+
+private theorem valFitsW_fixed (ctx : CCtx) (t : Ty sSig) (hf : isFixedShpTy t = true := by rfl)
+    (x : t.denote) : ValFitsW w sEnc t x :=
+  valFitsW_of_sat sEnc w t _ x
+    (caps_primAnsShp ctx.hw64 ctx.hℓ (ctx.fits64 (by norm_num)) (Nat.two_pow_pos w) t)
+    (sat_primAnsShp_of_isFixedShpTy ctx.hPt768 t hf x)
+
+private theorem valFitsW_bytes_of_le (ctx : CCtx) (bw : ℕ+) (bs : Bytes) (hlen : bs.length ≤ 2 ^ 28) :
+    ValFitsW w sEnc (B bw) bs := by
+  show (sEnc (.bytes bw) bs).length < 2 ^ w
+  rw [aEnc_bytes_length]
+  have h28 : 9 * (2 ^ 28 : ℕ) + 1 < 2 ^ 64 := by norm_num
+  exact ctx.fits64 (by omega)
+
+private theorem valFitsW_bytes_of_fits {b : ℕ} (hb : Fits w (400 * b + 2 ^ 31)) (bw : ℕ+)
+    (bs : Bytes) (hlen : bs.length ≤ b + 8) : ValFitsW w sEnc (B bw) bs := by
+  show (sEnc (.bytes bw) bs).length < 2 ^ w
+  rw [aEnc_bytes_length]
+  have h31 : (2 ^ 31 : ℕ) = 2147483648 := by norm_num
+  exact lt_of_le_of_lt (by omega : 9 * bs.length + 1 ≤ 400 * b + 2 ^ 31) hb
+
+private theorem bio_fits_of_fits400 {b Bio : ℕ} (hb : Fits w (400 * b + 2 ^ 31))
+    (hBio : Bio ≤ 4 * (b / 32) + 50) : Fits w (3072 * (Bio + 1)) := by
+  have h31 : (2 ^ 31 : ℕ) = 2147483648 := by norm_num
+  exact lt_of_le_of_lt (by omega : 3072 * (Bio + 1) ≤ 400 * b + 2 ^ 31) hb
+
+private theorem bits_div256_zero_of_fits (ctx : CCtx) {b n : ℕ}
+    (hb : Fits w (400 * b + 2 ^ 31)) (hn : n ≤ b) : bits n / 256 = 0 := by
+  have hlt192 : n < 2 ^ 192 := lt_of_lt_of_le (lt_of_le_of_lt (by omega : n ≤ 400 * b + 2 ^ 31) hb)
+    (Nat.pow_le_pow_right (by norm_num) ctx.hw192)
+  have := (bits_mono (Nat.le_pred_of_lt hlt192)).trans (by decide : bits (2 ^ 192 - 1) ≤ 192)
+  omega
+
+private theorem PureE.pureOp_fits (ctx : CCtx) {Γ : List (Ty sSig)} (p : AtomicPureOp)
+    (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ) {Qa : (p.dom ℓ Pt).denote → Prop}
+    {Q : (p.cod ℓ Pt).denote → Prop} {Ba Bio B : ℕ} (hBio : Fits w (3072 * (Bio + 1)))
+    (ha : ctx.PE a ρ Qa Ba)
+    (hvf : ValFitsW w sEnc (p.cod ℓ Pt) (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
+    (hio : (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ Bio)
+    (hQ : Q (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
+    (hB : Ba + 1600 * ((atomicPureOps ℓ Pt).cost p + Bio) ≤ B) :
+    ctx.PE (sessPureOp p a) ρ Q B :=
+  ⟨⟨ha.1, hvf, lt_of_le_of_lt (Nat.mul_le_mul (by
+      dsimp only [opFitsK]
+      have := ctx.hw192
+      omega : opFitsK * w ≤ 3072) (Nat.add_le_add_right hio 1)) hBio⟩,
+    (eval_sessPureOp p a ρ).symm ▸ hQ,
+    (Nat.add_le_add ha.2.2 ((pureOp_siteD1600_le (C := C) (K_ml := K_ml) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) ctx.hw64 ctx.qc p (a.eval ρ)).trans
+      (Nat.mul_le_mul_left 1600 (Nat.add_le_add_left hio _)))).trans hB⟩
+
+private theorem PureE.smallOp (ctx : CCtx) {Γ : List (Ty sSig)} (p : AtomicPureOp)
+    (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ) {Qa : (p.dom ℓ Pt).denote → Prop}
+    {Q : (p.cod ℓ Pt).denote → Prop} {Ba : ℕ} (ha : ctx.PE a ρ Qa Ba)
+    (hvf : ValFitsW w sEnc (p.cod ℓ Pt) (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
+    (hio : (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ 50)
+    (hQ : Q (AtomicPureOp.eval ℓ Pt p (a.eval ρ)))
+    (hcost : (atomicPureOps ℓ Pt).cost p ≤ 100 := by
+      dsimp only [atomicPureOps, AtomicPureOp.cost]
+      decide) :
+    ctx.PE (sessPureOp p a) ρ Q (Ba + 250000) :=
+  PureE.pureOp_fits ctx p a ρ (Bio := 50) (ctx.fits64 (by norm_num)) ha hvf hio hQ (by omega)
+
+private def isTinyPureOp : AtomicPureOp → Bool
+  | .u8Lit _ | .u32Lit _ | .bv256Lit _ | .u8Eq | .u8Lt | .u32Eq | .u32ToNat | .pkEq => true
+  | _ => false
+
+private theorem PureE.tinyOp (ctx : CCtx) (p : AtomicPureOp) (hp : isTinyPureOp p = true := by rfl)
+    {Γ : List (Ty sSig)} (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ)
+    {Qa : (p.dom ℓ Pt).denote → Prop} {Ba : ℕ} (ha : ctx.PE a ρ Qa Ba) :
+    ctx.PE (sessPureOp p a) ρ (fun v => v = p.eval ℓ Pt (a.eval ρ)) (Ba + 250000) := by
+  have hcore : ValFitsW w sEnc (p.cod ℓ Pt) (p.eval ℓ Pt (a.eval ρ)) ∧
+      (atomicPureOps ℓ Pt).cost p ≤ 100 ∧ (atomicPureOps ℓ Pt).ioW p (a.eval ρ) ≤ 50 := by
+    cases p with
+    | u8Lit _ | u32Lit _ | bv256Lit _ | u8Eq | u8Lt | u32Eq | pkEq =>
+        exact ⟨valFitsW_fixed ctx _ rfl _,
+          by dsimp only [atomicPureOps, AtomicPureOp.cost]
+             omega,
+          by dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.dom, AtomicPureOp.cod, Ty.io,
+               atomicSig, AtomicSort.io, U8, U32, BV256, PK]
+             decide⟩
+    | u32ToNat =>
+        have hb := (bits_mono (Nat.le_pred_of_lt (a.eval ρ).isLt)).trans (by decide : bits (2 ^ 32 - 1) ≤ 32)
+        refine ⟨ctx.fits64 (lt_trans (a.eval ρ).isLt (by norm_num)), by
+          dsimp only [atomicPureOps, AtomicPureOp.cost]
+          decide, ?_⟩
+        change 1 + (bits (a.eval ρ).toNat / 256 + 1) ≤ 50
+        omega
+    | _ => exact Bool.noConfusion hp
+  exact PureE.smallOp ctx p a ρ ha hcore.1 hcore.2.2 rfl hcore.2.1
+
+private theorem PureE.tinyOpT (ctx : CCtx) (p : AtomicPureOp) (hp : isTinyPureOp p = true := by rfl)
+    {Γ : List (Ty sSig)} (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ)
+    {Qa : (p.dom ℓ Pt).denote → Prop} {Ba : ℕ} (ha : ctx.PE a ρ Qa Ba) :
+    ctx.PE (sessPureOp p a) ρ (fun _ => True) (Ba + 250000) :=
+  (PureE.tinyOp ctx p hp a ρ ha).triv le_rfl
+
+private theorem PureE.tinyOpNG (ctx : CCtx) (p : AtomicPureOp) (hp : isTinyPureOp p = true := by rfl)
+    {Γ : List (Ty sSig)} (a : Expr aOps Γ (p.dom ℓ Pt)) (ρ : Env Γ)
+    (hng : noGrowE a = true := by rfl) :
+    ctx.PE (sessPureOp p a) ρ (fun _ => True) (2 ^ 19) :=
+  (PureE.tinyOpT ctx p hp a ρ (PureE.noGrowT hng)).leB (by norm_num)
+
+private theorem PureE.andNoGrow (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Expr aOps Γ .bool}
+    {ρ : Env Γ} {Ba : ℕ} (ha : ctx.PE a ρ (fun _ => True) Ba) (hng : noGrowE b = true := by rfl) :
+    ctx.PE (.and a b) ρ (fun _ => True) Ba :=
+  ⟨⟨ha.1, exprFitsW_of_noGrowE w sEnc b hng ρ⟩, trivial,
+    by simpa only [exprWork, exprWork_of_noOpE ctx.WD.f b (noOpE_of_noGrowE b hng) ρ, Nat.add_zero]
+      using ha.2.2⟩
+
+private theorem PureE.u8EqZero (ctx : CCtx) {Γ : List (Ty sSig)} (a : Expr aOps Γ U8) (ρ : Env Γ)
+    (hng : noGrowE a = true := by rfl) :
+    ctx.PE (sessPureOp .u8Eq (.pair a (sessPureOp (.u8Lit 0#8) .unit))) ρ (fun _ => True) (2 ^ 20) :=
+  (PureE.tinyOpT ctx .u8Eq rfl _ ρ
+    (PureE.pair (PureE.noGrowT hng) (PureE.tinyOpT ctx (.u8Lit 0#8) rfl .unit ρ PureE.noGrowT))).leB
+    (by norm_num)
+
+private theorem PureE.bytesLit (ctx : CCtx) {Γ : List (Ty sSig)} (bw : ℕ+) (bs : Bytes)
+    (hbw : (bw : ℕ) ≤ 64) (hbs : bs.length ≤ 64) (ρ : Env Γ) :
+    ctx.PE (sessPureOp (.bytesLit bw bs) .unit) ρ (fun v => v = bs) 250000 :=
+  PureE.pureOp_fits ctx (.bytesLit bw bs) .unit ρ (Bio := 10) (ctx.fits64 (by norm_num))
+    PureE.noGrowT (valFitsW_bytes_of_le ctx bw bs (hbs.trans (by norm_num)))
+    (by
+      change 1 + ((bs.length + 31) / 32 + 1) ≤ 10
+      omega)
+    rfl (by
+      change 0 + 1600 * (((bw : ℕ) + bs.length) + 10) ≤ 250000
+      omega)
+
+private theorem PureE.bytesLen32 (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
+    {Γ : List (Ty sSig)} (a : Expr aOps Γ (B 32)) (ρ : Env Γ)
+    (ha : ctx.PE a ρ (fun bs => bs.length ≤ bW) 0) :
+    ctx.PE (sessPureOp (.bytesLen 32) a) ρ (fun v => v = (a.eval ρ).length) (50 * bW + 50000) :=
+  PureE.pureOp_fits ctx (.bytesLen 32) a ρ (Bio := bW / 32 + 5)
+    (bio_fits_of_fits400 hbW (by omega)) ha
+    (lt_of_le_of_lt (by
+      have := ha.2.1
+      omega : (a.eval ρ).length ≤ 400 * bW + 2 ^ 31) hbW)
+    (by
+      change ((a.eval ρ).length + 31) / 32 + 1 + (bits (a.eval ρ).length / 256 + 1) ≤ _
+      rw [bits_div256_zero_of_fits ctx hbW ha.2.1]
+      have := ha.2.1
+      omega)
+    rfl (by
+      have hcost : (atomicPureOps ℓ Pt).cost (.bytesLen 32) ≤ 20 := by
+        dsimp only [atomicPureOps, AtomicPureOp.cost]
+        decide
+      omega)
+
+private theorem PureE.ctrAdd1 (ctx : CCtx) {Γ : List (Ty sSig)} (u : Expr aOps Γ U32) (ρ : Env Γ)
+    (hu0 : ctx.PE u ρ (fun _ => True) 0) :
+    ctx.PE (.add (sOpPure .u32ToNat u) (.nat 1)) ρ (fun v => v = (u.eval ρ).toNat + 1) (2 ^ 19) :=
+  let hu := PureE.tinyOp ctx .u32ToNat rfl u ρ hu0
+  ⟨⟨hu.1, ctx.fits64 (by norm_num),
+    ctx.fits64 (hu.2.1 ▸ lt_trans (Nat.add_lt_add_right (u.eval ρ).isLt 1) (by norm_num))⟩,
+    congrArg (· + 1) hu.2.1, (Nat.add_le_add_right hu.2.2 0).trans (by norm_num)⟩
+
+private theorem sat_bytes32_of_len_le_mono {k b : ℕ} {bs : Bytes} (h : bs.length ≤ b)
+    (hk : (b + 31) / 32 ≤ k) : SatE (B 32) (k, 9 * b + 1) bs :=
+  let hs := sat_bytes32_of_len_le (ℓ := ℓ) (Pt := Pt) h
+  ⟨hs.1.trans hk, hs.2⟩
+
+private theorem PureE.optBytesLit36 (ctx : CCtx) {Γ : List (Ty sSig)} (o : Option Bytes)
+    (ho : ∀ bs, o = some bs → bs.length ≤ 36) (ρ : Env Γ) :
+    ctx.PE (optBytesLitE o : Expr aOps Γ (.opt (B 32))) ρ
+      (fun v => ∀ bs, v = some bs → bs.length ≤ 36) (2 ^ 19) := by
+  cases ho' : o with
+  | none => exact ⟨trivial, (fun _ h => nomatch h), Nat.zero_le _⟩
+  | some bs =>
+      have hlit := PureE.bytesLit ctx 32 bs (by norm_num) ((ho bs ho').trans (by norm_num)) ρ
+      exact ⟨hlit.1, fun _ h => Option.some.inj (hlit.2.1 ▸ h) ▸ ho bs ho',
+        hlit.2.2.trans (by norm_num)⟩
+
+private abbrev StatePartsWF (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
+    (parts : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).denote) : Prop :=
+  Sat (aEnc ℓ Pt) spqrStatePartsT spqrStatePartsConstShp parts
+
+private theorem spqrStateSplit_parts_post' (ctx : CCtx)
+    {parts : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).denote} (h : StatePartsWF ℓ Pt parts) :
+    (∀ v1, parts.1 = some v1 → v1.length ≤ 64000) ∧
+      SatE (.opt (B 32)) (200000, 2 ^ 20) parts.1 ∧
+      SatE (.opt spqrVnT) spqrVnWorkShp parts.2.1 ∧
+      (∀ ch, parts.2.2 = some ch → SpqrChainRaw ℓ Pt ch) := by
+  refine ⟨fun v1 hv1 => ?_, ?_, h.2.1, fun ch hch => ?_⟩
+  · have hb : (sEnc (.bytes 32) v1).length ≤ 576001 := (hv1 ▸ h.1).2
+    rw [aEnc_bytes_length] at hb
+    omega
+  · cases h1 : parts.1 with
+    | none => exact trivial
+    | some v1 =>
+        have hv1 := h1 ▸ h.1
+        exact ⟨hv1.1.trans (by
+            dsimp only [spqrStatePartsConstShp]
+            omega),
+          hv1.2.trans (by
+            dsimp only [spqrStatePartsConstShp]
+            omega)⟩
+  · have h22 := h.2.2
+    rw [hch] at h22
+    have henc : (((spqrChainT (ℓ := ℓ) (Pt := Pt)).bitCodec spqrChain_noTbl).encode ch).length ≤ 2 ^ 23 :=
+      (bitCodec_encode_len_le_shpEncCap spqrChainT spqrChain_noTbl spqrStatePartsConstShp.2.2
+        ch h22).trans (by
+          dsimp only [spqrChainT, spqrParamsT, spqrEpochLinkT, spqrDirT, spqrPrevEntryT,
+            B, U8, U32, U64, BV256, spqrStatePartsConstShp, shpEncCap]
+          decide)
+    exact ⟨sat_capShp_of_encode_le ctx.hPt768 spqrChainT spqrChain_noTbl rfl ch henc, henc⟩
+
+private theorem PureE.spqrStateSplit (ctx : CCtx) {Γ : List (Ty sSig)}
+    (a : Expr aOps Γ (B 32)) (ρ : Env Γ)
+    (ha : ctx.PE a ρ (fun bs => bs.length ≤ 3600000) 0) :
+    ctx.PE (sessPureOp .spqrStateSplit a) ρ
+      (fun v => ∀ parts, v = some parts → StatePartsWF ℓ Pt parts) (2 ^ 30) := by
+  have hok := ctx.ofSpkRet (e := sessPureOp .spqrStateSplit .v0) rfl
+    (ok_spqrStateSplit (Γ := [B 32]) (mkSpqrChainCtx ctx) (P := fun ρ' => envHd ρ' = a.eval ρ) .v0
+      (Ba := 0) (ok_ret_noGrow .v0 rfl fun ρ' hp' _ => by
+        rw [eval_v0, hp', aEnc_bytes_length]
+        have := ha.2.1
+        omega))
+  have hρ0 : EnvFitsW w sEnc (.cons (a.eval ρ) .nil : Env [B 32]) :=
+    ⟨valFitsW_bytes_of_le ctx 32 _ (ha.2.1.trans (by norm_num)), trivial⟩
+  dsimp only [CryptoSOKCtx.lE] at hok
+  rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 _ rfl] at hok
+  have hfits := hok.fits _ rfl hρ0
+  have hpost := hok.post _ rfl hρ0 _ (pure_mem_gsupp_poly _)
+  have hdyn := hok.dyn _ rfl hρ0
+  dsimp only [Expr.v0, Expr.eval, Env.get, compFitsW, exprFitsW, dynX, exprWork] at hfits hdyn
+  exact ⟨⟨ha.1, hfits.2.1, hfits.2.2⟩, fun parts hp => by
+      rw [eval_sessPureOp] at hp
+      rw [eval_sessPureOp, eval_v0, envHd, hp] at hpost
+      exact hpost,
+    (Nat.add_le_add ha.2.2 ((Nat.zero_add _).symm.le.trans hdyn)).trans (Nat.zero_add _).le⟩
+
+private theorem len_le_2pow20_of_9_le {n : ℕ} (h : 9 * n + 1 ≤ 2 ^ 23) : n ≤ 2 ^ 20 := by
+  omega
+
+private theorem PureE.spqrStateJoin (ctx : CCtx) {Γ : List (Ty sSig)}
+    (a : Expr aOps Γ spqrStatePartsT) (ρ : Env Γ) {Ba : ℕ}
+    (ha : ctx.PE a ρ (fun p => (∀ v1, p.1 = some v1 → v1.length ≤ 2 ^ 20) ∧
+      SatE (.opt spqrVnT) spqrVnWorkShp p.2.1 ∧
+      (∀ ch, p.2.2 = some ch → SpqrChainJoinable ℓ Pt ch)) Ba) :
+    ctx.PE (sessPureOp .spqrStateJoin a) ρ (fun bs => bs.length ≤ 352000) (Ba + 2 ^ 37) := by
+  have hlen : (AtomicPureOp.eval ℓ Pt .spqrStateJoin (a.eval ρ)).length ≤ 352000 :=
+    List.length_take_le (32 * 11000) _
+  have hchIo : ∀ ch : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote, SpqrChainJoinable ℓ Pt ch →
+      (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤ 2 ^ 24 := fun ch hch => by
+    rcases hch.2 with hlen4 | henc
+    · have hoptDir : ∀ x, SatE (.opt spqrDirT) (spqrDirWorkShp ℓ Pt) x →
+          (Ty.opt (spqrDirT (ℓ := ℓ) (Pt := Pt))).io x ≤ 1550001 := fun x hx =>
+        opt_io_le_c (c := 1550000) x fun d hd => by
+          rw [hd] at hx
+          have hcur : (d.2.1.length + 31) / 32 ≤ 2 ^ 23 / 9 + 1 := hx.2.1.1
+          have htlEnc : (sEnc (.bytes 35) d.2.2.2).length ≤ 2 ^ 23 := hx.2.2.2.2
+          rw [aEnc_bytes_length] at htlEnc
+          exact (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 2 ^ 23 / 9 + 2)
+            (show (d.2.1.length + 31) / 32 + 1 ≤ _ by omega)
+            (prod_io_le_c (list_io_le_c (a := spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)) 3 29026 d.2.2.1
+              (hx.2.2.1.1.trans (by
+                dsimp only [spqrDirWorkShp, capShp, spqrDirT, spqrPrevEntryT, minEncBits, U32, BV256, B]
+                norm_num)) fun _ _ => le_rfl)
+              (cb := 30000) (show (d.2.2.2.length + 31) / 32 + 1 ≤ 30000 by omega)))).trans (by decide)
+      have hnr : (ch.2.2.2.1.length + 31) / 32 ≤ 2 ^ 23 / 9 + 1 := hch.1.2.2.2.1.1
+      have hlks := list_io_le_c (a := spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)) 3100010 4 ch.2.2.1 hlen4
+        fun lk hlk => (prod_io_le_c (hoptDir _ (hch.1.2.2.1.2 lk hlk).1)
+          (hoptDir _ (hch.1.2.2.1.2 lk hlk).2)).trans (by decide)
+      exact (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl
+        (prod_io_le_c (hlks.trans (by decide : 1 + 3100010 * 4 ≤ 12500000))
+          (prod_io_le_c (ca := 2 ^ 23 / 9 + 2) (show (ch.2.2.2.1.length + 31) / 32 + 1 ≤ _ by omega)
+            (prod_io_le_c (ca := 1) le_rfl
+              (opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) ch.2.2.2.2.2
+                fun _ _ => le_rfl)))))).trans (by decide)
+    · exact (noPtUnit_io_le_two_mul_encode (spqrChainT (ℓ := ℓ) (Pt := Pt)) rfl spqrChain_noTbl ch).2.trans
+        (by omega)
+  exact PureE.pureOp_fits ctx .spqrStateJoin a ρ (Bio := 26000000) (ctx.fits64 (by norm_num)) ha
+    (valFitsW_bytes_of_le ctx 32 _ (hlen.trans (by norm_num))) (by
+      obtain ⟨hv1P, hvnS, hchP⟩ := ha.2.1
+      rcases hav : a.eval ρ with ⟨v1?, vn?, ch?⟩
+      rw [hav] at hv1P hvnS hchP hlen
+      exact (Nat.add_le_add (prod_io_le_c (ca := 33000)
+          ((opt_io_le_c (c := 32999) v1? fun v1 hv1 => by
+            have := hv1P v1 hv1
+            simp only [ty_io_bytes]
+            omega).trans (by decide))
+          (prod_io_le_c (ca := 25)
+            ((opt_io_le_c (c := 24) vn? fun ⟨auth, _, _, par?⟩ hvn => by
+              rw [hvn] at hvnS
+              have hauth : (sEnc (.bytes 32) auth).length ≤ 577 := hvnS.1.2
+              rw [aEnc_bytes_length] at hauth
+              have hp := (opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) par?
+                fun _ _ => le_rfl).trans (by decide : 3 + 1 ≤ 4)
+              dsimp only [spqrVnT, Ty.io, B, U32, atomicSig, AtomicSort.io]
+              omega).trans (by decide))
+            (opt_io_le_c (t := spqrChainT (ℓ := ℓ) (Pt := Pt)) (c := 2 ^ 24) ch?
+              fun ch hch => hchIo ch (hchP ch hch))))
+        (show ((AtomicPureOp.eval ℓ Pt .spqrStateJoin (v1?, vn?, ch?)).length + 31) / 32 + 1 ≤ 12000 by
+          omega)).trans (by norm_num)) hlen
+    (Nat.add_le_add_left (by decide : 1600 * (11200 + 26000000) ≤ 2 ^ 37) Ba)
+
+private theorem PureE.spqrAssembleMsg (ctx : CCtx) {Γ : List (Ty sSig)}
+    (a : Expr aOps Γ (.prod U64 (.prod U32 (B 64)))) (ρ : Env Γ) {Ba : ℕ}
+    (ha : ctx.PE a ρ (fun p => p.2.2.length ≤ 2 ^ 20) Ba) :
+    ctx.PE (sessPureOp .spqrAssembleMsg a) ρ (fun bs => bs.length ≤ 96) (Ba + 2 ^ 26) :=
+  PureE.pureOp_fits ctx .spqrAssembleMsg a ρ (Bio := 40000) (ctx.fits64 (by norm_num)) ha
+    (valFitsW_bytes_of_le ctx 32 _ ((List.length_take_le 96 _).trans (by norm_num)))
+    (by
+      have hsfx := ha.2.1
+      have hlen : (AtomicPureOp.eval ℓ Pt .spqrAssembleMsg (a.eval ρ)).length ≤ 96 := List.length_take_le 96 _
+      dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.dom, AtomicPureOp.cod, Ty.io, U64, U32, B,
+        atomicSig, AtomicSort.io]
+      omega)
+    (List.length_take_le 96 _) (Nat.add_le_add_left (by decide : 1600 * (6 + 40000) ≤ 2 ^ 26) Ba)
 
 /-! ### §3C. SPQR Send & `mkPub*AtomicC` -/
 
 private theorem sat_pqShp_of_len_le {pq' : Bytes} (hpq' : pq'.length ≤ 352000) :
     SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) pq' := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  dsimp only [B, Sat, atomicSig, AtomicSort.blocks, outerPrimCap]; simp only [hp32]
-  rw [aEnc_bytes_length]; have h23 : (2 ^ 23 : ℕ) = 8388608 := by norm_num
-  exact ⟨by omega, by omega⟩
+  dsimp only [B, Sat, atomicSig, AtomicSort.blocks, outerPrimCap]
+  rw [aEnc_bytes_length]
+  change (pq'.length + 31) / 32 ≤ _ ∧ 9 * pq'.length + 1 ≤ _
+  omega
 
 /-- Shared `wk1Comp`-bind bridge unifying `spqrSendAtomicC_sessOK` and `spqrRecvAtomicC_sessOK`. -/
 private theorem lift_wk1Comp_bind_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a b : Ty sSig}
@@ -2050,152 +1768,35 @@ private theorem lift_wk1Comp_bind_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {a b
     (hbody0 : ctx.OK (fun ρ0 => Ra (envHd ρ0)) (ctx.lC body) (fun _ y => Q0 y) Bb)
     (hQ : ∀ y, Q0 y → Q y) :
     ctx.OK P (ctx.lC (.bind (.ret inpE) (wk1Comp (Γ := Γ) body))) (fun _ y => Q y) (Be + Bb) := by
-  dsimp only [CryptoSOKCtx.lC]; rw [liftSessReC_bind]
-  have hwk : lReC ctx.hw0 (wk1Comp (Γ := Γ) body) =
-      (ctx.lC body).renameM (fun ⦃_⦄ v => wk1Ren v) := by
-    dsimp only [wk1Comp, CryptoSOKCtx.lC]; rw [renComp_eq_renameM wk1Ren body, liftSessReC_renameM]
-  rw [hwk]
-  have hbody := hbody0.renameM (fun ⦃_⦄ v => wk1Ren v)
+  dsimp only [CryptoSOKCtx.lC, wk1Comp]
+  rw [liftSessReC_bind, renComp_eq_renameM wk1Ren body, liftSessReC_renameM]
+  exact (SessOK.bind he (hbody0.renameM (fun ⦃_⦄ v => wk1Ren v)
     (P' := fun ρ1 : Env (a :: Γ) => P (envTl ρ1) ∧ Ra (envHd ρ1)) (Q' := fun _ y => Q y)
     fun ρ1 hp1 hρ1 => by
       rcases ρ1 with _ | ⟨x, _⟩
       exact ⟨.cons x .nil, hp1.2, ⟨hρ1.1, trivial⟩,
-        fun _ v => by rcases v with _ | v' <;> [rfl; nomatch v'], fun _ hy => hQ _ hy⟩
-  exact (SessOK.bind he hbody) <~ le_rfl
+        (fun _ v => by
+          rcases v with _ | v'
+          · rfl
+          · nomatch v'),
+        fun _ hy => hQ _ hy⟩)) <~ le_rfl
 
-private theorem effSaltE_ok (ctx : CCtx) {Γ : List (Ty sSig)} (s : Expr aOps Γ (.opt BV256))
-    (ρ : Env Γ) {Bs : ℕ} (hs : exprFitsW w sEnc s ρ ∧ exprWork ctx.WD.f s ρ ≤ Bs) :
-    exprFitsW w sEnc (effSaltE s) ρ ∧ exprWork ctx.WD.f (effSaltE s) ρ ≤ Bs + 250000 := by
-  have hlit := sessPureScalar_ok ctx (.bv256Lit 0) .unit ρ (Ba := 0)
-    ⟨trivial, le_rfl⟩ (valFitsW_bv256 ctx 0)
-  dsimp only [effSaltE, sOpPure]
-  exact ⟨exprFitsW_caseOpt hs.1 (fun _ => hlit.1) (fun _ _ => trivial),
-    exprWork_caseOpt_le hs.2 (fun _ => hlit.2) (fun _ _ => Nat.zero_le _)⟩
+private theorem PureE.effSalt (ctx : CCtx) {Γ : List (Ty sSig)} (s : Expr aOps Γ (.opt BV256))
+    (ρ : Env Γ) {Bs : ℕ} (hs : ctx.PE s ρ (fun _ => True) Bs) :
+    ctx.PE (effSaltE s) ρ (fun _ => True) (Bs + 2 ^ 19) :=
+  PureE.caseOpt (Qa := fun _ => True) (hs.weaken (fun _ _ _ => trivial) le_rfl)
+    (fun _ => (PureE.tinyOp ctx (.bv256Lit 0) rfl .unit ρ PureE.noGrowT).triv (by norm_num))
+    (fun _ _ _ => (PureE.noGrowT).leB (Nat.zero_le _))
 
-private theorem lift_spqrSendComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
-    {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (e : Expr eOps Γ (.prod (EB 32) EBV512)) {Be : ℕ}
-    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE e) ρ ∧
-      ((csLiftE e).eval ρ).1.length ≤ 3600000 ∧ exprWork ctx.WD.f (csLiftE e) ρ ≤ Be)
-    (hqe : qFree sTbl (csLiftE e) = true) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrSendComp (emptyE2EIface (withAtomicSmp I)) e)))
-      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧ out.2.2.length ≤ 96)
-      (Be + 4 * w + 2 ^ 39) := by
-  let braidOutT : Ty (e2eSig ℓ) := .prod (EB 32) (.prod EU64 (.prod (.opt (.prod EU64 EBV256)) (EB 64)))
-  dsimp only [spqrSendComp, spqrBraidSendC]
-  rw [hlcBind, hlcRet, hlcOpt, hlcRet, hlcOpt, hlcRet, hlcBind, hlcRet, hlcOpt, hlcRet,
-    hlcBind, hlcOpt, hlcRet, hlcRet]
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (p : Bytes × BitVec 512) => p.1.length ≤ 3600000)
-    (B₁ := Be) (B₂ := 4 * w + 2 ^ 39) (liftSessReC_ret_qFree_sessOK ctx hqe he) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx (Qa := fun _ parts => StatePartsWF ℓ Pt parts)
-    (Be := 2 ^ 30) (Bn := 4 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36) rfl
-    (fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨⟨pq, coins⟩, ρ0⟩
-      have hsp := sessPureOp_spqrStateSplit_ok ctx
-        (csLiftE (.fst .v0 : Expr _ (.prod (EB 32) EBV512 :: Γ) (EB 32)))
-        (.cons (pq, coins) ρ0) (Ba := 0) ⟨trivial, hp1.2, le_rfl⟩
-      exact ⟨hsp.1, hsp.2.2, hsp.2.1⟩) (ret_none_sessOK ctx) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx (Qa := fun _ (v1 : Bytes) => v1.length ≤ 64000)
-    (Be := 0) (Bn := 4 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36) rfl
-    (fun ρ2 hp2 _ => by
-      rcases ρ2 with _ | ⟨_, _⟩
-      exact ⟨trivial, le_rfl, (spqrStateSplit_parts_post' ctx hp2.2).1⟩)
-    (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ2 _ _ => by
-      have hnil := bytesLitNil_ok ctx 32 (by decide) ρ2
-      exact ⟨⟨hnil.1, trivial, hnil.1⟩, fun out hout => by
-        simp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, Expr.eval, eval_sessPureOp,
-          AtomicPureOp.eval] at hout
-        cases hout; exact ⟨Nat.zero_le _, Nat.zero_le _⟩,
-        by have hw0 := hnil.2
-           dsimp only [CryptoSOKCtx.WD, liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, sessPureOp,
-             exprWork] at hw0 ⊢; omega⟩) ?_ (by omega)
-  refine liftSessReC_bind_sessOK ctx
-    (R := fun _ (res : Bool × Option (liftTy (Pt := Pt) braidOutT).denote) =>
-      ∀ bo, res.2 = some bo → bo.1.length ≤ 2 ^ 20 ∧ bo.2.2.2.length ≤ 2 ^ 20)
-    (B₁ := w + 2 ^ 35) (B₂ := 3 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 27) ?_ ?_ (by omega)
-  · have ha : ctx.OK (fun ρ3 : Env (liftCtx (Pt := Pt)
-        (EB 32 :: EPartsT :: .prod (EB 32) EBV512 :: Γ)) => (envHd ρ3).length ≤ 64000)
-        (ctx.lE (csLiftE (.pair .v0 (.snd .v2) : Expr _ _ (.prod (EB 32) EBV512))))
-        (fun _ va => (layEnc sEnc (sLayPt ℓ Pt (AtomicSpqrKemOp.spqrBraidSend.dom ℓ Pt)
-          (noTbl_of_check _ rfl)) va).length ≤ 600000) 0 :=
-      liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-        rcases ρ3 with _ | ⟨v1, _ | ⟨_, _ | ⟨⟨_, coins⟩, _⟩⟩⟩
-        refine ⟨⟨trivial, trivial⟩, ?_, le_rfl⟩
-        simp only [Expr.v0, Expr.v2, liftExpr, liftVar, Expr.eval, Env.get_cons_zero,
-          Env.get_cons_succ, envHd] at hp3 ⊢
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl), layEnc_sLayPt_base,
-          layEnc_sLayPt_base, List.length_append, aEnc_bytes_length ℓ Pt 32 v1,
-          show (sEnc .bv512 coins).length = 512 from encode_bv_length coins]; omega
-    let K0 := sLayPtK (AtomicSpqrKemOp.spqrBraidSend.cod ℓ Pt)
-    have hK0 : K0 ≤ 2000 := by dsimp only [K0, AtomicSpqrKemOp.cod, U64, BV256, B, sLayPtK]; norm_num
-    have hcap : sessOpAnsCap ℓ (.spqr .spqrBraidSend) = 8388608 := by
-      dsimp only [sessOpAnsCap]; norm_num
-    change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrBraidSend _)) _ (w + 2 ^ 35)
-    exact (liftSessReE_spqrOp_lay_sessOK ctx .spqrBraidSend 600000 ha).conseq (fun _ hp => hp.2)
-      (fun _ res _ hres bo hbo => by
-        have hlay := hres.2.1; rcases res with ⟨okB, bo?⟩; dsimp only at hbo; subst hbo
-        rcases bo with ⟨v1', msgEp, epSec?, sfx⟩
-        have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl), layEnc_sLayPt_bool,
-          layEnc_sLayPt_opt_some _ (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_base (b := .bytes 32), layEnc_sLayPt_base (b := .bytes 64), hcap] at hlay
-        simp only [List.length_append, List.length_singleton, List.length_cons,
-          aEnc_bytes_length ℓ Pt 32 v1', aEnc_bytes_length ℓ Pt 64 sfx] at hlay
-        exact ⟨by dsimp only; omega, by dsimp only; omega⟩)
-      (by simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte]; rw [hcap]
-          have hm := Nat.mul_le_mul_right 8388608 (by omega : K0 + 2 ≤ 2002)
-          have h35 : (2 ^ 35 : ℕ) = 34359738368 := by norm_num
-          omega)
-  · refine liftSessReC_caseOpt_qFree_sessOK ctx
-      (Qa := fun _ (bo : (liftTy (Pt := Pt) braidOutT).denote) =>
-        bo.1.length ≤ 2 ^ 20 ∧ bo.2.2.2.length ≤ 2 ^ 20)
-      (Be := 0) (Bn := 3 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 27) rfl
-      (fun ρ4 hp4 _ => by rcases ρ4 with _ | ⟨_, _⟩; exact ⟨trivial, le_rfl, hp4.2⟩)
-      (ret_none_sessOK ctx) ?_ (by omega)
-    let Γ5 := braidOutT :: .prod .bool (.opt braidOutT) :: EB 32 :: EPartsT :: .prod (EB 32) EBV512 :: Γ
-    refine liftSessReC_bind_sessOK ctx
-      (R := fun _ y => ∀ out, y = some out → SpqrChainJoinable ℓ Pt out.1)
-      (B₁ := 3 * w + 2 ^ 38) (B₂ := 2 ^ 37 + 2 ^ 27)
-      ((lift_spqrRunSendChainComp_sessOK ctx (Γ := Γ5)
-        (.fst (.snd .v3)) (.snd (.snd .v3)) (.fst (.snd (.snd .v0))) (.fst (.snd .v0))
-        (fun ρ5 hp5 _ => by
-          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          exact ⟨trivial, (spqrStateSplit_parts_post' ctx hp5.1.1.1.1.1.2).2.2.1, le_rfl⟩)
-        (fun ρ5 hp5 _ => by
-          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          exact ⟨trivial, (spqrStateSplit_parts_post' ctx hp5.1.1.1.1.1.2).2.2.2, le_rfl⟩)
-        (by repeat' (first | exact trivial | constructor))
-        rfl rfl rfl rfl (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-        (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)) <~ (by omega)) ?_ (by omega)
-    refine liftSessReC_caseOpt_v0_none_sessOK ctx
-      (Qa := fun _ (out : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote × _) => SpqrChainJoinable ℓ Pt out.1)
-      (fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _⟩; exact hp6.2) ?_
-    refine liftSessReC_ret_qFree_sessOK ctx rfl fun ρ7 hp7 _ => by
-      let Γ7 := .prod EChainT (.prod EU32 EBV256) :: .opt (.prod EChainT (.prod EU32 EBV256)) :: Γ5
-      rcases ρ7 with _ | ⟨⟨ch', idx, mkBv⟩, _ | ⟨r1, _ | ⟨⟨v1', msgEp, epSec?, sfx⟩,
-        _ | ⟨r2, _ | ⟨r3, _ | ⟨parts, ρ0⟩⟩⟩⟩⟩⟩
-      let ρ7' : Env (liftCtx (Pt := Pt) Γ7) := .cons (ch', (idx, mkBv)) (.cons r1
-        (.cons (v1', (msgEp, (epSec?, sfx))) (.cons r2 (.cons r3 (.cons parts ρ0)))))
-      have hj := sessPureOp_spqrStateJoin_ok ctx
-        (csLiftE (.pair (.some (.fst .v2)) (.pair (.fst (.snd .v5)) (.some (.fst .v0))) :
-          Expr _ Γ7 EPartsT)) ρ7' (Ba := 0)
-        ⟨⟨trivial, trivial, trivial⟩, fun _ hv => by cases hv; exact hp7.1.1.1.2.1,
-          (spqrStateSplit_parts_post' ctx hp7.1.1.1.1.1.1.1.1.2).2.2.1,
-          fun _ hc => by cases hc; exact hp7.2, le_rfl⟩
-      have hm := sessPureOp_spqrAssembleMsg_ok ctx
-        (csLiftE (.pair (.fst (.snd .v2)) (.pair (.fst (.snd .v0)) (.snd (.snd (.snd .v2)))) :
-          Expr _ Γ7 (.prod EU64 (.prod EU32 (EB 64))))) ρ7' (Ba := 0)
-        ⟨⟨trivial, trivial, trivial⟩, hp7.1.1.1.2.2, le_rfl⟩
-      refine ⟨⟨hj.1, trivial, hm.1⟩, fun out hout => by
-        simp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, Expr.eval, eval_sessPureOp] at hout
-        cases hout; exact ⟨List.length_take_le (32 * 11000) _, List.length_take_le 96 _⟩, ?_⟩
-      have hjw := hj.2.2; have hmw := hm.2.2
-      have h37 : (2 ^ 37 : ℕ) = 137438953472 := by norm_num
-      have h27 : (2 ^ 27 : ℕ) = 134217728 := by norm_num
-      simp only [CryptoSOKCtx.WD, ρ7', liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, sessPureOp,
-        Expr.v0, Expr.v2, Expr.v5, liftVar, exprWork] at hjw hmw ⊢; omega
+private theorem ret_emptyPq_sessOK (ctx : CCtx) {Γ : List (Ty sSig)}
+    {P : Env Γ → Prop} {Bmax : ℕ} (hB : 2 ^ 19 ≤ Bmax) :
+    ctx.OK P (ctx.lC (.ret (.some (.pair (sessPureOp (.bytesLit 32 []) .unit) .none) :
+      Expr aOps Γ (.opt (.prod (B 32) (.opt BV256))))))
+      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000) Bmax :=
+  ctx.retQF rfl fun ρ _ _ =>
+    let hnil := PureE.bytesLit ctx 32 [] (by norm_num) (by norm_num) ρ
+    ⟨⟨hnil.1, trivial⟩, fun _ hout => Option.some.inj hout ▸ Nat.zero_le _,
+      (Nat.add_le_add hnil.2.2 (Nat.zero_le 0)).trans (by omega)⟩
 
 private theorem spqrSendAtomicC_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
     (inpE : Expr aOps Γ (.prod (B 32) BV512)) {Be : ℕ}
@@ -2203,13 +1804,95 @@ private theorem spqrSendAtomicC_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : E
     ctx.OK P (ctx.lC (spqrSendAtomicC (withAtomicSmp I) inpE))
       (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧
         SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1 ∧ out.2.2.length ≤ 96)
-      (Be + 4 * w + 2 ^ 39) :=
-  (lift_wk1Comp_bind_sessOK ctx he
-    (lift_spqrSendComp_sessOK ctx (Γ := [.prod (EB 32) EBV512])
-      (P := fun ρ0 => (envHd ρ0).1.length ≤ 3600000) .v0 (Be := 0)
-      (fun ρ0 hp0 _ => by rcases ρ0 with _ | ⟨_, _⟩; exact ⟨trivial, hp0, le_rfl⟩) rfl)
-    (fun _ hy out hout => let ⟨h1, h2⟩ := hy out hout; ⟨h1, sat_pqShp_of_len_le h1, h2⟩)) <~
-    (by omega)
+      (Be + 4 * w + 2 ^ 39) := by
+  refine (lift_wk1Comp_bind_sessOK ctx he
+    (Q0 := fun y => ∀ out, y = some out → out.1.length ≤ 352000 ∧ out.2.2.length ≤ 96)
+    (Bb := 4 * w + 2 ^ 39) ?_
+    (fun _ hy out hout =>
+      let ⟨h1, h2⟩ := hy out hout
+      ⟨h1, sat_pqShp_of_len_le h1, h2⟩)) <~ (by omega)
+  let braidOutT : Ty (e2eSig ℓ) := .prod (EB 32) (.prod EU64 (.prod (.opt (.prod EU64 EBV256)) (EB 64)))
+  dsimp only [spqrSendComp, spqrBraidSendC]
+  simp only [hlcBind, hlcRet, hlcOpt, hleV0, hleNone]
+  refine ctx.bindNG (R := fun _ (p : Bytes × BitVec 512) => p.1.length ≤ 3600000) rfl
+    (fun ρ0 hp0 => by
+      rcases ρ0 with _ | ⟨_, _⟩
+      exact hp0) ?_
+  refine ctx.caseOptC (Qa := fun _ parts => StatePartsWF ℓ Pt parts) (Be := 2 ^ 30)
+    (Bn := 4 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36) rfl
+    (fun ρ1 hp1 _ => PureE.spqrStateSplit ctx
+      (csLiftE (.fst .v0 : Expr _ (_ :: [.prod (EB 32) EBV512]) (EB 32))) ρ1
+      (PureE.noGrow rfl (by lev_use hp1.2))) ctx.noneOK ?_ (by omega)
+  refine ctx.caseOptC (Qa := fun _ (v1 : Bytes) => v1.length ≤ 64000) (Be := 0)
+    (Bn := 4 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36) rfl
+    (fun ρ2 hp2 _ => PureE.noGrow rfl (by lev_use (spqrStateSplit_parts_post' ctx hp2.2).1))
+    (ctx.retCQF rfl fun ρ2 _ _ =>
+      let hnil := PureE.bytesLit ctx 32 [] (by norm_num) (by norm_num) ρ2
+      ⟨⟨hnil.1, trivial, hnil.1⟩, fun _ hout => Option.some.inj hout ▸ ⟨Nat.zero_le _, Nat.zero_le _⟩,
+        (Nat.add_le_add hnil.2.2 (Nat.add_le_add (Nat.zero_le 0) hnil.2.2)).trans (by omega)⟩)
+    ?_ (by omega)
+  refine ctx.bindOptProjNone
+    (Ra := fun _ (res : Bool × Option (liftTy (Pt := Pt) braidOutT).denote) =>
+      ∀ bo, res.2 = some bo → bo.1.length ≤ 2 ^ 20 ∧ bo.2.2.2.length ≤ 2 ^ 20)
+    (Qb := fun _ (bo : (liftTy (Pt := Pt) braidOutT).denote) => bo.1.length ≤ 2 ^ 20 ∧ bo.2.2.2.length ≤ 2 ^ 20)
+    (B₁ := w + 2 ^ 35) (B₂ := 3 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 27) rfl ?_ (fun _ _ h => by lev_use h) ?_ (by omega)
+  · change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrBraidSend _)) _ (w + 2 ^ 35)
+    refine ctx.spqrOp8M .spqrBraidSend 600000 2000 (2 ^ 35) rfl
+      (fun ρ3 hp3 => by
+        rcases ρ3 with _ | ⟨v1, _ | ⟨_, _ | ⟨⟨_, coins⟩, _⟩⟩⟩
+        have hv1 : v1.length ≤ 64000 := hp3.2
+        dsimp only [AtomicSpqrKemOp.dom, B, BV512, sLayPt]
+        simp only [liftExpr, Expr.eval, eval_lift_v0, eval_lift_v2, envHd, envTl, layEnc,
+          List.length_append, aEnc_bytes_length ℓ Pt 32 v1,
+          show (sEnc .bv512 coins).length = 512 from encode_bv_length coins]
+        omega)
+      (fun _ ⟨_, bo?⟩ _ hlay ⟨v1', _, _, sfx⟩ hbo => by
+        subst hbo
+        dsimp only [AtomicSpqrKemOp.cod, B, U64, BV256, sLayPt] at hlay
+        simp only [layEnc, List.length_append, List.length_cons, List.length_nil,
+          aEnc_bytes_length ℓ Pt 32 v1', aEnc_bytes_length ℓ Pt 64 sfx] at hlay
+        dsimp only
+        exact ⟨len_le_2pow20_of_9_le (by omega), len_le_2pow20_of_9_le (by omega)⟩) (by norm_num)
+  · refine ctx.bindOptNone
+      (Qa := fun (out : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote × BitVec 32 × BitVec 256) =>
+        SpqrChainJoinable ℓ Pt out.1)
+      (B₁ := 3 * w + 2 ^ 38) (B₂ := 2 ^ 37 + 2 ^ 27) ?_ ?_ (by omega)
+    · let Γ5 : List (Ty (e2eSig ℓ)) :=
+        [braidOutT, .prod .bool (.opt braidOutT), EB 32, EPartsT,
+          .prod (EB 32) EBV512, .prod (EB 32) EBV512]
+      refine (lift_spqrChain_sessOK_of_ctx ctx (Γ := Γ5)
+        (c := spqrRunSendChainComp (emptyE2EIface (withAtomicSmp I))
+          (.fst (.snd .v3)) (.snd (.snd .v3)) (.fst (.snd (.snd .v0))) (.fst (.snd .v0)))
+        (B := 0 + 0 + 0 + 0 + 2 * 2 ^ 36 + 2 ^ 35 + 2 ^ 32) ?_ ?_) <~ ?_
+      · exact ok_spqrRunSendChainComp (Γ := Γ5) (mkSpqrChainCtx ctx) (emptyE2ECompLift _)
+          (.fst (.snd .v3)) (.snd (.snd .v3)) (.fst (.snd (.snd .v0))) (.fst (.snd .v0))
+          (Bvn := 0) (Bch := 0) (Bep := 0) (Bm := 0)
+          (ok_ret_noGrow _ rfl fun _ hp5 _ => by
+            lev_use (spqrStateSplit_parts_post' ctx hp5.1.1.1.1.1.2).2.2.1)
+          (ok_ret_noGrow _ rfl fun _ hp5 _ => by
+            lev_use (spqrStateSplit_parts_post' ctx hp5.1.1.1.1.1.2).2.2.2)
+          (ok_ret_triv _) (ok_ret_triv _)
+      · spqr_chain_ops
+      · omega
+    · exact ctx.retCQF rfl fun ρ7 hp7 _ => by
+        let ρ7' := ρ7
+        rcases ρ7 with _ | ⟨⟨ch, msgIdx, _⟩, _ | ⟨_, _ | ⟨⟨v1', mep, _, sfx⟩,
+          _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, vn?, _⟩, _⟩⟩⟩⟩⟩⟩
+        have hv1' : v1'.length ≤ 2 ^ 20 := hp7.1.1.1.2.1
+        have hsfx : sfx.length ≤ 2 ^ 20 := hp7.1.1.1.2.2
+        have hvn : SatE (.opt spqrVnT) spqrVnWorkShp vn? :=
+          (spqrStateSplit_parts_post' ctx hp7.1.1.1.1.1.1.1.1.2).2.2.1
+        have hch : SpqrChainJoinable ℓ Pt ch := hp7.2
+        have hj := PureE.spqrStateJoin ctx
+          (.pair (.some (.fst .v2)) (.pair (.fst (.snd .v5)) (.some (.fst .v0)))) ρ7'
+          (PureE.noGrow rfl ⟨fun _ hv => Option.some.inj hv ▸ hv1', hvn,
+            fun _ hc => Option.some.inj hc ▸ hch⟩)
+        have hm := PureE.spqrAssembleMsg ctx
+          (.pair (.fst (.snd .v2)) (.pair (.fst (.snd .v0)) (.snd (.snd (.snd .v2))))) ρ7'
+          (PureE.noGrow rfl hsfx)
+        exact ⟨⟨hj.1, trivial, hm.1⟩, fun _ hout => Option.some.inj hout ▸
+            ⟨List.length_take_le (32 * 11000) _, List.length_take_le 96 _⟩,
+          (Nat.add_le_add hj.2.2 (Nat.add_le_add (Nat.zero_le 0) hm.2.2)).trans (by norm_num)⟩
 
 private theorem mkPubRawAtomicC_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
     (inpE : Expr aOps Γ (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32)))))) {Be : ℕ}
@@ -2221,106 +1904,26 @@ private theorem mkPubRawAtomicC_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : E
         (∀ addr, out.2.2.2.2 = some addr → addr.length ≤ 64) ∧
         SatE lpubT ((1, 32), ((4, 865), ((1, 256), (3, 577)))) out.2)
       (Be + 4 * w + 2 ^ 39 + 2 ^ 20) := by
-  dsimp only [mkPubRawAtomicC, CryptoSOKCtx.lC]; rw [liftSessReC_bind, liftSessReC_bind]
-  let inpT : Ty sSig := .prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))
-  let sendOutT : Ty sSig := .prod (B 32) (.prod (.opt BV256) (B 32))
-  let retE : Expr aOps (.opt sendOutT :: inpT :: Γ) (.opt (.prod (B 32) lpubT)) :=
-    .caseOpt .v0 .none (.some (.pair (.fst .v0) (.pair (.fst (.snd (.snd .v2)))
-      (.pair (.snd (.snd .v0)) (.pair (effSaltE (.fst (.snd .v0))) (.snd (.snd (.snd .v2))))))))
-  have hsend := spqrSendAtomicC_sessOK ctx (.pair (.fst .v0) (.fst (.snd .v0))) (Be := 0)
-    (liftSessReE_ret_qFree_sessOK ctx
-      (P := fun ρ1 : Env (inpT :: Γ) => P (envTl ρ1) ∧ (envHd ρ1).1.length ≤ 3600000 ∧
-        ∀ addr, (envHd ρ1).2.2.2 = some addr → addr.length ≤ 64)
-      (e := (.pair (.fst .v0) (.fst (.snd .v0)) : Expr _ (inpT :: Γ) (.prod (B 32) BV512))) rfl
-      fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨_, _⟩; exact ⟨⟨trivial, trivial⟩, hp1.2.1, le_rfl⟩)
-  have hret : ctx.OK (fun ρ2 : Env (.opt sendOutT :: inpT :: Γ) =>
-      (P (envTl (envTl ρ2)) ∧ (envHd (envTl ρ2)).1.length ≤ 3600000 ∧
-        ∀ addr, (envHd (envTl ρ2)).2.2.2 = some addr → addr.length ≤ 64) ∧
-      ∀ out, envHd ρ2 = some out → out.1.length ≤ 352000 ∧
-        SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1 ∧ out.2.2.length ≤ 96)
-      (ctx.lC (.ret retE))
-      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧
-        SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1 ∧ out.2.2.1.length ≤ 96 ∧
-        (∀ addr, out.2.2.2.2 = some addr → addr.length ≤ 64) ∧
-        SatE lpubT ((1, 32), ((4, 865), ((1, 256), (3, 577)))) out.2) 250000 :=
-    liftSessReC_ret_qFree_sessOK ctx rfl fun ρ2 hp2 _ => by
-      have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-      refine ⟨exprFitsW_caseOpt trivial (fun _ => trivial) (fun sv _ =>
-        ⟨trivial, trivial, trivial,
-          (effSaltE_ok ctx (.fst (.snd .v0)) (.cons sv ρ2) (Bs := 0) ⟨trivial, le_rfl⟩).1, trivial⟩),
-        fun out hout => ?_,
-        (exprWork_caseOpt_le (show exprWork ctx.WD.f .v0 ρ2 ≤ 0 by rfl) (fun _ => Nat.zero_le _)
-          fun sv _ => by
-            have hs := (effSaltE_ok ctx (.fst (.snd .v0)) (.cons sv ρ2) (Bs := 0) ⟨trivial, le_rfl⟩).2
-            change 0 + (0 + (0 + (exprWork ctx.WD.f (effSaltE (.fst (.snd .v0))) (.cons sv ρ2) + 0)))
-              ≤ 250000; omega).trans (by omega)⟩
-      rcases ρ2 with _ | ⟨_ | ⟨pq1, s1?, msg1⟩, _ | ⟨⟨pq0, r0, pn0, addr?⟩, ρ0⟩⟩
-      · cases hout
-      · obtain ⟨hpq', hpqSat, hmsg⟩ := hp2.2 (pq1, s1?, msg1) rfl; dsimp only at hmsg
-        have haddr := hp2.1.2.2; dsimp only [envHd, envTl] at haddr
-        simp only [retE, Expr.v0, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hout
-        cases hout
-        refine ⟨hpq', hpqSat, hmsg, haddr, sat_u32 pn0,
-          ⟨by dsimp only [B, Sat, atomicSig, AtomicSort.blocks]; simp only [hp32]; omega,
-           by show (sEnc (.bytes 32) msg1).length ≤ 865; rw [aEnc_bytes_length]; omega⟩,
-          sat_bv256 _, ?_⟩
-        cases haddr' : addr? with
-        | none => exact trivial
-        | some av =>
-            have hav := haddr av haddr'
-            exact ⟨by dsimp only [B, Sat, atomicSig, AtomicSort.blocks]; simp only [hp32]; omega,
-              by show (sEnc (.bytes 32) av).length ≤ 577; rw [aEnc_bytes_length]; omega⟩
-  exact (SessOK.bind he (SessOK.bind hsend hret)) <~ (by omega)
-
-private theorem mkPubAtomicC_impl (ctx : CCtx) (idA idB : IdentityKey) {Γ : List (Ty sSig)}
-    {P : Env Γ → Prop} (sBaseE : Expr aOps Γ (simBaseT ℓ Pt)) (qBE : Expr aOps Γ .bool)
-    (rqE : Expr aOps Γ BV512) (pnE : Expr aOps Γ U32) {Bs Bq Br Bp : ℕ}
-    (hs : ctx.OK P (ctx.lE sBaseE)
-      (fun _ sb => sb.2.1.1.length ≤ 3600000 ∧ sb.2.1.2.length ≤ 3600000) Bs)
-    (hq : ctx.OK P (ctx.lE qBE) (fun _ _ => True) Bq)
-    (hr : ctx.OK P (ctx.lE rqE) (fun _ _ => True) Br)
-    (hp : ctx.OK P (ctx.lE pnE) (fun _ _ => True) Bp) :
-    ctx.OK P (ctx.lC (mkPubAtomicC (withAtomicSmp I) idA idB sBaseE qBE rqE pnE))
-      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧
-        SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1 ∧ out.2.2.1.length ≤ 96 ∧
-        (∀ addr, out.2.2.2.2 = some addr → addr.length ≤ 64) ∧
-        SatE lpubT ((1, 32), ((4, 865), ((1, 256), (3, 577)))) out.2)
-      (Bs + Bq + Br + Bp + 4 * w + 2 ^ 39 + 2 ^ 21) := by
-  dsimp only [mkPubAtomicC]
-  have htup := (liftSessReE_pair_sessOK hs (liftSessReE_pair_sessOK hq
-    (liftSessReE_pair_sessOK hr hp))).conseq (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
-  let tB := Ty.prod (simBaseT ℓ Pt) (.prod .bool (.prod BV512 U32))
-  let bodyE : Expr aOps (tB :: Γ) (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))) :=
-    .pair (pGet (ssPq (.fst .v0)) (.fst (.snd .v0))) (.pair (.fst (.snd (.snd .v0)))
-      (.pair (.snd (.snd (.snd .v0))) (.ite (.and (.not (.fst (.snd .v0))) (ssUnackA (.fst .v0)))
-        (optBytesLitE (paramsV1 C K_ml idA idB).addrAB) .none)))
-  have hqb : qFree sTbl bodyE = true := by
-    dsimp only [bodyE, pGet, ssPq, ssUnackA, optBytesLitE, sOpPure]
-    cases (paramsV1 C K_ml idA idB).addrAB <;> rfl
-  have hbody : ctx.OK (fun ρ1 : Env (tB :: Γ) => P (envTl ρ1) ∧
-      (envHd ρ1).1.2.1.1.length ≤ 3600000 ∧ (envHd ρ1).1.2.1.2.length ≤ 3600000) (ctx.lE bodyE)
-      (fun _ p => p.1.length ≤ 3600000 ∧ ∀ addr, p.2.2.2 = some addr → addr.length ≤ 64) 250000 :=
-    liftSessReE_ret_qFree_sessOK ctx hqb fun ρ1 hp1 _ => by
-      have hoptLit := optBytesLitE_le36_ok ctx (paramsV1 C K_ml idA idB).addrAB
-        (serializedPartyAddresses_len_le_36 .A .B) ρ1
-      have hpget := pGet_pure_ok (w := w) sEnc ctx.WD.f (ssPq (.fst .v0)) (.fst (.snd .v0)) ρ1
-        ⟨trivial, le_rfl⟩ ⟨trivial, le_rfl⟩
-      refine ⟨⟨hpget.1, trivial, trivial,
-        exprFitsW_ite ⟨trivial, trivial⟩ (fun _ => hoptLit.1) (fun _ => trivial)⟩, ⟨?_, ?_⟩, ?_⟩
-      · rcases ρ1 with _ | ⟨⟨_, qv, _, _⟩, _⟩
-        dsimp only [bodyE, Expr.eval]; rw [hpget.2.1]; cases qv <;> [exact hp1.2.1; exact hp1.2.2]
-      · intro addr h; dsimp only [bodyE, Expr.eval] at h
-        by_cases hc : (!((Expr.v0 (O := aOps)).eval ρ1).2.1 &&
-            (ssUnackA (O' := aOps) Expr.v0.fst).eval ρ1) = true
-        · simp only [hc, ↓reduceIte] at h; exact (hoptLit.2.1 addr h).trans (by decide)
-        · simp only [hc, ↓reduceIte] at h; cases h
-      · have hw1 : exprWork ctx.WD.f (pGet (ssPq (.fst .v0)) (.fst (.snd .v0))) ρ1 = 0 :=
-          exprWork_of_exprNoOp ctx.WD.f _ rfl ρ1
-        have hw2 := exprWork_ite_le (c := .and (.not (.fst (.snd .v0))) (ssUnackA (.fst .v0)))
-          (b := .none) (wf := ctx.WD.f) (ρ := ρ1) (B := 250000)
-          (Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f _ rfl ρ1)) hoptLit.2.2 (Nat.zero_le 250000)
-        change exprWork ctx.WD.f _ ρ1 + (0 + (0 + exprWork ctx.WD.f _ ρ1)) ≤ 250000; omega
-  exact (mkPubRawAtomicC_sessOK ctx _ (liftSessReE_letE_sessOK htup hbody)) <~ (by omega)
+  dsimp only [mkPubRawAtomicC]
+  refine ctx.bindC he (B₂ := 4 * w + 2 ^ 39 + 2 ^ 20)
+    (ctx.bindC (spqrSendAtomicC_sessOK ctx (.pair (.fst .v0) (.fst (.snd .v0)))
+      (Be := 0) (ctx.noGrow _ rfl fun _ hp1 _ => by ev_use hp1.2.1)) (B₂ := 2 ^ 19)
+    (ctx.retCQF rfl fun ρ2 hp2 _ => by
+      rcases ρ2 with _ | ⟨r2, _ | ⟨inp1, ρ0⟩⟩
+      exact (PureE.caseOpt (Qa := fun (sv : Bytes × Option (BitVec 256) × Bytes) =>
+          sv.1.length ≤ 352000 ∧ SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) sv.1 ∧
+            sv.2.2.length ≤ 96)
+        (PureE.noGrow rfl hp2.2) (fun _ => PureE.noneE fun _ h => nomatch h)
+        (fun sv _ ⟨hpq', hpqSat, hmsg⟩ =>
+          let hs := PureE.effSalt ctx (.fst (.snd .v0)) (.cons sv (.cons r2 (.cons inp1 ρ0))) PureE.noGrowT
+          ⟨⟨trivial, trivial, trivial, hs.1, trivial⟩, fun _ hout => Option.some.inj hout ▸
+            ⟨hpq', hpqSat, hmsg, hp2.1.2.2, sat_u32 _, sat_bytes32_of_len_le_mono hmsg (by omega), sat_bv256 _,
+              by change SatE (.opt (B 32)) (3, 577) inp1.2.2.2
+                 cases haddr' : inp1.2.2.2 with
+                 | none => exact trivial
+                 | some av => exact sat_bytes32_of_len_le_mono (hp2.1.2.2 av haddr') (by omega)⟩,
+            by simpa only [exprWork, Expr.v0, Expr.v2, Nat.zero_add, Nat.add_zero] using hs.2.2⟩)).leB
+        (Nat.zero_add _).le) (by omega)) (by omega)
 
 /-! ### §3D. SPQR Recv & `parseRecv*AtomicC` -/
 
@@ -2330,467 +1933,139 @@ private def PrepPartsWF (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
     Sat (aEnc ℓ Pt) (.opt spqrVnT) spqrVnWorkShp parts.2.1 ∧
     (∀ ch, parts.2.2 = some ch → SpqrChainRaw ℓ Pt ch)
 
-private theorem prepPartsWF_of_statePartsWF (ctx : CCtx)
-    {parts : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).denote} (h : StatePartsWF ℓ Pt parts) :
-    PrepPartsWF ℓ Pt parts :=
-  let ⟨hv1, _, hvn, hch⟩ := spqrStateSplit_parts_post' ctx h
-  ⟨fun v1 hv => (hv1 v1 hv).trans (by norm_num), hvn, hch⟩
-
 private theorem lift_spqrRecvPrepStateComp_sessOK (ctx : CCtx) {Γ : List (Ty (e2eSig ℓ))}
     {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (parts : Expr eOps Γ EPartsT)
-    (msgVer curVer : Expr eOps Γ EU8) (stillNeg : Expr eOps Γ .bool) {Bprt Bmv Bcv Bsn : ℕ}
-    (hprt : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE parts) ρ ∧
-      StatePartsWF ℓ Pt ((csLiftE parts).eval ρ) ∧ exprWork ctx.WD.f (csLiftE parts) ρ ≤ Bprt)
-    (hmv : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgVer) ρ ∧ exprWork ctx.WD.f (csLiftE msgVer) ρ ≤ Bmv)
-    (hcv : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE curVer) ρ ∧ exprWork ctx.WD.f (csLiftE curVer) ρ ≤ Bcv)
-    (hsn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE stillNeg) ρ ∧ exprWork ctx.WD.f (csLiftE stillNeg) ρ ≤ Bsn)
-    (hqprt : qFree sTbl (csLiftE parts) = true) (hqmv : qFree sTbl (csLiftE msgVer) = true)
-    (hqcv : qFree sTbl (csLiftE curVer) = true) (hqsn : qFree sTbl (csLiftE stillNeg) = true) :
+    (msgVer curVer : Expr eOps Γ EU8) (stillNeg : Expr eOps Γ .bool)
+    (hng : noGrowE (csLiftE (.pair parts (.pair msgVer (.pair curVer stillNeg)))) = true := by rfl)
+    (hprt : ∀ ρ, P ρ → StatePartsWF ℓ Pt ((csLiftE parts).eval ρ)) :
     ctx.OK P (ctx.lC (csLiftCE (spqrRecvPrepStateComp (emptyE2EIface (withAtomicSmp I))
       parts msgVer curVer stillNeg)))
       (fun _ y => ∀ parts', y = some parts' → PrepPartsWF ℓ Pt parts')
-      (Bprt + Bmv + Bcv + Bsn + 2 * w + 2 ^ 37) := by
+      (2 * w + 2 ^ 37) := by
   let argsT : Ty (e2eSig ℓ) := .prod EPartsT (.prod EU8 (.prod EU8 .bool))
   dsimp only [spqrRecvPrepStateComp, spqrNegotiateInitC]
-  rw [hlcBind, hlcRet, hlcIte, hlcRet, hlcIte, hlcRet, hlcOpt, hlcRet, hlcBind, hlcOpt, hlcRet,
-    hlcBind, hlcOpt, hlcRet, hlcRet]
-  have hqargs : qFree sTbl (csLiftE (.pair parts (.pair msgVer (.pair curVer stillNeg)))) = true := by
-    simp only [liftExpr, qFree, hqprt, hqmv, hqcv, hqsn, Bool.and_self]
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (p : (liftTy (Pt := Pt) argsT).denote) =>
-      StatePartsWF ℓ Pt p.1) (B₁ := Bprt + Bmv + Bcv + Bsn) (B₂ := 2 * w + 2 ^ 37)
-    (liftSessReC_ret_qFree_sessOK ctx hqargs fun ρ hp hρ =>
-      ⟨⟨(hprt ρ hp hρ).1, ⟨(hmv ρ hp hρ).1, ⟨(hcv ρ hp hρ).1, (hsn ρ hp hρ).1⟩⟩⟩,
-        (hprt ρ hp hρ).2.1, (Nat.add_le_add (hprt ρ hp hρ).2.2 (Nat.add_le_add (hmv ρ hp hρ).2
-          (Nat.add_le_add (hcv ρ hp hρ).2 (hsn ρ hp hρ).2))).trans (by omega)⟩) ?_ (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 250000) (Bt := 2 * w + 2 ^ 36 + 2 ^ 35) rfl
-    (fun ρ1 _ _ => sessPureScalar_ok ctx .u8Eq
-      (csLiftE (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) : Expr _ (argsT :: Γ) (.prod EU8 EU8)))
-      ρ1 (Ba := 0) ⟨⟨trivial, trivial⟩, le_rfl⟩ trivial)
-    (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ1 hp1 _ => ⟨trivial, fun parts' hp' => by
-      rcases ρ1 with _ | ⟨⟨prts, _⟩, _⟩
-      simp only [liftExpr, Expr.v0, liftVar, Expr.eval, Env.get_cons_zero] at hp'
-      injection hp' with hp''; subst hp''; exact prepPartsWF_of_statePartsWF ctx hp1.1.2,
-      Nat.zero_le _⟩) ?_ (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 500000) (Bt := 2 * w + 2 ^ 36 + 2 ^ 34 + 2 ^ 21) rfl
-    (fun ρ1 _ _ => by
-      have hl8 := sessPureScalar_ok ctx (.u8Lit 0#8) .unit ρ1 (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bv8 ctx _)
-      have hlt8 := sessPureScalar_ok ctx .u8Lt
-        (.pair (sessPureOp (.u8Lit 0#8) .unit) (csLiftE (.fst (.snd (.snd .v0)) : Expr _ (argsT :: Γ) EU8)))
-        ρ1 (Ba := 250000) ⟨⟨hl8.1, trivial⟩, by change exprWork _ _ ρ1 + 0 ≤ 250000; exact hl8.2⟩ trivial
-      exact ⟨⟨hlt8.1, trivial⟩, (Nat.add_le_add hlt8.2 (Nat.zero_le 0)).trans (by norm_num)⟩)
-    (ret_none_sessOK ctx) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx
-    (Qa := fun _ vn => SatE (.opt spqrVnT) spqrVnWorkShp (some vn))
-    (Be := 0) (Bn := 2 * w + 2 ^ 36 + 2 ^ 34 + 2 ^ 21) rfl
-    (fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨⟨prts, _⟩, _⟩
-      have hvnSat : SatE (.opt spqrVnT) spqrVnWorkShp prts.2.1 :=
-        (spqrStateSplit_parts_post' ctx hp1.1.1.2).2.2.1
-      exact ⟨trivial, le_rfl, fun vn hvn => by
-        simp only [liftExpr, Expr.v0, liftVar, Expr.eval, Env.get_cons_zero] at hvn
-        rw [hvn] at hvnSat; exact hvnSat⟩) (ret_none_sessOK ctx) ?_ (by omega)
-  let negResT : Ty (e2eSig ℓ) := .prod .bool (.opt (.opt (EB 32)))
-  refine liftSessReC_bind_sessOK ctx
-    (R := fun _ (res : Bool × Option (Option Bytes)) =>
+  simp only [hlcBind, hlcRet, hlcIte, hlcOpt, hleV0, hleNone]
+  refine ctx.bindNG (R := fun _ (p : (liftTy (Pt := Pt) argsT).denote) => StatePartsWF ℓ Pt p.1) hng hprt ?_
+  refine ctx.iteC (Bb := 2 ^ 19) (Bt := 2 * w + 2 ^ 36 + 2 ^ 35) rfl
+    (fun ρ1 _ _ => PureE.tinyOpNG ctx .u8Eq rfl _ ρ1 rfl)
+    (ctx.retCQF rfl fun ρ1 hp1 _ => (PureE.noGrow rfl fun _ hp' => by
+      rcases ρ1 with _ | ⟨_, _⟩
+      obtain ⟨hv1, _, hvn, hch⟩ := spqrStateSplit_parts_post' ctx hp1.1.2
+      exact Option.some.inj hp' ▸ ⟨fun v1 hv => (hv1 v1 hv).trans (by norm_num), hvn, hch⟩).leB
+      (Nat.zero_le _))
+    ?_ (by omega)
+  refine ctx.iteC_none (Bb := 2 ^ 20) (Bt := 2 * w + 2 ^ 36 + 2 ^ 34 + 2 ^ 21) rfl
+    (fun ρ1 _ _ => PureE.andNoGrow ctx
+      ((PureE.tinyOpT ctx .u8Lt rfl _ ρ1
+        (PureE.pair (PureE.tinyOpT ctx (.u8Lit 0#8) rfl .unit ρ1 PureE.noGrowT) PureE.noGrowT)).leB
+        (by norm_num)) rfl) ?_ (by omega)
+  refine ctx.caseOptNGNone (Qa := fun _ vn => SatE (.opt spqrVnT) spqrVnWorkShp (some vn))
+    rfl (fun _ hp1 _ hvn => (by lev_use hvn) ▸ (spqrStateSplit_parts_post' ctx hp1.1.1.2).2.2.1) ?_
+  refine ctx.bindOptProjNone
+    (Ra := fun _ (res : Bool × Option (Option Bytes)) =>
       ∀ v1?, res.2 = some v1? → ∀ v1, v1? = some v1 → v1.length ≤ 2 ^ 20)
-    (B₁ := w + 2 ^ 34) (B₂ := 2 ^ 36 + 2 ^ 20) ?_ ?_ (by omega)
-  · have ha : ctx.OK (fun ρ2 : Env (liftCtx (Pt := Pt) (EVnT :: argsT :: Γ)) =>
-        SatE (.opt spqrVnT) spqrVnWorkShp (some (envHd ρ2)))
-        (ctx.lE (csLiftE (.pair (.fst (.snd .v1)) (.pair (.fst (.snd .v0)) (.fst .v0)) :
-          Expr _ (EVnT :: argsT :: Γ) (.prod EU8 (.prod EU32 (EB 32))))))
-        (fun _ va => (layEnc sEnc (sLayPt ℓ Pt (AtomicSpqrKemOp.spqrNegotiateInit.dom ℓ Pt)
-          (noTbl_of_check _ rfl)) va).length ≤ 1024) 0 :=
-      liftSessReE_ret_qFree_sessOK ctx rfl fun ρ2 hp2 _ => by
+    (Qb := fun _ (v1? : Option Bytes) => ∀ v1, v1? = some v1 → v1.length ≤ 2 ^ 20)
+    (B₁ := w + 2 ^ 34) (B₂ := 2 ^ 36 + 2 ^ 20) rfl ?_ (fun _ _ h => by lev_use h) ?_ (by omega)
+  · change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrNegotiateInit _)) _ (w + 2 ^ 34)
+    refine ctx.spqrOp8M .spqrNegotiateInit 1024 800 (2 ^ 34) rfl
+      (fun ρ2 hp2 => by
         rcases ρ2 with _ | ⟨⟨auth, dirI, _⟩, _ | ⟨⟨_, mv, _⟩, _⟩⟩
-        refine ⟨⟨trivial, trivial, trivial⟩, ?_, le_rfl⟩
-        have hauth : (sEnc (.bytes 32) auth).length ≤ 577 := hp2.1.2
-        have hmv8 : (sEnc .u8 mv).length = 8 := encode_bv_length mv
-        have hdir32 : (sEnc .u32 dirI).length = 32 := encode_bv_length dirI
-        simp only [liftExpr, Expr.v0, Expr.v1, liftVar, Expr.eval, Env.get_cons_zero,
-          Env.get_cons_succ]
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_base, layEnc_sLayPt_base, layEnc_sLayPt_base,
-          List.length_append, List.length_append, hmv8, hdir32]; omega
-    let K0 := sLayPtK (AtomicSpqrKemOp.spqrNegotiateInit.cod ℓ Pt)
-    have hK0 : K0 ≤ 800 := by dsimp only [K0, AtomicSpqrKemOp.cod, B, sLayPtK]; norm_num
-    have hcapNi : sessOpAnsCap ℓ (.spqr .spqrNegotiateInit) = 8388608 := by
-      dsimp only [sessOpAnsCap]; norm_num
-    change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrNegotiateInit _)) _ (w + 2 ^ 34)
-    exact (liftSessReE_spqrOp_lay_sessOK ctx .spqrNegotiateInit 1024 ha).conseq (fun _ hp => hp.2)
-      (fun _ res _ hres v1? hv1? v1 hv1 => by
-        have hlay := hres.2.1; rcases res with ⟨okB, out?⟩; dsimp only at hv1?; subst hv1?; subst hv1
-        have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl), layEnc_sLayPt_bool,
-          layEnc_sLayPt_opt_some _ (noTbl_of_check _ rfl),
-          layEnc_sLayPt_opt_some _ (noTbl_of_check _ rfl),
-          layEnc_sLayPt_base (b := .bytes 32), hcapNi, List.length_append, List.length_singleton,
-          List.length_cons, List.length_cons, aEnc_bytes_length ℓ Pt 32 v1] at hlay; omega)
-      (by simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte]; rw [hcapNi]
-          have hm := Nat.mul_le_mul_right 8388608 (by omega : K0 + 2 ≤ 802)
-          have h34 : (2 ^ 34 : ℕ) = 17179869184 := by norm_num
-          omega)
-  · refine liftSessReC_caseOpt_qFree_sessOK ctx
-      (Qa := fun _ (v1? : Option Bytes) => ∀ v1, v1? = some v1 → v1.length ≤ 2 ^ 20)
-      (Be := 0) (Bn := 2 ^ 36 + 2 ^ 20) rfl
-      (fun ρ3 hp3 _ => by rcases ρ3 with _ | ⟨_, _⟩; exact ⟨trivial, le_rfl, hp3.2⟩)
-      (ret_none_sessOK ctx) ?_ (by omega)
-    let Γ4 : List (Ty (e2eSig ℓ)) := .opt (EB 32) :: negResT :: EVnT :: argsT :: Γ
-    refine liftSessReC_bind_sessOK ctx (R := fun _ y => ∀ ch, y = some ch → SpqrChainRaw ℓ Pt ch)
-      (B₁ := 2 ^ 36 + 2 ^ 20) (B₂ := 0)
-      ((lift_spqrResolveChainComp_sessOK ctx (Γ := Γ4) (.some .v2) (.snd (.snd (.fst .v3)))
-        (Bvn := 0) (Bch := 0)
-        (fun ρ4 hp4 _ => by rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨trivial, hp4.1.1.1.2, le_rfl⟩)
-        (fun ρ4 hp4 _ => by
-          rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _⟩, _⟩⟩⟩⟩
-          exact ⟨trivial, (spqrStateSplit_parts_post' ctx hp4.1.1.1.1.1.1.1.2).2.2.2, le_rfl⟩)
-        rfl rfl) <~ (by omega)) ?_ (by omega)
-    refine liftSessReC_caseOpt_v0_none_sessOK ctx (Qa := fun _ ch => SpqrChainRaw ℓ Pt ch)
-      (fun ρ5 hp5 => by rcases ρ5 with _ | ⟨_, _⟩; exact hp5.2) ?_
-    exact liftSessReC_ret_qFree_sessOK ctx rfl fun ρ6 hp6 _ => ⟨⟨trivial, trivial, trivial⟩,
-      fun parts' hp' => by
+        have hauth : (sEnc (.bytes 32) auth).length ≤ 577 := hp2.2.1.2
+        dsimp only [AtomicSpqrKemOp.dom, U8, U32, B, sLayPt]
+        simp only [liftExpr, Expr.eval, eval_lift_v0, eval_lift_v1, envHd, envTl, layEnc,
+          List.length_append, show (sEnc .u8 mv).length = 8 from encode_bv_length mv,
+          show (sEnc .u32 dirI).length = 32 from encode_bv_length dirI]
+        omega)
+      (fun _ ⟨_, out?⟩ _ hlay v1? hv1? v1 hv1 => by
+        subst hv1?
+        subst hv1
+        dsimp only [AtomicSpqrKemOp.cod, B, sLayPt] at hlay
+        simp only [layEnc, List.length_append, List.length_cons, List.length_nil] at hlay
+        rw [layEnc_opt_some, layEnc_opt_some] at hlay
+        simp only [layEnc, List.length_cons, aEnc_bytes_length ℓ Pt 32 v1] at hlay
+        exact len_le_2pow20_of_9_le (by omega)) (by norm_num)
+  · refine ctx.bindOptNone (Qa := fun ch => SpqrChainRaw ℓ Pt ch) (B₁ := 2 ^ 36 + 2 ^ 20) (B₂ := 0)
+      ?_ ?_ (by omega)
+    · exact (lift_spqrChain_sessOK_of_ctx ctx
+        (ok_spqrResolveChainComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _)
+          (.some .v2) (.snd (.snd (.fst .v3)))
+          (ok_ret_noGrow _ rfl fun _ hp4 _ => by lev_use hp4.1.1.1.2)
+          (ok_ret_noGrow _ rfl fun _ hp4 _ => by
+            lev_use (spqrStateSplit_parts_post' ctx hp4.1.1.1.1.1.1.1.2).2.2.2))) <~ (by omega)
+    · exact ctx.retCQF rfl fun ρ6 hp6 _ => by
         rcases ρ6 with _ | ⟨ch, _ | ⟨_, _ | ⟨v1?, _⟩⟩⟩
-        simp only [liftExpr, Expr.v0, Expr.v2, liftVar, Expr.eval, Env.get_cons_zero,
-          Env.get_cons_succ] at hp'
-        injection hp' with hp''; subst hp''
-        exact ⟨hp6.1.1.1.2, trivial, fun _ hc => (Option.some.inj hc) ▸ hp6.2⟩, Nat.zero_le _⟩
+        have hv1? : ∀ v1, v1? = some v1 → v1.length ≤ 2 ^ 20 := hp6.1.1.1.2
+        have hch : SpqrChainRaw ℓ Pt ch := hp6.2
+        exact PureE.noGrow rfl fun _ hp' =>
+          Option.some.inj hp' ▸ ⟨hv1?, trivial, fun _ hc => Option.some.inj hc ▸ hch⟩
 
 private theorem lift_spqrRecvV1BodyComp_sessOK (ctx : CCtx) {bW : ℕ} {Γ : List (Ty (e2eSig ℓ))}
     {P : Env (liftCtx (Pt := Pt) Γ) → Prop} (stateParts : Expr eOps Γ EPartsT)
     (msgEp : Expr eOps Γ EU64) (msgIdx : Expr eOps Γ EU32) (msgRem : Expr eOps Γ (EB 32))
-    {Bprt Bme Bmi Bmr : ℕ}
-    (hprt : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE stateParts) ρ ∧
-      PrepPartsWF ℓ Pt ((csLiftE stateParts).eval ρ) ∧ exprWork ctx.WD.f (csLiftE stateParts) ρ ≤ Bprt)
-    (hme : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgEp) ρ ∧ exprWork ctx.WD.f (csLiftE msgEp) ρ ≤ Bme)
-    (hmi : ∀ ρ, P ρ → EnvFitsW w sEnc ρ →
-      exprFitsW w sEnc (csLiftE msgIdx) ρ ∧ exprWork ctx.WD.f (csLiftE msgIdx) ρ ≤ Bmi)
-    (hmr : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE msgRem) ρ ∧
-      ((csLiftE msgRem).eval ρ).length ≤ bW ∧ exprWork ctx.WD.f (csLiftE msgRem) ρ ≤ Bmr)
-    (hqprt : qFree sTbl (csLiftE stateParts) = true) (hqme : qFree sTbl (csLiftE msgEp) = true)
-    (hqmi : qFree sTbl (csLiftE msgIdx) = true) (hqmr : qFree sTbl (csLiftE msgRem) = true) :
+    (hng : noGrowE (csLiftE (.pair stateParts (.pair msgEp (.pair msgIdx msgRem)))) = true := by rfl)
+    (hprt : ∀ ρ, P ρ → PrepPartsWF ℓ Pt ((csLiftE stateParts).eval ρ))
+    (hmr : ∀ ρ, P ρ → ((csLiftE msgRem).eval ρ).length ≤ bW) :
     ctx.OK P (ctx.lC (csLiftCE (spqrRecvV1BodyComp (emptyE2EIface (withAtomicSmp I))
       stateParts msgEp msgIdx msgRem)))
       (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000)
-      (Bprt + Bme + Bmi + Bmr + 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) := by
+      (873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) := by
   let argsT : Ty (e2eSig ℓ) := .prod EPartsT (.prod EU64 (.prod EU32 (EB 32)))
   let braidOutT : Ty (e2eSig ℓ) := .prod (.opt (.prod EU64 EBV256)) (EB 32)
   let braidResT : Ty (e2eSig ℓ) := .prod .bool (.prod .bool (.opt braidOutT))
   dsimp only [spqrRecvV1BodyComp, spqrBraidRecvC]
-  rw [hlcBind, hlcRet, hlcOpt, hlcRet, hlcBind, hlcOpt, hlcRet, hlcBind, hlcOpt, hlcRet, hlcRet]
-  have hqargs : qFree sTbl (csLiftE (.pair stateParts (.pair msgEp (.pair msgIdx msgRem)))) = true := by
-    simp only [liftExpr, qFree, hqprt, hqme, hqmi, hqmr, Bool.and_self]
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (p : (liftTy (Pt := Pt) argsT).denote) =>
-      PrepPartsWF ℓ Pt p.1 ∧ p.2.2.2.length ≤ bW)
-    (B₁ := Bprt + Bme + Bmi + Bmr)
-    (B₂ := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35)
-    (liftSessReC_ret_qFree_sessOK ctx hqargs fun ρ hp hρ =>
-      ⟨⟨(hprt ρ hp hρ).1, ⟨(hme ρ hp hρ).1, ⟨(hmi ρ hp hρ).1, (hmr ρ hp hρ).1⟩⟩⟩,
-        ⟨(hprt ρ hp hρ).2.1, (hmr ρ hp hρ).2.1⟩,
-        (Nat.add_le_add (hprt ρ hp hρ).2.2 (Nat.add_le_add (hme ρ hp hρ).2
-          (Nat.add_le_add (hmi ρ hp hρ).2 (hmr ρ hp hρ).2.2))).trans (by omega)⟩) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx (Qa := fun _ (v1 : Bytes) => v1.length ≤ 2 ^ 20)
-    (Be := 0) (Bn := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) rfl
-    (fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨⟨_, _⟩, _⟩; exact ⟨trivial, le_rfl, hp1.2.1.1⟩)
-    (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ1 _ _ => by
-      have hnil := bytesLitNil_ok ctx 32 (by decide) ρ1
-      exact ⟨⟨hnil.1, trivial⟩, fun out hout => by
-        simp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, Expr.eval, eval_sessPureOp,
-          AtomicPureOp.eval] at hout; cases hout; exact Nat.zero_le _,
-        (Nat.add_le_add hnil.2 (Nat.zero_le 0)).trans (by omega)⟩) ?_ (by omega)
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (res : (liftTy (Pt := Pt) braidResT).denote) =>
+  simp only [hlcBind, hlcRet, hlcOpt, hleV0, hleNone]
+  refine ctx.bindNG (R := fun _ (p : (liftTy (Pt := Pt) argsT).denote) =>
+      PrepPartsWF ℓ Pt p.1 ∧ p.2.2.2.length ≤ bW) hng (fun ρ hp => ⟨hprt ρ hp, hmr ρ hp⟩) ?_
+  refine ctx.caseOptC (Qa := fun _ (v1 : Bytes) => v1.length ≤ 2 ^ 20) (Be := 0)
+    (Bn := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) rfl
+    (fun _ hp1 _ => PureE.noGrow rfl (by lev_use hp1.2.1.1))
+    (ret_emptyPq_sessOK ctx (by omega)) ?_ (by omega)
+  refine ctx.bindOptProjNone
+    (Ra := fun _ (res : (liftTy (Pt := Pt) braidResT).denote) =>
       ∀ bo, res.2.2 = some bo → bo.2.length ≤ 2 ^ 20)
-    (B₁ := 873 * bW + w + 2 ^ 34 + 2 ^ 33) (B₂ := 25003 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 20)
-    ?_ ?_ (by omega)
-  · have ha : ctx.OK (fun ρ2 : Env (liftCtx (Pt := Pt) (EB 32 :: argsT :: Γ)) =>
-        (envHd (envTl ρ2)).2.2.2.length ≤ bW ∧ (envHd ρ2).length ≤ 2 ^ 20)
-        (ctx.lE (csLiftE (.pair .v0 (.pair (.fst (.snd .v1)) (.snd (.snd (.snd .v1)))) :
-          Expr _ (EB 32 :: argsT :: Γ) (.prod (EB 32) (.prod EU64 (EB 32))))))
-        (fun _ va => (layEnc sEnc (sLayPt ℓ Pt (AtomicSpqrKemOp.spqrBraidRecv.dom ℓ Pt)
-          (noTbl_of_check _ rfl)) va).length ≤ 9500000 + 9 * bW) 0 :=
-      liftSessReE_ret_qFree_sessOK ctx rfl fun ρ2 hp2 _ => by
+    (Qb := fun _ (bo : Option (BitVec 64 × BitVec 256) × Bytes) => bo.2.length ≤ 2 ^ 20)
+    (B₁ := w + (873 * bW + 2 ^ 34 + 2 ^ 33))
+    (B₂ := 25003 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 20) rfl ?_ (fun _ _ h => by lev_use h) ?_ (by omega)
+  · change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrBraidRecv _)) _ (w + (873 * bW + 2 ^ 34 + 2 ^ 33))
+    refine ctx.spqrOp8M .spqrBraidRecv (9500000 + 9 * bW) 2000 (873 * bW + 2 ^ 34 + 2 ^ 33) rfl
+      (fun ρ2 hp2 => by
         rcases ρ2 with _ | ⟨v1, _ | ⟨⟨_, mep, _, mrem⟩, _⟩⟩
-        refine ⟨⟨trivial, trivial, trivial⟩, ?_, le_rfl⟩
-        have hmrem := hp2.1; have hv1 := hp2.2; simp only [envHd, envTl] at hv1 hmrem
-        have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-        simp only [liftExpr, Expr.v0, Expr.v1, liftVar, Expr.eval, Env.get_cons_zero,
-          Env.get_cons_succ]
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_base, layEnc_sLayPt_base, layEnc_sLayPt_base,
-          List.length_append, List.length_append, aEnc_bytes_length ℓ Pt 32 v1,
-          aEnc_bytes_length ℓ Pt 32 mrem, show (sEnc .u64 mep).length = 64 from encode_bv_length mep]
-        omega
-    let K0 := sLayPtK (AtomicSpqrKemOp.spqrBraidRecv.cod ℓ Pt)
-    have hK0 : K0 ≤ 2000 := by
-      dsimp only [K0, AtomicSpqrKemOp.cod, U64, BV256, B, sLayPtK]; norm_num
-    have hcapBr : sessOpAnsCap ℓ (.spqr .spqrBraidRecv) = 8388608 := by
-      dsimp only [sessOpAnsCap]; norm_num
-    change ctx.OK _ (ctx.lE (sessSpqrKemOp .spqrBraidRecv _)) _ (873 * bW + w + 2 ^ 34 + 2 ^ 33)
-    exact (liftSessReE_spqrOp_lay_sessOK ctx .spqrBraidRecv (9500000 + 9 * bW) ha).conseq
-      (fun _ hp => ⟨hp.1.1.2.2, hp.2⟩)
-      (fun _ res _ hres bo hbo => by
-        have hlay := hres.2.1; rcases res with ⟨_, _, bo?⟩; dsimp only at hbo; subst hbo
-        rcases bo with ⟨_, v1'⟩
-        have h20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-        rw [layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_bool, layEnc_sLayPt_bool, layEnc_sLayPt_opt_some _ (noTbl_of_check _ rfl),
-          layEnc_sLayPt_prod _ (noTbl_of_check _ rfl) (noTbl_of_check _ rfl),
-          layEnc_sLayPt_base (b := .bytes 32), hcapBr] at hlay
-        simp only [List.length_append, List.length_singleton, List.length_cons,
-          aEnc_bytes_length ℓ Pt 32 v1'] at hlay; dsimp only; omega)
-      (by simp only [beq_iff_eq, reduceCtorEq, ↓reduceIte]; rw [hcapBr]
-          have hm := Nat.mul_le_mul_right 8388608 (by omega : K0 + 2 ≤ 2002)
-          have h34 : (2 ^ 34 + 2 ^ 33 : ℕ) = 25769803776 := by norm_num
-          omega)
-  · refine liftSessReC_caseOpt_qFree_sessOK ctx
-      (Qa := fun _ (bo : Option (BitVec 64 × BitVec 256) × Bytes) => bo.2.length ≤ 2 ^ 20)
-      (Be := 0) (Bn := 25003 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 20) rfl
-      (fun ρ3 hp3 _ => by rcases ρ3 with _ | ⟨_, _⟩; exact ⟨trivial, le_rfl, hp3.2⟩)
-      (ret_none_sessOK ctx) ?_ (by omega)
-    let Γ4 : List (Ty (e2eSig ℓ)) := braidOutT :: braidResT :: EB 32 :: argsT :: Γ
-    refine liftSessReC_bind_sessOK ctx
-      (R := fun _ y => ∀ out, y = some out → SpqrChainJoinable ℓ Pt out.1)
-      (B₁ := 25003 * w + 2 ^ 38 + 2 ^ 36) (B₂ := 2 ^ 37 + 2 ^ 20)
-      ((lift_spqrRunRecvChainComp_sessOK ctx (Γ := Γ4)
-        (.fst (.snd (.fst .v3))) (.snd (.snd (.fst .v3))) (.fst .v0) (.fst (.snd .v3))
-        (.fst (.snd (.snd .v3)))
-        (fun ρ4 hp4 _ => by
-          rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _⟩, _⟩⟩⟩⟩
-          exact ⟨trivial, hp4.1.1.1.1.1.2.1.2.1, le_rfl⟩)
-        (fun ρ4 hp4 _ => by
-          rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _⟩, _⟩⟩⟩⟩
-          exact ⟨trivial, hp4.1.1.1.1.1.2.1.2.2, le_rfl⟩)
-        (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩) (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-        (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-        (by repeat' (first | exact trivial | constructor)) rfl rfl rfl rfl rfl) <~ (by omega))
-      ?_ (by omega)
-    refine liftSessReC_caseOpt_v0_none_sessOK ctx
-      (fun _ (out : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote × Option (BitVec 256)) =>
-        SpqrChainJoinable ℓ Pt out.1) (fun _ hp5 => hp5.2)
-      (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ6 hp6 _ => by
-        rcases ρ6 with _ | ⟨⟨ch', mk?⟩, _ | ⟨r1, _ | ⟨⟨epSec?, v1'⟩, ρTail⟩⟩⟩
-        let Γ6 := .prod EChainT (.opt EBV256) :: .opt (.prod EChainT (.opt EBV256)) :: Γ4
-        let ρ6' : Env (liftCtx (Pt := Pt) Γ6) := .cons (ch', mk?) (.cons r1 (.cons (epSec?, v1') ρTail))
-        have hj := sessPureOp_spqrStateJoin_ok ctx
-          (csLiftE (.pair (.some (.snd .v2)) (.pair .none (.some (.fst .v0))) : Expr _ Γ6 EPartsT))
-          ρ6' (Ba := 0) ⟨⟨trivial, trivial, trivial⟩, fun _ hvx => by cases hvx; exact hp6.1.1.1.2,
-            trivial, fun _ hchx => by cases hchx; exact hp6.2, le_rfl⟩
-        exact ⟨⟨hj.1, trivial⟩, fun out hout => by
-          simp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, Expr.eval, eval_sessPureOp,
-            AtomicPureOp.eval] at hout; cases hout; exact List.length_take_le (32 * 11000) _,
-          (Nat.add_le_add hj.2.2 (Nat.zero_le 0)).trans (by norm_num)⟩)
-
-private theorem sessPureOp_spqrParsePreamble_ok (ctx : CCtx) {bW : ℕ}
-    (hbW : Fits w (400 * bW + 2 ^ 31)) {Γ : List (Ty sSig)} (a : Expr aOps Γ (B 32)) (ρ : Env Γ)
-    {Ba : ℕ} (ha : exprFitsW w sEnc a ρ ∧ (a.eval ρ).length ≤ bW ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    let e := sessPureOp .spqrParsePreamble a
-    exprFitsW w sEnc e ρ ∧ (∀ pre, e.eval ρ = some pre → pre.2.2.2.length ≤ bW) ∧
-      exprWork ctx.WD.f e ρ ≤ Ba + 100 * bW + 50000 := by
-  intro e
-  have hpre : ∀ pre, AtomicPureOp.eval ℓ Pt .spqrParsePreamble (a.eval ρ) = some pre →
-      pre.2.2.2.length ≤ bW := by
-    intro pre hp; dsimp only [AtomicPureOp.eval] at hp
-    rcases hm : CryptoVerification.LibsignalSpqrV1.msgPreamble (a.eval ρ) with _ | p <;> rw [hm] at hp
-    · cases hp
-    · dsimp only [Option.map] at hp; injection hp with hp'; subst hp'
-      exact (List.length_take_le (a.eval ρ).length _).trans ha.2.1
-  have hvf : ValFitsW w sEnc (.opt (.prod U8 (.prod U64 (.prod U32 (B 32)))))
-      (AtomicPureOp.eval ℓ Pt .spqrParsePreamble (a.eval ρ)) := by
-    cases hp : AtomicPureOp.eval ℓ Pt .spqrParsePreamble (a.eval ρ) with
-    | none => exact trivial
-    | some pre =>
-        have hrem := hpre pre hp; rcases pre with ⟨ver, ep, idx, rem⟩
-        exact ⟨valFitsW_bv8 ctx ver, valFitsW_bv64 ctx ep, valFitsW_bv32 ctx idx,
-          valFitsW_bytes_of_fits hbW 32 rem (hrem.trans (by omega))⟩
-  have hio : (atomicPureOps ℓ Pt).ioW .spqrParsePreamble (a.eval ρ) ≤ 2 * (bW / 32) + 15 := by
-    have hin : (B (ℓ := ℓ) (Pt := Pt) 32).io (a.eval ρ) ≤ bW / 32 + 2 := by
-      have := ha.2.1; rw [ty_io_bytes]; omega
-    have hout : (Ty.opt (.prod U8 (.prod U64 (.prod U32 (B (ℓ := ℓ) (Pt := Pt) 32))))).io
-        (AtomicPureOp.eval ℓ Pt .spqrParsePreamble (a.eval ρ)) ≤ bW / 32 + 12 := by
-      cases hp : AtomicPureOp.eval ℓ Pt .spqrParsePreamble (a.eval ρ) with
-      | none => rw [ty_io_opt_none]; omega
-      | some pre =>
-          have hrem := hpre pre hp; rcases pre with ⟨ver, ep, idx, rem⟩; dsimp only at hrem
-          rw [ty_io_opt_some, ty_io_prod, ty_io_prod, ty_io_prod, ty_io_u64, ty_io_u32, ty_io_bytes]
-          have hu8 : (U8 (ℓ := ℓ) (Pt := Pt)).io ver = 1 := rfl; rw [hu8]; omega
-    exact (Nat.add_le_add hin hout).trans (by omega)
-  have hd := sessPureOp_fits_ok ctx .spqrParsePreamble a ρ (Bio := 2 * (bW / 32) + 15)
-    (bio_fits_of_fits400 hbW (by omega)) ⟨ha.1, ha.2.2⟩ hvf hio
-  have hcost : (atomicPureOps ℓ Pt).cost .spqrParsePreamble = 4 := rfl
-  exact ⟨hd.1, fun pre hp => by dsimp only [e] at hp; rw [eval_sessPureOp] at hp; exact hpre pre hp,
-    hd.2.trans (by rw [hcost]; omega)⟩
-
-private theorem lift_spqrRecvComp_sessOK (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
-    {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx (Pt := Pt) Γ) → Prop}
-    (e : Expr eOps Γ (.prod (EB 32) (EB 32))) {Be : ℕ}
-    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (csLiftE e) ρ ∧
-      ((csLiftE e).eval ρ).1.length ≤ 3600000 ∧ ((csLiftE e).eval ρ).2.length ≤ bW ∧
-      exprWork ctx.WD.f (csLiftE e) ρ ≤ Be)
-    (hqe : qFree sTbl (csLiftE e) = true) :
-    ctx.OK P (ctx.lC (csLiftCE (spqrRecvComp (emptyE2EIface (withAtomicSmp I)) e)))
-      (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000)
-      (Be + 980 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) := by
-  unfold spqrRecvComp
-  rw [hlcBind, hlcRet, hlcOpt, hlcRet, hlcOpt, hlcRet, hlcBind, hlcRet, hlcIte, hlcRet,
-    hlcIte, hlcRet, hlcIte, hlcRet, hlcIte, hlcBind, hlcOpt, hlcRet]
-  refine liftSessReC_bind_sessOK ctx
-    (R := fun _ (p : Bytes × Bytes) => p.1.length ≤ 3600000 ∧ p.2.length ≤ bW)
-    (B₁ := Be) (B₂ := 980 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38)
-    (liftSessReC_ret_qFree_sessOK ctx hqe fun ρ hp hρ =>
-      ⟨(he ρ hp hρ).1, ⟨(he ρ hp hρ).2.1, (he ρ hp hρ).2.2.1⟩, (he ρ hp hρ).2.2.2⟩) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx
-    (Qa := fun _ (pre : BitVec 8 × BitVec 64 × BitVec 32 × Bytes) => pre.2.2.2.length ≤ bW)
-    (Be := 100 * bW + 50000) (Bn := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) rfl
-    (fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨⟨pq0, msg0⟩, ρ0⟩
-      have hpp := sessPureOp_spqrParsePreamble_ok ctx hbW
-        (csLiftE (.snd .v0 : Expr _ (.prod (EB 32) (EB 32) :: Γ) (EB 32)))
-        (.cons (pq0, msg0) ρ0) (Ba := 0) ⟨trivial, hp1.2.2, le_rfl⟩
-      exact ⟨hpp.1, hpp.2.2.trans (by omega), hpp.2.1⟩) (ret_none_sessOK ctx) ?_ (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx (Qa := fun _ parts => StatePartsWF ℓ Pt parts)
-    (Be := 2 ^ 30) (Bn := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35) rfl
-    (fun ρ2 hp2 _ => by
-      rcases ρ2 with _ | ⟨pre0, _ | ⟨⟨pq0, msg0⟩, ρ0⟩⟩
-      have hsp := sessPureOp_spqrStateSplit_ok ctx
-        (csLiftE (.fst .v1 : Expr _ (spqrPreambleT :: .prod (EB 32) (EB 32) :: Γ) (EB 32)))
-        (.cons pre0 (.cons (pq0, msg0) ρ0)) (Ba := 0) ⟨trivial, hp2.1.1.2.1, le_rfl⟩
-      exact ⟨hsp.1, hsp.2.2, hsp.2.1⟩) (ret_none_sessOK ctx) ?_ (by omega)
-  let Γ3 : List (Ty (e2eSig ℓ)) := EPartsT :: spqrPreambleT :: .prod (EB 32) (EB 32) :: Γ
-  refine liftSessReC_bind_sessOK ctx (R := fun _ _ => True)
-    (B₁ := 2000000) (B₂ := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 34 + 2 ^ 33)
-    (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ3 _ _ => by
-      have hl0 := sessPureScalar_ok ctx (.u8Lit 0#8) .unit ρ3 (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bv8 ctx _)
-      have hl1 : ∀ v1 : (B (ℓ := ℓ) (Pt := Pt) 32).denote,
-          let ρv : Env (liftCtx (Pt := Pt) (EB 32 :: Γ3)) := .cons v1 ρ3
-          exprFitsW w sEnc (sessPureOp (.u8Lit 1#8) .unit) ρv ∧
-            exprWork ctx.WD.f (sessPureOp (.u8Lit 1#8) .unit) ρv ≤ 250000 := fun v1 =>
-        sessPureScalar_ok ctx (.u8Lit 1#8) .unit (Γ := liftCtx (Pt := Pt) (EB 32 :: Γ3))
-          (.cons v1 ρ3) (Ba := 0) ⟨trivial, le_rfl⟩ (valFitsW_bv8 ctx _)
-      let cvE : Expr eOps Γ3 EU8 :=
-        .caseOpt (.fst .v0) (e2ePureOp (.u8Lit 0#8) .unit) (e2ePureOp (.u8Lit 1#8) .unit)
-      have hcvFit := exprFitsW_caseOpt (w := w) (enc := sEnc)
-        (e := csLiftE (.fst .v0 : Expr _ Γ3 (.opt (EB 32)))) (ρ := ρ3) trivial
-        (fun _ => hl0.1) (fun v1 _ => (hl1 v1).1)
-      have hwCv : exprWork ctx.WD.f (csLiftE cvE) ρ3 ≤ 250000 :=
-        (exprWork_caseOpt_le (wf := ctx.WD.f) (e := csLiftE (.fst .v0 : Expr _ Γ3 (.opt (EB 32))))
-          (ρ := ρ3) (Nat.zero_le 0) (fun _ => hl0.2) (fun v1 _ => (hl1 v1).2)).trans (by norm_num)
-      let ρ3a : Env (liftCtx (Pt := Pt) (EU8 :: Γ3)) := .cons ((csLiftE cvE).eval ρ3) ρ3
-      have hl0a := sessPureScalar_ok ctx (.u8Lit 0#8) .unit ρ3a (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bv8 ctx _)
-      have heq0 := sessPureScalar_ok ctx .u8Eq
-        (.pair (csLiftE (.v0 : Expr _ (EU8 :: Γ3) EU8)) (sessPureOp (.u8Lit 0#8) .unit)) ρ3a
-        (Ba := 250000) ⟨⟨trivial, hl0a.1⟩, (Nat.add_le_add (Nat.zero_le 0) hl0a.2).trans (by norm_num)⟩
-        trivial
-      have hvnOk : ∀ vn, let ρvn : Env (liftCtx (Pt := Pt) (EVnT :: EU8 :: Γ3)) := .cons vn ρ3a
-          let e := sessPureOp .u8OfNat (sessPureOp .u32ToNat
-            (csLiftE (.fst (.snd (.snd .v0)) : Expr _ (EVnT :: EU8 :: Γ3) EU32)))
-          exprFitsW w sEnc e ρvn ∧ exprWork ctx.WD.f e ρvn ≤ 500000 := fun vn => by
-        let ρvn : Env (liftCtx (Pt := Pt) (EVnT :: EU8 :: Γ3)) := .cons vn ρ3a
-        have hu32 := sessPureU32ToNat_ok ctx
-          (csLiftE (.fst (.snd (.snd .v0)) : Expr _ (EVnT :: EU8 :: Γ3) EU32)) ρvn (Ba := 0)
-          ⟨trivial, le_rfl⟩
-        exact sessPureScalar_ok ctx .u8OfNat _ ρvn (Ba := 250000) hu32 (valFitsW_bv8 ctx _) (by
-          let bv := (csLiftE (.fst (.snd (.snd .v0)) : Expr _ (EVnT :: EU8 :: Γ3) EU32)).eval ρvn
-          change (bits bv.toNat / 256 + 1) + (U8 (ℓ := ℓ) (Pt := Pt)).io _ ≤ 50
-          have := bits_le_64_of_lt (lt_trans (BitVec.isLt bv) (by norm_num : 2 ^ 32 < 2 ^ 64))
-          have hu8io : ∀ x, (U8 (ℓ := ℓ) (Pt := Pt)).io x = 1 := fun _ => rfl
-          rw [hu8io]; omega)
-      have hwOpt2 : exprWork ctx.WD.f (csLiftE (.caseOpt (.fst (.snd .v1))
-          (.pair .v0 (e2ePureOp .u8Eq (.pair .v0 (e2ePureOp (.u8Lit 0#8) .unit))))
-          (.pair (e2ePureOp .u8OfNat (e2ePureOp .u32ToNat (.fst (.snd (.snd .v0))))) (.bool true)) :
-            Expr eOps (EU8 :: Γ3) (.prod EU8 .bool))) ρ3a ≤ 750000 :=
-        (exprWork_caseOpt_le (e := csLiftE (.fst (.snd .v1) : Expr _ (EU8 :: Γ3) (.opt EVnT)))
-          (wf := ctx.WD.f) (ρ := ρ3a) (B := 500000) (Nat.zero_le 0)
-          (fun _ => by
-            dsimp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, liftVar]
-            exact (Nat.zero_add _).le.trans (heq0.2.trans (by norm_num)))
-          (fun vn _ => by
-            dsimp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, liftVar]
-            exact (Nat.add_zero _).le.trans (hvnOk vn).2)).trans (by norm_num)
-      exact ⟨⟨hcvFit, trivial, exprFitsW_caseOpt (w := w) (enc := sEnc)
-          (e := csLiftE (.fst (.snd .v1) : Expr _ (EU8 :: Γ3) (.opt EVnT))) (ρ := ρ3a) trivial
-          (fun _ => ⟨trivial, heq0.1⟩) (fun vn _ => ⟨(hvnOk vn).1, trivial⟩)⟩, trivial,
-        (Nat.add_le_add hwCv (Nat.add_le_add (Nat.zero_le 0) hwOpt2)).trans (by norm_num)⟩)
-    ?_ (by omega)
-  let hdrT' : Ty (e2eSig ℓ) := .prod EU8 (.prod EU8 .bool)
-  let Γ4 : List (Ty (e2eSig ℓ)) := hdrT' :: Γ3
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 250000)
-    (Bt := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 34 + 2 ^ 32) rfl
-    (fun ρ4 _ _ => sessPureScalar_ok ctx .u8Lt
-      (csLiftE (.pair (.fst .v2) (.fst (.snd .v0)) : Expr _ Γ4 (.prod EU8 EU8))) ρ4 (Ba := 0)
-      ⟨⟨trivial, trivial⟩, le_rfl⟩ trivial) (ret_none_sessOK ctx) ?_ (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 250000)
-    (Bt := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 34 + 2 ^ 31) rfl
-    (fun ρ4 _ _ => by
-      have hc := sessPureScalar_ok ctx .u8Eq
-        (csLiftE (.pair (.fst .v2) (.fst .v0) : Expr _ Γ4 (.prod EU8 EU8))) ρ4 (Ba := 0)
-        ⟨⟨trivial, trivial⟩, le_rfl⟩ trivial
-      exact ⟨⟨hc.1, trivial⟩, (Nat.add_le_add hc.2 (Nat.zero_le 0)).trans (by norm_num)⟩)
-    (ret_none_sessOK ctx) ?_ (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 500000)
-    (Bt := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 34 + 2 ^ 30) rfl
-    (fun ρ4 _ _ => by
-      have hl0 := sessPureScalar_ok ctx (.u8Lit 0#8) .unit ρ4 (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bv8 ctx _)
-      exact sessPureScalar_ok ctx .u8Eq
-        (.pair (csLiftE (.fst .v0 : Expr _ Γ4 EU8)) (sessPureOp (.u8Lit 0#8) .unit)) ρ4 (Ba := 250000)
-        ⟨⟨trivial, hl0.1⟩, (Nat.zero_add _).le.trans hl0.2⟩ trivial)
-    (liftSessReC_ret_qFree_sessOK ctx rfl fun ρ4 _ _ => by
-      have hnil := bytesLitNil_ok ctx 32 (by decide) ρ4
-      exact ⟨⟨hnil.1, trivial⟩, fun out hout => by
-        simp only [liftExpr, e2ePureOp, liftOpExpr, liftPureOpExpr, Expr.eval, eval_sessPureOp,
-          AtomicPureOp.eval] at hout; cases hout; exact Nat.zero_le _,
-        (Nat.add_le_add hnil.2 (Nat.zero_le 0)).trans (by omega)⟩) ?_ (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 250000)
-    (Bt := 880 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 34 + 2 ^ 29) rfl
-    (fun ρ4 _ _ => sessPureScalar_ok ctx .u8Lt
-      (csLiftE (.pair (.fst .v0) (.fst .v2) : Expr _ Γ4 (.prod EU8 EU8))) ρ4 (Ba := 0)
-      ⟨⟨trivial, trivial⟩, le_rfl⟩ trivial)
-    ((lift_spqrRecvGreaterComp_sessOK ctx (Γ := Γ4) .v1 (.fst (.snd (.snd .v2)))
-      (fun ρ4 hp4 _ => by
-        rcases ρ4 with _ | ⟨_, _ | ⟨_, _⟩⟩
-        simp only [liftExpr, Expr.v1, liftVar, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-        exact ⟨trivial, hp4.1.1.1.1.1.2, le_rfl⟩)
-      (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-      (by repeat' (first | exact trivial | constructor)) rfl rfl) <~ (by omega)) ?_ (by omega)
-  refine liftSessReC_bind_sessOK ctx
-    (R := fun _ y => ∀ parts', y = some parts' → PrepPartsWF ℓ Pt parts')
-    (B₁ := 2 * w + 2 ^ 37) (B₂ := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35)
-    ((lift_spqrRecvPrepStateComp_sessOK ctx (Γ := Γ4) .v1 (.fst .v2) (.fst .v0) (.snd (.snd .v0))
-      (Bprt := 0) (Bmv := 0) (Bcv := 0) (Bsn := 0)
-      (fun ρ4 hp4 _ => by
-        rcases ρ4 with _ | ⟨_, _ | ⟨_, _⟩⟩
-        simp only [liftExpr, Expr.v1, liftVar, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-        exact ⟨trivial, hp4.1.1.1.1.1.2, le_rfl⟩)
-      (fun _ _ _ => ⟨trivial, le_rfl⟩) (fun _ _ _ => ⟨trivial, le_rfl⟩)
-      (fun _ _ _ => ⟨trivial, le_rfl⟩) rfl rfl rfl rfl) <~ (by omega))
-    (liftSessReC_caseOpt_qFree_sessOK ctx (Qa := fun _ parts' => PrepPartsWF ℓ Pt parts')
-      (Be := 0) (Bn := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35) rfl
-      (fun ρ5 hp5 _ => by
-        rcases ρ5 with _ | ⟨_, _⟩
-        exact ⟨trivial, le_rfl, fun p' hp' => by
-          simp only [liftExpr, Expr.v0, liftVar, Expr.eval, Env.get_cons_zero] at hp'
-          exact hp5.2 p' hp'⟩) (ret_none_sessOK ctx)
-      ((lift_spqrRecvV1BodyComp_sessOK ctx (bW := bW) (Γ := EPartsT :: .opt EPartsT :: Γ4)
-        .v0 (.fst (.snd .v4)) (.fst (.snd (.snd .v4))) (.snd (.snd (.snd .v4)))
-        (Bprt := 0) (Bme := 0) (Bmi := 0) (Bmr := 0)
-        (fun ρ6 hp6 _ => by
-          rcases ρ6 with _ | ⟨_, _⟩
-          simp only [liftExpr, Expr.v0, liftVar, Expr.eval, Env.get_cons_zero]
-          exact ⟨trivial, hp6.2, le_rfl⟩)
-        (fun _ _ _ => ⟨trivial, le_rfl⟩) (fun _ _ _ => ⟨trivial, le_rfl⟩)
-        (fun ρ6 hp6 _ => by
-          rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-          simp only [liftExpr, Expr.v4, liftVar, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-          exact ⟨trivial, hp6.1.1.1.1.1.1.1.1.1.1.2, le_rfl⟩)
-        rfl rfl rfl rfl) <~ (by omega)) (by omega)) (by omega)
+        have hmrem : mrem.length ≤ bW := hp2.1.1.2.2
+        have hv1 : v1.length ≤ 2 ^ 20 := hp2.2
+        dsimp only [AtomicSpqrKemOp.dom, B, U64, sLayPt]
+        simp only [liftExpr, Expr.eval, eval_lift_v0, eval_lift_v1, envHd, envTl, layEnc,
+          List.length_append, aEnc_bytes_length ℓ Pt 32 v1, aEnc_bytes_length ℓ Pt 32 mrem,
+          show (sEnc .u64 mep).length = 64 from encode_bv_length mep]
+        omega)
+      (fun _ ⟨_, _, bo?⟩ _ hlay ⟨_, v1'⟩ hbo => by
+        subst hbo
+        dsimp only [AtomicSpqrKemOp.cod, U64, BV256, B, sLayPt] at hlay
+        simp only [layEnc, List.length_append, List.length_cons, List.length_nil,
+          aEnc_bytes_length ℓ Pt 32 v1'] at hlay
+        dsimp only
+        exact len_le_2pow20_of_9_le (by omega)) (by omega)
+  · refine ctx.bindOptNone
+      (Qa := fun (out : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote × Option (BitVec 256)) =>
+        SpqrChainJoinable ℓ Pt out.1)
+      (B₁ := 25003 * w + 2 ^ 38 + 2 ^ 36) (B₂ := 2 ^ 37 + 2 ^ 20) ?_ ?_ (by omega)
+    · exact (lift_spqrChain_sessOK_of_ctx ctx
+        (ok_spqrRunRecvChainComp (mkSpqrChainCtx ctx) (emptyE2ECompLift _)
+          (.fst (.snd (.fst .v3))) (.snd (.snd (.fst .v3))) (.fst .v0) (.fst (.snd .v3))
+          (.fst (.snd (.snd .v3))) (Bvn := 0) (Bch := 0) (Bep := 0) (Bm := 0) (Bi := 0)
+          (ok_ret_noGrow _ rfl fun _ hp4 _ => by lev_use hp4.1.1.1.1.1.2.1.2.1)
+          (ok_ret_noGrow _ rfl fun _ hp4 _ => by lev_use hp4.1.1.1.1.1.2.1.2.2)
+          (ok_ret_triv _) (ok_ret_triv _) (ok_ret_triv _))) <~ (by omega)
+    · exact ctx.retCQF rfl fun ρ6 hp6 _ => by
+        let ρ6' := ρ6
+        rcases ρ6 with _ | ⟨⟨ch, _⟩, _ | ⟨_, _ | ⟨⟨_, v1'⟩, _⟩⟩⟩
+        have hv1' : v1'.length ≤ 2 ^ 20 := hp6.1.1.1.2
+        have hch : SpqrChainJoinable ℓ Pt ch := hp6.2
+        have hj := PureE.spqrStateJoin ctx
+          (.pair (.some (.snd .v2)) (.pair .none (.some (.fst .v0)))) ρ6'
+          (PureE.noGrow rfl ⟨fun _ hvx => Option.some.inj hvx ▸ hv1', trivial,
+            fun _ hchx => Option.some.inj hchx ▸ hch⟩)
+        exact ⟨⟨hj.1, trivial⟩, fun _ hout => Option.some.inj hout ▸ List.length_take_le (32 * 11000) _,
+          (Nat.add_le_add hj.2.2 (Nat.zero_le 0)).trans (by norm_num)⟩
 
 private theorem spqrRecvAtomicC_sessOK (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     {Γ : List (Ty sSig)} {P : Env Γ → Prop} (inpE : Expr aOps Γ (.prod (B 32) (B 32))) {Be : ℕ}
@@ -2798,135 +2073,180 @@ private theorem spqrRecvAtomicC_sessOK (ctx : CCtx) {bW : ℕ} (hbW : Fits w (40
     ctx.OK P (ctx.lC (spqrRecvAtomicC (withAtomicSmp I) inpE))
       (fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧
         SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1)
-      (Be + 980 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) :=
-  (lift_wk1Comp_bind_sessOK ctx he
-    (lift_spqrRecvComp_sessOK ctx hbW (Γ := [.prod (EB 32) (EB 32)])
-      (P := fun ρ0 => (envHd ρ0).1.length ≤ 3600000 ∧ (envHd ρ0).2.length ≤ bW) .v0 (Be := 0)
-      (fun ρ0 hp0 _ => by rcases ρ0 with _ | ⟨_, _⟩; exact ⟨trivial, hp0.1, hp0.2, le_rfl⟩) rfl)
-    (fun _ hy out hout => let h1 := hy out hout; ⟨h1, sat_pqShp_of_len_le h1⟩)) <~ (by omega)
+      (Be + 990 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) := by
+  refine (lift_wk1Comp_bind_sessOK ctx he
+    (Q0 := fun y => ∀ out, y = some out → out.1.length ≤ 352000)
+    (Bb := 990 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) ?_
+    (fun _ hy out hout => ⟨hy out hout, sat_pqShp_of_len_le (hy out hout)⟩)) <~ (by omega)
+  let Γ0 : List (Ty (e2eSig ℓ)) := [.prod (EB 32) (EB 32)]
+  unfold spqrRecvComp
+  simp only [hlcBind, hlcRet, hlcIte, hlcOpt, hleV0, hleNone]
+  refine ctx.bindNG (R := fun _ (p : Bytes × Bytes) => p.1.length ≤ 3600000 ∧ p.2.length ≤ bW) rfl
+    (fun ρ0 hp0 => by
+      rcases ρ0 with _ | ⟨_, _⟩
+      exact hp0) ?_
+  refine (liftSessReC_caseOpt_sessOK (Qa := fun _ (pre : BitVec 8 × BitVec 64 × BitVec 32 × Bytes) =>
+      pre.2.2.2.length ≤ bW) (Bbody := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35)
+    ((ctx.ofSpkRet
+      (e := csLiftE (e2ePureOp .spqrParsePreamble (.snd .v0) :
+        Expr eOps (.prod (EB 32) (EB 32) :: Γ0) spqrPreambleT.opt)) rfl
+      (ok_spqrParsePreamble_core (mkSpqrChainCtx ctx) (9 * bW + 1)
+        (fits_mono (by omega) hbW)
+        (fits_mono (by
+          have := Nat.mul_le_mul_right (2 * ((9 * bW + 1) / 288 + 1) + 17) (Nat.mul_le_mul_left 16 ctx.hw192)
+          dsimp only [opFitsK]
+          omega) hbW)
+        (.snd .v0) (Qc := fun _ _ => True) (Ba := 0)
+        (ok_ret_noGrow (.snd .v0) rfl fun _ hp1 _ => ⟨by
+          show (sEnc (.bytes 32) _).length ≤ 9 * bW + 1
+          rw [aEnc_bytes_length, Expr.eval, eval_v0]
+          have := hp1.2.2
+          omega, trivial⟩))).conseq (Q' := fun _ y => ∀ pre, y = some pre → pre.2.2.2.length ≤ bW)
+      (B' := 117 * bW + 2 ^ 18) (fun _ h => h) (fun _ _ _ hy pre hpreEq => by
+        have hb : (sEnc (.bytes 32) pre.2.2.2).length ≤ 9 * bW + 1 := (hpreEq ▸ hy.1).2.2.2.2
+        rw [aEnc_bytes_length] at hb
+        omega) (by omega)) ctx.noneOK ?_) <~ (by omega)
+  refine ctx.caseOptC (Qa := fun _ parts => StatePartsWF ℓ Pt parts) (Be := 2 ^ 30)
+    (Bn := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 36 + 2 ^ 34) rfl
+    (fun ρ2 hp2 _ => PureE.spqrStateSplit ctx
+      (csLiftE (.fst .v1 : Expr _ (spqrPreambleT :: .prod (EB 32) (EB 32) :: Γ0) (EB 32))) ρ2
+      (PureE.noGrow rfl (by lev_use hp2.1.2.1))) ctx.noneOK ?_ (by omega)
+  let Γ3 : List (Ty (e2eSig ℓ)) := EPartsT :: spqrPreambleT :: .prod (EB 32) (EB 32) :: Γ0
+  refine ctx.bindC (R := fun _ _ => True) (B₁ := 2 ^ 22)
+    (B₂ := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35 + 2 ^ 34)
+    (ctx.retQF rfl fun ρ3 _ _ =>
+      (PureE.letE (Bb := 2 ^ 21)
+        ((PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 19) (PureE.noGrow rfl fun _ _ => trivial)
+          (fun _ => PureE.tinyOpNG ctx (.u8Lit 0#8) rfl .unit ρ3 rfl)
+          (fun v1 _ _ => PureE.tinyOpNG ctx (.u8Lit 1#8) rfl .unit (.cons v1 ρ3) rfl)).leB
+          (B' := 2 ^ 19) (by norm_num))
+        fun _ => (PureE.pair (Qb := fun _ => True) (Bb := 2 ^ 20) PureE.noGrowT
+          (PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 20) (PureE.noGrow rfl fun _ _ => trivial)
+            (fun _ => (PureE.pair PureE.noGrowT (PureE.u8EqZero ctx _ _ rfl)).triv (by norm_num))
+            (fun v _ _ => (PureE.pair (PureE.smallOp ctx .u8OfNat _ _
+              (PureE.tinyOp ctx .u32ToNat rfl
+                (csLiftE (.fst (.snd (.snd .v0)) : Expr _ (EVnT :: EU8 :: Γ3) EU32)) _ PureE.noGrowT)
+              (valFitsW_fixed ctx U8 rfl _) (by
+                have hb := (bits_mono (Nat.le_pred_of_lt v.2.2.1.isLt)).trans
+                  (by decide : bits (2 ^ 32 - 1) ≤ 32)
+                change bits ((sessPureOp .u32ToNat _).eval _) / 256 + 1 + 1 ≤ 50
+                rw [eval_sessPureOp]
+                dsimp only [AtomicPureOp.eval]
+                simp only [liftExpr, Expr.eval, eval_lift_v0, envHd]
+                omega) (Q := fun _ => True) trivial)
+              PureE.noGrowT).triv (by norm_num)))).triv (by norm_num)).leB (by norm_num))
+    ?_ (by omega)
+  let Γ4 : List (Ty (e2eSig ℓ)) := (.prod EU8 (.prod EU8 .bool)) :: Γ3
+  refine ctx.iteC_none (Bb := 2 ^ 19) (Bt := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35 + 2 ^ 33) rfl
+    (fun ρ4 _ _ => PureE.tinyOpNG ctx .u8Lt rfl _ ρ4 rfl) ?_ (by omega)
+  refine ctx.iteC_none (Bb := 2 ^ 19) (Bt := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35 + 2 ^ 32) rfl
+    (fun ρ4 _ _ => PureE.andNoGrow ctx (PureE.tinyOpNG ctx .u8Eq rfl _ ρ4 rfl) rfl) ?_ (by omega)
+  refine ctx.iteC (Bb := 2 ^ 20) (Bt := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35 + 2 ^ 30) rfl
+    (fun ρ4 _ _ => PureE.u8EqZero ctx _ ρ4 rfl) (ret_emptyPq_sessOK ctx (by omega)) ?_ (by omega)
+  refine ctx.iteC (Bb := 2 ^ 19) (Bt := 873 * bW + 25006 * w + 2 ^ 39 + 2 ^ 37 + 2 ^ 35 + 2 ^ 29) rfl
+    (fun ρ4 _ _ => PureE.tinyOpNG ctx .u8Lt rfl _ ρ4 rfl)
+    ((lift_spqrChain_sessOK_of_ctx ctx
+      (ok_spqrRecvGreaterComp (Γ := Γ4) (mkSpqrChainCtx ctx) (emptyE2ECompLift _) .v1
+        (.fst (.snd (.snd .v2))) (Bp := 0) (Bm := 0)
+        (ok_ret_noGrow _ rfl fun ρ4 hp4 _ => by lev_use (spqrStateSplit_parts_post' ctx hp4.1.1.1.1.1.2).2)
+        (ok_ret_triv _))).conseq (fun _ h => h)
+      (fun _ _ _ hy out hout => by
+        subst hout
+        have hb : (sEnc (.bytes 32) out.1).length ≤ 9 * 352000 + 1 := hy.1.2
+        rw [aEnc_bytes_length] at hb
+        omega) (by omega)) ?_ (by omega)
+  exact ctx.bindOptNone (Qa := fun parts' => PrepPartsWF ℓ Pt parts')
+    (B₁ := 2 * w + 2 ^ 37) (B₂ := 873 * bW + 25004 * w + 2 ^ 38 + 2 ^ 37 + 2 ^ 36 + 2 ^ 35)
+    ((lift_spqrRecvPrepStateComp_sessOK ctx (Γ := Γ4) .v1 (.fst .v2) (.fst .v0) (.snd (.snd .v0))
+      rfl fun ρ4 hp4 => by lev_use hp4.1.1.1.1.1.2) <~ (by omega))
+    ((lift_spqrRecvV1BodyComp_sessOK ctx (bW := bW) (Γ := EPartsT :: .opt EPartsT :: Γ4)
+      .v0 (.fst (.snd .v4)) (.fst (.snd (.snd .v4))) (.snd (.snd (.snd .v4))) rfl
+      (fun ρ6 hp6 => eval_lift_v0 ρ6 ▸ hp6.2)
+      (fun ρ6 hp6 => by lev_use hp6.1.1.1.1.1.1.1.1.1.1.2))
+      <~ (by omega)) (by omega)
 
-private theorem sessPureOp_signalMsgParse_ok (ctx : CCtx) {bW : ℕ}
+private theorem PureE.signalMsgParse (ctx : CCtx) {bW : ℕ}
     (hbW : Fits w (400 * bW + 2 ^ 31)) {Γ : List (Ty sSig)} (a : Expr aOps Γ (B 32)) (ρ : Env Γ)
-    {Ba : ℕ} (ha : exprFitsW w sEnc a ρ ∧ (a.eval ρ).length ≤ bW ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    let e := sessPureOp .signalMsgParse a
-    exprFitsW w sEnc e ρ ∧
-      (∀ sp, e.eval ρ = some sp → sp.2.1.length ≤ bW ∧ sp.2.2.1.length ≤ bW ∧
-        (∀ addr, sp.2.2.2 = some addr → addr.length ≤ bW)) ∧
-      exprWork ctx.WD.f e ρ ≤ Ba + 200 * bW + 52000000 := by
-  intro e
+    {Ba : ℕ} (ha : ctx.PE a ρ (fun bs => bs.length ≤ bW) Ba) :
+    ctx.PE (sessPureOp .signalMsgParse a) ρ
+      (fun v => ∀ sp, v = some sp → sp.2.1.length ≤ bW ∧ sp.2.2.1.length ≤ bW ∧
+        (∀ addr, sp.2.2.2 = some addr → addr.length ≤ bW)) (Ba + 200 * bW + 52000000) := by
+  let bs : ℕ × ℕ := ((bW + 31) / 32, 9 * bW + 1)
+  have hSat := (outerPureHooks_sound ℓ Pt ctx.hPt768 .signalMsgParse bs (a.eval ρ)
+    (sat_bytes32_of_len_le ha.2.1)).1
+  have hlenOf : ∀ x : Bytes, SatE (B 32) bs x → x.length ≤ bW := fun x hx => by
+    have hb : (sEnc (.bytes 32) x).length ≤ 9 * bW + 1 := hx.2
+    rw [aEnc_bytes_length] at hb
+    omega
   have hsp : ∀ sp, AtomicPureOp.eval ℓ Pt .signalMsgParse (a.eval ρ) = some sp →
       sp.2.1.length ≤ bW ∧ sp.2.2.1.length ≤ bW ∧
-        ∀ addr, sp.2.2.2 = some addr → addr.length ≤ bW := by
-    intro sp hp; dsimp only [AtomicPureOp.eval] at hp
-    rcases hm : CryptoGames.LibsignalSession.SignalMessage.tryFrom
-        CryptoVerification.LibsignalProtoCodec.protoSignalCodec (a.eval ρ) with _ | m <;>
-      rw [hm] at hp
-    · cases hp
-    · dsimp only at hp; injection hp with hp'; subst hp'
-      refine ⟨(List.length_take_le _ _).trans ha.2.1, (List.length_take_le _ _).trans ha.2.1, ?_⟩
-      intro addr haddr; rcases had : m.addresses with _ | ad <;> rw [had] at haddr
-      · cases haddr
-      · dsimp only [Option.map] at haddr; injection haddr with haddr'; subst haddr'
-        exact (List.length_take_le _ _).trans ha.2.1
-  have hvf : ValFitsW w sEnc (.opt signalParsedT)
-      (AtomicPureOp.eval ℓ Pt .signalMsgParse (a.eval ρ)) := by
-    cases hp : AtomicPureOp.eval ℓ Pt .signalMsgParse (a.eval ρ) with
-    | none => exact trivial
-    | some sp =>
-        obtain ⟨hct, hpq, had⟩ := hsp sp hp; rcases sp with ⟨⟨ver, rk, ctr, pctr⟩, ct, pqm, ad?⟩
-        refine ⟨⟨valFitsW_bv8 ctx ver,
-          lt_of_le_of_lt (by change (BitCodec.encode rk).length ≤ 256; rw [pk_len])
-            (ctx.fits64 (by norm_num)),
-          valFitsW_bv32 ctx ctr, valFitsW_bv32 ctx pctr⟩,
-          valFitsW_bytes_of_fits hbW 32 ct (hct.trans (by omega)),
-          valFitsW_bytes_of_fits hbW 32 pqm (hpq.trans (by omega)), ?_⟩
-        cases had' : ad? with
-        | none => exact trivial
-        | some av => exact valFitsW_bytes_of_fits hbW 32 av ((had av had').trans (by omega))
+        ∀ addr, sp.2.2.2 = some addr → addr.length ≤ bW := fun sp hp => by
+    have hs : SatE (.opt signalParsedT) (((1, 8), ((2, 256), ((1, 32), (1, 32)))), (bs, (bs, bs)))
+        (some sp) := hp ▸ hSat
+    exact ⟨hlenOf _ hs.2.1, hlenOf _ hs.2.2.1, fun addr had => by
+      have h3 := hs.2.2.2
+      rw [had] at h3
+      exact hlenOf _ h3⟩
+  have hbw : Fits w (9 * bW + 1) := fits_mono (by omega) hbW
   have hio : (atomicPureOps ℓ Pt).ioW .signalMsgParse (a.eval ρ) ≤ 4 * (bW / 32) + 35 := by
     have hin : (B (ℓ := ℓ) (Pt := Pt) 32).io (a.eval ρ) ≤ bW / 32 + 2 := by
-      have := ha.2.1; rw [ty_io_bytes]; omega
+      have := ha.2.1
+      simp only [ty_io_bytes]
+      omega
     have hout : (Ty.opt (signalParsedT (ℓ := ℓ) (Pt := Pt))).io
         (AtomicPureOp.eval ℓ Pt .signalMsgParse (a.eval ρ)) ≤ 3 * (bW / 32) + 30 := by
       cases hp : AtomicPureOp.eval ℓ Pt .signalMsgParse (a.eval ρ) with
-      | none => rw [ty_io_opt_none]; omega
+      | none => exact Nat.succ_le_succ (Nat.zero_le _)
       | some sp =>
-          obtain ⟨hct, hpq, had⟩ := hsp sp hp; rcases sp with ⟨⟨ver, rk, ctr, pctr⟩, ct, pqm, ad?⟩
-          dsimp only at hct hpq had
-          have hadIo : (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io ad? ≤ bW / 32 + 3 := by
-            cases had' : ad? with
-            | none => rw [ty_io_opt_none]; omega
-            | some av => have := had av had'; rw [ty_io_opt_some, ty_io_bytes]; omega
-          have hu8 : (U8 (ℓ := ℓ) (Pt := Pt)).io ver = 1 := rfl
-          have hpk : (PK (ℓ := ℓ) (Pt := Pt)).io rk = 2 := rfl
-          change (Ty.opt (.prod (.prod U8 (.prod PK (.prod U32 U32)))
-            (.prod (B 32) (.prod (B 32) (.opt (B 32)))))).io _ ≤ 3 * (bW / 32) + 30
-          rw [ty_io_opt_some, ty_io_prod, ty_io_prod, ty_io_prod, ty_io_prod, ty_io_prod,
-            ty_io_prod, hu8, hpk, ty_io_u32, ty_io_u32, ty_io_bytes, ty_io_bytes]; omega
+          obtain ⟨hct, hpq, had⟩ := hsp sp hp
+          have hadIo := (opt_io_le_c (c := bW / 32 + 2) sp.2.2.2 fun av hav => by
+            have := had av hav
+            simp only [ty_io_bytes]
+            omega).trans (by omega : 1 + (bW / 32 + 2) ≤ bW / 32 + 3)
+          change 1 + (1 + (1 + 1 + (1 + 2 + (1 + 1 + 1))) + (1 + ((sp.2.1.length + 31) / 32 + 1) +
+            (1 + ((sp.2.2.1.length + 31) / 32 + 1) + (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io sp.2.2.2))) ≤ _
+          omega
     exact (Nat.add_le_add hin hout).trans (by omega)
-  have hd := sessPureOp_fits_ok ctx .signalMsgParse a ρ (Bio := 4 * (bW / 32) + 35)
-    (bio_fits_of_fits400 hbW (by omega)) ⟨ha.1, ha.2.2⟩ hvf hio
-  have hcost : (atomicPureOps ℓ Pt).cost .signalMsgParse = ℓ / 32 + 18 := rfl
-  exact ⟨hd.1, fun sp hp => by dsimp only [e] at hp; rw [eval_sessPureOp] at hp; exact hsp sp hp,
-    hd.2.trans (by rw [hcost]; have := ctx.hℓ; omega)⟩
+  have hCaps : Caps w (.opt (signalParsedT (ℓ := ℓ) (Pt := Pt)))
+      (((1, 8), ((2, 256), ((1, 32), (1, 32)))), (bs, (bs, bs))) :=
+    ⟨⟨ctx.fits64 (by norm_num), ⟨ctx.fits64 (by norm_num),
+      ⟨ctx.fits64 (by norm_num), ctx.fits64 (by norm_num)⟩⟩⟩, ⟨hbw, ⟨hbw, hbw⟩⟩⟩
+  exact PureE.pureOp_fits ctx .signalMsgParse a ρ (Bio := 4 * (bW / 32) + 35)
+    (bio_fits_of_fits400 hbW (by omega)) ha (valFitsW_of_sat sEnc w _ _ _ hCaps hSat) hio hsp
+    (by
+      change Ba + 1600 * ((ℓ / 32 + 18) + (4 * (bW / 32) + 35)) ≤ _
+      have := ctx.hℓ
+      omega)
 
-private theorem addrCheckE_ok (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
+private theorem PureE.addrCheck (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     (idA idB : IdentityKey) {Γ : List (Ty sSig)} (qBE : Expr aOps Γ .bool)
-    (addrs : Expr aOps Γ (.opt (B 32))) (ρ : Env Γ) {Bq Ba : ℕ}
-    (hq : exprFitsW w sEnc qBE ρ ∧ exprWork ctx.WD.f qBE ρ ≤ Bq)
-    (had : exprFitsW w sEnc addrs ρ ∧ (∀ addr, addrs.eval ρ = some addr → addr.length ≤ bW) ∧
-      exprWork ctx.WD.f addrs ρ ≤ Ba) :
-    exprFitsW w sEnc (addrCheckE idA idB qBE addrs) ρ ∧
-      exprWork ctx.WD.f (addrCheckE idA idB qBE addrs) ρ ≤ Bq + Ba + 50 * bW + 750000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hab := optBytesLitE_le36_ok ctx (paramsV1 C K_ml idA idB).addrAB
-    (serializedPartyAddresses_len_le_36 .A .B) ρ
-  have hba := optBytesLitE_le36_ok ctx (paramsV1 C K_ml idA idB).addrBA
-    (serializedPartyAddresses_len_le_36 .B .A) ρ
-  let expE : Expr aOps Γ (.opt (B 32)) :=
-    .ite qBE (optBytesLitE (paramsV1 C K_ml idA idB).addrAB)
-      (optBytesLitE (paramsV1 C K_ml idA idB).addrBA)
-  have hexpLen : ∀ bs, expE.eval ρ = some bs → bs.length ≤ 36 :=
-    expr_ite_eval_cases (t := .opt (B (ℓ := ℓ) (Pt := Pt) 32)) qBE _ _ ρ
-      (fun v : Option Bytes => ∀ bs, v = some bs → bs.length ≤ 36)
-      (fun _ => hab.2.1) (fun _ => hba.2.1)
-  have hexpWork : exprWork ctx.WD.f expE ρ ≤ Bq + 250000 := exprWork_ite_le hq.2 hab.2.2 hba.2.2
-  let ρ1 : Env (.prod (.opt (B 32)) (.opt (B 32)) :: Γ) := .cons (addrs.eval ρ, expE.eval ρ) ρ
-  have hbeq : ∀ ad ex, addrs.eval ρ = some ad → expE.eval ρ = some ex →
-      let e : Expr _ (B 32 :: B 32 :: .prod (.opt (B 32)) (.opt (B 32)) :: Γ) .bool :=
-        sOpPure (.bytesEq 32 32) (.pair .v1 .v0)
-      exprFitsW w sEnc e (.cons ex (.cons ad ρ1)) ∧
-        exprWork ctx.WD.f e (.cons ex (.cons ad ρ1)) ≤ 50 * bW + 500000 := fun ad ex hadEq hexEq => by
-    have hadL := had.2.1 ad hadEq; have hexL := hexpLen ex hexEq
-    have hcost : (atomicPureOps ℓ Pt).cost (.bytesEq 32 32) = 64 := rfl
-    have h := sessPureOp_fits_ok ctx (.bytesEq 32 32) (.pair .v1 .v0) (.cons ex (.cons ad ρ1))
-      (Ba := 0) (Bio := bW / 32 + 10) (bio_fits_of_fits400 hbW (by omega))
-      ⟨⟨trivial, trivial⟩, le_rfl⟩ trivial
-      (by change (Ty.prod (B (ℓ := ℓ) (Pt := Pt) 32) (B 32)).io (ad, ex) + Ty.bool.io _ ≤ _
-          rw [ty_io_prod, ty_io_bytes, ty_io_bytes]; simp only [Ty.io, hp32]; omega)
-    exact ⟨h.1, h.2.trans (by rw [hcost]; omega)⟩
+    (addrs : Expr aOps Γ (.opt (B 32))) (ρ : Env Γ)
+    (hq : ctx.PE qBE ρ (fun _ => True) 0)
+    (had : ctx.PE addrs ρ (fun v => ∀ addr, v = some addr → addr.length ≤ bW) 0) :
+    ctx.PE (addrCheckE idA idB qBE addrs) ρ (fun _ => True) (50 * bW + 1500000) := by
   dsimp only [addrCheckE, eLet]
-  exact ⟨⟨⟨had.1, exprFitsW_ite hq.1 (fun _ => hab.1) (fun _ => hba.1)⟩,
-    exprFitsW_caseOpt trivial (fun _ => trivial) fun ad hadEq =>
-      exprFitsW_caseOpt trivial (fun _ => trivial) fun ex hexEq => (hbeq ad ex hadEq hexEq).1⟩,
-    (Nat.add_le_add (Nat.add_le_add had.2.2 hexpWork)
-      (exprWork_caseOpt_le (wf := ctx.WD.f) (e := .fst .v0) (ρ := ρ1) (B := 50 * bW + 500000)
-        (Nat.zero_le 0) (fun _ => Nat.zero_le _) fun ad hadEq =>
-        (exprWork_caseOpt_le (wf := ctx.WD.f) (e := .snd .v1) (ρ := .cons ad ρ1)
-          (B := 50 * bW + 500000) (Nat.zero_le 0) (fun _ => Nat.zero_le _) fun ex hexEq =>
-          (hbeq ad ex hadEq hexEq).2).trans (Nat.zero_add _).le)).trans (by omega)⟩
-
-private theorem qFree_addrCheckE (idA idB : IdentityKey) {Γ : List (Ty sSig)}
-    (qBE : Expr aOps Γ .bool) (addrs : Expr aOps Γ (.opt (B 32)))
-    (hq : qFree sTbl qBE = true) (ha : qFree sTbl addrs = true) :
-    qFree sTbl (addrCheckE idA idB qBE addrs).not = true := by
-  have hopt : ∀ o : Option Bytes, qFree sTbl (optBytesLitE (Γ := Γ) o) = true := fun o => by
-    cases o <;> rfl
-  dsimp only [addrCheckE, eLet, qFree]; rw [ha, hq, hopt, hopt]; rfl
+  refine (PureE.letE (Bb := 50 * bW + 200000)
+    (PureE.pair had (PureE.iteChoice hq
+      (PureE.optBytesLit36 ctx (paramsV1 C K_ml idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B) ρ)
+      (PureE.optBytesLit36 ctx (paramsV1 C K_ml idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A) ρ)))
+    (fun ⟨hadP, hexpP⟩ => (PureE.caseOpt (Qa := fun (ad : Bytes) => ad.length ≤ bW) (B := 50 * bW + 200000)
+      (PureE.noGrow rfl hadP) (fun _ => (PureE.noGrowT).leB (Nat.zero_le _)) fun ad _ hadL =>
+      (PureE.caseOpt (Qa := fun (ex : Bytes) => ex.length ≤ 36) (B := 50 * bW + 200000)
+        (PureE.noGrow rfl hexpP) (fun _ => (PureE.noGrowT).leB (Nat.zero_le _)) fun ex _ hexL =>
+          PureE.pureOp_fits ctx (.bytesEq 32 32) (.pair .v1 .v0) _ (Bio := bW / 32 + 10)
+            (bio_fits_of_fits400 hbW (by omega)) PureE.noGrowT trivial
+            (by
+              change 1 + ((ad.length + 31) / 32 + 1) + ((ex.length + 31) / 32 + 1) + 1 ≤ _
+              omega)
+            trivial (by
+              change 0 + 1600 * (64 + (bW / 32 + 10)) ≤ _
+              omega)).leB
+        (Nat.zero_add _).le).leB (Nat.zero_add _).le)).leB (by omega)
 
 private theorem parseBodyE_lct_ok (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     {Γ : List (Ty sSig)} (rv : Bytes × Option (BitVec 256))
-    (rOpt : Option (Bytes × Option (BitVec 256))) (sp : (signalParsedT (ℓ := ℓ) (Pt := Pt)).denote)
+    (rOpt : Option (Bytes × Option (BitVec 256)))
+    (sp : (signalParsedT (ℓ := ℓ) (Pt := Pt)).denote)
     (qb : Bool) (pq0 w0 : Bytes) (ρ0 : Env Γ) (hw0Len : w0.length ≤ bW) (hw9 : 9 ≤ w0.length) :
     let Γb : List (Ty sSig) := (.prod (B 32) (.opt BV256)) :: (.opt (.prod (B 32) (.opt BV256))) ::
       signalParsedT :: (.prod .bool (.prod (B 32) (B 32))) :: Γ
@@ -2941,74 +2261,56 @@ private theorem parseBodyE_lct_ok (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * b
       (lctPartE.eval ρ4').2.1.1.length + 8 ≤ w0.length ∧
       exprWork ctx.WD.f lctPartE ρ4' ≤ 360 * bW + 2000000 := by
   intro Γb wE n8E ctrNE lctPartE ρ4'
-  have hctr := ctrAdd1_ok ctx (.fst (.snd (.snd (.fst .v2)))) ρ4' ⟨trivial, le_rfl⟩
-  have hbl := bytesLen32_ok ctx hbW wE ρ4' trivial hw0Len rfl
-  have hn8Fit : exprFitsW w sEnc n8E ρ4' := ⟨hbl.1, ctx.fits64 (by norm_num)⟩
-  have hwBl : exprWork ctx.WD.f n8E ρ4' ≤ 50 * bW + 50000 :=
-    (Nat.add_le_add_right hbl.2 0).trans (by omega)
-  have hn8Ev : n8E.eval ρ4' = w0.length - 8 := by
-    change (sessPureOp (.bytesLen 32) wE).eval ρ4' - 8 = _; rw [eval_sessPureOp]; rfl
-  let k8 := n8E.eval ρ4'
-  have hk8Le : k8 ≤ bW := by dsimp only [k8]; rw [hn8Ev]; exact (Nat.sub_le _ 8).trans hw0Len
-  have htyNat : ∀ m : ℕ, (Ty.nat : Ty sSig).io m = bits m / 256 + 1 := fun _ => rfl
-  have htake := sessPureOp_fits_ok ctx (.bytesTake 32) (.pair n8E wE) ρ4'
-    (Bio := 2 * (bW / 32) + 10) (bio_fits_of_fits400 hbW (by omega))
-    ⟨⟨hn8Fit, trivial⟩, Nat.add_le_add_right hwBl 0⟩
-    (valFitsW_bytes_of_fits hbW 32 _ ((List.length_take_le' _ w0).trans (hw0Len.trans (by omega))))
-    (by have : (w0.take k8).length ≤ bW := (List.length_take_le' k8 w0).trans hw0Len
-        change (Ty.prod .nat (B (ℓ := ℓ) (Pt := Pt) 32)).io (k8, w0) +
-          (B (ℓ := ℓ) (Pt := Pt) 32).io (w0.take k8) ≤ _
-        rw [ty_io_prod, htyNat, ty_io_bytes, ty_io_bytes, bits_div256_zero_of_fits ctx hbW hk8Le]
-        omega)
-  have hcostTk : (atomicPureOps ℓ Pt).cost (.bytesTake 32) = 33 := rfl
-  have hwTake : exprWork ctx.WD.f (sOpPure (.bytesTake 32) (.pair n8E wE)) ρ4' ≤ 150 * bW + 200000 :=
-    htake.2.trans (by rw [hcostTk]; omega)
-  have hdrop := sessPureOp_fits_ok ctx (.bytesDrop 32) (.pair n8E wE) ρ4'
-    (Bio := 2 * (bW / 32) + 10) (bio_fits_of_fits400 hbW (by omega))
-    ⟨⟨hn8Fit, trivial⟩, Nat.add_le_add_right hwBl 0⟩
-    (valFitsW_bytes_of_fits hbW 32 _ ((by simp only [List.length_drop]; exact Nat.sub_le _ _ :
-      (w0.drop k8).length ≤ w0.length).trans (hw0Len.trans (by omega))))
-    (by have : (w0.drop k8).length ≤ bW := by simp only [List.length_drop]; exact (Nat.sub_le _ _).trans hw0Len
-        change (Ty.prod .nat (B (ℓ := ℓ) (Pt := Pt) 32)).io (k8, w0) +
-          (B (ℓ := ℓ) (Pt := Pt) 32).io (w0.drop k8) ≤ _
-        rw [ty_io_prod, htyNat, ty_io_bytes, ty_io_bytes, bits_div256_zero_of_fits ctx hbW hk8Le]
-        omega)
-  have hcostDr : (atomicPureOps ℓ Pt).cost (.bytesDrop 32) = 33 := rfl
-  have hwDrop : exprWork ctx.WD.f (sOpPure (.bytesDrop 32) (.pair n8E wE)) ρ4' ≤ 150 * bW + 200000 :=
-    hdrop.2.trans (by rw [hcostDr]; omega)
-  let drBs := (sOpPure (.bytesDrop 32) (.pair n8E wE)).eval ρ4'
-  have hdrLen : drBs.length ≤ bW := by
-    have : drBs = w0.drop k8 := by
-      change (sessPureOp (.bytesDrop 32) (.pair n8E wE)).eval ρ4' = _; rw [eval_sessPureOp]; rfl
-    rw [this]; simp only [List.length_drop]; exact (Nat.sub_le _ _).trans hw0Len
-  have htk8 := sessPureOp_fits_ok ctx (.bytesTakeK 32 8) (sOpPure (.bytesDrop 32) (.pair n8E wE)) ρ4'
-    (Bio := bW / 32 + 10) (bio_fits_of_fits400 hbW (by omega)) ⟨hdrop.1, hwDrop⟩
-    (valFitsW_bytes_of_le ctx 8 _ ((List.length_take_le 8 _).trans (by norm_num)))
-    (by have : (drBs.take 8).length ≤ 8 := List.length_take_le 8 _
-        change (B (ℓ := ℓ) (Pt := Pt) 32).io drBs + (B (ℓ := ℓ) (Pt := Pt) 8).io (drBs.take 8) ≤ _
-        rw [ty_io_bytes, ty_io_bytes]; omega)
-  have hcostTk8 : (atomicPureOps ℓ Pt).cost (.bytesTakeK 32 8) = 40 := rfl
-  have hwTk8 : exprWork ctx.WD.f (sOpPure (.bytesTakeK 32 8)
-      (sOpPure (.bytesDrop 32) (.pair n8E wE))) ρ4' ≤ 200 * bW + 300000 :=
-    htk8.2.trans (by rw [hcostTk8]; omega)
-  let tk8Bs := (sOpPure (.bytesTakeK 32 8) (sOpPure (.bytesDrop 32) (.pair n8E wE))).eval ρ4'
-  have htk8Len : tk8Bs.length ≤ 8 := by
-    have : tk8Bs = drBs.take 8 := by
-      change (sessPureOp (.bytesTakeK 32 8) _).eval ρ4' = _; rw [eval_sessPureOp]; rfl
-    rw [this]; exact List.length_take_le 8 _
-  have hu64 := sessPureScalar_ok ctx .bytesToU64Le _ ρ4' (Ba := 200 * bW + 300000) ⟨htk8.1, hwTk8⟩
-    (valFitsW_bv64 ctx _)
-    (by change (B (ℓ := ℓ) (Pt := Pt) 8).io tk8Bs + (U64 (ℓ := ℓ) (Pt := Pt)).io _ ≤ 50
-        rw [ty_io_bytes, ty_io_u64]; omega)
-  have hsalt := effSaltE_ok ctx (.snd .v0) ρ4' (Bs := 0) ⟨trivial, le_rfl⟩
-  have hlct211 : (lctPartE.eval ρ4').2.1.1 = w0.take (w0.length - 8) := by
-    change (sessPureOp (.bytesTake 32) (.pair n8E wE)).eval ρ4' = _
-    rw [eval_sessPureOp]; change w0.take (n8E.eval ρ4') = _; rw [hn8Ev]
-  refine ⟨⟨hctr.1, ⟨htake.1, hu64.1⟩, hsalt.1⟩, ?_, ?_, ?_⟩
-  · change ctrNE.eval ρ4' ≤ 2 ^ 32; rw [hctr.2.1]; exact Nat.succ_le_of_lt sp.1.2.2.1.isLt
-  · rw [hlct211, List.length_take, Nat.min_eq_left (Nat.sub_le _ 8)]; omega
-  · exact (Nat.add_le_add hctr.2.2 (Nat.add_le_add (Nat.add_le_add hwTake hu64.2) hsalt.2)).trans
-      (by omega)
+  have hbl := PureE.bytesLen32 ctx hbW wE ρ4' (PureE.noGrow rfl hw0Len)
+  have hn8Eq : n8E.eval ρ4' = w0.length - 8 := congrArg (· - 8) hbl.2.1
+  have hk8Le : w0.length - 8 ≤ bW := (Nat.sub_le _ 8).trans hw0Len
+  have hBits := bits_div256_zero_of_fits ctx hbW hk8Le
+  have hBio := bio_fits_of_fits400 hbW (Bio := 2 * (bW / 32) + 10) (by omega)
+  have hn8 : ctx.PE n8E ρ4' (fun k => k ≤ bW) (50 * bW + 50000) :=
+    ⟨⟨hbl.1, ctx.fits64 (by norm_num)⟩, hn8Eq ▸ hk8Le, (Nat.add_le_add_right hbl.2.2 0).trans (by omega)⟩
+  have hPair := PureE.pair hn8 (PureE.noGrowT (e := wE))
+  have hIo : ∀ bs : Bytes, bs.length ≤ bW →
+      1 + (bits (n8E.eval ρ4') / 256 + 1) + ((w0.length + 31) / 32 + 1) +
+        ((bs.length + 31) / 32 + 1) ≤ 2 * (bW / 32) + 10 := fun _ hbs => by
+    rw [hn8Eq]
+    omega
+  have htkL : (w0.take (n8E.eval ρ4')).length ≤ bW := (List.length_take_le' _ w0).trans hw0Len
+  have hdrL : (w0.drop (n8E.eval ρ4')).length ≤ bW := List.length_drop ▸ (Nat.sub_le _ _).trans hw0Len
+  have htk := PureE.pureOp_fits ctx (.bytesTake 32) (.pair n8E wE) ρ4' hBio hPair
+    (valFitsW_bytes_of_fits hbW 32 _ (htkL.trans (by omega))) (hIo _ htkL)
+    (Q := fun bs => bs.length ≤ bW) htkL (B := 150 * bW + 200000) (by
+      change 50 * bW + 50000 + 0 + 1600 * (32 + 1 + (2 * (bW / 32) + 10)) ≤ _
+      omega)
+  have hdr := PureE.pureOp_fits ctx (.bytesDrop 32) (.pair n8E wE) ρ4' hBio hPair
+    (valFitsW_bytes_of_fits hbW 32 _ (hdrL.trans (by omega))) (hIo _ hdrL)
+    (Q := fun bs => bs.length ≤ bW) hdrL (B := 150 * bW + 200000) (by
+      change 50 * bW + 50000 + 0 + 1600 * (32 + 1 + (2 * (bW / 32) + 10)) ≤ _
+      omega)
+  have htk8 := PureE.pureOp_fits ctx (.bytesTakeK 32 8) _ ρ4' (Bio := bW / 32 + 10)
+    (bio_fits_of_fits400 hbW (by omega)) hdr
+    (valFitsW_bytes_of_le ctx 8 _ ((List.length_take_le 8 _).trans (by norm_num))) (by
+      have h1 : ((sessPureOp (.bytesDrop 32) (.pair n8E wE)).eval ρ4').length ≤ bW := hdr.2.1
+      have h2 : (List.take (8 : ℕ+).val ((sessPureOp (.bytesDrop 32) (.pair n8E wE)).eval ρ4')).length ≤ 8 :=
+        List.length_take_le 8 _
+      dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
+        Ty.io, atomicSig, AtomicSort.io, B]
+      omega)
+    (Q := fun bs => bs.length ≤ 8) (List.length_take_le 8 _) (B := 200 * bW + 300000) (by
+      change 150 * bW + 200000 + 1600 * (32 + 8 + (bW / 32 + 10)) ≤ _
+      omega)
+  have hu64 := (PureE.smallOp ctx .bytesToU64Le _ ρ4' htk8 (valFitsW_fixed ctx U64 rfl _) (by
+    have h1 : ((sessPureOp (.bytesTakeK 32 8) _).eval ρ4').length ≤ 8 := htk8.2.1
+    change (_ + 31) / 32 + 1 + 1 ≤ 50
+    omega) (Q := fun _ => True) trivial).leB (B' := 200 * bW + 550000) (by omega)
+  have hctr := PureE.ctrAdd1 ctx (.fst (.snd (.snd (.fst .v2)))) ρ4' PureE.noGrowT
+  have hctrEq : ctrNE.eval ρ4' = sp.1.2.2.1.toNat + 1 := hctr.2.1
+  have hsalt := PureE.effSalt ctx (.snd .v0) ρ4' PureE.noGrowT
+  refine ⟨⟨hctr.1, ⟨htk.1, hu64.1⟩, hsalt.1⟩,
+    show ctrNE.eval ρ4' ≤ 2 ^ 32 from hctrEq.symm ▸ Nat.succ_le_of_lt sp.1.2.2.1.isLt, ?_,
+    (Nat.add_le_add hctr.2.2 (Nat.add_le_add (Nat.add_le_add htk.2.2 hu64.2.2) hsalt.2.2)).trans (by omega)⟩
+  change (w0.take (n8E.eval ρ4')).length + 8 ≤ w0.length
+  rw [hn8Eq, List.length_take, Nat.min_eq_left (Nat.sub_le _ 8)]
+  omega
 
 private theorem parseBodyE_some_sessOK (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     (Bc : ℕ) (hBc : Bc < 2 ^ 64) {Γ : List (Ty sSig)} (Pw : Env Γ → Bytes → Prop) :
@@ -3025,46 +2327,34 @@ private theorem parseBodyE_some_sessOK (ctx : CCtx) {bW : ℕ} (hbW : Fits w (40
         SatE (.opt PtT) (1, 768) out.2.2.2.1 ∧ out.2.2.2.2.1 ≤ 2 ^ 32 ∧
         (∃ w0, Pw (envTl (envTl (envTl (envTl ρ4)))) w0 ∧
           out.2.2.2.2.2.1.1.length + 8 ≤ w0.length ∧ w0.length ≤ bW))
-      (370 * bW + w + 2 ^ 23) := by
-  let Γb : List (Ty sSig) := (.prod (B 32) (.opt BV256)) :: (.opt (.prod (B 32) (.opt BV256))) ::
-    signalParsedT :: (.prod .bool (.prod (B 32) (B 32))) :: Γ
-  have hBcFit := ctx.fits64 hBc
-  let wE : Expr aOps Γb (B 32) := .snd (.snd .v3)
-  let n8E : Expr aOps Γb .nat := .sub (sOpPure (.bytesLen 32) wE) (.nat 8)
-  let ctrNE : Expr aOps Γb .nat := .add (sOpPure .u32ToNat (.fst (.snd (.snd (.fst .v2))))) (.nat 1)
-  let lctPartE : Expr aOps Γb (lctT (ℓ := ℓ) (Pt := Pt)) :=
-    .pair ctrNE (.pair (.pair (sOpPure (.bytesTake 32) (.pair n8E wE)) (sOpPure .bytesToU64Le
-      (sOpPure (.bytesTakeK 32 8) (sOpPure (.bytesDrop 32) (.pair n8E wE))))) (effSaltE (.snd .v0)))
+      (360 * bW + w + 2 ^ 23) := by
+  dsimp only [parseBodyE]
   refine (liftSessReE_some_sessOK (liftSessReE_pair_sessOK
     (Qa := fun _ (b : Bytes) => b.length ≤ 352000 ∧ SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) b)
-    (Ba := 0) (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ4 hp4 _ => by
-      rcases ρ4 with _ | ⟨_, _⟩; exact ⟨trivial, hp4.1, le_rfl⟩)
-    (liftSessReE_pair_sessOK (Qa := fun _ (c : ℕ) => c ≤ Bc) (Ba := 500000)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ4 _ _ => by
-        have hc := ctrAdd1_ok ctx (.fst (.snd (.snd (.fst .v2)))) ρ4 ⟨trivial, le_rfl⟩
-        exact ⟨exprFitsW_ite ⟨hc.1, hBcFit⟩ (fun _ => hc.1) (fun _ => hBcFit),
-          expr_ite_eval_cases (.lt ctrNE (.nat Bc)) ctrNE (.nat Bc) ρ4 (fun v => v ≤ Bc)
-            (fun hlt => Nat.le_of_lt (of_decide_eq_true hlt)) (fun _ => le_rfl),
-          (exprWork_ite_le (B := 250000) (b := .nat Bc)
-            (by change exprWork ctx.WD.f ctrNE ρ4 + 0 ≤ 250000; exact hc.2.2) hc.2.2
-            (Nat.zero_le 250000)).trans (by norm_num)⟩)
-      (liftSessReE_pair_sessOK (Qa := fun _ _ => True) (Ba := 0)
-        (liftSessReE_ret_qFree_sessOK ctx rfl fun _ _ _ => by exact ⟨trivial, trivial, le_rfl⟩)
+    (Ba := 0) (ctx.noGrow (.fst .v0) rfl fun _ hp4 _ => by ev_use hp4.1)
+    (liftSessReE_pair_sessOK (Qa := fun _ (c : ℕ) => c ≤ Bc) (Ba := 2 ^ 20)
+      (ctx.retQF rfl fun ρ4 _ _ => by
+        have ha := (PureE.ctrAdd1 ctx (.fst (.snd (.snd (.fst .v2)))) ρ4 PureE.noGrowT).triv le_rfl
+        have hBcFit : Fits w Bc := ctx.fits64 hBc
+        have hlt : ctx.PE (.lt (.add (sOpPure .u32ToNat (.fst (.snd (.snd (.fst .v2))))) (.nat 1)) (.nat Bc))
+            ρ4 (fun _ => True) (2 ^ 19) :=
+          ⟨⟨ha.1, hBcFit⟩, trivial, (Nat.add_le_add_right ha.2.2 0).trans le_rfl⟩
+        exact (PureE.ite (b := .nat Bc) (Bc := 2 ^ 19) (B := 2 ^ 19) (Q := fun c => c ≤ Bc) hlt
+          (fun h => ⟨ha.1, Nat.le_of_lt (of_decide_eq_true h)⟩) (fun _ => ⟨hBcFit, le_rfl⟩)
+          ha.2.2 (Nat.zero_le _)).leB (B' := 2 ^ 20) (by norm_num))
+      (liftSessReE_pair_sessOK (Ba := 0) (ctx.noGrowT (.fst (.snd (.fst .v2))))
         (liftSessReE_pair_sessOK (Qa := fun _ pt? => SatE (.opt PtT) (1, 768) pt?) (Ba := w + 800000)
-          ((liftSessReE_ptDec_sessOK ctx (Ba := 0) (liftSessReE_ret_qFree_sessOK ctx
-            (e := (.fst (.snd (.fst .v2)) : Expr aOps Γb PK)) rfl fun _ _ _ =>
-              ⟨trivial, sat_pk _, le_rfl⟩)) <~ (by omega))
+          ((ctx.ptDecOK (Ba := 0) (ctx.noGrow (.fst (.snd (.fst .v2))) rfl fun _ _ _ => sat_pk _)) <~
+            (by omega))
           (Qb := fun ρ4 (lct : (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
             lct.1 ≤ 2 ^ 32 ∧ ∃ w0, Pw (envTl (envTl (envTl (envTl ρ4)))) w0 ∧
               lct.2.1.1.length + 8 ≤ w0.length ∧ w0.length ≤ bW)
-          (Bb := 360 * bW + 2000000)
-          (liftSessReE_ret_qFree_sessOK ctx (e := lctPartE) rfl fun ρ4 hp4 _ => by
-            dsimp only [Γb] at ρ4; rcases ρ4 with _ | ⟨rv, _ | ⟨rOpt, _ | ⟨sp, _ | ⟨⟨qb, pq0, w0⟩, ρ0⟩⟩⟩⟩
-            have hlct := parseBodyE_lct_ok ctx hbW rv rOpt sp qb pq0 w0 ρ0 hp4.2.1 hp4.2.2.1
-            exact ⟨hlct.1, ⟨hlct.2.1, w0, hp4.2.2.2, hlct.2.2.1, hp4.2.1⟩, hlct.2.2.2⟩)))))).conseq
-    (fun _ h => h) (fun _ _ _ hy out hout => by
-      obtain ⟨_, rfl, h1, h2, _, h4, h5, h6⟩ := hy; injection hout with hout'; subst hout'
-      exact ⟨h1.1, h1.2, h2, h4, h5, h6⟩) (by omega)
+          (ctx.retQF rfl fun ρ4 hp4 _ => by
+            rcases ρ4 with _ | ⟨rv, _ | ⟨rOpt, _ | ⟨sp, _ | ⟨⟨qb, pq0, w0⟩, ρ0⟩⟩⟩⟩
+            obtain ⟨hf, h1, h2, hw⟩ := parseBodyE_lct_ok ctx hbW rv rOpt sp qb pq0 w0 ρ0 hp4.2.1 hp4.2.2.1
+            exact ⟨hf, ⟨h1, w0, hp4.2.2.2, h2, hp4.2.1⟩, hw⟩)))))).conseq
+    (fun _ h => h) (fun _ _ _ ⟨_, hEq, h1, h2, _, h4, h5, h6⟩ _ hout =>
+      Option.some.inj (hEq.symm.trans hout) ▸ ⟨h1.1, h1.2, h2, h4, h5, h6⟩) (by omega)
 
 private theorem parseRecvRawAtomicC_pw_impl (ctx : CCtx) {bW : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     (idA idB : IdentityKey) (Bc : ℕ) (hBc : Bc < 2 ^ 64) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
@@ -3077,505 +2367,253 @@ private theorem parseRecvRawAtomicC_pw_impl (ctx : CCtx) {bW : ℕ} (hbW : Fits 
         SatE (.opt PtT) (1, 768) out.2.2.2.1 ∧ out.2.2.2.2.1 ≤ 2 ^ 32 ∧
         (∃ w0, Pw ρ w0 ∧ out.2.2.2.2.2.1.1.length + 8 ≤ w0.length ∧ w0.length ≤ bW))
       (Be + 1650 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 27) := by
-  dsimp only [parseRecvRawAtomicC, CryptoSOKCtx.lC]; rw [liftSessReC_bind]
-  refine (SessOK.bind (Bk := 1650 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 27) he ?_) <~ (by omega)
+  dsimp only [parseRecvRawAtomicC]
+  refine ctx.bindC he ?_ (B₂ := 1650 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 27) (by omega)
   let t0 : Ty sSig := .prod .bool (.prod (B 32) (B 32))
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 50 * bW + 50000)
+  let InpOK : Env (t0 :: Γ) → Prop := fun ρ1 => (envHd ρ1).2.1.length ≤ 3600000 ∧
+    (envHd ρ1).2.2.length ≤ bW ∧ 9 ≤ (envHd ρ1).2.2.length ∧ Pw (envTl ρ1) (envHd ρ1).2.2
+  refine ctx.iteC_none (Bb := 50 * bW + 50000)
     (Bt := 1600 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 26 + 2 ^ 25) rfl
-    (fun ρ1 hp1 _ => by
+    (fun ρ1 hp1 _ =>
+      let hbl := PureE.bytesLen32 ctx hbW (.snd (.snd .v0)) ρ1 (PureE.noGrow rfl (by ev_use hp1.2.2.1))
+      ⟨⟨hbl.1, ctx.fits64 (by norm_num)⟩, trivial, (Nat.add_le_add hbl.2.2 (Nat.zero_le 0)).trans (by omega)⟩)
+    (SessOK.conseq (P := InpOK) ?_ (fun ρ1 hp1 => by
       rcases ρ1 with _ | ⟨⟨qb, pq0, w0⟩, ρ0⟩
-      have hbl := bytesLen32_ok ctx hbW (.snd (.snd .v0)) (.cons (qb, (pq0, w0)) ρ0) trivial
-        hp1.2.2.1 rfl
-      exact ⟨⟨hbl.1, ctx.fits64 (by norm_num)⟩, (Nat.add_le_add hbl.2 (Nat.zero_le 0)).trans (by omega)⟩)
-    (ret_none_sessOK ctx)
-    (SessOK.conseq (P := fun ρ1 : Env (t0 :: Γ) => (envHd ρ1).2.1.length ≤ 3600000 ∧
-        (envHd ρ1).2.2.length ≤ bW ∧ 9 ≤ (envHd ρ1).2.2.length ∧ Pw (envTl ρ1) (envHd ρ1).2.2) ?_
-      (fun ρ1 hp1 => by
-        rcases ρ1 with _ | ⟨⟨qb, pq0, w0⟩, ρ0⟩
-        have hltEv : (Expr.lt (sOpPure (C := C) (K := K_ml) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam) (.bytesLen 32) (.snd (.snd .v0)))
-            (.nat 9)).eval (.cons (qb, (pq0, w0)) ρ0) = decide (w0.length < 9) := by
-          change decide ((sessPureOp (.bytesLen 32) (.snd (.snd .v0))).eval _ < 9) = _
-          rw [eval_sessPureOp]; rfl
-        exact ⟨hp1.1.2.1, hp1.1.2.2.1, Nat.not_lt.mp (of_decide_eq_false (hltEv ▸ hp1.2)),
-          hp1.1.2.2.2⟩) (fun _ _ _ h => h) le_rfl) (by omega)
-  refine liftSessReC_caseOpt_qFree_sessOK ctx
+      exact ⟨hp1.1.2.1, hp1.1.2.2.1, Nat.not_lt.mp (of_decide_eq_false (by
+        have h2 := hp1.2
+        simp only [Expr.eval, sOpPure, eval_sessPureOp, eval_v0, envHd] at h2
+        dsimp only [AtomicPureOp.eval] at h2
+        exact h2)),
+        hp1.1.2.2.2⟩) (fun _ _ _ h => h) le_rfl) (by omega)
+  refine ctx.caseOptC
     (Qa := fun _ (sp : (signalParsedT (ℓ := ℓ) (Pt := Pt)).denote) =>
       sp.2.1.length ≤ bW ∧ sp.2.2.1.length ≤ bW ∧ ∀ addr, sp.2.2.2 = some addr → addr.length ≤ bW)
     (Be := 200 * bW + 52000000) (Bn := 1400 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 25) rfl
-    (fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨⟨qb, pq0, w0⟩, ρ0⟩
-      have hsmp := sessPureOp_signalMsgParse_ok ctx hbW (.snd (.snd .v0)) (.cons (qb, (pq0, w0)) ρ0)
-        (Ba := 0) ⟨trivial, hp1.2.1, le_rfl⟩
-      exact ⟨hsmp.1, hsmp.2.2.trans (by omega), hsmp.2.1⟩) (ret_none_sessOK ctx)
-    (SessOK.conseq (P := fun ρ2 : Env (signalParsedT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ) =>
-        ((envHd (envTl ρ2)).2.1.length ≤ 3600000 ∧ (envHd (envTl ρ2)).2.2.length ≤ bW ∧
-          9 ≤ (envHd (envTl ρ2)).2.2.length ∧ Pw (envTl (envTl ρ2)) (envHd (envTl ρ2)).2.2) ∧
-        (envHd ρ2).2.2.1.length ≤ bW ∧ ∀ addr, (envHd ρ2).2.2.2 = some addr → addr.length ≤ bW) ?_
-      (fun _ hp2 => ⟨hp2.1.1, hp2.2.2.1, hp2.2.2.2⟩) (fun _ _ _ h => h) le_rfl) (by omega)
-  refine liftSessReC_ite_qFree_sessOK ctx (Bb := 50 * bW + 750000)
-    (Bt := 1350 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 24) (qFree_addrCheckE idA idB _ _ rfl rfl)
-    (fun ρ2 hp2 _ => by
-      rcases ρ2 with _ | ⟨sp, _ | ⟨inp0, ρ0⟩⟩
-      have hac := addrCheckE_ok ctx hbW idA idB (.fst .v1) (.snd (.snd (.snd .v0)))
-        (.cons sp (.cons inp0 ρ0)) (Bq := 0) (Ba := 0) ⟨trivial, le_rfl⟩ ⟨trivial, hp2.2.2, le_rfl⟩
-      exact ⟨hac.1, hac.2.trans (by omega)⟩) (ret_none_sessOK ctx)
-    (SessOK.conseq (P := fun ρ2 : Env (signalParsedT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ) =>
-        ((envHd (envTl ρ2)).2.1.length ≤ 3600000 ∧ (envHd (envTl ρ2)).2.2.length ≤ bW ∧
-          9 ≤ (envHd (envTl ρ2)).2.2.length ∧ Pw (envTl (envTl ρ2)) (envHd (envTl ρ2)).2.2) ∧
-        (envHd ρ2).2.2.1.length ≤ bW) ?_
-      (fun _ hp2 => ⟨hp2.1.1, hp2.1.2.1⟩) (fun _ _ _ h => h) le_rfl) (by omega)
-  refine liftSessReC_bind_sessOK ctx
+    (fun ρ1 hp1 _ => (PureE.signalMsgParse ctx hbW (.snd (.snd .v0)) ρ1
+      (PureE.noGrow rfl (by ev_use hp1.2.1))).weaken id (by omega)) ctx.noneOK ?_ (by omega)
+  refine ctx.iteC_none (Bb := 50 * bW + 1500000)
+    (Bt := 1350 * bW + 25007 * w + 2 ^ 39 + 2 ^ 38 + 2 ^ 24)
+    (by
+      dsimp only [addrCheckE, eLet, qFree, optBytesLitE]
+      cases (paramsV1 C K_ml idA idB).addrAB
+      all_goals cases (paramsV1 C K_ml idA idB).addrBA
+      all_goals rfl)
+    (fun ρ2 hp2 _ => PureE.addrCheck ctx hbW idA idB (.fst .v1) (.snd (.snd (.snd .v0))) ρ2
+      PureE.noGrowT (PureE.noGrow rfl (by ev_use hp2.2.2.2))) ?_ (by omega)
+  refine ctx.bindC
     (R := fun _ y => ∀ out, y = some out → out.1.length ≤ 352000 ∧
       SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1)
-    (B₁ := 0 + 980 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) (B₂ := 370 * bW + w + 2 ^ 23)
+    (B₁ := 0 + 990 * bW + 25006 * w + 2 ^ 39 + 2 ^ 38) (B₂ := 360 * bW + w + 2 ^ 23)
     (spqrRecvAtomicC_sessOK ctx hbW (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v0)))) (Be := 0)
-      (liftSessReE_ret_qFree_sessOK ctx (e := (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v0))) :
-          Expr aOps (signalParsedT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ) (.prod (B 32) (B 32)))) rfl
-        fun ρ2 hp2 _ => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _⟩, _⟩⟩; exact ⟨⟨trivial, trivial⟩, ⟨hp2.1.1, hp2.2⟩, le_rfl⟩))
+      (ctx.noGrow _ rfl fun ρ2 hp2 _ => by ev_use ⟨hp2.1.1.1.1, hp2.1.2.2.1⟩))
     ?_ (by omega)
-  change ctx.OK _ (ctx.lE (.caseOpt .v0 .none (.some (parseBodyE Bc)))) _ (370 * bW + w + 2 ^ 23)
   exact (liftSessReE_caseOpt_sessOK
     (Qa := fun _ (rv : Bytes × Option (BitVec 256)) =>
       rv.1.length ≤ 352000 ∧ SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) rv.1)
-    (Be := 0) (Bbody := 370 * bW + w + 2 ^ 23)
-    (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-      rcases ρ3 with _ | ⟨_, _⟩; exact ⟨trivial, hp3.2, le_rfl⟩)
-    (ret_none_sessOK ctx)
+    (Be := 0) (Bbody := 360 * bW + w + 2 ^ 23)
+    (ctx.noGrow .v0 rfl fun ρ3 hp3 _ => eval_v0 ρ3 ▸ hp3.2) ctx.noneOK
     ((parseBodyE_some_sessOK ctx hbW Bc hBc Pw).conseq
-      (fun _ hp4 => ⟨hp4.2, hp4.1.1.1.2⟩) (fun _ _ _ h => h) le_rfl)) <~ (by omega)
+      (fun _ hp4 => ⟨hp4.2, hp4.1.1.1.1.1.2⟩) (fun _ _ _ h => h) le_rfl)) <~ (by omega)
 
 /-! ### §3E. Snapshot Candidate Scan, Chain-Key Iteration, & `knownSeedDecryptAtomicFastC` -/
 
-private theorem pkEq_ok (ctx : CCtx) {Γ : List (Ty sSig)} (a : Expr aOps Γ (.prod PK PK))
-    (ρ : Env Γ) (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ 0) :
-    exprFitsW w sEnc (sOpPure .pkEq a) ρ ∧ exprWork ctx.WD.f (sOpPure .pkEq a) ρ ≤ 250000 :=
-  sessPureScalar_ok ctx .pkEq a ρ (Ba := 0) ha trivial (by
-    change (Ty.prod PK (PK (ℓ := ℓ) (Pt := Pt))).io _ + Ty.bool.io _ ≤ 50
-    rw [ty_io_prod]; have hpk : ∀ pk, (PK (ℓ := ℓ) (Pt := Pt)).io pk = 2 := fun _ => rfl
-    rw [hpk, hpk]; simp only [Ty.io]; norm_num)
-
-private theorem u32Eq_ok (ctx : CCtx) {Γ : List (Ty sSig)} (a : Expr aOps Γ (.prod U32 U32))
-    (ρ : Env Γ) (ha : exprFitsW w sEnc a ρ ∧ exprWork ctx.WD.f a ρ ≤ 0) :
-    exprFitsW w sEnc (sOpPure .u32Eq a) ρ ∧ exprWork ctx.WD.f (sOpPure .u32Eq a) ρ ≤ 250000 :=
-  sessPureScalar_ok ctx .u32Eq a ρ (Ba := 0) ha trivial (by
-    change (Ty.prod U32 (U32 (ℓ := ℓ) (Pt := Pt))).io _ + Ty.bool.io _ ≤ 50
-    rw [ty_io_prod, ty_io_u32, ty_io_u32]; simp only [Ty.io]; norm_num)
-
-private theorem rootCreateChain_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
-    (argE : Expr aOps Γ (.prod BV256 (.prod PK BV256))) (hq : qFree sTbl argE = true)
-    (hf : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc argE ρ ∧ exprWork ctx.WD.f argE ρ ≤ 0) :
-    ctx.OK P (ctx.lE (sOpSym .sessionRootCreateChain argE)) (fun _ y => ∀ v, y = some v → True)
-      (w + 2 ^ 20) :=
-  (liftSessReE_symOp_sessOK ctx .sessionRootCreateChain ((1, 256), ((2, 256), (1, 256))) (Ba := 0)
-    (liftSessReE_ret_qFree_sessOK ctx hq fun ρ hp hρ =>
-      ⟨(hf ρ hp hρ).1, ⟨sat_bv256 _, sat_pk _, sat_bv256 _⟩, (hf ρ hp hρ).2⟩)).conseq
-    (fun _ hp => hp) (fun _ _ _ _ _ _ => trivial) (by
-      have hdom : tyDomBits (AtomicSymOp.sessionRootCreateChain.dom ℓ Pt)
-        ((1, 256), ((2, 256), (1, 256))) = 768 := by change 256 + (256 + 256) = 768; norm_num
-      have hcap : sessOpAnsCap ℓ (.sym .sessionRootCreateChain) = 1024 := rfl
-      dsimp only; rw [hdom, hcap]; omega)
-
-private theorem ckCandNatE_pure_ok (ctx : CCtx) {Γ : List (Ty sSig)} (ckKeyE : Expr aOps Γ BV256)
-    (ckIdxNatE nNatE lckNatE : Expr aOps Γ .nat) (ρ : Env Γ) {Bk Bi Bn Bl Lck : ℕ}
-    (hk : exprFitsW w sEnc ckKeyE ρ ∧ exprWork ctx.WD.f ckKeyE ρ ≤ Bk)
-    (hi : exprFitsW w sEnc ckIdxNatE ρ ∧ exprWork ctx.WD.f ckIdxNatE ρ ≤ Bi)
-    (hn : exprFitsW w sEnc nNatE ρ ∧ exprWork ctx.WD.f nNatE ρ ≤ Bn)
-    (hl : exprFitsW w sEnc lckNatE ρ ∧ lckNatE.eval ρ ≤ Lck ∧ exprWork ctx.WD.f lckNatE ρ ≤ Bl) :
-    let e := ckCandNatE ckKeyE ckIdxNatE nNatE lckNatE
-    exprFitsW w sEnc e ρ ∧ (∀ k d, e.eval ρ = some (.inr (k, d)) → d ≤ Lck) ∧
-      exprWork ctx.WD.f e ρ ≤ Bk + Bi + Bn + Bl := by
-  intro e
-  let inner : Expr aOps (.prod BV256 (.prod .nat (.prod .nat .nat)) :: Γ) (.opt (candT ℓ Pt)) :=
-    .ite (.lt (.fst (.snd (.snd .v0))) (.fst (.snd .v0))) .none
-      (.ite (.lt (.snd (.snd (.snd .v0))) (.sub (.fst (.snd (.snd .v0))) (.fst (.snd .v0)))) .none
-        (.some (.inr (.pair (.fst .v0) (.sub (.fst (.snd (.snd .v0))) (.fst (.snd .v0)))))))
-  refine ⟨⟨⟨hk.1, hi.1, hn.1, hl.1⟩, exprFitsW_ite ⟨trivial, trivial⟩ (fun _ => trivial) fun _ =>
-    exprFitsW_ite ⟨trivial, trivial, trivial⟩ (fun _ => trivial) fun _ => ⟨trivial, trivial, trivial⟩⟩,
-    fun k d hev => ?_, ?_⟩
-  · dsimp only [e, ckCandNatE, eLet, Expr.v0, Expr.eval, Env.get_cons_zero] at hev
-    by_cases h1 : nNatE.eval ρ < ckIdxNatE.eval ρ
-    · simp only [h1, decide_true, ↓reduceIte] at hev; cases hev
-    · simp only [h1, decide_false, Bool.false_eq_true, ↓reduceIte] at hev
-      by_cases h2 : lckNatE.eval ρ < nNatE.eval ρ - ckIdxNatE.eval ρ
-      · simp only [h2, decide_true, ↓reduceIte] at hev; cases hev
-      · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte] at hev
-        cases hev; exact (Nat.not_lt.mp h2).trans hl.2.1
-  · have h1 := hk.2; have h2 := hi.2; have h3 := hn.2; have h4 := hl.2.2
-    have hiw : exprWork ctx.WD.f inner (.cons (ckKeyE.eval ρ, (ckIdxNatE.eval ρ,
-        (nNatE.eval ρ, lckNatE.eval ρ))) ρ) = 0 := exprWork_of_exprNoOp ctx.WD.f inner rfl _
-    change (exprWork ctx.WD.f ckKeyE ρ + (exprWork ctx.WD.f ckIdxNatE ρ +
-      (exprWork ctx.WD.f nNatE ρ + exprWork ctx.WD.f lckNatE ρ))) +
-      exprWork ctx.WD.f inner _ ≤ _
-    dsimp only [Expr.eval]; rw [hiw]; omega
-
-private theorem ghostStateSplit_snap_ok (ctx : CCtx) {Γ : List (Ty sSig)}
-    (a : Expr aOps Γ (GhostStT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ) {Ba : ℕ}
-    (ha : exprFitsW w sEnc a ρ ∧ GhostSnapWF (a.eval ρ) ∧ exprWork ctx.WD.f a ρ ≤ Ba) :
-    exprFitsW w sEnc (sOpPure .ghostStateSplit a) ρ ∧
-      exprWork ctx.WD.f (sOpPure .ghostStateSplit a) ρ ≤ Ba + 2 ^ 33 := by
-  have hd := sessPureOp_direct_ok ctx .ghostStateSplit a ρ (Bio := 2 ^ 22) (by norm_num)
-    ⟨ha.1, ha.2.2⟩ (ghostSnapWF_valFitsW_parts (ℓ := ℓ) (Pt := Pt) ctx.hw64 ha.2.1)
-    (ghostSnapWF_ioW_split (ℓ := ℓ) (Pt := Pt) ctx.hw64 ctx.hw192 ha.2.1).1
-  have hcost : (atomicPureOps ℓ Pt).cost .ghostStateSplit = 16 := rfl
-  exact ⟨hd.1, by rw [hcost] at hd; exact hd.2.trans (by norm_num)⟩
-
-private theorem getLastOptB_pure_ok {O : Ops sSig} (enc : (b : (sSig).Base) → (sSig).den b → List Bool)
-    (wf : (o : O.Op) → (O.dom o).denote → ℕ) {Γ : List (Ty sSig)} {α : Ty sSig} (K : ℕ)
-    (xs : Expr O Γ (.list α)) (ρ : Env Γ) {Bxs : ℕ} (hK : Fits w K)
-    (hxs : exprFitsW w enc xs ρ ∧ exprWork wf xs ρ ≤ Bxs) :
-    exprFitsW w enc (getLastOptB K xs) ρ ∧ exprWork wf (getLastOptB K xs) ρ ≤ Bxs := by
-  have hf := foldrB_pure_ok enc wf K xs .none (.caseOpt .v1 (.some .v0) (.some .v0)) ρ
-    (fun _ => True) (fun _ _ => True) Bxs 0 0 hK ⟨hxs.1, fun _ _ => trivial, hxs.2⟩
-    ⟨trivial, trivial, le_rfl⟩ (fun _ x acc _ _ _ =>
-      ⟨exprFitsW_caseOpt trivial (fun _ => trivial) (fun _ _ => trivial), trivial,
-        Nat.le_of_eq (exprWork_of_exprNoOp wf (.caseOpt .v1 (.some .v0) (.some .v0)) rfl
-          (.cons x (.cons acc ρ)))⟩)
-  exact ⟨hf.1, hf.2.2.trans (by omega)⟩
-
-private theorem candK1EntryE_pure_ok (ctx : CCtx) {Γ : List (Ty sSig)} (eE : Expr aOps Γ (snapT ℓ Pt))
-    (qBE : Expr aOps Γ .bool) (yE : Expr aOps Γ PK) (nE : Expr aOps Γ U32)
-    (nNatE lckNatE : Expr aOps Γ .nat) (ρ : Env Γ) {Lck : ℕ}
-    (he : exprFitsW w sEnc eE ρ ∧ SnapEntryWF (eE.eval ρ) ∧ exprWork ctx.WD.f eE ρ = 0)
-    (hq : exprFitsW w sEnc qBE ρ ∧ exprWork ctx.WD.f qBE ρ = 0)
-    (hy : exprFitsW w sEnc yE ρ ∧ exprWork ctx.WD.f yE ρ = 0)
-    (hn : exprFitsW w sEnc nE ρ ∧ exprWork ctx.WD.f nE ρ = 0)
-    (hnn : exprFitsW w sEnc nNatE ρ ∧ exprWork ctx.WD.f nNatE ρ = 0)
-    (hlck : exprFitsW w sEnc lckNatE ρ ∧ lckNatE.eval ρ ≤ Lck ∧ exprWork ctx.WD.f lckNatE ρ = 0) :
-    let outE := candK1EntryE eE qBE yE nE nNatE lckNatE
-    exprFitsW w sEnc outE ρ ∧ (∀ k d, outE.eval ρ = some (.inr (k, d)) → d ≤ Lck) ∧
-      exprWork ctx.WD.f outE ρ ≤ 2 ^ 34 := by
-  intro outE
-  have h5 := ctx.fits64 (by norm_num : 5 < 2 ^ 64); have h2000 := ctx.fits64 (by norm_num : 2000 < 2 ^ 64)
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod U32 (.prod .nat .nat))))
-  let ρ1 : Env (tB :: Γ) := .cons (eE.eval ρ, (qBE.eval ρ, (yE.eval ρ, (nE.eval ρ,
-    (nNatE.eval ρ, lckNatE.eval ρ))))) ρ
-  have hgsp := ghostStateSplit_snap_ok ctx (.snd (.snd (.fst .v0))) ρ1 (Ba := 0)
-    ⟨trivial, he.2.1.2, le_rfl⟩
-  let rcsE : Expr aOps (tB :: Γ) (.list (drRecvChainT (ℓ := ℓ) (Pt := Pt))) :=
-    gpRecvChains (sOpPure .ghostStateSplit (.snd (.snd (.fst .v0))))
-  have hpkPred := fun rc : (drRecvChainT (ℓ := ℓ) (Pt := Pt)).denote =>
-    pkEq_ok ctx (.pair (.fst .v0) (.fst (.snd (.snd .v1)))) (.cons rc ρ1) ⟨⟨trivial, trivial⟩, le_rfl⟩
-  let findRcE : Expr aOps (tB :: Γ) (.opt (drRecvChainT (ℓ := ℓ) (Pt := Pt))) :=
-    .findB 5 rcsE (sOpPure .pkEq (.pair (.fst .v0) (.fst (.snd (.snd .v1)))))
-  have hfindRcWk : exprWork ctx.WD.f findRcE ρ1 ≤ 2 ^ 33 + 5 * 250000 :=
-    Nat.add_le_add hgsp.2 (loopX_le_mul 5 250000 _ (fun rc => (hpkPred rc).2))
-  let rcBodyE : Expr aOps (drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) (.opt (candT ℓ Pt)) :=
-    .caseOpt (.findB 2000 (.snd (.snd .v0)) (sOpPure .u32Eq (.pair (.snd .v0) (.fst (.snd (.snd (.snd .v2)))))))
-      (.caseOpt (.fst (.snd .v0)) .none (ckCandNatE (.fst .v0) (sOpPure .u32ToNat (.snd .v0))
-        (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2))))))) (.some (.inl (.fst .v0)))
-  have hrcSome : ∀ rc, exprFitsW w sEnc rcBodyE (.cons rc ρ1) ∧
-      (∀ k d, rcBodyE.eval (.cons rc ρ1) = some (.inr (k, d)) → d ≤ Lck) ∧
-      exprWork ctx.WD.f rcBodyE (.cons rc ρ1) ≤ 600000000 := fun rc => by
-    let ρ2 : Env (drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons rc ρ1
-    have hu32 := fun mk : (Ty.prod BV256 U32).denote =>
-      u32Eq_ok ctx (Γ := .prod BV256 U32 :: drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ)
-        (.pair (.snd .v0) (.fst (.snd (.snd (.snd .v2))))) (.cons mk ρ2) ⟨⟨trivial, trivial⟩, le_rfl⟩
-    let findMkE : Expr aOps (drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) (.opt (.prod BV256 U32)) :=
-      .findB 2000 (.snd (.snd .v0)) (sOpPure .u32Eq (.pair (.snd .v0) (.fst (.snd (.snd (.snd .v2))))))
-    have hfindMkWk : exprWork ctx.WD.f findMkE ρ2 ≤ 2000 * 250000 :=
-      (Nat.zero_add _).le.trans (loopX_le_mul 2000 250000 rc.2.2 (fun mk => (hu32 mk).2))
-    have hckSome : ∀ ck : (Ty.prod BV256 U32).denote,
-        let ρ3 : Env (.prod BV256 U32 :: drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons ck ρ2
-        let ckE := ckCandNatE (.fst .v0) (sOpPure .u32ToNat (.snd .v0))
-          (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2)))))
-        exprFitsW w sEnc ckE ρ3 ∧ (∀ k d, ckE.eval ρ3 = some (.inr (k, d)) → d ≤ Lck) ∧
-          exprWork ctx.WD.f ckE ρ3 ≤ 250000 := fun ck => by
-      let ρ3 : Env (.prod BV256 U32 :: drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons ck ρ2
-      have hck := ckCandNatE_pure_ok ctx (.fst .v0) (sOpPure .u32ToNat (.snd .v0))
-        (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2))))) ρ3
-        (Bk := 0) (Bi := 250000) (Bn := 0) (Bl := 0) (Lck := Lck) ⟨trivial, le_rfl⟩
-        (sessPureU32ToNat_ok ctx (.snd .v0) ρ3 (Ba := 0) ⟨trivial, le_rfl⟩) ⟨trivial, le_rfl⟩
-        ⟨trivial, hlck.2.1, le_rfl⟩
-      exact ⟨hck.1, hck.2.1, hck.2.2.trans (by omega)⟩
-    exact ⟨exprFitsW_caseOpt ⟨h2000, trivial, fun mk _ => (hu32 mk).1⟩
-        (fun _ => exprFitsW_caseOpt trivial (fun _ => trivial) (fun ck _ => (hckSome ck).1))
-        (fun _ _ => trivial),
-      expr_caseOpt_eval_cases (b := .opt (candT ℓ Pt)) findMkE _ (.some (.inl (.fst .v0))) ρ2
-        (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck)
-        (fun _ => expr_caseOpt_eval_cases (b := .opt (candT ℓ Pt)) (.fst (.snd .v0)) .none _ ρ2
-          (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck)
-          (fun _ _ _ h => by cases h) (fun ck _ => (hckSome ck).2.1))
-        (fun _ _ _ _ h => by cases h),
-      (exprWork_caseOpt_le (B := 250000) hfindMkWk (fun _ => exprWork_caseOpt_le (B := 250000)
-        (e := .fst (.snd .v0)) (Nat.zero_le 0) (fun _ => Nat.zero_le _)
-        (fun ck _ => (hckSome ck).2.2)) (fun _ _ => Nat.zero_le _)).trans (by omega)⟩
-  dsimp only [outE, candK1EntryE, eLet]
-  have hcondFit : exprFitsW (O := aOps) w sEnc (boolEq (.fst (.fst .v0)) (.fst (.snd .v0))) ρ1 :=
-    exprFitsW_ite trivial (fun _ => trivial) (fun _ => trivial)
-  have hcondWk : exprWork ctx.WD.f (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)) : Expr aOps _ .bool) ρ1 = 0 :=
-    exprWork_of_exprNoOp ctx.WD.f _ rfl ρ1
-  refine ⟨⟨⟨he.1, hq.1, hy.1, hn.1, hnn.1, hlck.1⟩, exprFitsW_ite hcondFit
-      (fun _ => exprFitsW_caseOpt ⟨h5, hgsp.1, fun rc _ => (hpkPred rc).1⟩
-        (fun _ => trivial) (fun rc _ => (hrcSome rc).1)) (fun _ => trivial)⟩,
-    expr_ite_eval_cases (t := .opt (candT ℓ Pt)) (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
-      (.caseOpt findRcE .none rcBodyE) .none ρ1 (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck)
-      (fun _ => expr_caseOpt_eval_cases (b := .opt (candT ℓ Pt)) findRcE .none rcBodyE ρ1
-        (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck) (fun _ _ _ h => by cases h)
-        (fun rc _ => (hrcSome rc).2.1)) (fun _ _ _ h => by cases h), ?_⟩
-  have h0 : exprWork ctx.WD.f (.pair eE (.pair qBE (.pair yE (.pair nE (.pair nNatE lckNatE))))) ρ =
-      0 := by simp only [exprWork, he.2.2, hq.2, hy.2, hn.2, hnn.2, hlck.2.2]
-  change exprWork ctx.WD.f (.pair eE (.pair qBE (.pair yE (.pair nE (.pair nNatE lckNatE))))) ρ +
-      exprWork ctx.WD.f (.ite (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
-        (.caseOpt findRcE .none rcBodyE) .none) ρ1 ≤ 2 ^ 34
-  rw [h0, Nat.zero_add]
-  exact (exprWork_ite_le (B := (2 ^ 33 + 5 * 250000) + 600000000)
-    (Nat.le_of_eq hcondWk) (exprWork_caseOpt_le (B := 600000000) hfindRcWk
-      (fun _ => Nat.zero_le _) (fun rc _ => (hrcSome rc).2.2)) (Nat.zero_le _)).trans (by norm_num)
-
-private theorem candK3EntryE_pure_ok (ctx : CCtx) {Γ : List (Ty sSig)} (eE : Expr aOps Γ (snapT ℓ Pt))
-    (qoBE : Expr aOps Γ .bool) (yE : Expr aOps Γ PK) (nNatE lckNatE : Expr aOps Γ .nat) (ρ : Env Γ)
-    {Lck : ℕ} (he : exprFitsW w sEnc eE ρ ∧ SnapEntryWF (eE.eval ρ) ∧ exprWork ctx.WD.f eE ρ = 0)
-    (hqo : exprFitsW w sEnc qoBE ρ ∧ exprWork ctx.WD.f qoBE ρ = 0)
-    (hy : exprFitsW w sEnc yE ρ ∧ exprWork ctx.WD.f yE ρ = 0)
-    (hnn : exprFitsW w sEnc nNatE ρ ∧ exprWork ctx.WD.f nNatE ρ = 0)
-    (hlck : exprFitsW w sEnc lckNatE ρ ∧ lckNatE.eval ρ ≤ Lck ∧ exprWork ctx.WD.f lckNatE ρ = 0) :
-    let outE := candK3EntryE eE qoBE yE nNatE lckNatE
-    exprFitsW w sEnc outE ρ ∧ (∀ k d, outE.eval ρ = some (.inr (k, d)) → d ≤ Lck) ∧
-      exprWork ctx.WD.f outE ρ ≤ 2 ^ 34 := by
-  intro outE
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod .nat .nat)))
-  let ρ1 : Env (tB :: Γ) := .cons (eE.eval ρ, (qoBE.eval ρ, (yE.eval ρ, (nNatE.eval ρ, lckNatE.eval ρ)))) ρ
-  have hgsp := ghostStateSplit_snap_ok ctx (.snd (.snd (.fst .v0))) ρ1 (Ba := 0) ⟨trivial, he.2.1.2, le_rfl⟩
-  let scOptE : Expr aOps (tB :: Γ) (.opt (drSenderChainT (ℓ := ℓ) (Pt := Pt))) :=
-    gpSenderChain (sOpPure .ghostStateSplit (.snd (.snd (.fst .v0))))
-  let scBodyE : Expr aOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) (.opt (candT ℓ Pt)) :=
-    .ite (sOpPure .pkEq (.pair (.fst (.fst .v0)) (.fst (.snd (.snd .v1)))))
-      (ckCandNatE (.fst (.snd .v0)) (sOpPure .u32ToNat (.snd (.snd .v0)))
-        (.fst (.snd (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))) .none
-  have hscSome : ∀ sc, exprFitsW w sEnc scBodyE (.cons sc ρ1) ∧
-      (∀ k d, scBodyE.eval (.cons sc ρ1) = some (.inr (k, d)) → d ≤ Lck) ∧
-      exprWork ctx.WD.f scBodyE (.cons sc ρ1) ≤ 1000000 := fun sc => by
-    let ρ2 : Env (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons sc ρ1
-    have hpk := pkEq_ok ctx (.pair (.fst (.fst .v0)) (.fst (.snd (.snd .v1)))) ρ2 ⟨⟨trivial, trivial⟩, le_rfl⟩
-    have hck := ckCandNatE_pure_ok ctx (.fst (.snd .v0)) (sOpPure .u32ToNat (.snd (.snd .v0)))
-      (.fst (.snd (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1)))) ρ2
-      (Bk := 0) (Bi := 250000) (Bn := 0) (Bl := 0) (Lck := Lck) ⟨trivial, le_rfl⟩
-      (sessPureU32ToNat_ok ctx (.snd (.snd .v0)) ρ2 (Ba := 0) ⟨trivial, le_rfl⟩) ⟨trivial, le_rfl⟩
-      ⟨trivial, hlck.2.1, le_rfl⟩
-    exact ⟨exprFitsW_ite hpk.1 (fun _ => hck.1) (fun _ => trivial),
-      expr_ite_eval_cases (t := .opt (candT ℓ Pt)) _ _ .none ρ2
-        (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck) (fun _ => hck.2.1) (fun _ _ _ h => nomatch h),
-      (exprWork_ite_le (B := 250000) hpk.2 hck.2.2 (Nat.zero_le _)).trans (by norm_num)⟩
-  dsimp only [outE, candK3EntryE, eLet]
-  have hcondFit : exprFitsW (O := aOps) w sEnc (boolEq (.fst (.fst .v0)) (.fst (.snd .v0))) ρ1 :=
-    exprFitsW_ite trivial (fun _ => trivial) (fun _ => trivial)
-  have hcondWk : exprWork ctx.WD.f (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)) : Expr aOps _ .bool) ρ1 = 0 :=
-    exprWork_of_exprNoOp ctx.WD.f _ rfl ρ1
-  have h0Wk : exprWork ctx.WD.f eE ρ + (exprWork ctx.WD.f qoBE ρ + (exprWork ctx.WD.f yE ρ +
-      (exprWork ctx.WD.f nNatE ρ + exprWork ctx.WD.f lckNatE ρ))) = 0 := by
-    rw [he.2.2, hqo.2, hy.2, hnn.2, hlck.2.2]
-  refine ⟨⟨⟨he.1, hqo.1, hy.1, hnn.1, hlck.1⟩, exprFitsW_ite hcondFit
-      (fun _ => exprFitsW_caseOpt hgsp.1 (fun _ => trivial) (fun sc _ => (hscSome sc).1)) (fun _ => trivial)⟩,
-    expr_ite_eval_cases (t := .opt (candT ℓ Pt)) (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
-      (.caseOpt scOptE .none scBodyE) .none ρ1 (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck)
-      (fun _ => expr_caseOpt_eval_cases (b := .opt (candT ℓ Pt)) scOptE .none scBodyE ρ1
-        (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck) (fun _ _ _ h => nomatch h)
-        (fun sc _ => (hscSome sc).2.1)) (fun _ _ _ h => nomatch h), ?_⟩
-  have h0 : exprWork ctx.WD.f (.pair eE (.pair qoBE (.pair yE (.pair nNatE lckNatE)))) ρ = 0 := by
-    simp only [exprWork, he.2.2, hqo.2, hy.2, hnn.2, hlck.2.2]
-  change exprWork ctx.WD.f (.pair eE (.pair qoBE (.pair yE (.pair nNatE lckNatE)))) ρ +
-      exprWork ctx.WD.f (.ite (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
-        (.caseOpt scOptE .none scBodyE) .none) ρ1 ≤ 2 ^ 34
-  rw [h0, Nat.zero_add]
-  exact (exprWork_ite_le (B := (0 + 2 ^ 33) + 1000000)
-    (Nat.le_of_eq hcondWk) (exprWork_caseOpt_le (B := 1000000) (e := scOptE) hgsp.2
-      (fun _ => Nat.zero_le _) (fun sc _ => (hscSome sc).2.2)) (Nat.zero_le _)).trans (by norm_num)
-
-private theorem candK4CurE_pure_ok (ctx : CCtx) {Γ : List (Ty sSig)}
-    (eCurE : Expr aOps Γ (snapT ℓ Pt)) (qoBE : Expr aOps Γ .bool) (tE : Expr aOps Γ .nat)
-    (yE : Expr aOps Γ PK) (ρ : Env Γ)
-    (he : exprFitsW w sEnc eCurE ρ ∧ SnapEntryWF (eCurE.eval ρ) ∧ exprWork ctx.WD.f eCurE ρ = 0)
-    (hqo : exprFitsW w sEnc qoBE ρ ∧ exprWork ctx.WD.f qoBE ρ = 0)
-    (ht : exprFitsW w sEnc tE ρ ∧ exprWork ctx.WD.f tE ρ = 0)
-    (hy : exprFitsW w sEnc yE ρ ∧ exprWork ctx.WD.f yE ρ = 0) :
-    let outE := candK4CurE eCurE qoBE tE yE
-    exprFitsW w sEnc outE ρ ∧ exprWork ctx.WD.f outE ρ ≤ 2 ^ 34 := by
-  intro outE; have h5 := ctx.fits64 (by norm_num : 5 < 2 ^ 64)
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat PK))
-  let ρ1 : Env (tB :: Γ) := .cons (eCurE.eval ρ, (qoBE.eval ρ, (tE.eval ρ, yE.eval ρ))) ρ
-  have hgsp := ghostStateSplit_snap_ok ctx (.snd (.snd (.fst .v0))) ρ1 (Ba := 0) ⟨trivial, he.2.1.2, le_rfl⟩
-  let gspE : Expr aOps (tB :: Γ) (ghostPartsT (ℓ := ℓ) (Pt := Pt)) := sOpPure .ghostStateSplit (.snd (.snd (.fst .v0)))
-  let ρ2 : Env (ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons (gspE.eval ρ1) ρ1
-  let scBody4E : Expr aOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ)
-      (.opt (.prod PK BV256)) :=
-    .ite (sOpPure .pkEq (.pair (.fst (.fst .v0)) (.snd (.snd (.snd .v2)))))
-      (.caseOpt (getLastOptB 5 (gpRecvChains .v1)) .none (.some (.pair (.fst .v0) (.snd (.fst .v1))))) .none
-  have hscSome : ∀ sc, exprFitsW w sEnc scBody4E (.cons sc ρ2) ∧
-      exprWork ctx.WD.f scBody4E (.cons sc ρ2) ≤ 500000 := fun sc => by
-    let ρ3 : Env (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) := .cons sc ρ2
-    have hpk := pkEq_ok ctx (.pair (.fst (.fst .v0)) (.snd (.snd (.snd .v2)))) ρ3 ⟨⟨trivial, trivial⟩, le_rfl⟩
-    have hgl := getLastOptB_pure_ok sEnc ctx.WD.f 5 (gpRecvChains .v1) ρ3 (Bxs := 0) h5 ⟨trivial, le_rfl⟩
-    exact ⟨exprFitsW_ite hpk.1 (fun _ => exprFitsW_caseOpt hgl.1 (fun _ => trivial)
-        (fun _ _ => ⟨trivial, trivial⟩)) (fun _ => trivial),
-      (exprWork_ite_le hpk.2 (exprWork_caseOpt_le (B := 0) hgl.2 (fun _ => Nat.zero_le _)
-        (fun _ _ => Nat.zero_le _)) (Nat.zero_le _)).trans (by omega)⟩
-  dsimp only [outE, candK4CurE, eLet]
-  have hcondFit : exprFitsW (O := aOps) w sEnc
-      (.and (boolEq (.fst (.fst .v0)) (.fst (.snd .v0))) (.eqN (.fst (.snd (.fst .v0))) (.fst (.snd (.snd .v0))))) ρ1 :=
-    ⟨exprFitsW_ite trivial (fun _ => trivial) (fun _ => trivial), trivial, trivial⟩
-  have hcondWk : exprWork ctx.WD.f (.and (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
-      (.eqN (.fst (.snd (.fst .v0))) (.fst (.snd (.snd .v0)))) : Expr aOps _ .bool) ρ1 = 0 :=
-    exprWork_of_exprNoOp ctx.WD.f _ rfl ρ1
-  refine ⟨⟨⟨he.1, hqo.1, ht.1, hy.1⟩, exprFitsW_ite hcondFit
-      (fun _ => ⟨hgsp.1, exprFitsW_caseOpt trivial (fun _ => trivial) (fun sc _ => (hscSome sc).1)⟩)
-      (fun _ => trivial)⟩, ?_⟩
-  have h0 : exprWork ctx.WD.f (.pair eCurE (.pair qoBE (.pair tE yE))) ρ = 0 := by
-    simp only [exprWork, he.2.2, hqo.2, ht.2, hy.2]
-  change exprWork ctx.WD.f (.pair eCurE (.pair qoBE (.pair tE yE))) ρ +
-      exprWork ctx.WD.f (.ite _ (.letE gspE (.caseOpt (gpSenderChain .v0) .none scBody4E)) .none)
-        ρ1 ≤ 2 ^ 34
-  rw [h0, Nat.zero_add]
-  exact (exprWork_ite_le (Nat.le_of_eq hcondWk)
-    (Nat.add_le_add hgsp.2 (exprWork_caseOpt_le (B := 500000) (e := gpSenderChain .v0)
-      (Nat.zero_le 0) (fun _ => Nat.zero_le _) (fun sc _ => (hscSome sc).2))) (Nat.zero_le _)).trans
-    (by omega)
-
-/-- Shared `ite (epochCond d) (let ghostStateSplit ... caseOpt gpSenderChain ... body) .none`
-wrapper unifying `candK2EntryE_sessOK` (`d = 1`) and `candK4InnerE_sessOK` (`d = 2`). -/
-private theorem candEpochGhost_sessOK (ctx : CCtx) {Γ : List (Ty sSig)} {tRest : Ty sSig}
-    {P : Env (.prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest)) :: Γ) → Prop}
-    {Q : Env (.prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest)) :: Γ) →
-      Option (candT ℓ Pt).denote → Prop}
-    (d : ℕ) (hd : d ≤ 2) (hSnap : ∀ ρ, P ρ → SnapEntryWF (envHd ρ).1)
+private theorem rootCreateChain_caseOpt_sessOK (ctx : CCtx) {Γ : List (Ty sSig)}
+    {P : Env Γ → Prop} {Q : Env Γ → Option (candT ℓ Pt).denote → Prop}
+    (argE : Expr aOps Γ (.prod BV256 (.prod PK BV256))) (hng : noGrowE argE = true := by rfl)
+    {body : Expr aOps (.prod BV256 BV256 :: Γ) (.opt (candT ℓ Pt))} {Bb : ℕ}
     (hNone : ∀ ρ, P ρ → Q ρ none)
+    (hbody : ctx.OK (fun ρ' => P (envTl ρ') ∧ True) (ctx.lE body) (fun ρ' y => Q (envTl ρ') y) Bb) :
+    ctx.OK P (ctx.lE (.caseOpt (sOpSym .sessionRootCreateChain argE) .none body)) Q
+      (w + 2 ^ 20 + Bb) :=
+  liftSessReE_caseOpt_sessOK (Qa := fun _ _ => True)
+    ((ctx.symOp1024 .sessionRootCreateChain ((1, 256), ((2, 256), (1, 256))) rfl
+      (ctx.noGrow argE hng fun _ _ _ => ⟨sat_bv256 _, sat_pk _, sat_bv256 _⟩)
+      (by
+        change 0 + 97 * (24 + 0 + (256 + (256 + 256))) + w + 680798 ≤ w + 2 ^ 20
+        omega)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+    (ctx.noneOK' hNone) hbody
+
+private theorem PureE.ckCandNat (ctx : CCtx) {Γ : List (Ty sSig)} (ckKeyE : Expr aOps Γ BV256)
+    (ckIdxNatE nNatE lckNatE : Expr aOps Γ .nat) (ρ : Env Γ) {Bk Bi Bn Bl Lck : ℕ}
+    (hk : ctx.PE ckKeyE ρ (fun _ => True) Bk) (hi : ctx.PE ckIdxNatE ρ (fun _ => True) Bi)
+    (hn : ctx.PE nNatE ρ (fun _ => True) Bn) (hl : ctx.PE lckNatE ρ (fun v => v ≤ Lck) Bl) :
+    ctx.PE (ckCandNatE ckKeyE ckIdxNatE nNatE lckNatE) ρ
+      (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck) (Bk + Bi + Bn + Bl) := by
+  dsimp only [ckCandNatE, eLet]
+  refine (PureE.letE (Bb := 0) (PureE.pair hk (PureE.pair hi (PureE.pair hn hl))) fun h =>
+    PureE.noGrow rfl fun k d hev => by
+      dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hev
+      by_cases h1 : nNatE.eval ρ < ckIdxNatE.eval ρ
+      · simp only [h1, decide_true, ↓reduceIte] at hev
+        cases hev
+      · simp only [h1, decide_false, Bool.false_eq_true, ↓reduceIte] at hev
+        by_cases h2 : lckNatE.eval ρ < nNatE.eval ρ - ckIdxNatE.eval ρ
+        · simp only [h2, decide_true, ↓reduceIte] at hev
+          cases hev
+        · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte] at hev
+          cases hev
+          exact (Nat.not_lt.mp h2).trans h.2.2.2).leB (by omega)
+
+private theorem PureE.ghostStateSplit0 (ctx : CCtx) {Γ : List (Ty sSig)}
+    (a : Expr aOps Γ (GhostStT (ℓ := ℓ) (Pt := Pt))) {ρ : Env Γ}
+    (hng : noGrowE a = true := by rfl) (hgs : GhostSnapWF (a.eval ρ)) :
+    ctx.PE (sOpPure .ghostStateSplit a) ρ (fun _ => True) (2 ^ 33) :=
+  PureE.pureOp_fits ctx .ghostStateSplit a ρ (Bio := 2 ^ 22) (ctx.fits64 (by norm_num))
+    (PureE.noGrow hng hgs) (ghostSnapWF_valFitsW_parts (ℓ := ℓ) (Pt := Pt) ctx.hw64 hgs)
+    (ghostSnapWF_ioW_split (ℓ := ℓ) (Pt := Pt) ctx.hw64 ctx.hw192 hgs).1 trivial
+    (by decide : 0 + 1600 * (16 + 2 ^ 22) ≤ 2 ^ 33)
+
+/-- Shared `letE` + `candT` post-weakening + `iteNone` wrapper for `candK1EntryE`/`candK3EntryE`. -/
+private theorem PureE.candGuardWrap {ctx : CCtx} {Lck : ℕ} {Γ : List (Ty sSig)} {a : Ty sSig}
+    {e : Expr aOps Γ a} {cond : Expr aOps (a :: Γ) .bool}
+    {body : Expr aOps (a :: Γ) (.opt (candT ℓ Pt))} {ρ : Env Γ} {Qa : a.denote → Prop}
+    (hngE : noGrowE e = true := by rfl) (hngC : noGrowE cond = true := by rfl)
+    (ha : Qa (e.eval ρ))
+    (hbody : Qa (e.eval ρ) →
+      ctx.PE body (.cons (e.eval ρ) ρ) (fun y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) (2 ^ 34)) :
+    ctx.PE (.letE e (.ite cond body .none)) ρ
+      (fun y => ∀ b, y = some b → ∀ k d, b = .inr (k, d) → d ≤ Lck) (2 ^ 34) :=
+  (PureE.letE (Bb := 2 ^ 34) (PureE.noGrow hngE ha) fun h =>
+    (PureE.iteNone (B := 2 ^ 34) (PureE.noGrowT hngC) (hbody h) fun _ _ hm => nomatch hm).leB
+      (by omega)).weaken
+    (fun h b hb k d hbk => h k d (hbk ▸ hb)) (by omega)
+
+private theorem PureE.candSenderCase (ctx : CCtx) {Γ : List (Ty sSig)} {α : Ty sSig}
+    {scE : Expr aOps Γ (.opt (drSenderChainT (ℓ := ℓ) (Pt := Pt)))}
+    {pkE : Expr aOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: Γ) (.prod PK PK)}
+    {body : Expr aOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: Γ) (.opt α)} {ρ : Env Γ}
+    {Q : Option α.denote → Prop} {Bsc : ℕ} (hsc : ctx.PE scE ρ (fun _ => True) Bsc)
+    (hngPk : noGrowE pkE = true := by rfl) (hNone : Q none)
+    (hbody : ∀ sc, ctx.PE body (.cons sc ρ) Q (2 ^ 19)) :
+    ctx.PE (.caseOpt scE .none (.ite (sOpPure .pkEq pkE) body .none)) ρ Q (Bsc + 2 ^ 20) :=
+  PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 20) (hsc.weaken (fun _ _ _ => trivial) le_rfl)
+    (fun _ => PureE.noneE hNone) fun sc _ _ =>
+      (PureE.iteNone (Bc := 250000) (B := 2 ^ 19)
+        ((PureE.tinyOpT ctx .pkEq rfl _ _ (PureE.noGrowT hngPk)).leB (Nat.zero_add _).le)
+        (hbody sc) hNone).leB (B' := 2 ^ 20) (by norm_num)
+
+/-- Shared `letE` + `ite (epochCond d)` + `ghostStateSplit` + `caseOpt gpSenderChain` wrapper
+unifying `candK2EntryE` (`d = 1`) and `candK4InnerE` (`d = 2`). -/
+private theorem candEpochWrap_sessOK (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)} {tRest : Ty sSig}
+    {P : Env Γ → Prop} (d : ℕ) (hd : d ≤ 2)
+    (inpE : Expr aOps Γ (.prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest))))
+    (hng : noGrowE inpE = true := by rfl) (hSnap : ∀ ρ, P ρ → SnapEntryWF (inpE.eval ρ).1)
     {body : Expr aOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) ::
       .prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest)) :: Γ) (.opt (candT ℓ Pt))}
     {Bb : ℕ}
-    (hbody : ctx.OK (fun ρ3 => (P (envTl (envTl ρ3)) ∧ True) ∧ True) (ctx.lE body)
-      (fun ρ3 y => Q (envTl (envTl ρ3)) y) Bb) :
+    (hbody : ctx.OK
+      (fun ρ3 : Env (drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) ::
+          .prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest)) :: Γ) =>
+        ((P (envTl (envTl (envTl ρ3))) ∧
+        (SnapEntryWF (envHd (envTl (envTl ρ3))).1 ∧
+          envHd (envTl (envTl ρ3)) = inpE.eval (envTl (envTl (envTl ρ3))))) ∧ True) ∧ True)
+      (ctx.lE body) (fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) Bb) :
     let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat tRest))
     let condE : Expr aOps (tB :: Γ) .bool :=
       .and (boolEq (.fst (.fst .v0)) (.fst (.snd .v0)))
         (.and (sendsInE (.fst (.snd .v0)) (.fst (.snd (.fst .v0))))
           (.eqN (.fst (.snd (.snd .v0))) (.add (.fst (.snd (.fst .v0))) (.nat d))))
-    ctx.OK P (ctx.lE (.ite condE (.letE (sOpPure .ghostStateSplit (.snd (.snd (.fst .v0))))
-      (.caseOpt (gpSenderChain .v0) .none body)) .none)) Q (2 ^ 33 + Bb) := by
+    ctx.OK P (ctx.lE (.letE inpE (.ite condE
+      (.letE (sOpPure .ghostStateSplit (.snd (.snd (.fst .v0))))
+        (.caseOpt (gpSenderChain .v0) .none body)) .none)))
+      (fun _ y => ∀ b, y = some b → ∀ k d, b = .inr (k, d) → d ≤ Lck) (2 ^ 33 + Bb) := by
   intro tB condE
-  have h0 := ctx.fits64 (by norm_num : 0 < 2 ^ 64)
-  have h2 := ctx.fits64 (by norm_num : 2 < 2 ^ 64)
-  have hdFit := ctx.fits64 (by omega : d < 2 ^ 64)
+  refine (liftSessReE_letE_sessOK
+    (ctx.noGrow (Q := fun ρ (p : tB.denote) => SnapEntryWF p.1 ∧ p = inpE.eval ρ) inpE hng
+      fun ρ hp _ => ⟨hSnap ρ hp, rfl⟩)
+    (Qb := fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) (Bb := 2 ^ 33 + Bb) ?_).conseq
+    (fun _ h => h) (fun _ _ _ h b hb k d hbk => h k d (hbk ▸ hb)) (by omega)
   refine (liftSessReE_ite_sessOK (Bc := 0) (Bbody := 2 ^ 33 + Bb)
-    (liftSessReE_ret_qFree_sessOK ctx (e := condE) rfl fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨⟨⟨_, (ep : ℕ), _⟩, _⟩, _⟩
-      have hep : ep ≤ 2 ^ 62 := (hSnap _ hp1).1
-      have h62 : (2 ^ 62 : ℕ) = 4611686018427387904 := by norm_num
-      exact ⟨⟨exprFitsW_ite trivial (fun _ => trivial) (fun _ => trivial),
-          ⟨⟨trivial, trivial⟩, exprFitsW_ite trivial (fun _ => ⟨⟨h2, trivial⟩, h0⟩)
-            (fun _ => ⟨⟨h2, trivial⟩, ctx.fits64 (by norm_num)⟩)⟩,
-          trivial, trivial, hdFit, ctx.fits64 (by dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero]; omega)⟩,
-        trivial, Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f condE rfl _)⟩)
-    ?_ (liftSessReE_none_sessOK ctx fun ρ hp => hNone ρ hp)) <~ (by omega)
-  refine (liftSessReE_letE_sessOK (Qe := fun _ (_ : (ghostPartsT (ℓ := ℓ) (Pt := Pt)).denote) => True)
-    (Be := 2 ^ 33) (Bb := Bb)
-    (liftSessReE_ret_qFree_sessOK ctx (e := sOpPure .ghostStateSplit (.snd (.snd (.fst .v0)))) rfl
-      fun ρ1 hp1 _ => by
-        have hgs := (hSnap ρ1 hp1).2
-        rcases ρ1 with _ | ⟨p1, ρ0⟩
-        have hg := ghostStateSplit_snap_ok ctx (.snd (.snd (.fst .v0))) (.cons p1 ρ0) (Ba := 0)
-          ⟨trivial, hgs, le_rfl⟩
-        exact ⟨hg.1, trivial, hg.2⟩) ?_) <~ (by omega)
-  refine (liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : (drSenderChainT (ℓ := ℓ) (Pt := Pt)).denote) => True)
-    (Be := 0) (Bbody := Bb)
-    (liftSessReE_ret_qFree_sessOK ctx (e := gpSenderChain .v0) rfl fun _ _ _ => by
-      dsimp only [gpSenderChain, exprFitsW]; exact ⟨trivial, fun _ _ => trivial, le_rfl⟩)
-    (liftSessReE_none_sessOK ctx fun ρ hp => hNone (envTl ρ) hp.1)
-    (hbody.conseq (fun _ h => ⟨⟨h.1.1, trivial⟩, trivial⟩) (fun _ _ _ h => h) le_rfl)) <~
-    (by omega)
+    (ctx.retQF (e := condE) rfl fun ρ1 hp1 _ => by
+      rcases ρ1 with _ | ⟨⟨⟨qb0, (ep : ℕ), gs0⟩, rest0⟩, ρ0⟩
+      have hep : ep ≤ 2 ^ 62 := hp1.2.1.1
+      refine ⟨⟨exprFitsW_of_noGrowE w sEnc _ rfl _, ⟨⟨trivial, trivial⟩, trivial, ?_⟩,
+        trivial, trivial, ctx.fits64 (by omega), ctx.fits64 (by
+          dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero]
+          omega)⟩, trivial, Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f condE rfl _)⟩
+      split_ifs
+      all_goals exact ⟨⟨ctx.fits64 (by norm_num), trivial⟩, ctx.fits64 (by norm_num)⟩)
+    ?_ (ctx.noneOK' fun _ _ _ _ h => nomatch h)) <~ (by omega)
+  exact (liftSessReE_letE_sessOK (Qe := fun _ (_ : (ghostPartsT (ℓ := ℓ) (Pt := Pt)).denote) => True)
+    (Qb := fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) (Be := 2 ^ 33) (Bb := Bb)
+    (ctx.retQF (e := sOpPure .ghostStateSplit (.snd (.snd (.fst .v0)))) rfl fun ρ1 hp1 _ =>
+      PureE.ghostStateSplit0 ctx (.snd (.snd (.fst .v0))) rfl (by
+        rcases ρ1 with _ | ⟨_, _⟩
+        exact hp1.2.1.2))
+    ((liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : (drSenderChainT (ℓ := ℓ) (Pt := Pt)).denote) => True)
+      (Be := 0) (Bbody := Bb) (ctx.noGrow (gpSenderChain .v0) rfl fun _ _ _ _ _ => trivial)
+      (ctx.noneOK' fun _ _ _ _ h => nomatch h)
+      (hbody.conseq (fun _ h => ⟨⟨h.1.1, trivial⟩, trivial⟩) (fun _ _ _ h => h) le_rfl)) <~
+        (Nat.zero_add Bb).le)) <~ (by omega)
 
-private theorem candK2EntryE_sessOK (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)} {P : Env Γ → Prop}
-    (eE : Expr aOps Γ (snapT ℓ Pt)) (qBE : Expr aOps Γ .bool) (tE : Expr aOps Γ .nat)
-    (yE : Expr aOps Γ PK) (nNatE lckNatE : Expr aOps Γ .nat)
-    (hqe : exprNoOp eE = true) (hqq : exprNoOp qBE = true) (hqt : exprNoOp tE = true)
-    (hqy : exprNoOp yE = true) (hqn : exprNoOp nNatE = true) (hql : exprNoOp lckNatE = true)
-    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc eE ρ ∧ SnapEntryWF (eE.eval ρ))
-    (hq : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc qBE ρ)
-    (ht : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc tE ρ)
-    (hy : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc yE ρ)
-    (hnn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc nNatE ρ)
-    (hlck : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc lckNatE ρ ∧ lckNatE.eval ρ ≤ Lck) :
-    ctx.OK P (ctx.lE (candK2EntryE eE qBE tE yE nNatE lckNatE))
-      (fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) (w + 2 ^ 34) := by
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod .nat .nat))))
-  let tupE : Expr aOps Γ tB := .pair eE (.pair qBE (.pair tE (.pair yE (.pair nNatE lckNatE))))
-  have hnoTup : exprNoOp tupE = true := by
-    simp only [tupE, AutoSessOuterdfSimPolyBase.exprNoOp, AutoSessOuterdfSimPolyBase.noOpE,
-      hqe, hqq, hqt, hqy, hqn, hql, Bool.and_self]
-  dsimp only [candK2EntryE, eLet]
-  refine (liftSessReE_letE_sessOK
-    (liftSessReE_ret_qFree_sessOK ctx (e := tupE)
-      (Q := fun _ (p : tB.denote) => SnapEntryWF p.1 ∧ p.2.2.2.2.2 ≤ Lck) (B := 0)
-      (qFree_of_exprNoOp _ tupE hnoTup) fun ρ hp hρ =>
-        ⟨⟨(he ρ hp hρ).1, hq ρ hp hρ, ht ρ hp hρ, hy ρ hp hρ, hnn ρ hp hρ, (hlck ρ hp hρ).1⟩,
-          ⟨(he ρ hp hρ).2, (hlck ρ hp hρ).2⟩, Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f tupE hnoTup ρ)⟩)
-    (Bb := 2 ^ 33 + (w + 2 ^ 20)) ?_) <~ (by omega)
-  refine candEpochGhost_sessOK ctx 1 (by decide) (fun _ h => h.2.1) (fun _ _ _ _ h => nomatch h) ?_
-  exact (liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : BitVec 256 × BitVec 256) => True) (Be := w + 2 ^ 20)
-    (rootCreateChain_sessOK ctx (.pair (gpRootKey .v1) (.pair (.fst (.snd (.snd (.snd .v2)))) (.snd (.fst .v0)))) rfl
-      fun _ _ _ => by dsimp only [gpRootKey, exprFitsW]; exact ⟨⟨trivial, trivial, trivial⟩, le_rfl⟩)
-    (Bbody := 0) (liftSessReE_none_sessOK ctx fun _ _ _ _ h => nomatch h)
-    (liftSessReE_ret_qFree_sessOK ctx
-      (e := ckCandNatE (.snd .v0) (.nat 0) (.fst (.snd (.snd (.snd (.snd .v3)))))
-        (.snd (.snd (.snd (.snd (.snd .v3)))))) rfl fun ρ4 hp4 _ => by
-        rcases ρ4 with _ | ⟨rcOut, _ | ⟨sc0, _ | ⟨gp0, _ | ⟨p1, ρ0⟩⟩⟩⟩
-        exact ckCandNatE_pure_ok ctx (.snd .v0) (.nat 0) (.fst (.snd (.snd (.snd (.snd .v3)))))
-          (.snd (.snd (.snd (.snd (.snd .v3))))) (.cons rcOut (.cons sc0 (.cons gp0 (.cons p1 ρ0))))
-          (Bk := 0) (Bi := 0) (Bn := 0) (Bl := 0) (Lck := Lck) ⟨trivial, le_rfl⟩
-          ⟨ctx.fits64 (by norm_num), le_rfl⟩ ⟨trivial, le_rfl⟩
-          ⟨trivial, hp4.1.1.1.2.2, le_rfl⟩)) <~ (by omega)
+private theorem ckCandNat_zero_ret_sessOK (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)}
+    {P : Env (.prod BV256 BV256 :: Γ) → Prop} (nNatE lckNatE : Expr aOps (.prod BV256 BV256 :: Γ) .nat)
+    (hngN : noGrowE nNatE = true := by rfl) (hngL : noGrowE lckNatE = true := by rfl)
+    (hlck : ∀ ρ, P ρ → lckNatE.eval ρ ≤ Lck) :
+    ctx.OK P (ctx.lE (ckCandNatE (.snd .v0) (.nat 0) nNatE lckNatE))
+      (fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) 0 :=
+  ctx.retQF (by
+      dsimp only [ckCandNatE, eLet, qFree]
+      rw [qFree_of_exprNoOp _ nNatE (noOpE_of_noGrowE _ hngN),
+        qFree_of_exprNoOp _ lckNatE (noOpE_of_noGrowE _ hngL)]
+      rfl)
+    fun ρ hp _ => PureE.ckCandNat ctx (.snd .v0) (.nat 0) nNatE lckNatE ρ
+      PureE.noGrowT ⟨ctx.fits64 (by norm_num), trivial, le_rfl⟩
+      (PureE.noGrowT hngN) (PureE.noGrow hngL (hlck ρ hp))
 
-private theorem candK4InnerE_sessOK (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)} {P : Env Γ → Prop}
-    (ePrevE : Expr aOps Γ (snapT ℓ Pt)) (qoBE : Expr aOps Γ .bool) (tE : Expr aOps Γ .nat)
-    (rcSrkE : Expr aOps Γ PK) (scCurPrivE : Expr aOps Γ BV256) (nNatE lckNatE : Expr aOps Γ .nat)
-    (hqe : exprNoOp ePrevE = true) (hqq : exprNoOp qoBE = true) (hqt : exprNoOp tE = true)
-    (hqr : exprNoOp rcSrkE = true) (hqp : exprNoOp scCurPrivE = true) (hqn : exprNoOp nNatE = true)
-    (hql : exprNoOp lckNatE = true)
-    (he : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc ePrevE ρ ∧ SnapEntryWF (ePrevE.eval ρ))
-    (hqo : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc qoBE ρ)
-    (ht : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc tE ρ)
-    (hrc : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc rcSrkE ρ)
-    (hpr : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc scCurPrivE ρ)
-    (hnn : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc nNatE ρ)
-    (hlck : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc lckNatE ρ ∧ lckNatE.eval ρ ≤ Lck) :
-    ctx.OK P (ctx.lE (candK4InnerE ePrevE qoBE tE rcSrkE scCurPrivE nNatE lckNatE))
-      (fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck) (2 * w + 2 ^ 34) := by
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod BV256 (.prod .nat .nat)))))
-  let tupE : Expr aOps Γ tB :=
-    .pair ePrevE (.pair qoBE (.pair tE (.pair rcSrkE (.pair scCurPrivE (.pair nNatE lckNatE)))))
-  have hnoTup : exprNoOp tupE = true := by
-    simp only [tupE, AutoSessOuterdfSimPolyBase.exprNoOp, AutoSessOuterdfSimPolyBase.noOpE,
-      hqe, hqq, hqt, hqr, hqp, hqn, hql, Bool.and_self]
-  dsimp only [candK4InnerE, eLet]
-  refine (liftSessReE_letE_sessOK
-    (liftSessReE_ret_qFree_sessOK ctx (e := tupE)
-      (Q := fun _ (p : tB.denote) => SnapEntryWF p.1 ∧ p.2.2.2.2.2.2 ≤ Lck) (B := 0)
-      (qFree_of_exprNoOp _ tupE hnoTup) fun ρ hp hρ =>
-        ⟨⟨(he ρ hp hρ).1, hqo ρ hp hρ, ht ρ hp hρ, hrc ρ hp hρ, hpr ρ hp hρ, hnn ρ hp hρ,
-          (hlck ρ hp hρ).1⟩, ⟨(he ρ hp hρ).2, (hlck ρ hp hρ).2⟩,
-          Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f tupE hnoTup ρ)⟩)
-    (Bb := 2 ^ 33 + (2 * w + 2 ^ 21)) ?_) <~ (by omega)
-  refine candEpochGhost_sessOK ctx 2 le_rfl (fun _ h => h.2.1) (fun _ _ _ _ h => nomatch h) ?_
-  refine (liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : BitVec 256 × BitVec 256) => True) (Be := w + 2 ^ 20)
-    (rootCreateChain_sessOK ctx (.pair (gpRootKey .v1) (.pair (.fst (.snd (.snd (.snd .v2)))) (.snd (.fst .v0)))) rfl
-      fun _ _ _ => by dsimp only [gpRootKey, exprFitsW]; exact ⟨⟨trivial, trivial, trivial⟩, le_rfl⟩)
-    (Bbody := w + 2 ^ 20) (liftSessReE_none_sessOK ctx fun _ _ _ _ h => nomatch h) ?_) <~ (by omega)
-  exact (liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : BitVec 256 × BitVec 256) => True) (Be := w + 2 ^ 20)
-    (rootCreateChain_sessOK ctx (.pair (.fst .v0) (.pair (.fst (.snd (.snd (.snd .v3))))
-      (.fst (.snd (.snd (.snd (.snd .v3))))))) rfl fun _ _ _ => by
-        dsimp only [exprFitsW]; exact ⟨⟨trivial, trivial, trivial⟩, le_rfl⟩)
-    (Bbody := 0) (liftSessReE_none_sessOK ctx fun _ _ _ _ h => nomatch h)
-    (liftSessReE_ret_qFree_sessOK ctx
-      (e := ckCandNatE (.snd .v0) (.nat 0) (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-        (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))) rfl fun ρ5 hp5 _ => by
-        rcases ρ5 with _ | ⟨rc2, _ | ⟨rc1, _ | ⟨sc0, _ | ⟨gp0, _ | ⟨p1, ρ0⟩⟩⟩⟩⟩
-        exact ckCandNatE_pure_ok ctx (.snd .v0) (.nat 0)
-          (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-          (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))
-          (.cons rc2 (.cons rc1 (.cons sc0 (.cons gp0 (.cons p1 ρ0)))))
-          (Bk := 0) (Bi := 0) (Bn := 0) (Bl := 0) (Lck := Lck) ⟨trivial, le_rfl⟩
-          ⟨ctx.fits64 (by norm_num), le_rfl⟩ ⟨trivial, le_rfl⟩
-          ⟨trivial, hp5.1.1.1.1.2.2, le_rfl⟩)) <~ (by omega)
+private theorem PureE.gpRecv {ctx : CCtx} {Γ : List (Ty sSig)}
+    {e : Expr aOps Γ (ghostPartsT (ℓ := ℓ) (Pt := Pt))} {ρ : Env Γ} {B : ℕ}
+    (he : ctx.PE e ρ (fun _ => True) B) : ctx.PE (gpRecvChains e) ρ (fun _ => True) B := by
+  dsimp only [gpRecvChains]
+  exact ⟨he.1, trivial, he.2.2⟩
+
+private theorem PureE.gpSender {ctx : CCtx} {Γ : List (Ty sSig)}
+    {e : Expr aOps Γ (ghostPartsT (ℓ := ℓ) (Pt := Pt))} {ρ : Env Γ} {B : ℕ}
+    (he : ctx.PE e ρ (fun _ => True) B) : ctx.PE (gpSenderChain e) ρ (fun _ => True) B := by
+  dsimp only [gpSenderChain]
+  exact ⟨he.1, trivial, he.2.2⟩
+
+private theorem PureE.ckCandNatU32 (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)}
+    (ckKeyE : Expr aOps Γ BV256) (ckIdxE : Expr aOps Γ U32) (nNatE lckNatE : Expr aOps Γ .nat)
+    (ρ : Env Γ) (hlck : lckNatE.eval ρ ≤ Lck)
+    (hngK : noGrowE ckKeyE = true := by rfl) (hngI : noGrowE ckIdxE = true := by rfl)
+    (hngN : noGrowE nNatE = true := by rfl) (hngL : noGrowE lckNatE = true := by rfl) :
+    ctx.PE (ckCandNatE ckKeyE (sOpPure .u32ToNat ckIdxE) nNatE lckNatE) ρ
+      (fun v => ∀ k d, v = some (.inr (k, d)) → d ≤ Lck) (2 ^ 19) :=
+  (PureE.ckCandNat ctx ckKeyE (sOpPure .u32ToNat ckIdxE) nNatE lckNatE ρ (PureE.noGrowT hngK)
+    (PureE.tinyOpT ctx .u32ToNat rfl _ _ (PureE.noGrowT hngI))
+    (PureE.noGrowT hngN) (PureE.noGrow hngL hlck)).leB (by norm_num)
+
+private theorem PureE.candK1Entry (ctx : CCtx) {Lck : ℕ} {Γ : List (Ty sSig)}
+    (evE : Expr aOps Γ (snapT ℓ Pt)) (qBE : Expr aOps Γ .bool) (pkE : Expr aOps Γ PK)
+    (nU32E : Expr aOps Γ U32) (nNatE lckNatE : Expr aOps Γ .nat) (ρ : Env Γ)
+    (hng : noGrowE (.pair evE (.pair qBE (.pair pkE (.pair nU32E (.pair nNatE lckNatE))))) = true)
+    (hev : SnapEntryWF (evE.eval ρ)) (hlck : lckNatE.eval ρ ≤ Lck) :
+    ctx.PE (candK1EntryE evE qBE pkE nU32E nNatE lckNatE) ρ
+      (fun y => ∀ b, y = some b → ∀ k d, b = .inr (k, d) → d ≤ Lck) (2 ^ 34) := by
+  dsimp only [candK1EntryE, eLet]
+  exact PureE.candGuardWrap hng rfl
+    (Qa := fun (p : (snapT ℓ Pt).denote × Bool × PublicKey × BitVec 32 × ℕ × ℕ) =>
+      SnapEntryWF p.1 ∧ p.2.2.2.2.2 ≤ Lck) ⟨hev, hlck⟩ fun ⟨hev', hlck'⟩ =>
+    (PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 30)
+      ((PureE.findB (ctx.fits64 (by norm_num))
+        (PureE.gpRecv (PureE.ghostStateSplit0 ctx (.snd (.snd (.fst .v0)))
+          (ρ := .cons ((evE.pair (qBE.pair (pkE.pair (nU32E.pair (nNatE.pair lckNatE))))).eval ρ) ρ) rfl
+          (by simpa only [Expr.eval, eval_v0, envHd] using hev'.2)))
+        fun _ => (PureE.tinyOpT ctx .pkEq rfl _ _ PureE.noGrowT).leB (Nat.zero_add _).le).weaken
+        (fun _ _ _ => trivial) le_rfl)
+      (fun _ => PureE.noneE fun _ _ h => nomatch h) fun _ _ _ =>
+        (PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 19)
+          ((PureE.findB (ctx.fits64 (by norm_num)) PureE.noGrowT
+            fun _ => (PureE.tinyOpT ctx .u32Eq rfl _ _ PureE.noGrowT).leB (Nat.zero_add _).le).weaken
+            (fun _ _ _ => trivial) le_rfl)
+          (fun _ => (PureE.caseOpt (Qa := fun _ => True) (B := 2 ^ 19)
+            (PureE.noGrow rfl fun _ _ => trivial) (fun _ => PureE.noneE fun _ _ h => nomatch h)
+            fun _ _ _ => PureE.ckCandNatU32 ctx (.fst .v0) (.snd .v0)
+              (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2))))) _ hlck').leB
+            (by omega))
+          (fun _ _ _ => (PureE.noGrow rfl fun _ _ h => nomatch (Option.some.inj h)).leB (Nat.zero_le _))).leB
+            (B' := 2 ^ 30) (by norm_num)).leB (B' := 2 ^ 34) (by norm_num)
 
 private theorem snapCandFastE_sessOK (ctx : CCtx) {bW Ls Lck : ℕ} (hbW : Fits w (400 * bW + 2 ^ 31))
     (hLs : Ls + 1 < 2 ^ 64) (hLck : Lck < 2 ^ 64) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
@@ -3588,154 +2626,133 @@ private theorem snapCandFastE_sessOK (ctx : CCtx) {bW Ls Lck : ℕ} (hbW : Fits 
     ctx.OK P (ctx.lE (snapCandFastE Ls Lck snapsE qBE tE wE))
       (fun _ y => ∀ k d, y = some (.inr (k, d)) → d ≤ Lck)
       (Bsn + Bq + Bt + Bw + 200 * bW + Ls * (3 * w + 2 ^ 37) + 2 ^ 27) := by
-  have hLsFits := ctx.fits64 hLs; have hLckFits := ctx.fits64 hLck
-  have hinp := liftSessReE_pair_sessOK hsn (liftSessReE_pair_sessOK hq (liftSessReE_pair_sessOK ht hw))
+  have hLckFits := ctx.fits64 hLck
   dsimp only [snapCandFastE, eLet]
-  refine (liftSessReE_letE_sessOK hinp (Bb := 200 * bW + Ls * (3 * w + 2 ^ 37) + 2 ^ 27) ?_) <~
-    (by linarith)
+  refine (liftSessReE_letE_sessOK
+    (liftSessReE_pair_sessOK hsn (liftSessReE_pair_sessOK hq (liftSessReE_pair_sessOK ht hw)))
+    (Bb := 200 * bW + Ls * (3 * w + 2 ^ 37) + 2 ^ 27) ?_) <~ (by omega)
   refine (liftSessReE_caseOpt_sessOK (Qa := fun _ (_ : (signalParsedT (ℓ := ℓ) (Pt := Pt)).denote) => True)
     (Be := 200 * bW + 52000000)
-    (liftSessReE_ret_qFree_sessOK ctx (e := sOpPure .signalMsgParse (.snd (.snd (.snd .v0)))) rfl
-      fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨⟨snaps0, qb0, t0, w0⟩, ρ0⟩
-        have hs := sessPureOp_signalMsgParse_ok ctx hbW (.snd (.snd (.snd .v0)))
-          (.cons (snaps0, (qb0, (t0, w0))) ρ0) (Ba := 0) ⟨trivial, hp1.2.2.2.2, le_rfl⟩
-        exact ⟨hs.1, fun _ _ => trivial, hs.2.2.trans (by omega)⟩)
-    (Bbody := Ls * (3 * w + 2 ^ 37) + 500000)
-    (liftSessReE_none_sessOK ctx fun _ _ _ _ h => nomatch h) ?_) <~
-    (by have : (2 ^ 27 : ℕ) = 134217728 := by norm_num
-        linarith)
+    (ctx.retQF rfl fun ρ1 hp1 _ =>
+      (PureE.signalMsgParse ctx hbW (.snd (.snd (.snd .v0))) ρ1
+        (PureE.noGrow rfl (by ev_use hp1.2.2.2.2))).weaken (fun _ _ _ => trivial) (by omega))
+    (Bbody := Ls * (3 * w + 2 ^ 37) + 2 ^ 20) (ctx.noneOK' fun _ _ _ _ h => nomatch h) ?_) <~ (by omega)
   let tCtx := Ty.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .bool (.prod .nat
     (.prod PK (.prod U32 (.prod .nat .nat))))))
-  let ctxInitE : Expr aOps (signalParsedT (ℓ := ℓ) (Pt := Pt) ::
-      .prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32))) :: Γ) tCtx :=
-    .pair (.fst .v1) (.pair (.fst (.snd .v1)) (.pair (otherE (.fst (.snd .v1)))
-      (.pair (.fst (.snd (.snd .v1))) (.pair (.fst (.snd (.fst .v0)))
-        (.pair (.fst (.snd (.snd (.fst .v0)))) (.pair (sOpPure .u32ToNat (.fst (.snd (.snd (.fst .v0)))))
-          (.nat Lck)))))))
   refine (liftSessReE_letE_sessOK
     (Qe := fun _ (c : tCtx.denote) => (∀ e ∈ c.1.take Ls, SnapEntryWF e) ∧ c.2.2.2.2.2.2.2 = Lck)
-    (Be := 500000) (liftSessReE_ret_qFree_sessOK ctx (e := ctxInitE) rfl fun ρ2 hp2 _ => by
-      rcases ρ2 with _ | ⟨sp0, _ | ⟨⟨snaps0, qb0, t0, w0⟩, ρ0⟩⟩
-      let ρ2' : Env (signalParsedT (ℓ := ℓ) (Pt := Pt) ::
-        .prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32))) :: Γ) :=
-        .cons sp0 (.cons (snaps0, (qb0, (t0, w0))) ρ0)
-      have hu := sessPureU32ToNat_ok ctx (.fst (.snd (.snd (.fst .v0)))) ρ2' (Ba := 0) ⟨trivial, le_rfl⟩
-      exact ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, hu.1, hLckFits⟩, ⟨hp2.1.2.1, rfl⟩,
-        by have := hu.2; change 0 + (0 + (0 + (0 + (0 + (0 + (exprWork ctx.WD.f _ _ + 0)))))) ≤ 500000
-           dsimp only [sOpPure, ρ2'] at this ⊢; omega⟩) (Bb := Ls * (3 * w + 2 ^ 37)) ?_) <~ (by linarith)
-  let Δctx : List (Ty sSig) := tCtx :: signalParsedT (ℓ := ℓ) (Pt := Pt) ::
-    .prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32))) :: Γ
+    (Be := 2 ^ 20) (ctx.retQF rfl fun ρ2 hp2 _ => by
+      have hu := PureE.tinyOp ctx .u32ToNat rfl (.fst (.snd (.snd (.fst .v0)))) ρ2 PureE.noGrowT
+      exact ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, hu.1, hLckFits⟩,
+        ⟨by ev_use hp2.1.2.1, rfl⟩, by
+          have := hu.2.2
+          simp only [otherE, sOpPure, Expr.v0, Expr.v1, exprWork, Nat.zero_add, Nat.add_zero] at this ⊢
+          omega⟩) (Bb := Ls * (3 * w + 2 ^ 37)) ?_) <~ (by omega)
+  let Qcand : (candT ℓ Pt).denote → Prop := fun b => ∀ k d, b = .inr (k, d) → d ≤ Lck
+  let Δctx : List (Ty sSig) := tCtx :: signalParsedT ::
+    (.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32)))) :: Γ
   let Pctx : Env Δctx → Prop := fun ρ3 =>
-    ((P (envTl (envTl (envTl ρ3))) ∧ ((∀ e ∈ (envHd (envTl (envTl ρ3))).1.take Ls, SnapEntryWF e) ∧
-      True ∧ True ∧ (envHd (envTl (envTl ρ3))).2.2.2.length ≤ bW)) ∧ True) ∧
-      ((∀ e ∈ (envHd ρ3).1.take Ls, SnapEntryWF e) ∧ (envHd ρ3).2.2.2.2.2.2.2 = Lck)
-  let Qcand : ∀ {Δ : List (Ty sSig)}, Env Δ → (candT ℓ Pt).denote → Prop :=
-    fun _ b => ∀ k d, b = .inr (k, d) → d ≤ Lck
-  have hsn0 : ctx.OK Pctx (ctx.lE (.fst .v0 : Expr _ Δctx _))
+    ((P (envTl (envTl (envTl ρ3))) ∧
+        (∀ e ∈ (envHd (envTl (envTl ρ3))).1.take Ls, SnapEntryWF e) ∧
+        True ∧ True ∧ (envHd (envTl (envTl ρ3))).2.2.2.length ≤ bW) ∧ True) ∧
+      (∀ e ∈ (envHd ρ3).1.take Ls, SnapEntryWF e) ∧ (envHd ρ3).2.2.2.2.2.2.2 = Lck
+  have hsn0 : ctx.OK Pctx (ctx.lE (.fst .v0 : Expr aOps Δctx (.list (snapT ℓ Pt))))
       (fun _ l => ∀ e ∈ l.take Ls, SnapEntryWF e) 0 :=
-    liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-      dsimp only [Δctx] at ρ3; rcases ρ3 with _ | ⟨_, _⟩; exact ⟨trivial, hp3.2.1, le_rfl⟩
-  have hk1 := liftSessReE_findSomeOptB_sessOK ctx (Qβ := Qcand) Ls hLsFits hsn0
-    (liftSessReE_ret_qFree_sessOK ctx (e := candK1EntryE .v0 (.fst (.snd .v2))
-      (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
-      (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
-      (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))) rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨ev, _ | ⟨acc, _ | ⟨c0, ρ0⟩⟩⟩
-      have h := candK1EntryE_pure_ok ctx .v0 (.fst (.snd .v2))
-        (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd .v2))))))
-        (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
-        (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))) (.cons ev (.cons acc (.cons c0 ρ0)))
-        (Lck := Lck) ⟨trivial, hp'.2, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩
-        ⟨trivial, rfl⟩ ⟨trivial, Nat.le_of_eq hp'.1.2.2, rfl⟩
-      exact ⟨h.1, fun b hb k d hbk => by subst hbk; exact h.2.1 k d hb, h.2.2⟩)
-  have hk3 := liftSessReE_findSomeOptB_sessOK ctx (Qβ := Qcand) Ls hLsFits hsn0
-    (liftSessReE_ret_qFree_sessOK ctx (e := candK3EntryE .v0 (.fst (.snd (.snd .v2)))
-      (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
-      (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))) rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨ev, _ | ⟨acc, _ | ⟨c0, ρ0⟩⟩⟩
-      have h := candK3EntryE_pure_ok ctx .v0 (.fst (.snd (.snd .v2)))
-        (.fst (.snd (.snd (.snd (.snd .v2))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
-        (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))) (.cons ev (.cons acc (.cons c0 ρ0)))
-        (Lck := Lck) ⟨trivial, hp'.2, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩
-        ⟨trivial, Nat.le_of_eq hp'.1.2.2, rfl⟩
-      exact ⟨h.1, fun b hb k d hbk => by subst hbk; exact h.2.1 k d hb, h.2.2⟩)
-  have hk2 := liftSessReE_findSomeOptB_sessOK ctx (Qβ := Qcand) Ls hLsFits hsn0
-    ((candK2EntryE_sessOK ctx (Lck := Lck) (Γ := snapT ℓ Pt :: .opt (candT ℓ Pt) :: Δctx)
-      .v0 (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.fst (.snd (.snd (.snd (.snd .v2)))))
-      (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
-      (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))) rfl rfl rfl rfl rfl rfl
-      (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact ⟨trivial, hp'.2⟩)
-      (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-      (fun ρ' hp' _ => by
-        dsimp only [Δctx] at ρ'; rcases ρ' with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-        exact ⟨trivial, Nat.le_of_eq hp'.1.2.2⟩)).conseq (fun _ hp => hp)
-      (fun _ _ _ h b hb k d hbk => by subst hbk; exact h k d hb) le_rfl)
-  have hk4Cur := liftSessReE_findSomeOptB_sessOK ctx (Qβ := fun _ _ => True) Ls hLsFits hsn0
-    (liftSessReE_ret_qFree_sessOK ctx (e := candK4CurE .v0 (.fst (.snd (.snd .v2)))
-      (.fst (.snd (.snd (.snd .v2)))) (.fst (.snd (.snd (.snd (.snd .v2)))))) rfl fun ρ' hp' _ => by
-      rcases ρ' with _ | ⟨ev, _ | ⟨acc, _ | ⟨c0, ρ0⟩⟩⟩
-      have h := candK4CurE_pure_ok ctx .v0 (.fst (.snd (.snd .v2))) (.fst (.snd (.snd (.snd .v2))))
-        (.fst (.snd (.snd (.snd (.snd .v2))))) (.cons ev (.cons acc (.cons c0 ρ0)))
-        ⟨trivial, hp'.2, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩ ⟨trivial, rfl⟩
-      exact ⟨h.1, fun _ _ => trivial, h.2⟩)
-  have hk4 := liftSessReE_caseOpt_sessOK
-    (Q := fun _ (y : Option (candT ℓ Pt).denote) => ∀ b, y = some b → ∀ k d, b = .inr (k, d) → d ≤ Lck)
-    (Bbody := 0 + Ls * (2 * w + 2 ^ 34)) hk4Cur
-    (liftSessReE_none_sessOK ctx fun _ _ _ h => nomatch h)
-    (liftSessReE_findSomeOptB_sessOK ctx (P := fun ρ4 => Pctx (envTl ρ4) ∧ True)
-      (XElem := fun _ e => SnapEntryWF e)
-      (Qβ := fun _ (b : (candT ℓ Pt).denote) => ∀ k d, b = .inr (k, d) → d ≤ Lck) Ls hLsFits
-      (liftSessReE_ret_qFree_sessOK ctx (e := (.fst .v1 : Expr _ (.prod PK BV256 :: Δctx) _)) rfl
-        fun ρ4 hp4 _ => by
-          dsimp only [Δctx] at ρ4; rcases ρ4 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨trivial, hp4.1.2.1, le_rfl⟩)
-      ((candK4InnerE_sessOK ctx (Lck := Lck) (Γ := snapT ℓ Pt :: .opt (candT ℓ Pt) :: .prod PK BV256 :: Δctx)
-        .v0 (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))) (.fst .v2) (.snd .v2)
-        (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-        (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))) rfl rfl rfl rfl rfl rfl rfl
-        (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact ⟨trivial, hp'.2⟩)
-        (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-        (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by
-          dsimp only [Δctx] at ρ'; rcases ρ' with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          exact ⟨trivial, Nat.le_of_eq hp'.1.1.2.2⟩)).conseq (fun _ hp => hp)
-        (fun _ _ _ h b hb k d hbk => by subst hbk; exact h k d hb) le_rfl))
-  refine (orElseOptE_sessOK ctx (orElseOptE_sessOK ctx (orElseOptE_sessOK ctx hk1 hk3) hk2) hk4).conseq
-    (fun _ hp => hp) (fun _ _ _ h k d hy => h (.inr (k, d)) hy k d rfl) ?_
-  have hconst : 2 ^ 34 + 2 ^ 34 + (w + 2 ^ 34) + (2 ^ 34 + (2 * w + 2 ^ 34)) ≤ 3 * w + 2 ^ 37 := by
-    have : (2 ^ 34 : ℕ) = 17179869184 := by norm_num
-    have : (2 ^ 37 : ℕ) = 137438953472 := by norm_num
-    linarith
-  simp only [Nat.zero_add]
-  calc Ls * 2 ^ 34 + Ls * 2 ^ 34 + Ls * (w + 2 ^ 34) + (Ls * 2 ^ 34 + Ls * (2 * w + 2 ^ 34))
-      = Ls * (2 ^ 34 + 2 ^ 34 + (w + 2 ^ 34) + (2 ^ 34 + (2 * w + 2 ^ 34))) := by ring
-    _ ≤ Ls * (3 * w + 2 ^ 37) := Nat.mul_le_mul_left Ls hconst
+    ctx.noGrow (.fst .v0) rfl fun _ hp3 _ => by ev_use hp3.2.1
+  let findCand {Bf : ℕ} {f : Expr aOps (snapT ℓ Pt :: (candT ℓ Pt).opt :: Δctx) (.opt (candT ℓ Pt))} :=
+    liftSessReE_findSomeOptB_sessOK ctx (Qβ := fun _ => Qcand) (Bf := Bf) (f := f) Ls hLs hsn0
+  refine (orElseOptE_sessOK ctx (orElseOptE_sessOK ctx (orElseOptE_sessOK ctx
+    (findCand (ctx.retQF (B := 2 ^ 34) rfl fun ρ' hp' _ =>
+      PureE.candK1Entry ctx _ _ _ _ _ _ ρ' rfl (eval_v0 ρ' ▸ hp'.2) (by ev_use hp'.1.2.2.le)))
+    (findCand (ctx.retQF (B := 2 ^ 34) rfl fun ρ' hp' _ => by
+      dsimp only [candK3EntryE, eLet]
+      let pE : Expr aOps (snapT ℓ Pt :: (candT ℓ Pt).opt :: Δctx)
+          (.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod .nat .nat)))) :=
+        .pair .v0 (.pair (.fst (.snd (.snd .v2))) (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
+          (.pair (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v2)))))))
+            (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))))))
+      refine PureE.candGuardWrap (e := pE) rfl rfl
+        (Qa := fun (p : (snapT ℓ Pt).denote × Bool × PublicKey × ℕ × ℕ) => SnapEntryWF p.1 ∧ p.2.2.2.2 ≤ Lck)
+        ⟨by simpa only [pE, Expr.eval, eval_v0, envHd] using hp'.2,
+          by simpa only [pE, Expr.eval, eval_v2, envHd, envTl] using hp'.1.2.2.le⟩
+        fun ⟨hev', hlck'⟩ =>
+          (PureE.candSenderCase ctx
+            (PureE.gpSender (PureE.ghostStateSplit0 ctx (.snd (.snd (.fst .v0)))
+              (ρ := .cons (pE.eval ρ') ρ') rfl (by simpa only [Expr.eval, eval_v0, envHd] using hev'.2)))
+            rfl (fun _ _ h => nomatch h) fun _ =>
+              PureE.ckCandNatU32 ctx (.fst (.snd .v0)) (.snd (.snd .v0))
+                (.fst (.snd (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1)))) _ hlck').leB
+            (B' := 2 ^ 34) (by norm_num))))
+    (findCand (Bf := w + 2 ^ 34) (by
+      dsimp only [candK2EntryE, eLet]
+      exact (candEpochWrap_sessOK ctx 1 (by decide) _ rfl (fun _ hp' => by ev_use hp'.2)
+        (rootCreateChain_caseOpt_sessOK ctx _ rfl (fun _ _ _ _ h => nomatch h)
+          (ckCandNat_zero_ret_sessOK ctx _ _ rfl rfl fun _ hp4 => by
+            have hEq := hp4.1.1.1.2.2
+            simp only [Expr.eval, eval_v0, eval_v2, eval_v3] at hEq ⊢
+            rw [hEq]
+            exact hp4.1.1.1.1.1.2.2.le))) <~ (by omega))))
+    (liftSessReE_caseOpt_sessOK
+      (liftSessReE_findSomeOptB_sessOK ctx (Qβ := fun _ _ => True) Ls hLs hsn0
+        (ctx.retQF (B := 2 ^ 34) rfl fun _ hp' _ => by
+          dsimp only [candK4CurE, eLet, getLastOptB]
+          refine (PureE.letE (Bb := 2 ^ 34) (Qb := fun _ => True)
+            (PureE.noGrow (Q := fun (p : (snapT ℓ Pt).denote × Bool × ℕ × PublicKey) => SnapEntryWF p.1)
+              rfl (by ev_use hp'.2)) fun hev =>
+            (PureE.iteNone (B := 2 ^ 34) PureE.noGrowT
+              ((PureE.letE (Qa := fun _ => True) (Ba := 2 ^ 33) (Bb := 2 ^ 20) (Qb := fun _ => True)
+                (PureE.ghostStateSplit0 ctx (.snd (.snd (.fst .v0))) rfl
+                  (by simpa only [Expr.eval, eval_v0, envHd] using hev.2)) fun _ =>
+                (PureE.candSenderCase ctx (Bsc := 0) PureE.noGrowT rfl trivial fun _ =>
+                  (PureE.caseOpt (Qa := fun _ => True) (Qb := fun _ => True) (Be := 0) (B := 0)
+                    ((PureE.foldrB (X := fun _ => True) (Inv := fun _ => True) (ctx.fits64 (by norm_num))
+                      (PureE.noGrow rfl fun _ _ => trivial) PureE.noGrowT
+                      fun _ _ _ _ => PureE.noGrowT).weaken (fun _ _ _ => trivial) (by omega))
+                    (fun _ => PureE.noGrowT) (fun _ _ _ => PureE.noGrowT)).leB (by norm_num)).leB
+                  (by omega)).leB (by norm_num)) trivial).leB (by omega)).weaken (fun _ _ _ => trivial)
+            (by omega)))
+      ctx.noneOK
+      (liftSessReE_findSomeOptB_sessOK ctx (XElem := fun _ e => SnapEntryWF e)
+        (Qβ := fun _ => Qcand) Ls hLs
+        (ctx.noGrow (.fst .v1) rfl fun _ hp4 _ => by ev_use hp4.1.2.1)
+        (Bf := 2 * w + 2 ^ 34) (by
+          dsimp only [candK4InnerE, eLet]
+          exact (candEpochWrap_sessOK ctx 2 le_rfl _ rfl (fun _ hp' => by ev_use hp'.2)
+            (rootCreateChain_caseOpt_sessOK ctx (Bb := w + 2 ^ 20) _ rfl (fun _ _ _ _ h => nomatch h)
+              ((rootCreateChain_caseOpt_sessOK ctx (Bb := 0) _ rfl (fun _ _ _ _ h => nomatch h)
+                (ckCandNat_zero_ret_sessOK ctx _ _ rfl rfl fun _ hp5 => by
+                  have hEq := hp5.1.1.1.1.2.2
+                  simp only [Expr.eval, eval_v0, eval_v2, eval_v3, eval_v4] at hEq ⊢
+                  rw [hEq]
+                  exact hp5.1.1.1.1.1.1.1.2.2.le)) <~ (by omega)))) <~ (by omega))))).conseq
+    (fun _ hp => hp) (fun _ _ _ h k d hy => h (.inr (k, d)) hy k d rfl) (by
+      simp only [Nat.zero_add]
+      calc Ls * 2 ^ 34 + Ls * 2 ^ 34 + Ls * (w + 2 ^ 34) + (Ls * 2 ^ 34 + Ls * (2 * w + 2 ^ 34))
+          = Ls * (2 ^ 34 + 2 ^ 34 + (w + 2 ^ 34) + (2 ^ 34 + (2 * w + 2 ^ 34))) := by ring
+        _ ≤ Ls * (3 * w + 2 ^ 37) := Nat.mul_le_mul_left Ls (by omega))
 
 private theorem hmacOneE_sessOK (ctx : CCtx) (b : BitVec 8) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
-    (kE : Expr aOps Γ BV256) (hqk : exprNoOp kE = true)
-    (hk : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc kE ρ) :
-    ctx.OK P (ctx.lE (hmacOneE b kE)) (fun _ _ => True) (w + 2 ^ 20) := by
-  dsimp only [hmacOneE, sOpSym]
-  refine (liftSessReE_symOp_sessOK ctx (.hmacSha256Op 1) ((1, 256), (1, 10)) (Ba := 250000)
-    (liftSessReE_ret_qFree_sessOK ctx (e := .pair kE (sOpPure (.bytesLit 1 [b]) .unit))
-      (by dsimp only [sOpPure, sessPureOp, qFree]; rw [qFree_of_exprNoOp _ kE hqk]; rfl)
-      fun ρ hp hρ => by
-        have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-        have hlit := sessPureScalar_ok ctx (.bytesLit 1 [b]) .unit ρ (Ba := 0) ⟨trivial, le_rfl⟩
-          (valFitsW_bytes_of_le ctx 1 [b] (by norm_num)) (by scalar_io)
-          (by simp only [atomicPureOps, AtomicPureOp.cost, hp1]; norm_num)
-        refine ⟨⟨hk ρ hp hρ, hlit.1⟩,
-          ⟨sat_bv256 _, ⟨by show ([b].length + 1 - 1) / 1 ≤ 1; norm_num,
-            by show (sEnc (.bytes 1) [b]).length ≤ 10; rw [aEnc_bytes_length]; norm_num⟩⟩, ?_⟩
-        have hkw := exprWork_of_exprNoOp ctx.WD.f kE hqk ρ; have hlw := hlit.2
-        change exprWork ctx.WD.f kE ρ + exprWork ctx.WD.f (sessPureOp (.bytesLit 1 [b]) .unit) ρ ≤
-          250000; rw [hkw]; omega)) <~T (by
-      have hdom : tyDomBits ((AtomicSymOp.hmacSha256Op 1).dom ℓ Pt) ((1, 256), (1, 10)) = 266 := by
-        change 256 + 10 = 266; norm_num
-      have hcap : sessOpAnsCap ℓ (.sym (.hmacSha256Op 1)) = 1024 := rfl
+    (kE : Expr aOps Γ BV256) (hng : noGrowE kE = true := by rfl) :
+    ctx.OK P (ctx.lE (hmacOneE b kE)) (fun _ _ => True) (w + 2 ^ 20) :=
+  ctx.symOp1024 (.hmacSha256Op 1) ((1, 256), (1, 10)) rfl (Ba := 250000)
+    (ctx.retQF (e := .pair kE (sOpPure (.bytesLit 1 [b]) .unit))
+      (by
+        dsimp only [sOpPure, sessPureOp, qFree]
+        rw [qFree_of_exprNoOp _ kE (noOpE_of_noGrowE _ hng)]
+        rfl)
+      fun ρ _ _ =>
+        (PureE.pair (PureE.noGrow hng (sat_bv256 _))
+          ((PureE.bytesLit ctx 1 [b] (by norm_num) (by norm_num) ρ).weaken (fun heq => heq.symm ▸ ⟨by
+            show ([b].length + 1 - 1) / 1 ≤ 1
+            norm_num, by
+            change (sEnc (.bytes 1) [b]).length ≤ 10
+            rw [aEnc_bytes_length]
+            norm_num⟩) le_rfl)).leB (by omega))
+    (by
       have hb1 : bits 1 = 1 := by decide
-      change 250000 + 97 * (24 + 2 * bits 1 + tyDomBits _ _) + 632 * sessOpAnsCap ℓ _ + w + 33630 ≤ _
-      rw [hb1, hdom, hcap]; omega)
+      change 250000 + 97 * (24 + 2 * bits 1 + (256 + 10)) + w + 680798 ≤ w + 2 ^ 20
+      rw [hb1]
+      omega)
 
 private theorem candFinishIterC_sessOK (ctx : CCtx) {Kc : ℕ} (hKc : Kc < 2 ^ 64)
     {Γ : List (Ty sSig)} {P : Env Γ → Prop} (candOptE : Expr aOps Γ (.opt (candT ℓ Pt)))
@@ -3744,390 +2761,212 @@ private theorem candFinishIterC_sessOK (ctx : CCtx) {Kc : ℕ} (hKc : Kc < 2 ^ 6
     ctx.OK P (ctx.lC (candFinishIterC (withAtomicSmp I) Kc candOptE))
       (fun _ y => ∀ sd, y = some sd → sd.length = 32)
       (Bcand + (Kc + 1) * (w + 2 ^ 20) + 500000) := by
-  have h0 := ctx.fits64 (by norm_num : 0 < 2 ^ 64)
-  have h1 := ctx.fits64 (by norm_num : 1 < 2 ^ 64)
   have htoBytes : ∀ {Δ} {PΔ : Env (BV256 :: Δ) → Prop},
       ctx.OK PΔ (ctx.lC (.ret (Γ := BV256 :: Δ) (.some (sOpPure .bv256ToBytes32 .v0))))
         (fun _ y => ∀ sd, y = some sd → sd.length = 32) 250000 := fun {Δ PΔ} =>
-    liftSessReC_ret_qFree_sessOK ctx rfl fun ρ' _ _ => by
+    ctx.retQF rfl fun ρ' _ _ => by
       rcases ρ' with _ | ⟨kv, ρ0⟩
       have hlen32 : (AtomicPureOp.eval ℓ Pt .bv256ToBytes32 kv).length = 32 := by
-        simp [AtomicPureOp.eval, CryptoGames.HMAC.keyToBytes32]
-      have h := sessPureScalar_ok ctx .bv256ToBytes32 .v0 (.cons kv ρ0) (Ba := 0) ⟨trivial, le_rfl⟩
-        (valFitsW_bytes_of_le ctx 32 _ (by dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero]; rw [hlen32]; norm_num))
-        (by change (BV256 (ℓ := ℓ) (Pt := Pt)).io kv + (B (ℓ := ℓ) (Pt := Pt) 32).io _ ≤ 50
-            dsimp only [atomicPureOps, Expr.v0, Expr.eval, Env.get_cons_zero]
-            rw [ty_io_bv256, ty_io_bytes, hlen32]; norm_num)
-      exact ⟨h.1, fun sd hsd => by
-        simp only [sOpPure, eval_sessPureOp, Expr.v0, Expr.eval, atomicSessionOps, atomicFig8Ops,
-          ReductionDsl.atomicFsOps, Ops.sum, atomicPureOps, Env.get_cons_zero] at hsd
-        cases hsd; exact hlen32, h.2⟩
+        dsimp only [AtomicPureOp.eval]
+        simp [CryptoGames.HMAC.keyToBytes32]
+      have h := PureE.smallOp ctx .bv256ToBytes32 .v0 (.cons kv ρ0) PureE.noGrowT
+        (valFitsW_bytes_of_le ctx 32 _ (hlen32.le.trans (by norm_num)))
+        (by
+          change 1 + (((AtomicPureOp.eval ℓ Pt .bv256ToBytes32 kv).length + 31) / 32 + 1) ≤ 50
+          rw [hlen32]
+          norm_num) (Q := fun bs => bs.length = 32) hlen32
+      exact ⟨h.1, fun _ hsd => Option.some.inj hsd ▸ hlen32, h.2.2⟩
   dsimp only [candFinishIterC]
-  refine (liftSessReC_caseOpt_sessOK hcand (Bbody := (Kc + 1) * (w + 2 ^ 20) + 500000)
-    (ret_none_sessOK ctx) ?_) <~ (by omega)
-  refine (liftSessReC_caseSum_qFree_sessOK (Qa := fun _ (_ : BitVec 256) => True)
-    (Qb := fun _ (_ : BitVec 256 × ℕ) => True) (Be := 0) (Bbody := (Kc + 1) * (w + 2 ^ 20) + 500000)
-    rfl (liftSessReE_ret_qFree_sessOK ctx (e := (.v0 : Expr _ (candT ℓ Pt :: Γ) (candT ℓ Pt))) rfl
-      fun _ _ _ => ⟨trivial, ⟨fun _ _ => trivial, fun _ _ => trivial⟩, le_rfl⟩)
-    (htoBytes <~ (by omega)) ?_) <~ (by omega)
-  dsimp only [chainSeedIterC]
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (_ : BitVec 256) => True)
-    (B₁ := (Kc + 1) * (w + 2 ^ 20)) (B₂ := 250000) ?_ htoBytes (by omega)
-  refine liftSessReC_bind_sessOK ctx (R := fun _ (_ : BitVec 256 × ℕ) => True)
-    (B₁ := Kc * (w + 2 ^ 20)) (B₂ := w + 2 ^ 20)
-    (liftSessReC_iter_qFree_sessOK ctx (a := .prod BV256 .nat)
-      (Inv := fun _ _ (_ : BitVec 256 × ℕ) => True) (init := .v0) (body := .ret chainCountStepE)
-      (Bi := 0) (Bb := w + 2 ^ 20) (ctx.fits64 hKc) rfl (fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-      (fun _ _ => by
-        let Δstep : List (Ty sSig) := .prod BV256 .nat :: .prod BV256 .nat :: candT ℓ Pt :: Γ
-        change ctx.OK _ (ctx.lE (chainCountStepE : Expr _ Δstep _)) _ (w + 2 ^ 20)
-        dsimp only [chainCountStepE]
-        exact (liftSessReE_ite_sessOK (Bc := 0) (Bbody := w + 2 ^ 20)
-          (liftSessReE_ret_qFree_sessOK ctx (e := (.eqN (.snd .v0) (.nat 0) : Expr _ Δstep _)) rfl
-            fun _ _ _ => ⟨⟨trivial, h0⟩, trivial, le_rfl⟩)
-          (liftSessReE_ret_qFree_sessOK ctx (e := (.v0 : Expr _ Δstep _)) rfl
-            fun _ _ _ => ⟨trivial, trivial, Nat.zero_le _⟩)
-          ((liftSessReE_pair_sessOK (Ba := w + 2 ^ 20)
-            (hmacOneE_sessOK ctx chainKeySeed (.fst .v0 : Expr _ Δstep _) rfl (fun _ _ _ => trivial))
-            (Qb := fun _ (_ : ℕ) => True) (Bb := 0)
-            (liftSessReE_ret_qFree_sessOK ctx (e := (.sub (.snd .v0) (.nat 1) : Expr _ Δstep _)) rfl
-              fun _ _ _ => ⟨⟨trivial, h1⟩, trivial, le_rfl⟩)) <~T (by omega))) <~T (by omega))
-      (by omega))
-    (hmacOneE_sessOK ctx messageKeySeed (.fst .v0) rfl (fun _ _ _ => trivial))
-    (by ring_nf; exact le_rfl)
+  refine (liftSessReC_caseOpt_sessOK hcand (Bbody := (Kc + 1) * (w + 2 ^ 20) + 500000) ctx.noneOK
+    ((liftSessReC_caseSum_qFree_sessOK (Qa := fun _ (_ : BitVec 256) => True)
+      (Qb := fun _ (_ : BitVec 256 × ℕ) => True) (Be := 0) (Bbody := (Kc + 1) * (w + 2 ^ 20) + 500000)
+      rfl (ctx.noGrow .v0 rfl fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩) (htoBytes <~ (by omega))
+      (ctx.bindC (R := fun _ (_ : BitVec 256) => True) (B₁ := (Kc + 1) * (w + 2 ^ 20)) (B₂ := 250000)
+        (ctx.bindC (R := fun _ (_ : BitVec 256 × ℕ) => True) (B₁ := Kc * (w + 2 ^ 20)) (B₂ := w + 2 ^ 20) ?_
+          (hmacOneE_sessOK ctx messageKeySeed (.fst .v0) rfl) (by
+            ring_nf
+            exact le_rfl)) htoBytes (by omega))) <~ (by omega))) <~ (by omega)
+  dsimp only [CryptoSOKCtx.lC]
+  rw [liftSessReC_iter_qFree C K_ml Dh encPt encT decT lam I ctx.hw0 Kc .v0 (.ret chainCountStepE) rfl]
+  refine (SessOK.iter (enc := sEnc) (W := ctx.WD) (t := .prod BV256 .nat) (Be := 0) (Bb := w + 2 ^ 20)
+    Kc .v0 _ (fun _ _ _ => True) (ctx.fits64 hKc) (fun _ _ _ => ⟨trivial, le_rfl, trivial⟩) fun _ _ => by
+      let Δstep : List (Ty sSig) := .prod BV256 .nat :: .prod BV256 .nat :: candT ℓ Pt :: Γ
+      change ctx.OK _ (ctx.lE (chainCountStepE : Expr _ Δstep _)) _ (w + 2 ^ 20)
+      exact (liftSessReE_ite_sessOK (Bc := 0) (Bbody := w + 2 ^ 20)
+        (ctx.retQF (e := (.eqN (.snd .v0) (.nat 0) : Expr _ Δstep _)) rfl
+          fun _ _ _ => ⟨⟨trivial, ctx.fits64 (by norm_num)⟩, trivial, le_rfl⟩)
+        ((ctx.noGrow (.v0 : Expr _ Δstep _) rfl fun _ _ _ => trivial) <~ Nat.zero_le _)
+        ((liftSessReE_pair_sessOK (Ba := w + 2 ^ 20)
+          (hmacOneE_sessOK ctx chainKeySeed (.fst .v0 : Expr _ Δstep _) rfl)
+          (Qb := fun _ (_ : ℕ) => True) (Bb := 0)
+          (ctx.retQF (e := (.sub (.snd .v0) (.nat 1) : Expr _ Δstep _)) rfl
+            fun _ _ _ => ⟨⟨trivial, ctx.fits64 (by norm_num)⟩, trivial, le_rfl⟩)) <~T (by omega)))
+        <~T (by omega)) <~ (by omega)
 
-private theorem knownSeedBAtomicFastC_sessOK (ctx : CCtx) {bW Ls Kc : ℕ}
-    (hbW : Fits w (400 * bW + 2 ^ 31)) (hLs : Ls + 1 < 2 ^ 64) (hKc : Kc < 2 ^ 64)
-    {Γ : List (Ty sSig)} {P : Env Γ → Prop} (snapsE : Expr aOps Γ (.list (snapT ℓ Pt)))
-    (qBE : Expr aOps Γ .bool) (tE : Expr aOps Γ .nat) (wE : Expr aOps Γ (B 32)) {Bsn Bq Bt Bw : ℕ}
-    (hsn : ctx.OK P (ctx.lE snapsE) (fun _ snaps => ∀ e ∈ snaps.take Ls, SnapEntryWF e) Bsn)
-    (hq : ctx.OK P (ctx.lE qBE) (fun _ _ => True) Bq)
-    (ht : ctx.OK P (ctx.lE tE) (fun _ _ => True) Bt)
-    (hw : ctx.OK P (ctx.lE wE) (fun _ w0 => w0.length ≤ bW) Bw) :
-    ctx.OK P (ctx.lC (knownSeedBAtomicFastC (withAtomicSmp I) Ls Kc snapsE qBE tE wE))
-      (fun _ y => ∀ sd, y = some sd → sd.length = 32)
-      (Bsn + Bq + Bt + Bw + 200 * bW + Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 2 ^ 28) := by
-  dsimp only [knownSeedBAtomicFastC]
-  exact (candFinishIterC_sessOK ctx hKc _ (Qc := fun _ _ => True)
-    ((snapCandFastE_sessOK ctx hbW hLs hKc snapsE qBE tE wE hsn hq ht hw).conseq
-      (fun _ hp => hp) (fun _ _ _ _ _ _ => trivial) le_rfl)) <~ (by
-        have : (2 ^ 27 : ℕ) = 134217728 := by norm_num
-        have : (2 ^ 28 : ℕ) = 268435456 := by norm_num
-        linarith)
-
-private theorem idKeyAtomLitE_pure_ok (ctx : CCtx) {Γ : List (Ty sSig)} (ik : IdentityKey)
-    (ρ : Env Γ) : exprFitsW w sEnc (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K_ml)
-      (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) ik) ρ ∧
-      exprWork ctx.WD.f (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K_ml)
-        (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) ik) ρ ≤ 500000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
+private theorem PureE.idKeyAtomLit (ctx : CCtx) {Γ : List (Ty sSig)} (ik : IdentityKey) (ρ : Env Γ) :
+    ctx.PE (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K_ml) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) ik) ρ (fun _ => True) (2 ^ 20) := by
   let bs := toU8 ik.publicKey.bytes.toList
-  have hbsLen : bs.length = 32 := by rcases ik with ⟨⟨v⟩⟩; simp [bs, toU8]
-  have hpbl := sessPureScalar_ok ctx (.pbytesLit 32 bs) .unit ρ (Ba := 0) ⟨trivial, le_rfl⟩
-    (by show Fits w (sEnc (.pbytes 32) bs).length; rw [aEnc_pbytes_length, hbsLen]
+  have hbsLen : bs.length = 32 := by
+    rcases ik with ⟨⟨v⟩⟩
+    simp [bs, toU8]
+  exact (PureE.smallOp ctx .idKeyOfPbytes (sOpPure (.pbytesLit 32 bs) .unit) ρ
+    (PureE.smallOp ctx (.pbytesLit 32 bs) .unit ρ PureE.noGrowT
+      (by
+        show (sEnc (.pbytes 32) bs).length < 2 ^ w
+        rw [aEnc_pbytes_length, hbsLen]
         exact ctx.fits64 (by norm_num))
-    (by simp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
-          Ops.ioW, PB, Ty.io, atomicSig, AtomicSort.io, hbsLen]; norm_num)
-    (by simp only [atomicPureOps, AtomicPureOp.cost, hp32, hbsLen]; norm_num)
-  exact sessPureScalar_ok ctx .idKeyOfPbytes (sOpPure (.pbytesLit 32 bs) .unit) ρ (Ba := 250000) hpbl
-    (by change Fits w (BitCodec.encode _).length; rw [encode_identityKey_len]; exact ctx.fits64 (by norm_num))
-    (by simp only [sOpPure, eval_sessPureOp, Expr.eval, atomicSessionOps, atomicFig8Ops,
-          ReductionDsl.atomicFsOps, Ops.sum, atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod,
-          AtomicPureOp.eval, Ops.ioW, PB, IdKey, Ty.io, atomicSig, AtomicSort.io, hbsLen]; norm_num)
+      (by
+        change 1 + ((bs.length + 31) / 32 + 1) ≤ 50
+        omega) (Q := fun _ => True) trivial (by
+          change 32 + bs.length ≤ 100
+          omega))
+    (valFitsW_fixed ctx IdKey rfl _) (by
+      change ((bs.length + 31) / 32 + 1) + 2 ≤ 50
+      omega) (Q := fun _ => True) trivial).leB (by norm_num)
 
-private theorem lPubOpt_pure_ok (ctx : CCtx) {bC : ℕ} (hbC : Fits w (400 * (bC + 8) + 2 ^ 31))
+private theorem PureE.lPubOpt (ctx : CCtx) {bC : ℕ} (hbC : Fits w (400 * (bC + 8) + 2 ^ 31))
     {Γ : List (Ty sSig)} (cVE : Expr aOps Γ (wireSaltCtT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ)
-    (hcV : exprFitsW w sEnc cVE ρ ∧ (cVE.eval ρ).1.1.length ≤ bC ∧ exprWork ctx.WD.f cVE ρ = 0) :
-    let e : Expr aOps Γ (.opt (lpubT (ℓ := ℓ) (Pt := Pt))) :=
-      eLet cVE (liftFig8Expr (lPubOfExpr ℓ Pt C Dh encPt encT lam .v0))
-    exprFitsW w sEnc e ρ ∧
-      (∀ lp, e.eval ρ = some lp → lp.2.1.length ≤ bC + 8 ∧ (∀ ad, lp.2.2.2 = some ad → ad.length ≤ bC + 8)) ∧
-      exprWork ctx.WD.f e ρ ≤ 300 * bC + 60000000 := by
-  intro e
-  have hp8 : ((8 : ℕ+) : ℕ) = 8 := rfl
+    (hcV : ctx.PE cVE ρ (fun cv => cv.1.1.length ≤ bC) 0) :
+    ctx.PE (.letE cVE (liftFig8Expr (lPubOfExpr ℓ Pt C Dh encPt encT lam .v0))) ρ
+      (fun v => ∀ lp, v = some lp → lp.2.1.length ≤ bC + 8 ∧
+        (∀ ad, lp.2.2.2 = some ad → ad.length ≤ bC + 8)) (300 * bC + 60000000) := by
   have hbC0 : Fits w (400 * bC + 2 ^ 31) := lt_of_le_of_lt (by omega) hbC
-  let cv0 := cVE.eval ρ; have hserLen : cv0.1.1.length ≤ bC := hcV.2.1
-  let ρ2 : Env (wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: Γ) :=
-    .cons cv0 (.cons cv0 ρ)
-  let z8 := List.replicate 8 (0#8); have hz8Len : z8.length = 8 := List.length_replicate
-  have hlit8 := sessPureScalar_ok ctx (.bytesLit 8 z8) .unit ρ2 (Ba := 0) ⟨trivial, le_rfl⟩
-    (valFitsW_bytes_of_le ctx 8 z8 (by rw [hz8Len]; norm_num))
-    (by simp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval,
-          Ops.ioW, B, Ty.io, atomicSig, AtomicSort.io, hz8Len]; norm_num)
-    (by simp only [atomicPureOps, AtomicPureOp.cost, hp8, hz8Len]; norm_num)
-  let appE : Expr aOps (wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: Γ) (B 32) :=
-    sessPureOp .bytesAppend8 (.pair (.fst (.fst .v0)) (sessPureOp (.bytesLit 8 z8) .unit))
-  have happLen : (appE.eval ρ2).length ≤ bC + 8 := by
-    dsimp only [appE]
-    simp only [eval_sessPureOp, Expr.eval, Expr.v0, atomicSessionOps, atomicFig8Ops,
-      ReductionDsl.atomicFsOps, Ops.sum, atomicPureOps, AtomicPureOp.eval, ρ2, Env.get]
-    rw [List.length_append]; exact Nat.add_le_add hserLen (List.length_take_le 8 z8)
-  have happ := sessPureOp_fits_ok ctx .bytesAppend8
-    (.pair (.fst (.fst .v0)) (sessPureOp (.bytesLit 8 z8) .unit)) ρ2 (Ba := 250000)
-    (Bio := 2 * (bC / 32) + 15) (bio_fits_of_fits400 hbC0 (by omega))
-    ⟨⟨trivial, hlit8.1⟩, (Nat.add_le_add (Nat.zero_le 0) hlit8.2).trans (by norm_num)⟩
-    (valFitsW_bytes_of_fits hbC0 32 _ happLen)
-    (by change (Ty.prod (B (ℓ := ℓ) (Pt := Pt) 32) (B 8)).io (cv0.1.1, z8) +
-          (B (ℓ := ℓ) (Pt := Pt) 32).io (cv0.1.1 ++ z8.take 8) ≤ _
-        have : (cv0.1.1 ++ z8.take 8).length ≤ bC + 8 := by
-          rw [List.length_append]; exact Nat.add_le_add hserLen (List.length_take_le 8 z8)
-        rw [ty_io_prod, ty_io_bytes, ty_io_bytes, ty_io_bytes, hz8Len]; omega)
-  have hcostApp : (atomicPureOps ℓ Pt).cost .bytesAppend8 = 2 := rfl
-  have hsmp := sessPureOp_signalMsgParse_ok ctx (bW := bC + 8) hbC appE ρ2
-    (Ba := 100 * bC + 300000) ⟨happ.1, happLen, happ.2.trans (by rw [hcostApp]; omega)⟩
-  let smpE := sessPureOp .signalMsgParse appE
-  let someBodyE : Expr aOps (signalParsedT (ℓ := ℓ) (Pt := Pt) :: wireSaltCtT (ℓ := ℓ) (Pt := Pt) ::
-      wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: Γ) (.opt (lpubT (ℓ := ℓ) (Pt := Pt))) :=
-    .some (.pair (.snd (.snd (.snd (.fst .v0)))) (.pair (.fst (.snd (.snd .v0)))
-      (.pair (.snd .v1) (.snd (.snd (.snd .v0))))))
-  have heDef : e = .letE cVE (.letE .v0 (.caseOpt smpE .none someBodyE)) := rfl
-  refine ⟨⟨hcV.1, trivial, exprFitsW_caseOpt hsmp.1 (fun _ => trivial)
-    (fun _ _ => ⟨trivial, trivial, trivial, trivial⟩)⟩, fun lp hlp => ?_, ?_⟩
-  · rw [heDef] at hlp
-    dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hlp
-    cases hspEq : smpE.eval ρ2 with
-    | none => dsimp only [ρ2, cv0] at hspEq; rw [hspEq] at hlp; cases hlp
-    | some sp =>
-        have hspEq' := hspEq; dsimp only [ρ2, cv0] at hspEq'
-        rw [hspEq'] at hlp; dsimp only [someBodyE, Expr.eval, Expr.v0, Expr.v1, Env.get] at hlp
-        injection hlp with hlp'; subst hlp'
-        obtain ⟨_, hpq, had⟩ := hsmp.2.1 sp hspEq; exact ⟨hpq, had⟩
-  · change exprWork ctx.WD.f cVE ρ + (0 + exprWork ctx.WD.f (.caseOpt smpE .none someBodyE) ρ2) ≤ _
-    rw [hcV.2.2]
-    exact (Nat.zero_add _).le.trans ((Nat.zero_add _).le.trans
-      ((exprWork_caseOpt_le (B := 0) (n := .none) hsmp.2.2 (fun _ => le_rfl)
-        (fun _ _ => le_rfl)).trans (by omega)))
+  let z8 := List.replicate 8 (0#8)
+  have heDef : Expr.letE cVE (liftFig8Expr (lPubOfExpr ℓ Pt C Dh encPt encT lam .v0)) =
+      .letE cVE (.letE .v0 (.caseOpt
+        (sessPureOp .signalMsgParse
+          (sessPureOp .bytesAppend8 (.pair (.fst (.fst .v0)) (sessPureOp (.bytesLit 8 z8) .unit))))
+        .none (.some (.pair (.snd (.snd (.snd (.fst .v0)))) (.pair (.fst (.snd (.snd .v0)))
+          (.pair (.snd .v1) (.snd (.snd (.snd .v0))))))))) := rfl
+  rw [heDef]
+  refine (PureE.letE (Bb := 300 * bC + 60000000) hcV fun hserLen =>
+    (PureE.letE (Bb := 300 * bC + 60000000)
+      (PureE.noGrow (e := .v0) (ρ := .cons (cVE.eval ρ) ρ)
+        (Q := fun (cv : (wireSaltCtT (ℓ := ℓ) (Pt := Pt)).denote) => cv.1.1.length ≤ bC)
+        rfl (by simpa only [eval_v0, envHd] using hserLen)) fun _ => by
+      have happLen : ((cVE.eval ρ).1.1 ++ z8.take 8).length ≤ bC + 8 :=
+        List.length_append ▸ Nat.add_le_add hserLen (List.length_take_le 8 z8)
+      have happ := PureE.pureOp_fits ctx .bytesAppend8
+        (.pair (.fst (.fst .v0)) (sessPureOp (.bytesLit 8 z8) .unit))
+        (.cons (cVE.eval ρ) (.cons (cVE.eval ρ) ρ)) (Bio := 2 * (bC / 32) + 15)
+        (bio_fits_of_fits400 hbC0 (by omega))
+        (PureE.pair PureE.noGrowT (PureE.bytesLit ctx 8 z8 (by norm_num) (by decide) _))
+        (valFitsW_bytes_of_fits hbC0 32 _ happLen)
+        (by
+          have hz8 : z8.length = 8 := List.length_replicate
+          change 1 + (((cVE.eval ρ).1.1.length + 31) / 32 + 1) + ((z8.length + 31) / 32 + 1) +
+            ((((cVE.eval ρ).1.1 ++ z8.take 8).length + 31) / 32 + 1) ≤ _
+          omega)
+        (Q := fun bs => bs.length ≤ bC + 8) happLen (B := 100 * bC + 600000) (by
+          change 0 + 250000 + 1600 * (2 + (2 * (bC / 32) + 15)) ≤ _
+          omega)
+      exact (PureE.caseOpt (PureE.signalMsgParse ctx (bW := bC + 8) hbC _ _ happ)
+        (fun _ => PureE.noGrow rfl fun _ h => nomatch h)
+        fun _ _ hsp => PureE.noGrow rfl fun _ hlp => Option.some.inj hlp ▸ ⟨hsp.2.1, hsp.2.2⟩).leB
+        (by omega)).leB (Nat.zero_add _).le).leB (Nat.zero_add _).le
 
-private theorem kDecryptAtomicPE_sessOK (ctx : CCtx) {bW bC : ℕ}
+private theorem kDecryptAtomicE_sessOK (ctx : CCtx) {bW bC B_cap : ℕ}
     (hbW : Fits w (400 * bW + 2 ^ 31)) (hbC : Fits w (400 * (bC + 8) + 2 ^ 31))
-    (Ppar : Params Bytes (BitVec 512)) (idA idB : IdentityKey) (B_cap : ℕ) (hBcap : B_cap < 2 ^ 64)
-    (haddrAB : ∀ bs, Ppar.addrAB = some bs → bs.length ≤ 36)
-    (haddrBA : ∀ bs, Ppar.addrBA = some bs → bs.length ≤ 36) {Γ : List (Ty sSig)}
-    {P : Env Γ → Prop} (qBE : Expr aOps Γ .bool) (wE : Expr aOps Γ (B 32))
-    (c'E : Expr aOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (seedE : Expr aOps Γ (B 32))
-    {Bq Bw Bc' Bsd : ℕ}
-    (hq : ctx.OK P (ctx.lE qBE) (fun _ _ => True) Bq)
-    (hw : ctx.OK P (ctx.lE wE) (fun _ w0 => w0.length ≤ bW) Bw)
-    (hc' : ctx.OK P (ctx.lE c'E) (fun _ c' => c'.2.2.1.1.length ≤ bC) Bc')
-    (hsd : ctx.OK P (ctx.lE seedE) (fun _ sd => sd.length ≤ 64) Bsd) :
-    ctx.OK P (ctx.lE (kDecryptAtomicPE Ppar idA idB B_cap qBE wE c'E seedE))
+    (hBcap : B_cap < 2 ^ 64) (idA idB : IdentityKey) {Γ : List (Ty sSig)} {P : Env Γ → Prop}
+    (qBE : Expr aOps Γ .bool) (wE : Expr aOps Γ (B 32))
+    (c'E : Expr aOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (sdE : Expr aOps Γ (B 32))
+    (hng : noGrowE (.pair qBE (.pair wE (.pair c'E sdE))) = true := by rfl)
+    (hinp : ∀ ρ, P ρ → (wE.eval ρ).length ≤ bW ∧ (c'E.eval ρ).2.2.1.1.length ≤ bC ∧
+      (sdE.eval ρ).length ≤ 64) :
+    ctx.OK P (ctx.lE (kDecryptAtomicE idA idB B_cap qBE wE c'E sdE))
       (fun _ y => ∀ out, y = some out → out.1 ≤ B_cap ∧ out.2.1 ≤ B_cap ∧
         out.2.2.1.2.1.length ≤ bC + 8 ∧ (∀ ad, out.2.2.1.2.2.2 = some ad → ad.length ≤ bC + 8))
-      (Bq + Bw + Bc' + Bsd + 2000 * bW + 300 * bC + 3 * w + 2 ^ 35) := by
-  have hBcapFit := ctx.fits64 hBcap
-  have hinp := liftSessReE_pair_sessOK hq (liftSessReE_pair_sessOK hw (liftSessReE_pair_sessOK hc' hsd))
-  dsimp only [kDecryptAtomicPE, eLet]
-  refine (liftSessReE_letE_sessOK hinp (Bb := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35) ?_) <~ (by omega)
-  let t0 := Ty.prod .bool (.prod (B 32) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (B 32)))
-  let P1 : Env (t0 :: Γ) → Prop := fun ρ1 => P (envTl ρ1) ∧ True ∧ (envHd ρ1).2.1.length ≤ bW ∧
-    (envHd ρ1).2.2.1.2.2.1.1.length ≤ bC ∧ (envHd ρ1).2.2.2.length ≤ 64
-  let lPubOptE : Expr aOps (t0 :: Γ) (.opt (lpubT (ℓ := ℓ) (Pt := Pt))) :=
-    eLet (.snd (.snd (.fst (.snd (.snd .v0))))) (liftFig8Expr (lPubOfExpr ℓ Pt C Dh encPt encT lam .v0))
-  have hlPub : ctx.OK P1 (ctx.lE lPubOptE)
-      (fun _ y => ∀ lp, y = some lp → lp.2.1.length ≤ bC + 8 ∧ (∀ ad, lp.2.2.2 = some ad → ad.length ≤ bC + 8))
-      (300 * bC + 60000000) :=
-    liftSessReE_ret_qFree_sessOK ctx (e := lPubOptE) rfl fun ρ1 hp1 _ => by
-      rcases ρ1 with _ | ⟨inp0, ρ0⟩
-      exact lPubOpt_pure_ok ctx hbC (.snd (.snd (.fst (.snd (.snd .v0))))) (.cons inp0 ρ0)
-        ⟨trivial, hp1.2.2.2.1, rfl⟩
-  have hkDec : ctx.OK P1 (ctx.lE (.caseOpt (sOpPure .signalMsgParse (.fst (.snd .v0))) .none
-      (eLet (sOpSym .deriveMsgKeys (.pair (sOpPure .bytesToBv256 (.snd (.snd (.snd .v1))))
-          (.pair (sOpPure (.u32Lit 0#32) .unit) (.some (.snd (.snd (.snd (.fst (.snd (.snd .v1))))))))))
-        (.ite (.not (sOpSym .signalMsgVerifyMac (.pair (.fst (.snd .v2))
-            (.pair (.ite (.fst .v2) (optBytesLitE Ppar.addrAB) (optBytesLitE Ppar.addrBA))
-              (.pair (.ite (.fst .v2) (idKeyAtomLitE idA) (idKeyAtomLitE idB))
-                (.pair (.ite (.fst .v2) (idKeyAtomLitE idB) (idKeyAtomLitE idA)) (.fst (.snd .v0))))))))
-          .none (sOpSym .aes256CbcDec (.pair (.fst .v0) (.pair (.fst (.snd (.snd .v0))) (.fst (.snd .v1)))))))))
-      (fun _ (_ : Option (Plain ℓ)) => True) (2000 * bW + 3 * w + 2 ^ 34 + 2 ^ 27) := by
-    refine (liftSessReE_caseOpt_sessOK (Q := fun _ (_ : Option (Plain ℓ)) => True)
+      (2000 * bW + 300 * bC + 3 * w + 2 ^ 35) := by
+  dsimp only [kDecryptAtomicE, kDecryptAtomicPE, eLet]
+  refine (liftSessReE_letE_sessOK
+    (ctx.noGrow (Q := fun _ (p : (Ty.prod .bool (.prod (B 32)
+        (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (B 32)))).denote) =>
+      p.2.1.length ≤ bW ∧ p.2.2.1.2.2.1.1.length ≤ bC ∧ p.2.2.2.length ≤ 64)
+      (.pair qBE (.pair wE (.pair c'E sdE))) hng fun ρ hp _ => hinp ρ hp)
+    (Bb := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35) ?_) <~ (by omega)
+  refine (liftSessReE_letE_sessOK (liftSessReE_pair_sessOK
+    (Qa := fun _ (y : Option (lpubT (ℓ := ℓ) (Pt := Pt)).denote) =>
+      ∀ lp, y = some lp → lp.2.1.length ≤ bC + 8 ∧ (∀ ad, lp.2.2.2 = some ad → ad.length ≤ bC + 8))
+    (Qb := fun _ (_ : Option (Plain ℓ)) => True)
+    (Ba := 300 * bC + 60000000) (Bb := 2000 * bW + 3 * w + 2 ^ 34 + 2 ^ 27)
+    (ctx.retQF rfl fun ρ1 hp1 _ => PureE.lPubOpt ctx hbC (.snd (.snd (.fst (.snd (.snd .v0))))) ρ1
+      (PureE.noGrow rfl (by ev_use hp1.2.2.1))) ?_) (Bb := 0) ?_) <~ (by omega)
+  · refine (liftSessReE_caseOpt_sessOK (Q := fun _ (_ : Option (Plain ℓ)) => True)
       (Qa := fun _ (sp : (signalParsedT (ℓ := ℓ) (Pt := Pt)).denote) => sp.2.1.length ≤ bW)
       (Be := 200 * bW + 52000000)
-      (liftSessReE_ret_qFree_sessOK ctx (e := sOpPure .signalMsgParse (.fst (.snd .v0))) rfl
-        fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨inp0, ρ0⟩
-          have hs := sessPureOp_signalMsgParse_ok ctx hbW (.fst (.snd .v0)) (.cons inp0 ρ0)
-            (Ba := 0) ⟨trivial, hp1.2.2.1, le_rfl⟩
-          exact ⟨hs.1, fun sp hsp => (hs.2.1 sp hsp).1, hs.2.2.trans (by omega)⟩)
-      (Bbody := 1800 * bW + 3 * w + 2 ^ 34 + 20000000)
-      (liftSessReE_none_sessOK ctx fun _ _ => trivial) ?_) <~T (by omega)
+      (ctx.retQF rfl fun ρ1 hp1 _ =>
+        (PureE.signalMsgParse ctx hbW (.fst (.snd .v0)) ρ1
+          (PureE.noGrow rfl (by ev_use hp1.2.1))).weaken (fun h sp hsp => (h sp hsp).1) (by omega))
+      (Bbody := 1800 * bW + 3 * w + 2 ^ 34 + 20000000) (ctx.noneOK' fun _ _ => trivial) ?_) <~T (by omega)
     dsimp only [eLet, sOpSym]
-    refine (liftSessReE_letE_sessOK (Qe := fun _ (_ : (AtomicSymOp.deriveMsgKeys.cod ℓ Pt).denote) => True)
-      (Qb := fun _ (_ : Option (Plain ℓ)) => True) (Be := w + 1500000)
-      ((liftSessReE_symOp_sessOK ctx .deriveMsgKeys ((1, 256), ((1, 32), (1, 256))) (Ba := 500000)
-        (liftSessReE_ret_qFree_sessOK ctx
-          (e := (.pair (sOpPure .bytesToBv256 (.snd (.snd (.snd .v1))))
-            (.pair (sOpPure (.u32Lit 0#32) .unit) (.some (.snd (.snd (.snd (.fst (.snd (.snd .v1)))))))) :
-            Expr _ (signalParsedT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ) (AtomicSymOp.deriveMsgKeys.dom ℓ Pt)))
-          rfl fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨sp0, _ | ⟨inp0, ρ0⟩⟩
-            have hsdLen : inp0.2.2.2.length ≤ 64 := hp2.1.2.2.2.2
-            have hbv := sessPureScalar_ok ctx .bytesToBv256 (.snd (.snd (.snd .v1)))
-              (.cons sp0 (.cons inp0 ρ0)) (Ba := 0) ⟨trivial, le_rfl⟩ (valFitsW_bv256 ctx _)
-              (by change (B (ℓ := ℓ) (Pt := Pt) 32).io inp0.2.2.2 + (BV256 (ℓ := ℓ) (Pt := Pt)).io _ ≤ 50
-                  rw [ty_io_bytes, ty_io_bv256]; omega)
-            have hu32 := sessPureScalar_ok ctx (.u32Lit 0#32) .unit (.cons sp0 (.cons inp0 ρ0))
-              (Ba := 0) ⟨trivial, le_rfl⟩ (valFitsW_bv32 ctx _)
-            refine ⟨⟨hbv.1, hu32.1, trivial⟩, ⟨sat_bv256 _, sat_u32 _, sat_bv256 _⟩, ?_⟩
-            have h1 := hbv.2; have h2 := hu32.2
-            change exprWork ctx.WD.f _ _ + (exprWork ctx.WD.f _ _ + 0) ≤ 500000
-            dsimp only [sOpPure]; omega)) <~T (by
-          have hdom : tyDomBits (AtomicSymOp.deriveMsgKeys.dom ℓ Pt) ((1, 256), ((1, 32), (1, 256))) = 545 := by
-            change 256 + (32 + (1 + 256)) = 545; norm_num
-          have hcap : sessOpAnsCap ℓ (.sym .deriveMsgKeys) = 1024 := rfl; dsimp only; rw [hdom, hcap]; omega))
-      (Bb := 1800 * bW + 2 * w + 2 ^ 34 + 18000000) ?_) <~T (by omega)
-    let Γ3 : List (Ty sSig) := AtomicSymOp.deriveMsgKeys.cod ℓ Pt :: signalParsedT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ
-    let vmArg : Expr aOps Γ3 (AtomicSymOp.signalMsgVerifyMac.dom ℓ Pt) :=
-      .pair (.fst (.snd .v2)) (.pair (.ite (.fst .v2) (optBytesLitE Ppar.addrAB) (optBytesLitE Ppar.addrBA))
-        (.pair (.ite (.fst .v2) (idKeyAtomLitE idA) (idKeyAtomLitE idB))
-          (.pair (.ite (.fst .v2) (idKeyAtomLitE idB) (idKeyAtomLitE idA)) (.fst (.snd .v0)))))
-    have hoptSat : ∀ (o : Option Bytes), (∀ bs, o = some bs → bs.length ≤ 36) → ∀ ρ3 : Env Γ3,
-        let oE : Expr aOps Γ3 (.opt (B 32)) := optBytesLitE o
-        exprFitsW w sEnc oE ρ3 ∧ SatE (.opt (B 32)) (2, 330) (oE.eval ρ3) ∧
-          exprWork ctx.WD.f oE ρ3 ≤ 250000 := fun o ho ρ3 => by
-      have h := optBytesLitE_le36_ok ctx o ho ρ3; refine ⟨h.1, ?_, h.2.2⟩
-      cases ho' : (optBytesLitE (Γ := Γ3) o).eval ρ3 with
-      | none => exact trivial
-      | some bs =>
-          have hbs := h.2.1 bs ho'
-          exact ⟨by show (bs.length + 32 - 1) / 32 ≤ 2; omega,
-            by show (sEnc (.bytes 32) bs).length ≤ 330; rw [aEnc_bytes_length]; omega⟩
-    have hvmArg : ctx.OK (fun x : Env Γ3 => (P1 (envTl (envTl x)) ∧ (envHd (envTl x)).2.1.length ≤ bW) ∧ True)
-        (ctx.lE vmArg)
-        (fun _ va => SatE (AtomicSymOp.signalMsgVerifyMac.dom ℓ Pt)
-          ((bW / 32 + 1, 9 * bW + 1), ((2, 330), ((2, 256), ((2, 256), (1, 256))))) va) 1500000 :=
-      liftSessReE_ret_qFree_sessOK ctx (e := vmArg)
-        (by dsimp only [vmArg]; cases Ppar.addrAB <;> cases Ppar.addrBA <;> rfl) fun ρ3 hp3 _ => by
-        have hab := hoptSat _ haddrAB ρ3; have hba := hoptSat _ haddrBA ρ3
-        have hidA := idKeyAtomLitE_pure_ok ctx idA ρ3; have hidB := idKeyAtomLitE_pure_ok ctx idB ρ3
-        refine ⟨⟨trivial, exprFitsW_ite trivial (fun _ => hab.1) (fun _ => hba.1),
-            exprFitsW_ite trivial (fun _ => hidA.1) (fun _ => hidB.1),
-            exprFitsW_ite trivial (fun _ => hidB.1) (fun _ => hidA.1), trivial⟩, ?_,
-          (Nat.add_le_add (Nat.zero_le 0) (Nat.add_le_add (exprWork_ite_le (B := 250000) (c := .fst .v2)
-            (Nat.zero_le 0) hab.2.2 hba.2.2) (Nat.add_le_add (exprWork_ite_le (B := 500000) (c := .fst .v2)
-            (Nat.zero_le 0) hidA.2 hidB.2) (Nat.add_le_add (exprWork_ite_le (B := 500000) (c := .fst .v2)
-            (Nat.zero_le 0) hidB.2 hidA.2) (Nat.zero_le 0))))).trans (by norm_num)⟩
-        dsimp only [Γ3] at ρ3; rcases ρ3 with _ | ⟨dm0, _ | ⟨sp0, _ | ⟨inp0, ρ0⟩⟩⟩
-        have hw0Len : inp0.2.1.length ≤ bW := hp3.1.1.2.2.1
-        exact ⟨⟨by show (inp0.2.1.length + 32 - 1) / 32 ≤ bW / 32 + 1; omega,
-            by show (sEnc (.bytes 32) inp0.2.1).length ≤ 9 * bW + 1; rw [aEnc_bytes_length]; omega⟩,
-          expr_ite_eval_cases (t := .opt (B (ℓ := ℓ) (Pt := Pt) 32)) (.fst .v2) _ _
-            (.cons dm0 (.cons sp0 (.cons inp0 ρ0))) (SatE (.opt (B 32)) (2, 330))
-            (fun _ => hab.2.1) (fun _ => hba.2.1),
-          sat_idKey _, sat_idKey _, sat_bv256 _⟩
-    refine (liftSessReE_ite_sessOK (Bc := 900 * bW + w + 3000000) (Bbody := 900 * bW + w + 2 ^ 34 + 15000000)
-      (liftSessReE_not_sessOK ((liftSessReE_symOp_sessOK ctx .signalMsgVerifyMac
-        ((bW / 32 + 1, 9 * bW + 1), ((2, 330), ((2, 256), ((2, 256), (1, 256))))) (Ba := 1500000) hvmArg) <~T (by
-          have hdom : tyDomBits (AtomicSymOp.signalMsgVerifyMac.dom ℓ Pt)
-            ((bW / 32 + 1, 9 * bW + 1), ((2, 330), ((2, 256), ((2, 256), (1, 256))))) =
-            (9 * bW + 1) + (331 + (256 + (256 + 256))) := rfl
-          have hcap : sessOpAnsCap ℓ (.sym .signalMsgVerifyMac) = 1024 := rfl
-          dsimp only; rw [hdom, hcap]; omega)))
-      (liftSessReE_none_sessOK ctx fun _ _ => trivial)
-      ((liftSessReE_symOp_sessOK ctx .aes256CbcDec ((1, 256), ((1, 128), (bW / 32 + 1, 9 * bW + 1))) (Ba := 0)
-        (liftSessReE_ret_qFree_sessOK ctx (e := .pair (.fst .v0) (.pair (.fst (.snd (.snd .v0))) (.fst (.snd .v1))))
-          rfl fun ρ3 hp3 _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨sp0, _ | ⟨_, _⟩⟩⟩; have hctLen : sp0.2.1.length ≤ bW := hp3.1.2
-            exact ⟨⟨trivial, trivial, trivial⟩,
-              ⟨sat_bv256 _, ⟨le_rfl, by change (BitCodec.encode _).length ≤ 128; rw [encode_bv_length]⟩,
-                ⟨by show (sp0.2.1.length + 32 - 1) / 32 ≤ bW / 32 + 1; omega,
-                 by show (sEnc (.bytes 32) sp0.2.1).length ≤ 9 * bW + 1; rw [aEnc_bytes_length]; omega⟩⟩, le_rfl⟩)) <~T
-        (by have hdom : tyDomBits (AtomicSymOp.aes256CbcDec.dom ℓ Pt)
-              ((1, 256), ((1, 128), (bW / 32 + 1, 9 * bW + 1))) = 256 + (128 + (9 * bW + 1)) := rfl
-            have hcap : sessOpAnsCap ℓ (.sym .aes256CbcDec) = 18 * ℓ + 2 ^ 14 := rfl
-            have hcapBnd : 632 * (18 * ℓ + 2 ^ 14) ≤ 11400000000 :=
-              (Nat.mul_le_mul_left 632 (Nat.add_le_add_right
-                (Nat.mul_le_mul_left 18 (Nat.le_of_lt ctx.hℓ)) (2 ^ 14))).trans (by norm_num)
-            dsimp only; rw [hdom, hcap]
-            have : (2 ^ 34 : ℕ) = 17179869184 := by norm_num
-            linarith))) <~T
-      (by have : (2 ^ 34 : ℕ) = 17179869184 := by norm_num
-          linarith)
-  refine (liftSessReE_letE_sessOK (liftSessReE_pair_sessOK hlPub hkDec) (Bb := 0) ?_) <~ (by
-    have : (2 ^ 27 : ℕ) = 134217728 := by norm_num
-    have : (2 ^ 34 : ℕ) = 17179869184 := by norm_num
-    have : (2 ^ 35 : ℕ) = 34359738368 := by norm_num
-    linarith)
-  let finE : Expr aOps (.prod (.opt lpubT) (.opt PlainT) :: t0 :: Γ) (.opt (kDecOutT ℓ Pt)) :=
-    .caseOpt (.fst .v0) .none (.caseOpt (.snd .v1) .none (.some (.pair
-      (minN (.fst (.fst (.fst (.snd (.snd .v3))))) (.nat B_cap))
-      (.pair (minN (.fst (.snd (.fst (.snd (.snd .v3))))) (.nat B_cap)) (.pair .v1 .v0)))))
-  exact liftSessReE_ret_qFree_sessOK ctx (e := finE) rfl fun ρ2 hp2 _ =>
-    ⟨exprFitsW_caseOpt trivial (fun _ => trivial) fun _ _ =>
-        exprFitsW_caseOpt trivial (fun _ => trivial) fun _ _ =>
-          ⟨⟨⟨trivial, hBcapFit⟩, exprFitsW_ite ⟨trivial, trivial⟩ (fun _ => trivial) (fun _ => trivial)⟩,
-           ⟨⟨trivial, hBcapFit⟩, exprFitsW_ite ⟨trivial, trivial⟩ (fun _ => trivial) (fun _ => trivial)⟩,
-           trivial, trivial⟩,
-     fun out hout => by
-       rcases ρ2 with _ | ⟨⟨_ | lp, _ | pt⟩, _ | ⟨⟨_, _, _, _⟩, _⟩⟩
-       · cases hout
-       · cases hout
-       · cases hout
-       · have hlpOk := hp2.2.1 lp rfl
-         simp only [finE, Expr.v0, Expr.v1, Expr.v3, Expr.eval, Env.get, minN_eval] at hout
-         cases hout; exact ⟨Nat.min_le_right _ _, Nat.min_le_right _ _, hlpOk.1, hlpOk.2⟩,
-     Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f finE rfl ρ2)⟩
-
-private theorem knownSeedDecryptAtomicFastC_impl (ctx : CCtx) {bW bC Ls Kc B_cap : ℕ}
-    (hbW : Fits w (400 * bW + 2 ^ 31)) (hbC : Fits w (400 * (bC + 8) + 2 ^ 31))
-    (hLs : Ls + 1 < 2 ^ 64) (hKc : Kc < 2 ^ 64) (hBcap : B_cap < 2 ^ 64) (idA idB : IdentityKey)
-    {Γ : List (Ty sSig)} {P : Env Γ → Prop} (snapsE : Expr aOps Γ (.list (snapT ℓ Pt)))
-    (qBE : Expr aOps Γ .bool) (tE : Expr aOps Γ .nat) (wE : Expr aOps Γ (B 32))
-    (c'E : Expr aOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) {Bsn Bq Bt Bw Bc' : ℕ}
-    (hsn : ctx.OK P (ctx.lE snapsE) (fun _ snaps => ∀ e ∈ snaps.take Ls, SnapEntryWF e) Bsn)
-    (hq : ctx.OK P (ctx.lE qBE) (fun _ _ => True) Bq)
-    (ht : ctx.OK P (ctx.lE tE) (fun _ _ => True) Bt)
-    (hw : ctx.OK P (ctx.lE wE) (fun _ w0 => w0.length ≤ bW) Bw)
-    (hc' : ctx.OK P (ctx.lE c'E) (fun _ c' => c'.2.2.1.1.length ≤ bC) Bc') :
-    ctx.OK P (ctx.lC (knownSeedDecryptAtomicFastC idA idB Ls Kc B_cap (withAtomicSmp I)
-        snapsE qBE tE wE c'E))
-      (fun _ y => ∀ decOpt out, y = some decOpt → decOpt = some out →
-        out.1 ≤ B_cap ∧ out.2.1 ≤ B_cap ∧ out.2.2.1.2.1.length ≤ bC + 8 ∧
-          (∀ ad, out.2.2.1.2.2.2 = some ad → ad.length ≤ bC + 8))
-      (Bsn + Bq + Bt + Bw + Bc' + 2200 * bW + 300 * bC +
-        Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 3 * w + 2 ^ 37) := by
-  have hinp := liftSessReE_pair_sessOK hsn (liftSessReE_pair_sessOK hq
-    (liftSessReE_pair_sessOK ht (liftSessReE_pair_sessOK hw hc')))
-  dsimp only [knownSeedDecryptAtomicFastC]
-  refine liftSessReC_bind_sessOK ctx hinp ?_
-    (B₂ := 2200 * bW + 300 * bC + Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 3 * w + 2 ^ 37)
-    (by linarith)
-  refine liftSessReC_bind_sessOK ctx
-    (knownSeedBAtomicFastC_sessOK ctx hbW hLs hKc
-      (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-      (Bsn := 0) (Bq := 0) (Bt := 0) (Bw := 0)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨_, _⟩; exact ⟨trivial, hp1.2.1, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun _ _ _ => ⟨trivial, trivial, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨_, _⟩; exact ⟨trivial, hp1.2.2.2.2.1, le_rfl⟩))
-    (B₂ := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35) ?_
-    (by have : (2 ^ 28 : ℕ) = 268435456 := by norm_num
-        have : (2 ^ 35 : ℕ) = 34359738368 := by norm_num
-        have : (2 ^ 37 : ℕ) = 137438953472 := by norm_num
-        linarith)
-  change ctx.OK _ (ctx.lE (.caseOpt .v0 .none (.some (kDecryptAtomicE idA idB B_cap
-    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0)))) _ _
-  exact (liftSessReE_caseOpt_sessOK (Qa := fun _ (sd : Bytes) => sd.length ≤ 64) (Be := 0)
-    (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ2 hp2 _ => by
-      rcases ρ2 with _ | ⟨_, _⟩
-      exact ⟨trivial, fun sd hsd => by have := hp2.2 sd hsd; omega, le_rfl⟩)
-    (Bbody := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35)
-    (liftSessReE_none_sessOK ctx fun _ _ _ _ h => nomatch h)
-    ((liftSessReE_some_sessOK (kDecryptAtomicPE_sessOK ctx hbW hbC (paramsV1 C K_ml idA idB)
-      idA idB B_cap hBcap (serializedPartyAddresses_len_le_36 .A .B)
-      (serializedPartyAddresses_len_le_36 .B .A) (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2))))
-      (.snd (.snd (.snd (.snd .v2)))) .v0 (Bq := 0) (Bw := 0) (Bc' := 0) (Bsd := 0)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 _ _ => by
-        rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨trivial, trivial, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-        rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨trivial, hp3.1.1.2.2.2.2.1, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-        rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨trivial, hp3.1.1.2.2.2.2.2, le_rfl⟩)
-      (liftSessReE_ret_qFree_sessOK ctx rfl fun ρ3 hp3 _ => by
-        rcases ρ3 with _ | ⟨_, _⟩; exact ⟨trivial, hp3.2, le_rfl⟩))).conseq
-      (fun _ hp => hp) (fun _ _ _ hy decOpt out hsome hdec => by
-        obtain ⟨_, rfl, hqx⟩ := hy; cases hsome; exact hqx out hdec) (by omega))) <~ (by linarith)
+    refine (liftSessReE_letE_sessOK (Qe := fun _ _ => True) (Qb := fun _ _ => True) (Be := w + 2 ^ 21)
+      (ctx.symOp1024 .deriveMsgKeys ((1, 256), ((1, 32), (1, 256))) rfl (Ba := 2 ^ 20)
+        (ctx.retQF rfl fun ρ2 hp2 _ =>
+          (PureE.pair (PureE.smallOp ctx .bytesToBv256 (.snd (.snd (.snd .v1))) ρ2 PureE.noGrowT
+              (valFitsW_fixed ctx BV256 rfl _) (by
+                change ((_ + 31) / 32 + 1) + 1 ≤ 50
+                ev_simp
+                have := hp2.1.2.2.2
+                omega) (Q := fun _ => True) trivial)
+            (PureE.pair (PureE.tinyOpT ctx (.u32Lit 0#32) rfl .unit ρ2 PureE.noGrowT)
+              PureE.noGrowT)).weaken (fun _ => ⟨sat_bv256 _, sat_u32 _, sat_bv256 _⟩) (by norm_num))
+        (by
+          change 2 ^ 20 + 97 * (24 + 0 + (256 + (32 + (1 + 256)))) + w + 680798 ≤ w + 2 ^ 21
+          omega))
+      (Bb := 1800 * bW + 2 * w + 2 ^ 34 + 17000000) ?_) <~T (by omega)
+    refine (liftSessReE_ite_sessOK (Bc := 900 * bW + w + 5500000) (Bbody := 900 * bW + w + 2 ^ 34 + 11500000)
+      (liftSessReE_not_sessOK (ctx.symOp1024 .signalMsgVerifyMac
+        ((bW / 32 + 1, 9 * bW + 1), ((4, 9 * 128 + 1), ((2, 256), ((2, 256), (1, 256))))) rfl (Ba := 2 ^ 22)
+        (ctx.retQF (by
+            cases (paramsV1 C K_ml idA idB).addrAB
+            all_goals cases (paramsV1 C K_ml idA idB).addrBA
+            all_goals rfl)
+          fun ρ3 hp3 _ =>
+            let hidA := (PureE.idKeyAtomLit ctx idA ρ3).weaken (fun _ => sat_idKey _) le_rfl
+            let hidB := (PureE.idKeyAtomLit ctx idB ρ3).weaken (fun _ => sat_idKey _) le_rfl
+            (PureE.pair (PureE.noGrow rfl (by ev_use sat_bytes32_of_len_le_mono hp3.1.1.2.1 (by omega)))
+              (PureE.pair (PureE.iteChoice PureE.noGrowT
+                (optBytesLitE_ok ctx.hw64 ctx.hw192 ctx.hPt ctx.qc (paramsV1 C K_ml idA idB).addrAB
+                  (fun _ h => (serializedPartyAddresses_len_le_36 .A .B _ h).trans (by decide)) ρ3)
+                (optBytesLitE_ok ctx.hw64 ctx.hw192 ctx.hPt ctx.qc (paramsV1 C K_ml idA idB).addrBA
+                  (fun _ h => (serializedPartyAddresses_len_le_36 .B .A _ h).trans (by decide)) ρ3))
+              (PureE.pair (PureE.iteChoice PureE.noGrowT hidA hidB)
+              (PureE.pair (PureE.iteChoice PureE.noGrowT hidB hidA)
+                (PureE.noGrow rfl (sat_bv256 _)))))).leB (by norm_num))
+        (by
+          change 2 ^ 22 + 97 * (24 + 0 + ((9 * bW + 1) + ((9 * 128 + 2) + (256 + (256 + 256))))) +
+            w + 680798 ≤ _
+          omega)))
+      (ctx.noneOK' fun _ _ => trivial)
+      (ctx.symOpTrue .aes256CbcDec ((1, 256), ((1, 128), (bW / 32 + 1, 9 * bW + 1))) (Ba := 0)
+        (ctx.noGrow _ rfl fun _ hp3 _ => ⟨sat_bv256 _, ⟨le_rfl, (encode_bv_length _).le⟩,
+          by ev_use sat_bytes32_of_len_le_mono hp3.1.2 (by omega)⟩)
+        (by
+          have := ctx.hℓ
+          change 0 + (97 * (24 + 0 + (256 + (128 + (9 * bW + 1)))) +
+            632 * (18 * ℓ + 2 ^ 14) + w + 33630) ≤ _
+          omega))) <~T (by omega)
+  · exact ctx.retQF rfl fun ρ2 hp2 _ =>
+      ⟨⟨trivial, by
+          cases ((.fst .v0 : Expr aOps _ (.opt lpubT)).eval ρ2) with
+          | none => exact trivial
+          | some lp =>
+              refine ⟨trivial, ?_⟩
+              cases ((.snd .v1 : Expr aOps _ (.opt PlainT)).eval (.cons lp ρ2)) with
+              | none => exact trivial
+              | some _ =>
+                  exact ⟨⟨⟨trivial, ctx.fits64 hBcap⟩, exprFitsW_of_noGrowE w sEnc _ rfl _⟩,
+                    ⟨⟨trivial, ctx.fits64 hBcap⟩, exprFitsW_of_noGrowE w sEnc _ rfl _⟩, trivial, trivial⟩⟩,
+       fun out hout => by
+         rcases ρ2 with _ | ⟨⟨_ | lp, _ | pt⟩, _ | ⟨_, _⟩⟩
+         · cases hout
+         · cases hout
+         · cases hout
+         · have hlpOk := hp2.2.1 lp rfl
+           simp only [Expr.v0, Expr.v1, Expr.v3, Expr.eval, Env.get, minN_eval] at hout
+           exact Option.some.inj hout ▸ ⟨Nat.min_le_right _ _, Nat.min_le_right _ _, hlpOk.1, hlpOk.2⟩,
+       Nat.le_of_eq (exprWork_of_exprNoOp ctx.WD.f _ rfl ρ2)⟩
 
 end CryptoSOKImpl
 
@@ -4194,8 +3033,28 @@ theorem mkPubAtomicC_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq
         Sat (aEnc ℓ Pt) (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) out.1 ∧
         out.2.2.1.length ≤ 96 ∧ (∀ addr, out.2.2.2.2 = some addr → addr.length ≤ 64) ∧
         Sat (aEnc ℓ Pt) lpubT ((1, 32), ((4, 865), ((1, 256), (3, 577)))) out.2)
-      (Bs + Bq + Br + Bp + 4 * w + 2 ^ 39 + 2 ^ 21) :=
-  mkPubAtomicC_impl ⟨hw64, hw192, hPt, hℓ, A, qc, hCrypto⟩ idA idB sBaseE qBE rqE pnE hs hq hr hp
+      (Bs + Bq + Br + Bp + 4 * w + 2 ^ 39 + 2 ^ 21) := by
+  let ctx : CryptoSOKCtx ℓ w Pt C K_ml Dh encPt encT decT lam W I :=
+    ⟨hw64, hw192, hPt, hℓ, A, qc, hCrypto⟩
+  dsimp only [mkPubAtomicC]
+  exact (mkPubRawAtomicC_sessOK ctx _ (liftSessReE_letE_sessOK
+    ((liftSessReE_pair_sessOK hs (liftSessReE_pair_sessOK hq (liftSessReE_pair_sessOK hr hp))).conseq
+      (fun _ h => h) (fun _ _ _ h => h.1) le_rfl)
+    (ctx.retQF (B := 2 ^ 19) (by
+      dsimp only [pGet, ssPq, ssUnackA, optBytesLitE, sOpPure]
+      cases (paramsV1 C K_ml idA idB).addrAB
+      all_goals rfl) fun ρ1 hp1 _ =>
+      (PureE.pair (PureE.noGrow (Q := fun pq : Bytes => pq.length ≤ 3600000) rfl (by
+          rcases ρ1 with _ | ⟨⟨_, _ | _, _, _⟩, _⟩
+          · exact hp1.2.1
+          · exact hp1.2.2))
+        (PureE.pair PureE.noGrowT (PureE.pair PureE.noGrowT
+          ((PureE.iteNone (Q := fun (v : Option Bytes) => ∀ addr, v = some addr → addr.length ≤ 64)
+            PureE.noGrowT ((PureE.optBytesLit36 ctx (paramsV1 C K_ml idA idB).addrAB
+              (serializedPartyAddresses_len_le_36 .A .B) ρ1).weaken
+              (fun h addr ha => (h addr ha).trans (by decide)) le_rfl)
+            (fun _ h => nomatch h)).leB (Nat.zero_add _).le)))).weaken
+        (fun h => ⟨h.1, h.2.2.2⟩) (by omega)))) <~ (by omega)
 
 /-- Environment-parametric `SessOK` for `parseRecvAtomicC (withAtomicSmp I) idA idB Bc qBE pqE wE`
 tracking `Pw ρ w0`. -/
@@ -4276,23 +3135,44 @@ theorem knownSeedDecryptAtomicFastC_sessOK {ℓ w bW bC Ls Kc B_cap : ℕ} {Pt :
         out.1 ≤ B_cap ∧ out.2.1 ≤ B_cap ∧ out.2.2.1.2.1.length ≤ bC + 8 ∧
           (∀ ad, out.2.2.1.2.2.2 = some ad → ad.length ≤ bC + 8))
       (Bsn + Bq + Bt + Bw + Bc' + 2200 * bW + 300 * bC +
-        Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 3 * w + 2 ^ 37) :=
-  knownSeedDecryptAtomicFastC_impl ⟨hw64, hw192, hPt, hℓ, A, qc, hCrypto⟩
-    hbW hbC hLs hKc hBcap idA idB snapsE qBE tE wE c'E hsn hq ht hw hc'
+        Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 3 * w + 2 ^ 37) := by
+  let ctx : CryptoSOKCtx ℓ w Pt C K_ml Dh encPt encT decT lam W I :=
+    ⟨hw64, hw192, hPt, hℓ, A, qc, hCrypto⟩
+  dsimp only [knownSeedDecryptAtomicFastC, knownSeedBAtomicFastC]
+  refine ctx.bindC (liftSessReE_pair_sessOK hsn (liftSessReE_pair_sessOK hq
+      (liftSessReE_pair_sessOK ht (liftSessReE_pair_sessOK hw hc')))) ?_
+    (B₂ := 2200 * bW + 300 * bC + Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 3 * w + 2 ^ 37)
+    (by omega)
+  refine ctx.bindC
+    ((candFinishIterC_sessOK ctx hKc _ (Qc := fun _ _ => True)
+      ((snapCandFastE_sessOK ctx hbW hLs hKc
+        (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
+        (Bsn := 0) (Bq := 0) (Bt := 0) (Bw := 0)
+        (ctx.noGrow (.fst .v0) rfl fun ρ1 hp1 _ => by ev_use hp1.2.1)
+        (ctx.noGrowT _) (ctx.noGrowT _)
+        (ctx.noGrow _ rfl fun ρ1 hp1 _ => by ev_use hp1.2.2.2.2.1)).conseq
+        (fun _ hp => hp) (fun _ _ _ _ _ _ => trivial) le_rfl)) <~
+      (by omega : _ ≤ 200 * bW + Ls * (3 * w + 2 ^ 37) + (Kc + 1) * (w + 2 ^ 20) + 2 ^ 28))
+    (B₂ := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35) ?_ (by omega)
+  refine (liftSessReE_caseOpt_sessOK (Qa := fun _ (sd : Bytes) => sd.length ≤ 64) (Be := 0)
+    (ctx.noGrow .v0 rfl fun ρ2 hp2 _ sd hsd => (hp2.2 sd (eval_v0 ρ2 ▸ hsd)).le.trans (by decide))
+    (Bbody := 2000 * bW + 300 * bC + 3 * w + 2 ^ 35)
+    (ctx.noneOK' fun _ _ _ _ h => nomatch h) ?_) <~ (by omega)
+  exact (liftSessReE_some_sessOK (kDecryptAtomicE_sessOK ctx hbW hbC hBcap idA idB
+    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0 rfl
+    fun ρ3 hp3 => by ev_use ⟨hp3.1.1.2.2.2.2.1, hp3.1.1.2.2.2.2.2, hp3.2⟩)).conseq (fun _ hp => hp)
+    (fun _ _ _ ⟨_, hEq, hqx⟩ decOpt out hsome hdec =>
+      hqx out (Option.some.inj (hEq.symm.trans hsome) ▸ hdec)) (by omega)
 
 section RegimeBDischargeAndWitness
-
-open CryptoGames.LibsignalSession (maxForwardJumps)
-open CryptoVerification.E2E (ratchetCostBudgetN)
-open CryptoVerification.E2E.RAM (sessionRAMTimeMax)
-open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (L_honest L_inj outerPrimCap)
 
 /-- Frame-bound discharge for `pq.length ≤ 3600000`. -/
 theorem pq_len_le_3600000_of_sat_pqShp {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (hℓ : ℓ < 10 ^ 6)
     (pq : Bytes) (hpq : Sat (aEnc ℓ Pt) (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) pq) :
     pq.length ≤ 3600000 := by
   have hbits : (aEnc ℓ Pt (.bytes 32) pq).length ≤ outerPrimCap ℓ := hpq.2
-  rw [aEnc_bytes_length] at hbits; dsimp only [outerPrimCap] at hbits
+  rw [aEnc_bytes_length] at hbits
+  dsimp only [outerPrimCap] at hbits
   have h23 : (2 ^ 23 : ℕ) = 8388608 := by norm_num
   omega
 
@@ -4303,7 +3183,8 @@ theorem fits_wire_of_ramWidthOK {ℓ w n qep q : ℕ} (hℓ : ℓ < 10 ^ 6)
   unfold RAMWidthOK at hW
   have hlt : Nat.log 2 ((2 * sessionRAMTimeMax ℓ qep q n + n + 1) * (w + 1)) < w := by omega
   have hRatch : 921600000 ≤ ratchetCostBudgetN (q + 2) (qep + 1) := by
-    unfold ratchetCostBudgetN; rw [show maxForwardJumps = 25000 from rfl]
+    unfold ratchetCostBudgetN
+    rw [show maxForwardJumps = 25000 from rfl]
     have hqSq : 9 ≤ (q + 2 + 1) ^ 2 := by
       have hq3 : 3 ≤ q + 2 + 1 := by omega
       simpa [Nat.pow_two] using Nat.mul_le_mul hq3 hq3
@@ -4333,10 +3214,12 @@ theorem fits_wire_of_ramWidthOK {ℓ w n qep q : ℕ} (hℓ : ℓ < 10 ^ 6)
       (Nat.add_le_add_right (Nat.mul_le_mul_left 6 (Nat.le_of_lt hℓ)) (2 ^ 22)) 8))
       (2 ^ 31)).trans (by norm_num)
   have hSlopeLe : 400 * (n / 9) ≤ 2 * (3072 * (n + 1)) + n + 1 := by
-    have := Nat.div_le_self n 9; omega
+    have := Nat.div_le_self n 9
+    omega
   have hInjLe : 400 * (L_inj ℓ n + 8) + 2 ^ 31 ≤ 2 * sessionRAMTimeMax ℓ qep q n + n + 1 := by
     rw [show 400 * (L_inj ℓ n + 8) + 2 ^ 31 = 400 * (n / 9) + (400 * (L_honest ℓ + 8) + 2 ^ 31) by
-      dsimp only [L_inj]; ring]
+      dsimp only [L_inj]
+      ring]
     calc 400 * (n / 9) + (400 * (L_honest ℓ + 8) + 2 ^ 31)
         ≤ (2 * (3072 * (n + 1)) + n + 1) + 2 * (65536 * 921600000) := Nat.add_le_add hSlopeLe hConstLe
       _ = 2 * (65536 * 921600000 + 3072 * (n + 1)) + n + 1 := by ring

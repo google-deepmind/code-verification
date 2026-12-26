@@ -17,7 +17,7 @@ public import Computational.Proofs.WordRAM.Session.FsExtCode  -- proof-setup: al
 public import Computational.Proofs.WordRAM.Session.Fig8ExtCode  -- proof-setup: allow-public-import fig8UnliftedOpB/sessUnliftedOpB/sessPureOpB/sessFlatTag appear in public Group-4B/5 theorems
 public import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs  -- proof-setup: allow-public-import fsChalAnsA/fsSessQueryCode/fig8ChalAnsA/fig8DFChalAnsA appear in public Group-4B/5 RedGenOK1 theorems
 public import Computational.Proofs.WordRAM.Session.OuterDFSimRedOps  -- proof-setup: allow-public-import sessOkOpB/sessSpqrExtCode/dfSessQueryCodeAll/f8SessQueryCodeAll appear in public Group-5 theorems
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.WordRAM.Session.Fig8AstOps
 import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
 import Computational.Proofs.ReductionDsl.FsAtomicBundles

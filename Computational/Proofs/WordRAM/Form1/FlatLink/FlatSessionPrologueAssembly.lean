@@ -49,117 +49,150 @@ import Computational.Proofs.WordRAM.Session.PrependIdsSlotCompile
 
 public section
 set_option autoImplicit false
+
+namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly
+
 open scoped BigOperators ENNReal
-open OracleComp OracleSpec
-open SessionPrim (sessPrimSpec)
-open PRGScheme (PRGAdversary)
-open _root_.CryptoGames.SM (MakesAtMostQueries)
-open CryptoVerification.E2E (SessAdv fsRatchetCostBudgetN prefixAdvAvg prefixPrfAvg
-  prefixPrgAvg ratchetCostBudgetN ratchetFsAdapterBudgetN spkHopBudgetN spkSwapHybridCount)
-open CryptoVerification.E2E.Abstract (MPrimGA ModelPrimBundle MultiSlotWireGA
-  SessMPrimOracleAdvRAMWithin SessMPrimPrgAdvRAMWithin ckaAnsBudget fsQA mprimAnsBudget
-  multiSlotWireAnsBudget prngAnsBudget ptPrfAnsBudget saltPrfAnsBudget sessionCostSum
-  sessionGameAnsBound sessionIOBound sessionPrimCap sessionTimeH simMPrimAdv simMPrimCoin)
-open CryptoVerification.E2E.RAM (CkaG Fig8DFG Fig8G FsG FsPubG PrefixCtx PrngG PtPrfG
-  SaltPrfG SessG SessPrimArgs SessionRAMReds SlotG advWire advWire2 coinWire coinWire2
-  fsQ gameOf runAdv runAdv2 runCoin runCoin2 sessionWireMin)
-open CryptoVerification.E2E.RefuseB0 (refuseCorrB0)
-open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits LawfulBitCodec OracleRAMTransducer
-  OracleRangeCodec RAMCfg RAMInstr RAMMacros RAMProgram RAMSnapshot RAMWidthOK RAMWordWindow
-  ShortAnsAt TargetRAMWithin TwoStageRAMTransducer ansBudgetSum eqOnAnsAt evalRAMPhase
-  natFieldBits ramProgramBits restrictAnsAt specAnsAt stepFuel unpackWords wordsFor)
-open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ primImpl)
-open SignalPqxdh.Security.Abstract (SpqrOutBounded)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (shortAnsAt_sum_inl_iff
-  shortAnsAt_sum_inr_iff)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (deqOnAnsAt
-  sessMPrimLeafPredsEqOn)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (
+  shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff
+)
+open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (
+  deqOnAnsAt sessMPrimLeafPredsEqOn
+)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub (
   deqOnAnsAt_prefixAdvAvg_of_joint shortAnsNonemptyAt_mprim shortAnsNonemptyAt_mprim_leaf
-  simMPrimAdv_eq_simPrimAdv)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (SessMixMapsPurePreds
-  deq_bind_of_joint)
-open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom InitBelow bankSz ctxSlotAddr
-  immCapC rChain)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel TopPrologue
-  ambCoinEval1 ambCoinEval2 ambCoinEval2Cont ambCoinHandleLoop ambCoinStage1Loop capInrChal
-  coinTopEnv_l3 isQueryBoundP_mono_pred isQueryBoundP_restrictAnsAt isQueryBoundP_simPrimAdv_inr
-  shortAnsNonemptyAt_sum skelOfAdvSub targetRAMWithin_mono topSlot28)
-open Computational.Proofs.WordRAM.Link.BankedChainStages (AdvSubWhere AllGameQueriesShortWhere
-  AmbEnvLiftSupp PhaseQSpec SplitQWithin StageInSmall ambEnvLiftSupp_l3Adv ambEnvLiftSupp_l3Coin
-  ambEval1 ambEval2Shared ambHandleLoop ambPostCont ambStage1LoopShared ambStage2Cont
-  passAInCodeLen shortAnsAt_of_pair_encode_append stageInCodeLen stageUnitLen stageUnitLen2
-  stageUnitLen2_le_desc step1AdvSub step1CodeLen step1RawBridgeOff step2AdvSubCore
-  step2AdvSubShared step2CodeLen step2RawBridgeOff support_restrictAnsAt_evalRAMPhase_of_halts)
-open Computational.Proofs.WordRAM.Link.BankedChainStep (AmbEnv IsSavedMemBelow PassAInMode
-  StageInFits StageInMode stageInBits stageInStepBound upGQSlot)
-open Computational.Proofs.WordRAM.Link.NativePhaseReloc (CapMode ShortAnsNonemptyAt clsPredOne
-  clsPredTwoSum linkRegs packBits_nil wordsFor_mono)
+  simMPrimAdv_eq_simPrimAdv
+)
+open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (
+  SessMixMapsPurePreds deq_bind_of_joint
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1 (
+  hybGuardCloseCoin1Tight hybGuardCloseCoin2Tight refuseCorrB0Transducer_relocBitsTight_le
+  relocTransducer1BitsCoinTight relocTransducer2BitsCoinTight
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (step2AdvSubSharedTight)
+open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase (
+  HybCompGuardBudget hybAmbLiftWords_adv hybAmbLiftWords_coin hybChainOfId hybChainOfSum
+  hybChainWords_capInrChal hybChainWords_zero_coin_of_noChain hybChainWords_zero_of_noChain
+  hybCoin1_chainWords_restrictAnsAt hybCoin2_chainWords_restrictAnsAt hybCompGuardBudget_mono
+  hybCompGuardBudget_of_chain_pref_chal_adv hybCompGuardBudget_of_chain_pref_coin
+  hybStep1_chainWords_restrictAnsAt hybStep2Shared_chainWords_restrictAnsAt hybTargetMap_adv
+  hybTargetMap_coin hybToMPrimAdv hybToMPrimCoin isQueryBoundP_capInrChal_hyb
+  simMPrimAdv_hybToMPrimAdv simMPrimCoin_hybToMPrimCoin
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardClose (hybGuardCloseAdvSub)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (
+  HybBase HybS0 hybAmbEnv_adv hybBaseBudget hybCoinTopEnv hybImpl hybS0CapBudget
+  shortAnsAt_hybBase_iff shortAnsNonemptyAt_hybS0Cap
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (
+  advSubWhere_withTightBits relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight
+  step1AdvSubTight
+)
+open Computational.Proofs.WordRAM.Link.BankedChainExec (
+  BankGeom InitBelow bankSz ctxSlotAddr immCapC rChain
+)
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (
+  SubMatchesSkel SubSkel TopPrologue ambCoinEval1 ambCoinEval2 ambCoinEval2Cont ambCoinHandleLoop
+  ambCoinStage1Loop capInrChal coinTopEnv_l3 isQueryBoundP_mono_pred isQueryBoundP_restrictAnsAt
+  isQueryBoundP_simPrimAdv_inr shortAnsNonemptyAt_sum skelOfAdvSub targetRAMWithin_mono topSlot28
+)
+open Computational.Proofs.WordRAM.Link.BankedChainStages (
+  AdvSubWhere AllGameQueriesShortWhere AmbEnvLiftSupp PhaseQSpec SplitQWithin StageInSmall
+  ambEnvLiftSupp_l3Adv ambEnvLiftSupp_l3Coin ambEval1 ambEval2Shared ambHandleLoop ambPostCont
+  ambStage1LoopShared ambStage2Cont passAInCodeLen shortAnsAt_of_pair_encode_append stageInCodeLen
+  stageUnitLen stageUnitLen2 stageUnitLen2_le_desc step1AdvSub step1CodeLen step1RawBridgeOff
+  step2AdvSubCore step2AdvSubShared step2CodeLen step2RawBridgeOff
+  support_restrictAnsAt_evalRAMPhase_of_halts
+)
+open Computational.Proofs.WordRAM.Link.BankedChainStep (
+  AmbEnv IsSavedMemBelow PassAInMode StageInFits StageInMode stageInBits stageInStepBound upGQSlot
+)
+open Computational.Proofs.WordRAM.Link.NativePhaseReloc (
+  CapMode ShortAnsNonemptyAt clsPredOne clsPredTwoSum linkRegs packBits_nil wordsFor_mono
+)
 open Computational.Proofs.WordRAM.Link.NativeRelocCap (isQueryBoundP_mono_nat liftPred)
-open Computational.Proofs.WordRAM.Link.TransducerCompose (liftPrimInrAdv liftPrimInrCoin
-  simPrimAdv simPrimCoin)
-open Computational.Proofs.WordRAM.Session.AutoSessBankedChain (chainCloseAdv_time_le
-  chainCloseCoin1_time_le chainCloseCoin2_time_le chainStep1_timeStep_le chainStep2_timeStep_le
-  chainTime_add_step le_bufBound_of_le_768 q_lt_pow64_and_immCapC refuseStep_time_le_gen
-  sessionGameCaps_gen stage_timeBank_and_wTime_gen)
-open Computational.Proofs.WordRAM.Session.BankedSessionChain (PassAFitsProp
-  isQueryBoundP_simPrimAdv_inr refuseBounds_sessionChain sessAdv1Spec_to_step1Spec_ctx
+open Computational.Proofs.WordRAM.Link.TransducerCompose (
+  liftPrimInrAdv liftPrimInrCoin simPrimAdv simPrimCoin
+)
+open Computational.Proofs.WordRAM.Session.AutoSessBankedChain (
+  chainCloseAdv_time_le chainCloseCoin1_time_le chainCloseCoin2_time_le chainStep1_timeStep_le
+  chainStep2_timeStep_le chainTime_add_step le_bufBound_of_le_768 q_lt_pow64_and_immCapC
+  refuseStep_time_le_gen sessionGameCaps_gen stage_timeBank_and_wTime_gen
+)
+open Computational.Proofs.WordRAM.Session.BankedSessionChain (
+  PassAFitsProp isQueryBoundP_simPrimAdv_inr refuseBounds_sessionChain sessAdv1Spec_to_step1Spec_ctx
   sessAdv2Spec_to_step2Spec_ctx sessionChainGeom_of_widthOK sessionChainSlotWords
   sessionCostSum_ge_quad_and_lin sessionLayerBudgets_le sessionTimeH_ge_parts
   shortAnsNonemptyAt_ckaG shortAnsNonemptyAt_of_falseAnsGame shortAnsNonemptyAt_prngG
   shortAnsNonemptyAt_ptPrfG shortAnsNonemptyAt_saltPrfG sigmaAppend_ckaG sigmaAppend_prngG
   sigmaAppend_ptPrfG sigmaAppend_saltPrfG stageUnitLen_le_two_bits subMatchesSkel_step1_congr
-  subMatchesSkel_step2Shared_congr)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (SessAdv1Spec SessAdv2Spec
-  SessAmbAdvSem SessCoin1Spec SessCoin2Spec SessCoinTopSem SessionRedsPhaseSpecs
-  coin1_sim_eq_runCoin coin2_sim_eq_runCoin2 encode_prefixCtx_eq encode_prefixCtx_length
-  eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP eqOnHonest eqOnHonest_of_eqOnAnsAt
-  refuseCorrB0_sim_eqOnHonest refuseCorrB0_step1Spec sessAmbAdvSem_l3Adv
+  subMatchesSkel_step2Shared_congr
+)
+open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (
+  SessAdv1Spec SessAdv2Spec SessAmbAdvSem SessCoin1Spec SessCoin2Spec SessCoinTopSem
+  SessionRedsPhaseSpecs coin1_sim_eq_runCoin coin2_sim_eq_runCoin2 encode_prefixCtx_eq
+  encode_prefixCtx_length eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP eqOnHonest
+  eqOnHonest_of_eqOnAnsAt refuseCorrB0_sim_eqOnHonest refuseCorrB0_step1Spec sessAmbAdvSem_l3Adv
   sessCoin1Spec_to_coin1Spec sessCoin2Spec_to_coin2Spec sessCoinTopSem_l3 sessFig8AnsCap
   sessFig8AnsCap_le_max sessFig8AnsCap_pos sessFig8AnsMax sessFig8DFAnsCap_le_max
-  sessFig8DFAnsCap_pos sessFig8QPred sessFsAnsCap sessFsAnsCap_le_max sessFsAnsCap_pos
-  sessFsAnsMax sessFsQPred sessPhaseTimeK sessPhaseTimeMulti sessPhaseTimePrg2 sessPhaseTimePub
-  sessPhaseTimeSlot sessPhaseTimeStd sessPubAnsCap sessPubAnsCap_le_max sessPubAnsCap_pos
-  sessPubAnsMax sessPubQPred sessQueryMaxCka sessQueryMaxF8 sessQueryMaxFs sessQueryMaxPrng
-  sessQueryMaxPtPrf sessQueryMaxPub sessQueryMaxSaltPrf sessQueryMaxSlot sessQueryMaxWire
-  sessRefuseCtCap sessSlotAnsCap sessSlotAnsCap_le_max sessSlotAnsCap_pos sessSlotAnsMax
-  sessSlotQPred sessionDynIn_len_bv256 sessionDynIn_len_rc sessionDynIn_len_s_rc
-  sessionDynIn_len_unit sessionStageIn_fits_and_small slotToHybridHopIndex_lt_fsHopBound
-  step1_sim_eqOnAnsAt_runAdv step2Shared_sim_eqOnAnsAt_runAdv2 tighten1 tighten2
-  unpackWords_ctx512_of_ctx768)
-open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybBase HybS0 hybAmbEnv_adv
-  hybBaseBudget hybCoinTopEnv hybImpl hybS0CapBudget shortAnsAt_hybBase_iff
-  shortAnsNonemptyAt_hybS0Cap)
-open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase (HybCompGuardBudget
-  hybAmbLiftWords_adv hybAmbLiftWords_coin hybChainOfId hybChainOfSum hybChainWords_capInrChal
-  hybChainWords_zero_coin_of_noChain hybChainWords_zero_of_noChain
-  hybCoin1_chainWords_restrictAnsAt hybCoin2_chainWords_restrictAnsAt hybCompGuardBudget_mono
-  hybCompGuardBudget_of_chain_pref_chal_adv hybCompGuardBudget_of_chain_pref_coin
-  hybStep1_chainWords_restrictAnsAt hybStep2Shared_chainWords_restrictAnsAt hybTargetMap_adv
-  hybTargetMap_coin hybToMPrimAdv hybToMPrimCoin isQueryBoundP_capInrChal_hyb
-  simMPrimAdv_hybToMPrimAdv simMPrimCoin_hybToMPrimCoin)
-open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardClose (hybGuardCloseAdvSub)
-open Computational.Proofs.WordRAM.Session.RefuseCorrB0Compile (RefuseParams SessHonestAns
-  refuseCorrB0Transducer refuseCorrB0Transducer_descBits_lt)
-open Computational.Proofs.WordRAM.Session.SessChainGuardBridge (AmbPrimWords
-  ambPrimWords_bind_add ambPrimWords_mono chainGuard_fits_and_slack_le guardChainB0 guardQLenMax
-  guardQWordsMax)
-open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (mprimAllCapBudget
-  mprimAllCapBudget_le_mprimAnsBudget mprim_shortAnsAt_allCap sessPrimAllCapBudget
+  sessFig8DFAnsCap_pos sessFig8QPred sessFsAnsCap sessFsAnsCap_le_max sessFsAnsCap_pos sessFsAnsMax
+  sessFsQPred sessPhaseTimeK sessPhaseTimeMulti sessPhaseTimePrg2 sessPhaseTimePub sessPhaseTimeSlot
+  sessPhaseTimeStd sessPubAnsCap sessPubAnsCap_le_max sessPubAnsCap_pos sessPubAnsMax sessPubQPred
+  sessQueryMaxCka sessQueryMaxF8 sessQueryMaxFs sessQueryMaxPrng sessQueryMaxPtPrf sessQueryMaxPub
+  sessQueryMaxSaltPrf sessQueryMaxSlot sessQueryMaxWire sessRefuseCtCap sessSlotAnsCap
+  sessSlotAnsCap_le_max sessSlotAnsCap_pos sessSlotAnsMax sessSlotQPred sessionDynIn_len_bv256
+  sessionDynIn_len_rc sessionDynIn_len_s_rc sessionDynIn_len_unit sessionStageIn_fits_and_small
+  slotToHybridHopIndex_lt_fsHopBound step1_sim_eqOnAnsAt_runAdv step2Shared_sim_eqOnAnsAt_runAdv2
+  tighten1 tighten2 unpackWords_ctx512_of_ctx768
+)
+open Computational.Proofs.WordRAM.Session.RefuseCorrB0Compile (
+  RefuseParams SessHonestAns refuseCorrB0Transducer refuseCorrB0Transducer_descBits_lt
+)
+open Computational.Proofs.WordRAM.Session.SessChainGuardBridge (
+  AmbPrimWords ambPrimWords_bind_add ambPrimWords_mono chainGuard_fits_and_slack_le guardChainB0
+  guardQLenMax guardQWordsMax
+)
+open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (
+  mprimAllCapBudget mprimAllCapBudget_le_mprimAnsBudget mprim_shortAnsAt_allCap sessPrimAllCapBudget
   sessPrimImpl_shortAnsAt_allCapBudget shortAnsNonemptyAt_sessPrimAllCapBudget
-  simMPrimAdv_eqOnAnsAt_of_allCap simMPrimCoin_eq_of_eqOnAnsAt_allCap)
-open Computational.Proofs.WordRAM.Session.SessPrimCapTargetGuard (GuardClass0Spec GuardKind
-  abortOnceCost guardClass0Spec_l3Adv guardClass0Spec_l3Coin isScannedL3Adv isScannedL3Coin)
-open Computational.Proofs.WordRAM.Session.SessStaticCapNumCheck (sessProgBitsCap stageCodeSlack
-  stage_codeLen_le)
-open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (advSubWhere_withTightBits
-  relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight step1AdvSubTight)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (step2AdvSubSharedTight)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1 (
-  hybGuardCloseCoin1Tight hybGuardCloseCoin2Tight refuseCorrB0Transducer_relocBitsTight_le
-  relocTransducer1BitsCoinTight relocTransducer2BitsCoinTight)
-
-namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly
+  simMPrimAdv_eqOnAnsAt_of_allCap simMPrimCoin_eq_of_eqOnAnsAt_allCap
+)
+open Computational.Proofs.WordRAM.Session.SessPrimCapTargetGuard (
+  GuardClass0Spec GuardKind abortOnceCost guardClass0Spec_l3Adv guardClass0Spec_l3Coin
+  isScannedL3Adv isScannedL3Coin
+)
+open Computational.Proofs.WordRAM.Session.SessStaticCapNumCheck (
+  sessProgBitsCap stageCodeSlack stage_codeLen_le
+)
+open CryptoVerification.E2E (
+  SessAdv fsRatchetCostBudgetN prefixAdvAvg prefixPrfAvg prefixPrgAvg ratchetCostBudgetN
+  ratchetFsAdapterBudgetN spkHopBudgetN spkSwapHybridCount
+)
+open CryptoVerification.E2E.Abstract (
+  MPrimGA ModelPrimBundle MultiSlotWireGA SessMPrimOracleAdvRAMWithin SessMPrimPrgAdvRAMWithin
+  ckaAnsBudget fsQA mprimAnsBudget multiSlotWireAnsBudget prngAnsBudget ptPrfAnsBudget
+  saltPrfAnsBudget sessionCostSum sessionGameAnsBound sessionIOBound sessionPrimCap sessionTimeH
+  simMPrimAdv simMPrimCoin
+)
+open CryptoVerification.E2E.RAM (
+  CkaG Fig8DFG Fig8G FsG FsPubG PrefixCtx PrngG PtPrfG SaltPrfG SessG SessPrimArgs SessionRAMReds
+  SlotG advWire advWire2 coinWire coinWire2 fsQ gameOf runAdv runAdv2 runCoin runCoin2
+  sessionWireMin
+)
+open CryptoVerification.E2E.RefuseB0 (refuseCorrB0)
+open OracleComp (IsQueryBoundP isQueryBoundP_pure isQueryBoundP_query_bind_iff)
+open _root_.CryptoGames.SM (MakesAtMostQueries)
+open _root_.MainSecurity (
+  AllGameQueriesFit BitCodec Fits LawfulBitCodec OracleRAMTransducer OracleRangeCodec RAMCfg
+  RAMInstr RAMMacros RAMProgram RAMSnapshot RAMWidthOK RAMWordWindow ShortAnsAt TargetRAMWithin
+  TwoStageRAMTransducer ansBudgetSum eqOnAnsAt evalRAMPhase natFieldBits ramProgramBits
+  restrictAnsAt specAnsAt stepFuel unpackWords wordsFor
+)
+open _root_.PRGScheme (PRGAdversary)
+open _root_.SessionPrim (sessPrimSpec)
+open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ primImpl)
+open _root_.SignalPqxdh.Security.Abstract (SpqrOutBounded)
 
 /-! ## §1. Prefix-Query Preservation & Joint-Coupling Leaf Closers -/
 
@@ -169,24 +202,13 @@ section PrefixQBAndJointClosers
 private theorem flatHybQWordsMax_add_one (ℓ qep qInst n : ℕ) :
     flatHybQWordsMax ℓ qep qInst n + 1 = guardQWordsMax ℓ qep qInst n := by
   unfold flatHybQWordsMax guardQWordsMax; omega
-private theorem flatHybQWordsMax_phase_le {ℓ qep q qInst n c_map qF n_red : ℕ}
-    (hqInst : q ≤ qInst) (hc : c_map ≤ sessionCostSum ℓ qep qInst)
-    (hqF : qF ≤ q + 2) (hnR : n_red ≤ sessionIOBound ℓ qep n) :
-    258 + (64 * c_map + 4 * ((qF + 1) * (n_red + 1))) / 2 ≤ flatHybQWordsMax ℓ qep qInst n := by
-  have hMul := Nat.mul_le_mul (show qF + 1 ≤ qInst + 3 by omega)
-    (show n_red + 1 ≤ sessionIOBound ℓ qep n + 1 by omega)
-  have hPos := Nat.mul_le_mul (show 3 ≤ qInst + 3 by omega) (Nat.succ_pos (sessionIOBound ℓ qep n))
-  unfold flatHybQWordsMax guardQWordsMax
-  generalize sessionCostSum ℓ qep qInst = C_S at hc ⊢
-  generalize (qF + 1) * (n_red + 1) = P1 at hMul ⊢
-  generalize (qInst + 3) * (sessionIOBound ℓ qep n + 1) = P2 at hMul hPos ⊢
-  clear * - hc hMul hPos; omega
 abbrev mpSArgs {ℓ : ℕ} {Pt : Type} (MP : ModelPrimBundle ℓ Pt) : SessPrimArgs ℓ Pt :=
   ⟨MP.sP.C, MP.sP.K, MP.sP.Dh, MP.sP.encPt, MP.sP.encT, MP.sP.decT, MP.sP.lam⟩
 
 section HybSem
 variable {w ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt]
-private def flatHybBaseImpl (MP : ModelPrimBundle ℓ Pt) : QueryImpl (HybBase (w - 1) ℓ Pt) ProbComp
+private def flatHybBaseImpl (MP : ModelPrimBundle ℓ Pt) : QueryImpl (HybBase (w - 1) ℓ Pt) ProbComp where
+  toFun
   | ⟨.inl pq₀⟩ => primImpl MP.P pq₀
   | ⟨.inr spq⟩ => (mpSArgs MP).impl spq
 private theorem flatHybBaseImpl_short (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
@@ -206,7 +228,7 @@ private theorem flatHybAdv_sem (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤
     (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ) bChal (flatHybBaseImpl (w := w) MP)
     (mpSArgs MP).impl (flatHybBaseImpl_short hPt MP hP hSpqr)
     (sessPrimImpl_shortAnsAt_allCapBudget hPt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam)
-  unfold hybAmbEnv_adv hybS0CapBudget; convert h using 1; funext q; rcases q with ⟨_ | _⟩ | _ <;> rfl
+  unfold hybAmbEnv_adv hybS0CapBudget; convert h using 1; apply QueryImpl.ext; intro q; rcases q with ⟨_ | _⟩ | _ <;> rfl
 theorem flatHybCoin_sem (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (MP : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P) :
     SessCoinTopSem (hybCoinTopEnv w ℓ Pt) (mpSArgs MP).impl (hybImpl (w := w) MP) := by
@@ -214,7 +236,7 @@ theorem flatHybCoin_sem (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (sessPrimAllCapBudget ℓ) (flatHybBaseImpl (w := w) MP) (mpSArgs MP).impl
     (flatHybBaseImpl_short hPt MP hP hSpqr)
     (sessPrimImpl_shortAnsAt_allCapBudget hPt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam)
-  unfold hybCoinTopEnv hybS0CapBudget; convert h using 1; funext q; rcases q with ⟨_ | _⟩ | _ <;> rfl
+  unfold hybCoinTopEnv hybS0CapBudget; convert h using 1; apply QueryImpl.ext; intro q; rcases q with ⟨_ | _⟩ | _ <;> rfl
 end HybSem
 
 private theorem isQueryBoundP_bind_zero_left_c {ι : Type} {spec : OracleSpec.{0, 0} ι}
@@ -231,11 +253,6 @@ private theorem isQueryBoundP_bind_zero_left_c {ι : Type} {spec : OracleSpec.{0
         simp only [hNot, ↓reduceIte]
         exact ih r (by simpa [hNot] using hm.2 r) fun a ha =>
           hk a ((mem_support_bind_iff _ _ _).2 ⟨r, by simp, ha⟩)⟩
-private theorem isQueryBoundP_bind_pure_zero {ι : Type} {spec : OracleSpec.{0, 0} ι}
-    {α β : Type} {P : spec.Domain → Prop} [DecidablePred P]
-    {m : OracleComp spec α} (f : α → β) (hm : IsQueryBoundP m P 0) :
-    IsQueryBoundP (m >>= fun a => pure (f a)) P 0 :=
-  isQueryBoundP_bind_zero_left_c hm fun _ _ => isQueryBoundP_pure _ _ _
 @[expose] def flatHybPrefPredSum (w ℓ : ℕ) (Pt : Type) {ιG : Type}
     (G : OracleSpec.{0, 0} ιG) : (unifSpec + (HybS0 w ℓ Pt + G)).Domain → Prop :=
   fun q => liftPred (fun d : (HybS0 w ℓ Pt + G).Domain =>
@@ -248,6 +265,24 @@ instance {w ℓ : ℕ} {Pt : Type} {ιG : Type} {G : OracleSpec.{0, 0} ιG} :
     DecidablePred (flatHybPrefPredSum w ℓ Pt G) := fun _ => inferInstanceAs (Decidable (_ = true))
 instance {w ℓ : ℕ} {Pt : Type} :
     DecidablePred (flatHybPrefPredCoin w ℓ Pt) := fun _ => inferInstanceAs (Decidable (_ = true))
+private theorem restrictAnsAt_inl {ι : Type} {spec : OracleSpec.{0, 0} ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (u : unifSpec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ansBudget) (.inl u)) := rfl
+private theorem restrictAnsAt_inr {ι : Type} {spec : OracleSpec.{0, 0} ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specAnsAt spec ansBudget) (.inr q)) := rfl
+private theorem liftPrimInrCoin_inl {ιP₀ ιP : Type} (Prim₀ : OracleSpec.{0, 0} ιP₀)
+    (Prim : OracleSpec.{0, 0} ιP) (u : unifSpec.Domain) :
+    liftPrimInrCoin Prim₀ Prim (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + (Prim₀ + Prim)) (.inl u)) := rfl
+private theorem liftPrimInrCoin_inr {ιP₀ ιP : Type} (Prim₀ : OracleSpec.{0, 0} ιP₀)
+    (Prim : OracleSpec.{0, 0} ιP) (q : Prim.Domain) :
+    liftPrimInrCoin Prim₀ Prim (.inr q) =
+      liftM (OracleSpec.query (spec := unifSpec + (Prim₀ + Prim)) (.inr (.inr q))) := rfl
 private theorem isQueryBoundP_liftPrim_pref_zero {ι₁ ι₂ : Type}
     {S₁ : OracleSpec.{0, 0} ι₁} {S₂ : OracleSpec.{0, 0} ι₂}
     [BitCodec S₂.Domain] [BitCodec (Σ q : S₂.Domain, S₂.Range q)]
@@ -264,10 +299,10 @@ private theorem isQueryBoundP_liftPrim_pref_zero {ι₁ ι₂ : Type}
   | pure _ => simp
   | query_bind q _ ih =>
       rcases q with u | s
-      · simp only [simulateQ_bind, simulateQ_spec_query, hUnif, restrictAnsAt]
+      · simp only [simulateQ_bind, simulateQ_spec_query, hUnif, restrictAnsAt_inl]
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2
           ⟨Or.inl (hPU u), fun r => by simpa [hPU u] using ih r⟩
-      · simp only [simulateQ_bind, simulateQ_spec_query, hInr, restrictAnsAt,
+      · simp only [simulateQ_bind, simulateQ_spec_query, hInr, restrictAnsAt_inr,
           map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind]
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2
           ⟨Or.inl (hPI s), fun a => by simpa [hPI s] using ih (hEq s ▸ a.1)⟩
@@ -283,34 +318,6 @@ private theorem isQueryBoundP_liftPrimInrAdv_pref_zero {Pt : Type} [BitCodec Pt]
     _ (fun _ => rfl) (fun q => by rcases q with _ | _ <;> simp [liftPrimInrAdv])
     (fun _ => by simp [flatHybPrefPredSum, liftPred])
     (fun q => by rcases q with _ | _ <;> simp [flatHybPrefPredSum, liftPred]) X
-private theorem isQueryBoundP_flatHybLiftCoin_pref_zero {Pt : Type} [BitCodec Pt] {w ℓ : ℕ}
-    {α : Type} (X : OracleComp (unifSpec + sessPrimSpec ℓ Pt) α) :
-    IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt) (hybS0CapBudget w ℓ))
-        ((hybCoinTopEnv w ℓ Pt).liftCoin X))
-      (flatHybPrefPredCoin w ℓ Pt) 0 :=
-  isQueryBoundP_liftPrim_pref_zero Sum.inr (fun _ => rfl)
-    _ (fun _ => rfl) (fun _ => by simp [liftPrimInrCoin])
-    (fun _ => by simp [flatHybPrefPredCoin, liftPred])
-    (fun _ => by simp [flatHybPrefPredCoin, liftPred]) X
-private theorem support_restrictAnsAt_liftCoin_hyb_c {Pt : Type} [BitCodec Pt] {w ℓ : ℕ}
-    {α : Type} (X : OracleComp (unifSpec + sessPrimSpec ℓ Pt) α) {a : α}
-    (ha : a ∈ support (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt) (hybS0CapBudget w ℓ))
-      ((hybCoinTopEnv w ℓ Pt).liftCoin X))) :
-    a ∈ support (simulateQ (restrictAnsAt (spec := sessPrimSpec ℓ Pt)
-      (sessPrimAllCapBudget ℓ)) X) := by
-  induction X using OracleComp.inductionOn with
-  | pure b => simpa [hybCoinTopEnv, coinTopEnv_l3] using ha
-  | query_bind q mx ih =>
-      rcases q with u | spq
-      · simp only [hybCoinTopEnv, coinTopEnv_l3, simulateQ_bind, simulateQ_spec_query,
-          liftPrimInrCoin, restrictAnsAt, mem_support_bind_iff] at ha ⊢
-        rcases ha with ⟨r, hr, hmx⟩; exact ⟨r, hr, ih r hmx⟩
-      · simp only [hybCoinTopEnv, coinTopEnv_l3, simulateQ_bind, simulateQ_spec_query,
-          liftPrimInrCoin, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp,
-          pure_bind, mem_support_bind_iff] at ha ⊢
-        rcases ha with ⟨sub, _, hmx⟩
-        exact ⟨⟨sub.1, (shortAnsAt_sum_inr_iff (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt)
-          (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ) spq sub.1).1 sub.2⟩, by simp, ih sub.1 hmx⟩
 
 section PrefixQBLoops
 variable {Pt : Type} [BitCodec Pt] {w ℓ : ℕ} {ιG : Type} {G_in : OracleSpec.{0, 0} ιG}
@@ -380,8 +387,25 @@ private def prefOut_coin :
   hPUnif := fun _ => by simp [flatHybPrefPredCoin, liftPred]
   hPInl := fun _ => rfl
   hPInr := fun _ => by simp [flatHybPrefPredCoin, liftPred]
-  hLiftZero := fun X => isQueryBoundP_flatHybLiftCoin_pref_zero X
-  hLiftSupp := fun X _ ha => support_restrictAnsAt_liftCoin_hyb_c X ha
+  hLiftZero := fun X =>
+    isQueryBoundP_liftPrim_pref_zero Sum.inr (fun _ => rfl) _ (fun _ => rfl)
+      (fun _ => by simp [liftPrimInrCoin]) (fun _ => by simp [flatHybPrefPredCoin, liftPred])
+      (fun _ => by simp [flatHybPrefPredCoin, liftPred]) X
+  hLiftSupp := fun X _ ha => by
+    induction X using OracleComp.inductionOn with
+    | pure b => simpa [hybCoinTopEnv, coinTopEnv_l3] using ha
+    | query_bind q mx ih =>
+        rcases q with u | spq
+        · simp only [hybCoinTopEnv, coinTopEnv_l3, simulateQ_bind, simulateQ_spec_query,
+            liftPrimInrCoin_inl, restrictAnsAt_inl, mem_support_bind_iff] at ha ⊢
+          rcases ha with ⟨r, _, hmx⟩
+          exact ⟨r, by simp, ih r hmx⟩
+        · simp only [hybCoinTopEnv, coinTopEnv_l3, simulateQ_bind, simulateQ_spec_query,
+            liftPrimInrCoin_inr, restrictAnsAt_inr, map_eq_bind_pure_comp, bind_assoc, Function.comp,
+            pure_bind, mem_support_bind_iff] at ha ⊢
+          rcases ha with ⟨sub, _, hmx⟩
+          exact ⟨⟨sub.1, (shortAnsAt_sum_inr_iff (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt)
+            (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ) spq sub.1).1 sub.2⟩, by simp, ih sub.1 hmx⟩
 local notation "simSum" => simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + G_in)
   (ansBudgetSum (hybS0CapBudget w ℓ) ansG_in))
 local notation "shortIn" =>
@@ -393,7 +417,7 @@ private theorem prefixQB_gq_next {q_rem : ℕ} {gq : G_in.Domain}
       (flatHybPrefPredSum w ℓ Pt G_in) q_rem)
     {ans : G_in.Range gq} (hShAns : ShortAnsAt G_in ansG_in gq ans) :
     IsQueryBoundP (simSum (mx ans)) (flatHybPrefPredSum w ℓ Pt G_in) q_rem := by
-  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp,
+  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr, map_eq_bind_pure_comp,
     bind_assoc, Function.comp, pure_bind] at hP
   have hP' := (isQueryBoundP_query_bind_iff _ _ _ _).1 hP
   simpa only [flatHybPrefPredSum, liftPred, Bool.false_eq_true, ↓reduceIte] using
@@ -492,13 +516,13 @@ private theorem prefixQB_loop
       intro q_rem st hSt hSh hP
       rcases q with u | (hq | gq)
       · rw [hUnif]; simp only [AllGameQueriesShortWhere, OracleComp.construct_query_bind] at hSh
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt] at hP ⊢
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inl] at hP ⊢
         have hP' := (isQueryBoundP_query_bind_iff _ _ _ _).1 hP
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (O.hPUnif u), fun r => by
           simpa [O.hPUnif u] using ih r q_rem st hSt (hSh r)
             (by simpa [flatHybPrefPredSum, liftPred] using hP'.2 r)⟩
       · rw [hHyb hq]; simp only [AllGameQueriesShortWhere, OracleComp.construct_query_bind] at hSh
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp,
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt_inr, map_eq_bind_pure_comp,
           bind_assoc, Function.comp, pure_bind] at hP ⊢
         have hP' := (isQueryBoundP_query_bind_iff _ _ _ _).1 hP
         rcases hq with hmpq | spq
@@ -574,7 +598,9 @@ private theorem prefixQB_stage1
   rw [simulateQ_bind]
   refine isQueryBoundP_bind_zero_left_c (O.hLiftZero _) fun p₀ hp₀ =>
     prefixQB_handle HL
-      (fun _ _ => by rw [simulateQ_bind]; exact isQueryBoundP_bind_pure_zero _ (O.hLiftZero _))
+      (fun _ _ => by
+        rw [simulateQ_bind]
+        exact isQueryBoundP_bind_zero_left_c (O.hLiftZero _) fun _ _ => isQueryBoundP_pure _ _ _)
       hStep (oa p₀.1) q_sub qFuel p₀.2 (hSh p₀.1) (hSubPref p₀.1) (hInit p₀ (O.hLiftSupp _ hp₀))
 private theorem prefixQB_stage2
     {O : PrefOut w ℓ Pt spec_ph spec_out ansPh ansOut P_out liftPh}
@@ -631,7 +657,8 @@ private theorem prefixQB_stage2
   have hFinP (snap : RAMSnapshot r) (b : Bool) :
       IsQueryBoundP (simOut (liftPh (evPh finishP tFin snap (cAOut.encode b ++ in2Bits)) >>=
         fun (outBits, _) => pure (cOut.decodeOut outBits))) P_out 0 := by
-    rw [simulateQ_bind]; exact isQueryBoundP_bind_pure_zero _ (O.hLiftZero _)
+    rw [simulateQ_bind]
+    exact isQueryBoundP_bind_zero_left_c (O.hLiftZero _) fun _ _ => isQueryBoundP_pure _ _ _
   have hPure0 (b : Bool) (fuel : ℕ) (snap : RAMSnapshot r) :
       IsQueryBoundP (simOut (stage1 (pure b) fuel snap)) P_out 0 := by
     rw [hS1Pure, simulateQ_bind]
@@ -728,52 +755,6 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt
   {Y Ctx : Type} {oa_ram : ProbComp Y} {oa_ctx : ProbComp Ctx}
   (J : ProbComp (Y × Ctx)) (hJ1 : Prod.fst <$> J =ᵈ oa_ram) (hJ2 : Prod.snd <$> J =ᵈ oa_ctx)
 include hPt hP hSpqr hJ1 hJ2
-private theorem flat_mprimOracleLeaf_close {q_chal q_chal_max : ℕ}
-    {ιW : Type} {W_leaf : OracleSpec.{0, 0} ιW}
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    {bChal : W_leaf.Domain → ℕ}
-    {prolComp : OracleComp (unifSpec + (HybS0 w ℓ Pt + W_leaf)) Ctx}
-    (hProlSim : simulateQ (simPrimAdv (hybImpl (w := w) MP) W_leaf) prolComp =
-      (liftM oa_ctx : OracleComp (unifSpec + W_leaf) Ctx))
-    {G_ctx : Ctx → OracleComp (unifSpec + (HybS0 w ℓ Pt + W_leaf)) Bool}
-    {D_ram : Y → OracleComp (unifSpec + W_leaf) Bool}
-    (hLeafEq : ∀ p ∈ support J, eqOnAnsAt (spec := W_leaf) bChal
-      (simulateQ (simPrimAdv (hybImpl (w := w) MP) W_leaf) (G_ctx p.2)) (D_ram p.1))
-    {g' : Unit → OracleComp (unifSpec + (MPrimGA ℓ Pt + W_leaf)) Bool}
-    (hQChal : IsQueryBoundP (g' ()) (fun q => q matches .inr (.inr _)) q_chal)
-    (hQPrim : IsQueryBoundP (g' ()) (fun q => q matches .inr (.inl _)) q_prim)
-    (hTgt : TargetRAMWithin (MPrimGA ℓ Pt + W_leaf) w 0
-      (ansBudgetSum (mprimAnsBudget ℓ) bChal) T_linked (q_chal + q_prim) D_linked g')
-    (hEqG : eqOnAnsAt (spec := MPrimGA ℓ Pt + W_leaf) (ansBudgetSum (mprimAllCapBudget ℓ) bChal)
-      (g' ()) (simulateQ (hybToMPrimAdv w ℓ Pt W_leaf) (prolComp >>= G_ctx)))
-    (hqChalMax : q_chal ≤ q_chal_max) (hT : T_linked ≤ T_H) (hQ : q_prim ≤ c_H)
-    (hD : D_linked ≤ D_H) :
-    ∃ B_ram : OracleComp (unifSpec + W_leaf) Bool,
-      IsQueryBoundP B_ram (fun q => q matches .inr _) q_chal_max ∧
-      SessMPrimOracleAdvRAMWithin ℓ Pt W_leaf bChal MP w T_H D_H q_chal_max c_H B_ram ∧
-      deqOnAnsAt (spec := W_leaf) bChal (prefixAdvAvg oa_ram D_ram) B_ram := by
-  let B_ram := simulateQ (simMPrimAdv ℓ Pt MP W_leaf) (g' ())
-  have hQChal' := isQueryBoundP_mono_nat hQChal hqChalMax
-  have hQPrim' := isQueryBoundP_mono_nat hQPrim hQ
-  have hEqB : eqOnAnsAt (spec := W_leaf) bChal B_ram
-      (prefixAdvAvg oa_ctx fun o =>
-        simulateQ (simPrimAdv (hybImpl (w := w) MP) W_leaf) (G_ctx o)) := by
-    have h1 := simMPrimAdv_eqOnAnsAt_of_allCap hPt MP hP hSpqr W_leaf bChal hEqG
-    rw [simMPrimAdv_hybToMPrimAdv w ℓ MP W_leaf] at h1
-    simpa only [B_ram, prefixAdvAvg, simulateQ_bind, hProlSim] using h1
-  refine ⟨B_ram, ?_,
-    ⟨g', isQueryBoundP_mono_pred hQChal' (by rintro (_ | (_ | _)) h <;> simp at h ⊢) le_rfl,
-      isQueryBoundP_mono_pred hQPrim' (by rintro (_ | (_ | _)) h <;> simp at h ⊢) le_rfl,
-      targetRAMWithin_mono hTgt hT (Nat.add_le_add hqChalMax hQ) hD, rfl⟩,
-    (deqOnAnsAt_prefixAdvAvg_of_joint J hJ1 hJ2 D_ram _ fun p hp =>
-      (deqOnAnsAt.of_eqOnAnsAt (hLeafEq p hp)).symm).trans
-      (deqOnAnsAt.of_eqOnAnsAt hEqB).symm⟩
-  dsimp only [B_ram]; rw [simMPrimAdv_eq_simPrimAdv]
-  exact isQueryBoundP_mono_pred (Session.BankedSessionChain.isQueryBoundP_simPrimAdv_inr
-    (fun q : (MPrimGA ℓ Pt).Domain => match q with
-      | .inl p => primImpl MP.P p | .inr p => (mpSArgs MP).impl p)
-    (isQueryBoundP_mono_pred hQChal' (by rintro (_ | (_ | _)) h <;> simp at h ⊢) le_rfl))
-    (by rintro (_ | _) h <;> simp at h ⊢) le_rfl
 private theorem flat_mprimCoinLeaf_close
     {prolComp : (BitVec 256 × BitVec 256) → OracleComp (unifSpec + HybS0 w ℓ Pt) Ctx}
     (hProlSim : ∀ rc, simulateQ (simPrimCoin (hybImpl (w := w) MP)) (prolComp rc) = oa_ctx)
@@ -1057,20 +1038,6 @@ private structure FlatAmbProps {ιOut : Type} {spec_out : OracleSpec.{0, 0} ιOu
     AmbPrimWords (hybChainOfSum w ℓ Pt W) (ansBudgetSum (hybS0CapBudget w ℓ) ansW) w qWords
       (simHybSum w ℓ Pt W ansW (AE.liftComp W X)) qP wEx
   hSem : SessAmbAdvSem AE E.P_args.impl (hybImpl (w := w) MP)
-private theorem flatAmbProps_adv {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) : FlatAmbProps E (hybAmbEnv_adv w ℓ Pt W_leaf bChal) :=
-  ⟨ambEnvLiftSupp_l3Adv (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt) W_leaf
-      (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ) bChal,
-   fun W _ _ ansW _ X => isQueryBoundP_liftPrimInrAdv_pref_zero W ansW X,
-   hybAmbLiftWords_adv w ℓ W_leaf bChal qWords,
-   flatHybAdv_sem E.hPtLe MP E.hP E.hSpqr W_leaf bChal⟩
-private theorem flatAmbProps_coin : FlatAmbProps E (hybCoinTopEnv w ℓ Pt).AE :=
-  ⟨ambEnvLiftSupp_l3Coin (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt)
-      (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ),
-   fun W _ _ ansW _ X => isQueryBoundP_liftPrimInrAdv_pref_zero W ansW X,
-   hybAmbLiftWords_coin w ℓ qWords,
-   (flatHybCoin_sem E.hPtLe MP E.hP E.hSpqr).ambSem⟩
 /-- Single-branch inductive chain state shared between the `adv` and `coin` branches. -/
 structure FlatSessBranch {ιOut : Type} {spec_out : OracleSpec.{0, 0} ιOut}
     [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
@@ -1265,11 +1232,21 @@ private theorem flatChain_ansIn_buf {nAns_in : ℕ} (h : nAns_in ≤ 2 ^ 28 * (q
 private theorem flatChain_phase_wEx_bounds {qF c_map wEx : ℕ}
     (hqInst : q ≤ qInst) (hcMap : c_map ≤ cSum) (hqF : qF ≤ q + 2)
     (hwEx : wEx ≤ 64 * c_map + 4 * (qF + 1) * (nIO + 1)) :
-    (258 + wEx / 2 ≤ qWords) ∧ (wEx ≤ 64 * c_map + 4 * ((q + 3) * (nIO + 1))) :=
-  ⟨le_trans (Nat.add_le_add_left (Nat.div_le_div_right (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258)
-     (flatHybQWordsMax_phase_le hqInst hcMap hqF le_rfl),
-   le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-     (Nat.add_le_add_left (Nat.mul_le_mul_left 4 (Nat.mul_le_mul_right _ (by omega))) _)⟩
+    (258 + wEx / 2 ≤ qWords) ∧ (wEx ≤ 64 * c_map + 4 * ((q + 3) * (nIO + 1))) := by
+  have hwEx' : wEx ≤ 64 * c_map + 4 * ((qF + 1) * (nIO + 1)) := by
+    rw [← Nat.mul_assoc 4]
+    exact hwEx
+  refine ⟨?_, le_trans hwEx'
+    (Nat.add_le_add_left (Nat.mul_le_mul_left 4 (Nat.mul_le_mul_right _ (by omega))) _)⟩
+  have hMul := Nat.mul_le_mul (show qF + 1 ≤ qInst + 3 by omega) (le_refl (nIO + 1))
+  have hPos := Nat.mul_le_mul (show 3 ≤ qInst + 3 by omega) (Nat.succ_pos nIO)
+  have hDiv := Nat.div_le_div_right (c := 2) hwEx'
+  unfold flatHybQWordsMax guardQWordsMax
+  generalize cSum = C_S at hcMap ⊢
+  generalize (qF + 1) * (nIO + 1) = P1 at hMul hDiv
+  generalize (qInst + 3) * (nIO + 1) = P2 at hMul hPos ⊢
+  clear * - hcMap hMul hPos hDiv
+  omega
 private theorem flatChain_awAcc_step {c_acc c_map j wEx : ℕ}
     (hwEx : wEx ≤ 64 * c_map + 4 * ((q + 3) * (nIO + 1))) :
     64 * c_acc + 4 * j * ((q + 3) * (nIO + 1)) + wEx ≤
@@ -1311,14 +1288,6 @@ private theorem stageUnitLen2_sum3 {r_A r : ℕ} (j : Fin 8) (hr : r ≤ 256)
       5 * (ramProgramBits p₁ + ramProgramBits p₂ + ramProgramBits p₃) + 1200 := by
   have := stageUnitLen2_le_desc r_A j hr p₁; have := stageUnitLen2_le_desc r_A j hr p₂
   have := stageUnitLen2_le_desc r_A j hr p₃; omega
-private theorem stageUnitLen2_sum6 {r_A r : ℕ} (j : Fin 8) (hr : r ≤ 256)
-    (p₁ p₂ p₃ p₄ p₅ p₆ : RAMProgram r) :
-    stageUnitLen2 r_A j hr p₁ + stageUnitLen2 r_A j hr p₂ + stageUnitLen2 r_A j hr p₃ +
-      stageUnitLen2 r_A j hr p₄ + stageUnitLen2 r_A j hr p₅ + stageUnitLen2 r_A j hr p₆ ≤
-      5 * (ramProgramBits p₁ + ramProgramBits p₂ + ramProgramBits p₃ +
-        ramProgramBits p₄ + ramProgramBits p₅ + ramProgramBits p₆) + 2400 := by
-  have := stageUnitLen2_sum3 (r_A := r_A) j hr p₁ p₂ p₃
-  have := stageUnitLen2_sum3 (r_A := r_A) j hr p₄ p₅ p₆; omega
 private theorem stageUnitLen_sum3 {r_A r : ℕ} (j : Fin 8) (hr : r ≤ 256)
     (p₁ p₂ p₃ : RAMProgram r) :
     stageUnitLen r_A j hr p₁ + stageUnitLen r_A j hr p₂ + stageUnitLen r_A j hr p₃ ≤
@@ -1372,9 +1341,19 @@ private theorem flatChain_mkBoth
       FlatSessBranch E AE G_out ansG_out n_out qPredOut outIn outLen d' q2 c2 n2 qd2 e2 Sem2 A2) :
     Nonempty (FlatSessChainNodeGen E G_out ansG_out n_out qPredOut outIn outLen
       d' q2 c2 n2 qd2 e2 Sem2 A2) :=
-  ⟨⟨fun W_leaf _ _ bChal => f (flatAmbProps_adv E W_leaf bChal) (N.adv W_leaf bChal),
-    f (flatAmbProps_coin E) N.coin⟩⟩
-set_option maxRecDepth 4096 in
+  ⟨⟨fun W_leaf _ _ bChal =>
+      f ⟨ambEnvLiftSupp_l3Adv (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt) W_leaf
+            (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ) bChal,
+          fun W _ _ ansW _ X => isQueryBoundP_liftPrimInrAdv_pref_zero W ansW X,
+          hybAmbLiftWords_adv w ℓ W_leaf bChal qWords,
+          flatHybAdv_sem E.hPtLe MP E.hP E.hSpqr W_leaf bChal⟩
+        (N.adv W_leaf bChal),
+    f ⟨ambEnvLiftSupp_l3Coin (HybBase (w - 1) ℓ Pt) (sessPrimSpec ℓ Pt)
+          (hybBaseBudget ℓ) (sessPrimAllCapBudget ℓ),
+        fun W _ _ ansW _ X => isQueryBoundP_liftPrimInrAdv_pref_zero W ansW X,
+        hybAmbLiftWords_coin w ℓ qWords,
+        (flatHybCoin_sem E.hPtLe MP E.hP E.hSpqr).ambSem⟩
+      N.coin⟩⟩
 /-- Stage-`0` tight-relocation `refuseCorrB0` node (`extraBits = 1,367,000`). -/
 theorem flatChainRefuse
     (N₀ : FlatSessChainNode E (SessG ℓ) (fun _ => nAns) nIO (fun _ => True) Unit 0 0 q 0 0 0 0
@@ -1622,8 +1601,16 @@ theorem flatChainStep2
   have hProgB' : ramProgramBits R'.initP + ramProgramBits R'.handlePreP + ramProgramBits R'.resumeP +
       ramProgramBits R'.handlePostP + ramProgramBits R'.chDoneP +
       ramProgramBits R'.finishP ≤ sessProgBitsCap := hSpec.hProgBits
-  have hUSum := stageUnitLen2_sum6 (r_A := E.r_base) j hr'
-    R'.initP R'.handlePreP R'.resumeP R'.handlePostP R'.chDoneP R'.finishP
+  have hUSum :
+      stageUnitLen2 E.r_base j hr' R'.initP + stageUnitLen2 E.r_base j hr' R'.handlePreP +
+        stageUnitLen2 E.r_base j hr' R'.resumeP + stageUnitLen2 E.r_base j hr' R'.handlePostP +
+        stageUnitLen2 E.r_base j hr' R'.chDoneP + stageUnitLen2 E.r_base j hr' R'.finishP ≤
+      5 * (ramProgramBits R'.initP + ramProgramBits R'.handlePreP + ramProgramBits R'.resumeP +
+        ramProgramBits R'.handlePostP + ramProgramBits R'.chDoneP + ramProgramBits R'.finishP) +
+        2400 := by
+    have := stageUnitLen2_sum3 (r_A := E.r_base) j hr' R'.initP R'.handlePreP R'.resumeP
+    have := stageUnitLen2_sum3 (r_A := E.r_base) j hr' R'.handlePostP R'.chDoneP R'.finishP
+    omega
   have hSC := stage_codeLen_le hProgB'
   have hReloc' : relocTransducer2BitsTight R' ≤ c_reloc := hReloc
   obtain ⟨hqMax, hwExStep⟩ := flatChain_phase_wEx_bounds E.hqInst hcMapLe hqFLe hwEx
@@ -1720,40 +1707,30 @@ private theorem isQueryBoundP_capInrChal_chal_only_flat {ιW : Type} {W_leaf : O
     (q_chal : ℕ) (X : OracleComp (unifSpec + (HybS0 w ℓ Pt + W_leaf)) Bool) :
     IsQueryBoundP (simHybSum w ℓ Pt W_leaf bChal (capInrChal q_chal X))
       (fun q => liftPred (clsPredTwoSum 1) q = true) q_chal := by
+  refine isQueryBoundP_restrictAnsAt _ (clsPredTwoSum 1) ?_
   induction X using OracleComp.inductionOn generalizing q_chal with
-  | pure _ => simp [simHybSum, capInrChal]
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind q mx ih =>
       rcases q with u | (pq | wq)
-      · change IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + W_leaf)
-            (ansBudgetSum (hybS0CapBudget w ℓ) bChal))
-            ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf)) (.inl u)) :
-              OracleComp _ _) >>= fun r => capInrChal q_chal (mx r))) _ _
-        rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-        exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp [liftPred]), fun r => by
-          simpa only [show liftPred (clsPredTwoSum 1) (.inl u) = false from rfl,
-            Bool.false_eq_true, ↓reduceIte] using ih r q_chal⟩
-      · change IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + W_leaf)
-            (ansBudgetSum (hybS0CapBudget w ℓ) bChal))
-            ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf)) (.inr (.inl pq))) :
-              OracleComp _ _) >>= fun a => capInrChal q_chal (mx a))) _ _
-        rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-        rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind]
-        exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp [liftPred, clsPredTwoSum]),
-          fun a => by
-            simpa only [show liftPred (clsPredTwoSum 1) (.inr (.inl pq)) = false from rfl,
-              Bool.false_eq_true, ↓reduceIte] using ih a.1 q_chal⟩
+      · change IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf)) (.inl u)) :
+          OracleComp _ _) >>= fun r => capInrChal q_chal (mx r)) _ _
+        refine (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp [liftPred]), fun r => ?_⟩
+        simpa only [show liftPred (clsPredTwoSum 1) (.inl u) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte] using ih r q_chal
+      · change IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf)) (.inr (.inl pq))) :
+          OracleComp _ _) >>= fun a => capInrChal q_chal (mx a)) _ _
+        refine (isQueryBoundP_query_bind_iff _ _ _ _).2
+          ⟨Or.inl (by simp [liftPred, clsPredTwoSum]), fun a => ?_⟩
+        simpa only [show liftPred (clsPredTwoSum 1) (.inr (.inl pq)) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte] using ih a q_chal
       · cases q_chal with
-        | zero => simp [simHybSum, capInrChal]
+        | zero => exact isQueryBoundP_pure _ _ _
         | succ q' =>
-            change IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + W_leaf)
-                (ansBudgetSum (hybS0CapBudget w ℓ) bChal))
-                ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf)) (.inr (.inr wq))) :
-                  OracleComp _ _) >>= fun a => capInrChal q' (mx a))) _ _
-            rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-            rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind]
-            exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inr (Nat.succ_pos q'), fun a => by
-              simpa only [show liftPred (clsPredTwoSum 1) (.inr (.inr wq)) = true from rfl,
-                ↓reduceIte, Nat.add_sub_cancel] using ih a.1 q'⟩
+            change IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + W_leaf))
+              (.inr (.inr wq))) : OracleComp _ _) >>= fun a => capInrChal q' (mx a)) _ _
+            refine (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inr (Nat.succ_pos q'), fun a => ?_⟩
+            simpa only [show liftPred (clsPredTwoSum 1) (.inr (.inr wq)) = true from rfl,
+              ↓reduceIte, Nat.add_sub_cancel] using ih a q'
 /-- Top-level guarded tight-relocation oracle-leaf closer (`D_linked ≤ D_base + extraBits + 1407300`). -/
 theorem flatChainCloseAdv {D_H : ℕ} {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
     [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
@@ -1845,18 +1822,57 @@ theorem flatChainCloseAdv {D_H : ℕ} {ιW : Type} (W_leaf : OracleSpec.{0, 0} �
       (fun o => (B.hTime o).trans (hProlSubT o))
       (E.Q_P_tot + c_acc) q_chal hFitQPrim hFitQChal hCallersFit E.hr_base hEllFit hProgLenSmall
       hAbortFit hNoChal hQBPrim hGuardB
-  exact flat_mprimOracleLeaf_close (G_ctx := fun o => capInrChal q_chal ((B.sub o).comp ()))
-    E.hPtLe MP E.hP E.hSpqr E.J E.hJ1 E.hJ2
-    (E.hProlSim_adv W_leaf bChal d B.hd_le B.skel.numCallers hCallerLe58 cEx)
-    (fun p hp => (eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP (hybImpl (w := w) MP)
-      (B.hQGame p hp ())).trans (B.hEq p hp ()))
-    (isQueryBoundP_mono_pred hQChal (by rintro (_ | (_ | _)) h <;> exact h) le_rfl)
-    (isQueryBoundP_mono_pred hQPrim (by rintro (_ | (_ | _)) h <;> exact h) le_rfl)
-    hTgt hEqG hqChalMax
-    (flatChain_closeTime_add hSlackLe (chainCloseAdv_time_le G_geom.hw_lo E.hℓ E.hqInst B.hd_le
-      B.hCallers hProlNC.le hcAccLe hnIOLe hqdLe hWCase (by simpa [prol, cEx, chainExtra, Nat.add_assoc] using hProlTotB)))
-    hQ_le (by have hIB := B.hInstrBits; have hDescB := E.hDescBase; rw [hProlNC]
-              clear * - hIB hProlIB hDescB hCallerLe58 hDTarget; linarith)
+  let B_ram := simulateQ (simMPrimAdv ℓ Pt MP W_leaf) (g' ())
+  have hQChal' := isQueryBoundP_mono_nat hQChal hqChalMax
+  have hQPrim' := isQueryBoundP_mono_nat hQPrim hQ_le
+  have hEqB : eqOnAnsAt (spec := W_leaf) bChal B_ram
+      (prefixAdvAvg E.oa_ctx fun o =>
+        simulateQ (simPrimAdv (hybImpl (w := w) MP) W_leaf) (capInrChal q_chal ((B.sub o).comp ()))) := by
+    have h1 := simMPrimAdv_eqOnAnsAt_of_allCap E.hPtLe MP E.hP E.hSpqr W_leaf bChal hEqG
+    rw [simMPrimAdv_hybToMPrimAdv w ℓ MP W_leaf] at h1
+    simpa only [B_ram, prefixAdvAvg, prol, simulateQ_bind,
+      E.hProlSim_adv W_leaf bChal d B.hd_le B.skel.numCallers hCallerLe58 cEx] using h1
+  have hQChalM : IsQueryBoundP (g' ()) (fun q => q matches .inr (.inr _)) q_chal_max :=
+    isQueryBoundP_mono_pred hQChal' (fun q h => by
+      rcases q with _ | (_ | _)
+      · simp at h
+      · simp at h
+      · rfl) le_rfl
+  refine ⟨B_ram, ?_,
+    ⟨g', hQChalM,
+      isQueryBoundP_mono_pred hQPrim' (fun q h => by
+        rcases q with _ | (_ | _)
+        · simp at h
+        · rfl
+        · simp at h) le_rfl,
+      targetRAMWithin_mono hTgt
+        (flatChain_closeTime_add hSlackLe (chainCloseAdv_time_le G_geom.hw_lo E.hℓ E.hqInst B.hd_le
+          B.hCallers hProlNC.le hcAccLe hnIOLe hqdLe hWCase
+          (by simpa [prol, cEx, chainExtra, Nat.add_assoc] using hProlTotB)))
+        (Nat.add_le_add hqChalMax hQ_le)
+        (by
+          have hIB := B.hInstrBits
+          have hDescB := E.hDescBase
+          rw [hProlNC]
+          clear * - hIB hProlIB hDescB hCallerLe58 hDTarget
+          linarith), rfl⟩,
+    (deqOnAnsAt_prefixAdvAvg_of_joint E.J E.hJ1 E.hJ2 (fun y => A_sem y ()) _ fun p hp =>
+      (deqOnAnsAt.of_eqOnAnsAt ((eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP (hybImpl (w := w) MP)
+        (B.hQGame p hp ())).trans (B.hEq p hp ()))).symm).trans
+      (deqOnAnsAt.of_eqOnAnsAt hEqB).symm⟩
+  dsimp only [B_ram]
+  rw [simMPrimAdv_eq_simPrimAdv]
+  exact isQueryBoundP_mono_pred
+    (Session.BankedSessionChain.isQueryBoundP_simPrimAdv_inr _
+      (isQueryBoundP_mono_pred hQChalM (fun q h => by
+        rcases q with _ | (_ | _)
+        · simp at h
+        · simp at h
+        · rfl) le_rfl))
+    (fun q h => by
+      rcases q with _ | _
+      · simp at h
+      · rfl) le_rfl
 private theorem flatChain_coinClose_prol
     {ιG : Type} {G_in : OracleSpec.{0, 0} ιG}
     [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
@@ -2015,7 +2031,6 @@ theorem flatChainCloseCoin1 {D_H : ℕ} {ιG : Type} {G_in : OracleSpec.{0, 0} �
               have hReloc' : relocTransducer1BitsCoinTight R' ≤ c_reloc := hReloc
               have hInCodeLe := SI.hCodeLe; dsimp only [prol, cEx]
               clear * - hIB hProlIB hDescB hReloc' hInCodeLe hCBLe hDTarget; omega)
-set_option maxRecDepth 4096 in
 /-- Top-level guarded tight-relocation 2-stage PRG distinguisher closer. -/
 theorem flatChainCloseCoin2 {D_H : ℕ} {ιG : Type} {G_in : OracleSpec.{0, 0} ιG}
     [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)] [OracleRangeCodec G_in]

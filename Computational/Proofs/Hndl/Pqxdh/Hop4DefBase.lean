@@ -336,7 +336,7 @@ structure DefState (S : Setup) where
     return .initUnfreshResp dkOut hdr
 
 @[expose] def hndlDeferredImpl (S : Setup) (P : Primitives) (tbl : HndlTables S) :
-    QueryImpl (keyIndSpec S) (StateT (DefState S) ProbComp) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (DefState S) ProbComp) := QueryImpl.mk fun q => do
   let dst ← get
   match q with
   | .initPrin u =>

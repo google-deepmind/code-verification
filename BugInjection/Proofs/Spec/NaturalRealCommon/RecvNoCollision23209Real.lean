@@ -240,8 +240,7 @@ private theorem ofByteArray_toUTF8_eq (s : String) :
     ofByteArray s.toUTF8 = utf8HwBytes s := by
   unfold ofByteArray utf8HwBytes
   conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
 
 private theorem bool_serialize_eq (b : Bool) :
     (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b =
@@ -731,10 +730,8 @@ theorem masterCandOk_master23209 : masterCandOk master23209 = true := by
   rw [← master23209Fast_eq]
   exact cert_masterCandOkFast
 
-private theorem hmacSha256Fast_len32 (k m : HwBytes) : (hmacSha256Fast k m).length = 32 := by
-  unfold hmacSha256Fast ByteSpecs.hmacWith
-  simp only [forceListBV8_eq, id_eq,
-    Symbolic.BugInjection.Proofs.Common443.CompRTag.sha256With_length]
+private theorem hmacSha256Fast_len32 (k m : HwBytes) : (hmacSha256Fast k m).length = 32 :=
+  Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length k m
 
 private theorem cert_lengths_23209 :
     (bs_ikASk.length == 32) && (bs_ikBSk.length == 32) && (bs_spkBSk.length == 32) &&

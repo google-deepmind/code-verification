@@ -239,7 +239,7 @@ open SignalPqxdh
 /-- KOSK-aligned stage-parameterised `Auth` oracle implementation for hybrids `G3` through `G5`. -/
 @[expose] def pqxdhAuthHybridKoskImpl (stage : AuthHybridStage) (useRo checkAuth : Bool)
     (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) := QueryImpl.mk fun q => do
   let hst ← get
   let st := hst.base
   if checkAuth && st.hasWonAuth then return .noneResp
@@ -514,7 +514,7 @@ open SignalPqxdh
     `stage.idealMsgKeys = true`. -/
 @[expose] def pqxdhAuthHybridFixedImpl (stage : AuthHybridStage) (useRo checkAuth : Bool)
     (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridStateFixed S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthHybridStateFixed S) ProbComp) := QueryImpl.mk fun q => do
   let hst ← get
   if !stage.idealMsgKeys then
     let (resp, hst') ←

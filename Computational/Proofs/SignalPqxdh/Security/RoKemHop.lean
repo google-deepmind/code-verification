@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Security.RoKemHopB -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 

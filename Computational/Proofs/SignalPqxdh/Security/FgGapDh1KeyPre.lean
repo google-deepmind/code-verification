@@ -16,7 +16,7 @@ import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkCoupling
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhCouplingA
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsC -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhA -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhB -- proof-setup: allow-public-import
@@ -50,7 +50,7 @@ namespace Proofs.SignalPqxdh.Security.FgGapDh1Key
 
 /-- Randomized XEdDSA signing-oracle implementation under challenge scalar `uSk`. -/
 @[expose] def gapDhSigImpl (P : Primitives) (uSk : Bytes) : QueryImpl sigOracleSpec ProbComp :=
-  fun (.sign m) => do
+  QueryImpl.mk fun (.sign m) => do
     let r ← sampleRandom64
     return P.sigSign uSk m r
 
@@ -267,19 +267,19 @@ theorem isQueryBoundP_sigChalQ_sig (msg : Bytes) :
     (ddh : Bytes → Bytes → Bytes → Bool) (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyInd1KeySimState S) ProbComp) :=
-  fun q => StateT.mk (fgKeyInd1KeyStepPure P uSk ddh useDh1 targetIdx targetSpkIdx S maxLen U V q)
+  QueryImpl.mk fun q => StateT.mk (fgKeyInd1KeyStepPure P uSk ddh useDh1 targetIdx targetSpkIdx S maxLen U V q)
 
 @[expose] def fgKeyInd1KeySimImplIk (P : Primitives) (uSk : Bytes)
     (ddh : Bytes → Bytes → Bytes → Bool) (targetIdx targetPrinIdx : ℕ)
     (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyInd1KeySimState S) ProbComp) :=
-  fun q => StateT.mk (fgKeyInd1KeyStepPureIk P uSk ddh targetIdx targetPrinIdx S maxLen U V q)
+  QueryImpl.mk fun q => StateT.mk (fgKeyInd1KeyStepPureIk P uSk ddh targetIdx targetPrinIdx S maxLen U V q)
 
 @[expose] def fgKeyInd1KeySimImplOpk (P : Primitives) (uSk : Bytes)
     (ddh : Bytes → Bytes → Bytes → Bool) (targetIdx targetOpkIdx : ℕ)
     (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyInd1KeySimState S) ProbComp) :=
-  fun q => StateT.mk (fgKeyInd1KeyStepPureOpk P uSk ddh targetIdx targetOpkIdx S maxLen U V q)
+  QueryImpl.mk fun q => StateT.mk (fgKeyInd1KeyStepPureOpk P uSk ddh targetIdx targetOpkIdx S maxLen U V q)
 
 @[simp]
 theorem simulateQ_gapDhWithSignFullImpl_fgInitPrin1KeyGdh {S : Setup}
@@ -356,7 +356,7 @@ theorem simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep {ιI : Type}
     (h_step : ∀ q st, simulateQ (gapDhWithSignFullImpl P uSk ddh) (step q st) = stepPure q st)
     (mx : OracleComp (unifSpec + GSpec) α) (st : St) :
     let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) +
-      (fun q => StateT.mk (stepPure q))
+      QueryImpl.mk (fun q => StateT.mk (stepPure q))
     simulateQ (gapDhWithSignFullImpl P uSk ddh) (runWithGdhSignStep step mx st) =
       (simulateQ impl mx).run st := by
   intro impl
@@ -397,7 +397,7 @@ theorem gapDhWithSignExp_fgKeyInd1Key_eq_gen (P : Primitives)
       let secb ← $ᵗ Bool
       let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
           (StateT (FgKeyInd1KeySimState S) ProbComp) +
-        (fun q => StateT.mk (stepPure u (P.x25519Base u) (P.x25519Base v) q))
+        QueryImpl.mk (fun q => StateT.mk (stepPure u (P.x25519Base u) (P.x25519Base v) q))
       let (_, finalSt) ← (simulateQ impl A.run).run (FgKeyInd1KeySimState.empty S secb)
       return (pow8 (extPure (P.x25519Base u) (P.x25519Base v) finalSt) ==
         pow8 (P.x25519 u (P.x25519Base v)))) := by
@@ -415,7 +415,8 @@ theorem gapDhWithSignExp_fgKeyInd1Key_eq_gen (P : Primitives)
 
 /-- One-key `FgSim` oracle implementation overriding `.initPrin` with single-scalar key generation. -/
 @[expose] def pqxdhKeyIndFgImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (pqxdhKeyIndImpl1KeyReal S P (.initPrin u))
   | q => pqxdhKeyIndFgImpl S P q
 
@@ -453,21 +454,24 @@ theorem fgPreInitPrin1Key_false_eq (prinIdx : ℕ) (optPrinSk : Option Bytes)
 /-- One-key pre-sampled `KeyInd` implementation for Cases A (`useDh1 = true`) and C (`false`). -/
 @[expose] def pqxdhKeyIndFgPreImpl1Key (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (fgPreInitPrin1Key useDh1 targetIdx optUsk S P u)
   | q => pqxdhKeyIndFgPreImpl useDh1 targetIdx targetSpkIdx optUsk optVsk S P q
 
 /-- One-key pre-sampled `KeyInd` implementation for Case B (`DH2`). -/
 @[expose] def pqxdhKeyIndFgPreImpl1KeyIk (targetIdx targetPrinIdx : ℕ)
     (optIkSk optEkSk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (fgPreInitPrin1Key true targetPrinIdx optIkSk S P u)
   | q => pqxdhKeyIndFgPreImpl false targetIdx (FgGapDh.Ik.noSpkIdx S) optEkSk none S P q
 
 /-- One-key pre-sampled `KeyInd` implementation for Case D (`DH4`). -/
 @[expose] def pqxdhKeyIndFgPreImpl1KeyOpk (targetIdx targetOpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (fgPreInitPrin1Key false S.N_id none S P u)
   | q => pqxdhKeyIndFgPreImplOpk targetIdx targetOpkIdx optUsk optVsk S P q
 
@@ -475,16 +479,16 @@ theorem pqxdhKeyIndFgPreImpl1Key_none_none_eq {S : Setup} (useDh1 : Bool)
     (targetIdx targetSpkIdx : ℕ) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1Key useDh1 targetIdx targetSpkIdx none none S P =
       pqxdhKeyIndFgImpl1Key S P := by
-  funext q; cases q
+  apply QueryImpl.ext; intro q; cases q
   case initPrin u => rfl
-  all_goals simpa [pqxdhKeyIndFgPreImpl1Key, pqxdhKeyIndFgImpl1Key] using
-    congrFun (pqxdhKeyIndFgPreImpl_none_none_eq (S := S) useDh1 targetIdx targetSpkIdx P) _
+  all_goals simp [pqxdhKeyIndFgPreImpl1Key, pqxdhKeyIndFgImpl1Key,
+    pqxdhKeyIndFgPreImpl_none_none_eq]
 
 theorem pqxdhKeyIndFgPreImpl1KeyIk_none_eq {S : Setup} (targetIdx targetPrinIdx : ℕ)
     (optEkSk : Option Bytes) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyIk targetIdx targetPrinIdx none optEkSk S P =
       pqxdhKeyIndFgPreImpl1Key false targetIdx (FgGapDh.Ik.noSpkIdx S) optEkSk none S P := by
-  funext q; cases q
+  apply QueryImpl.ext; intro q; cases q
   case initPrin u =>
     simp [pqxdhKeyIndFgPreImpl1KeyIk, pqxdhKeyIndFgPreImpl1Key, fgPreInitPrin1Key_false_eq]; rfl
   all_goals rfl
@@ -493,11 +497,11 @@ theorem pqxdhKeyIndFgPreImpl1KeyOpk_none_eq {S : Setup} (targetIdx targetOpkIdx 
     (optUsk : Option Bytes) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyOpk targetIdx targetOpkIdx optUsk none S P =
       pqxdhKeyIndFgPreImpl1Key false targetIdx (FgGapDh.Opk.noSpkIdx S) optUsk none S P := by
-  funext q; cases q
+  apply QueryImpl.ext; intro q; cases q
   case initPrin u =>
     simp [pqxdhKeyIndFgPreImpl1KeyOpk, pqxdhKeyIndFgPreImpl1Key, fgPreInitPrin1Key_false_eq]
-  all_goals simpa [pqxdhKeyIndFgPreImpl1KeyOpk, pqxdhKeyIndFgPreImpl1Key] using
-    congrFun (pqxdhKeyIndFgPreImplOpk_none_eq (S := S) targetIdx targetOpkIdx optUsk P) _
+  all_goals simp [pqxdhKeyIndFgPreImpl1KeyOpk, pqxdhKeyIndFgPreImpl1Key,
+    pqxdhKeyIndFgPreImplOpk_none_eq]
 
 theorem fgPreInitPrin1Key_preserves {S : Setup} (prinFlag : Bool) (prinIdx : ℕ)
     (optPrinSk : Option Bytes) (P : Primitives) (u : Fin S.N_id) (hst : KeyIndFgCutoffState S)
@@ -884,7 +888,9 @@ theorem fgKeyIndStepPure_clearTargetSecIKAsign (P : Primitives)
     change (if !isKeyIndSessionTestable st.base sid then _ else _) = _
     split; · simp only [pure_bind]
     cases st.base.sessions.find? (fun e => e.sid == sid)
-    · cases st.base.respSessions.find? (fun r => r.sid == sid) <;> (simp only [pure_bind]; try rfl)
+    · cases st.base.respSessions.find? (fun r => r.sid == sid) with
+      | none => simp only [pure_bind]
+      | some _ => simp only [pure_bind]; rfl
     · simp only [pure_bind]; rfl
   | revealSessionKey sid =>
     dsimp only [fgKeyIndStepPure]; simp only [clearTargetSecIKAsign, clearTargetSecIKAsignBase]

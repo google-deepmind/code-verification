@@ -14,7 +14,7 @@ public import Computational.Proofs.Hndl.Pqxdh.SamplingBase
 public import Computational.Proofs.Hndl.Pqxdh.HybridsDefs
 public import Computational.Proofs.Hndl.Pqxdh.PrimSimBase
 import Computational.Proofs.GameHop.Rnd
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Hop 2 → Hop 3: Concrete HKDF-SHA256 PRF Hybrid (`HkdfPrf`)
@@ -831,7 +831,7 @@ private theorem prfRel_cons_eq {S : Setup} {b : QueryBudget} {tbl : HndlTables S
 /-- Challenger `hkdfPrfSpec` oracle implementation for fixed `(bChal, ssStar)`. -/
 private def prfChalImpl (P : Primitives) (bChal : Bool) (ssStar : Bytes) :
     QueryImpl hkdfPrfSpec (StateT (List (Bytes × DRKey)) ProbComp) :=
-  fun (.eval pfx) => do
+  QueryImpl.mk fun (.eval pfx) => do
     if bChal then return P.hkdfDerive96 (pfx ++ ssStar)
     else
       let cache ← get

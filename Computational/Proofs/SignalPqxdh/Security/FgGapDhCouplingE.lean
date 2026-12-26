@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhCouplingD -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -277,17 +277,17 @@ private theorem validNonTestTagStep_of_tagStepInitiate {S : Setup} (P : Primitiv
     ValidNonTestTagStep adv y.1 y.2 := by
   unfold tagStepInitiate at hy; dsimp only at hy
   cases hPre : preCheckKeyInd S P sid u bundle adv.shCr.base with
-  | none => rw [hPre] at hy; supp_norm; subst hy; exact .refl_done adv .noneResp
+  | none => rw [hPre] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp
   | some uEntry =>
     rw [hPre] at hy; simp only [MonadAttach.mem_support_bind] at hy
     rcases hy with ⟨ekASk, _, kemCoins, _, hy⟩
     split_ifs at hy
-    · supp_norm; subst hy; exact .refl_done adv .noneResp
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp
     · cases hKem : P.kemEncaps bundle.pqspkB kemCoins with
       | none =>
-        rw [hKem] at hy; supp_norm; subst hy; exact .of_eq_lists adv _ .noneResp rfl rfl rfl
+        rw [hKem] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .of_eq_lists adv _ .noneResp rfl rfl rfl
       | some p =>
-        rcases p with ⟨ss, kemCt⟩; rw [hKem] at hy; supp_norm; subst hy
+        rcases p with ⟨ss, kemCt⟩; rw [hKem] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
         refine .of_cons_handshake adv _ _ _ _ _ _
           ⟨fun _ h => h, fun s hs => ⟨s, List.mem_cons_of_mem _ hs, rfl, rfl, rfl, rfl, id, id⟩,
            fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, id, id⟩⟩
@@ -308,9 +308,9 @@ private theorem validNonTestTagStep_of_tagStepAcceptCore {S : Setup} (P : Primit
     (hy : y ∈ support (tagStepAcceptCore S P k j sid hdr kEntry bEntry opkSk? opkPk? opkEntries' usedOPK' usedNoOPK' adv)) :
     ValidNonTestTagStep adv y.1 y.2 := by
   unfold tagStepAcceptCore at hy; dsimp only at hy
-  split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-  split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-  supp_norm; subst hy
+  split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+  split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+  simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
   exact .of_cons_handshake adv _ _ _ _ _ _
     ⟨fun _ h => h, fun s hs => ⟨s, hs, rfl, rfl, rfl, rfl, id, id⟩,
      fun r hr => ⟨r, List.mem_cons_of_mem _ hr, rfl, rfl, rfl, rfl, id, id⟩⟩
@@ -346,7 +346,7 @@ private theorem validNonTestTagStep_of_tagStepRevealSessionKey {S : Setup}
   | none =>
     simp only [hFindS] at hy
     cases hFindR : adv.shCr.base.respSessions.find? (fun r => r.sid == sid) with
-    | none => simp only [hFindR] at hy; supp_norm; subst hy; exact .refl_done adv .noneResp
+    | none => simp only [hFindR, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp
     | some r =>
       simp only [hFindR] at hy; split_ifs at hy <;> (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy)
       · exact .refl_done adv .noneResp
@@ -370,9 +370,10 @@ private theorem validNonTestTagStep_of_simple {S : Setup} (P : Primitives)
       (do let (r, base') ← (pqxdhKeyIndImpl true S P q).run adv.shCr.base
           return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
     rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ | rfl | ⟨sk, rfl⟩ | ⟨u, j, rfl⟩ <;>
-      (simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+      (simp only [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
         liftKeyIndShCrBase, liftShCrBase, runKeyIndShCrGenSPK, runShCrGenSPKGeneric,
-        genSpkBaseGeneric, pqxdhKeyIndImpl, StateT.run]; rfl)
+        genSpkBaseGeneric, pqxdhKeyIndImpl, QueryImpl.mk_apply, StateT.run,
+        Bool.not_false, ↓reduceIte, bind_assoc, pure_bind]; rfl)
   rw [hRun] at hy
   simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
   rcases hy with ⟨⟨r, base'⟩, hBase, rfl⟩
@@ -398,29 +399,29 @@ theorem validNonTestTagStep_of_tagStepView {S : Setup} (testReal : Bool) (P : Pr
   | testSession sid => exact False.elim (hNeTest sid rfl)
   | initiateOPK u i bundle =>
     dsimp only [tagStepView] at hy; split_ifs at hy
-    · supp_norm; subst hy; exact .refl_done adv .noneResp
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp
     · exact validNonTestTagStep_of_tagStepInitiate P (.sendOPK u i) u bundle adv hy
   | initiateNoOPK u i bundle =>
     dsimp only [tagStepView] at hy; split_ifs at hy
-    · supp_norm; subst hy; exact .refl_done adv .noneResp
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp
     · exact validNonTestTagStep_of_tagStepInitiate P (.sendNoOPK u i) u bundle adv hy
   | acceptOPK k j o hdr =>
     dsimp only [tagStepView, tagStepAcceptOPK] at hy
-    split_ifs at hy <;> try (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split_ifs at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
+    split_ifs at hy <;> try (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split_ifs at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
     exact validNonTestTagStep_of_tagStepAcceptCore P k j _ hdr _ _ _ _ _ _ _ adv hy
   | acceptNoOPK k j l hdr =>
     dsimp only [tagStepView, tagStepAcceptNoOPK] at hy
-    split_ifs at hy <;> try (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
-    split at hy; · (supp_norm; subst hy; exact .refl_done adv .noneResp)
+    split_ifs at hy <;> try (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
+    split at hy; · (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact .refl_done adv .noneResp)
     exact validNonTestTagStep_of_tagStepAcceptCore P k j _ hdr _ _ _ _ _ _ _ adv hy
   | revealSessionKey sid => exact validNonTestTagStep_of_tagStepRevealSessionKey sid adv hy
   | roQuery sec =>
-    dsimp only [tagStepView] at hy; supp_norm; subst hy
+    dsimp only [tagStepView] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
     exact ⟨⟨fun _ hk => by simp at hk ⊢; exact Or.inr hk,
       fun s hs => ⟨s, hs, rfl, rfl, rfl, rfl, id, id⟩,
       fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, id, id⟩⟩,
@@ -436,7 +437,7 @@ theorem viewExtends_of_tagStepTestSession {S : Setup} (testReal : Bool)
   unfold tagStepTestSession at hy; dsimp only at hy
   rcases Bool.eq_false_or_eq_true (!isKeyIndSessionTestable adv.shCr.base sid) with hT | hT <;>
     simp only [hT, ↓reduceIte, Bool.false_eq_true] at hy
-  · supp_norm; subst hy; exact ViewExtends.refl adv
+  · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact ViewExtends.refl adv
   · cases hFindS : adv.shCr.base.sessions.find? (fun e => e.sid == sid) with
     | some _ =>
       simp only [hFindS] at hy; cases testReal <;>
@@ -446,7 +447,7 @@ theorem viewExtends_of_tagStepTestSession {S : Setup} (testReal : Bool)
     | none =>
       simp only [hFindS] at hy
       cases hFindR : adv.shCr.base.respSessions.find? (fun r => r.sid == sid) with
-      | none => simp only [hFindR] at hy; supp_norm; subst hy; exact ViewExtends.refl adv
+      | none => simp only [hFindR, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact ViewExtends.refl adv
       | some _ =>
         simp only [hFindR] at hy; cases testReal <;>
         · simp only [↓reduceIte, Bool.false_eq_true, support_pure, Set.mem_singleton_iff] at hy; subst hy
@@ -902,16 +903,27 @@ theorem resp_drKeyReal_eq_imp_eq_of_pow8_spk_eq {S : Setup} (P : Primitives)
   have hbEq : b1 = b2 := by injection hBundleEq
   subst hbEq
   have hDh3Eq : P.x25519 b1.spkSk r1.hdr.ekAPk = P.x25519 b1.spkSk r2.hdr.ekAPk := by
-    rcases hr1Opk with ⟨_, _, hK1⟩ | ⟨_, _, _, _, _, hK1⟩ <;>
-    rcases hr2Opk with ⟨_, _, hK2⟩ | ⟨_, _, _, _, _, hK2⟩ <;>
-    · rw [hK1, hK2] at hKeyEq
-      exact ((buildSecrets_eq_iff_of_len32
-        (hw.x25519_len _ _) (hw.x25519_len _ _) (hw.x25519_len _ _)
-        (fun _ hd => by cases hd <;> exact hw.x25519_len _ _)
-        (hw.kemDecaps_len b1.pqspkSk r1.hdr.kemCt ss1 hDec1)
-        (hw.x25519_len _ _) (hw.x25519_len _ _) (hw.x25519_len _ _)
-        (fun _ hd => by cases hd <;> exact hw.x25519_len _ _)
-        (hw.kemDecaps_len b1.pqspkSk r2.hdr.kemCt ss2 hDec2)).mp hKeyEq).2.2.2.1
+    have hK1' : ∃ dh1 dh2 dh4?, dh1.length = 32 ∧ dh2.length = 32 ∧
+        (∀ d, dh4? = some d → d.length = 32) ∧
+        r1.drKeyReal.rootKey = buildSecrets dh1 dh2 (P.x25519 b1.spkSk r1.hdr.ekAPk) dh4? ss1 := by
+      rcases hr1Opk with ⟨_, _, hK1⟩ | ⟨_, _, _, _, _, hK1⟩
+      · exact ⟨_, _, none, hw.x25519_len _ _, hw.x25519_len _ _, (fun _ h => by cases h), hK1⟩
+      · exact ⟨_, _, some _, hw.x25519_len _ _, hw.x25519_len _ _,
+          (fun _ h => by cases h; exact hw.x25519_len _ _), hK1⟩
+    have hK2' : ∃ dh1 dh2 dh4?, dh1.length = 32 ∧ dh2.length = 32 ∧
+        (∀ d, dh4? = some d → d.length = 32) ∧
+        r2.drKeyReal.rootKey = buildSecrets dh1 dh2 (P.x25519 b1.spkSk r2.hdr.ekAPk) dh4? ss2 := by
+      rcases hr2Opk with ⟨_, _, hK2⟩ | ⟨_, _, _, _, _, hK2⟩
+      · exact ⟨_, _, none, hw.x25519_len _ _, hw.x25519_len _ _, (fun _ h => by cases h), hK2⟩
+      · exact ⟨_, _, some _, hw.x25519_len _ _, hw.x25519_len _ _,
+          (fun _ h => by cases h; exact hw.x25519_len _ _), hK2⟩
+    rcases hK1' with ⟨_, _, _, h11, h12, h14, hK1⟩
+    rcases hK2' with ⟨_, _, _, h21, h22, h24, hK2⟩
+    rw [hK1, hK2] at hKeyEq
+    exact ((buildSecrets_eq_iff_of_len32 h11 h12 (hw.x25519_len _ _) h14
+      (hw.kemDecaps_len b1.pqspkSk r1.hdr.kemCt ss1 hDec1)
+      h21 h22 (hw.x25519_len _ _) h24
+      (hw.kemDecaps_len b1.pqspkSk r2.hdr.kemCt ss2 hDec2)).mp hKeyEq).2.2.2.1
   have hEkEq : r1.hdr.ekAPk = r2.hdr.ekAPk :=
     hw.canon_pow8_inj _ _ hr1EkCanon hr2EkCanon
       (hP.x25519_inj_pow8 b1.spkSk _ _ (hSpks ((k1.val, j1.val), b1) hb1Mem).1 hr1EkLen hr2EkLen hDh3Eq)

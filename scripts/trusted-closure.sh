@@ -12,18 +12,19 @@
 # It always runs from the repository root, so relative paths in the arguments are resolved against
 # the repository root, not the caller's directory.
 #
-# Why a wrapper: `arm64-semantics` splits two top-level module roots across nested Lake packages:
+# Why a wrapper: `asm-verify` splits three top-level module roots across nested Lake packages:
 # - `Arm64`: `Arm64.Trusted.*` in `arm64` (`Arm64/`) and `Arm64.Testing.*` in `arm64-testing` (`Arm64/Testing`).
 # - `ProofLib`: ISA-neutral modules in `prooflib-core` (`ProofLib/Core/`) and ARM64 modules in `prooflib-arm64` (`ProofLib/Arm64/`).
-# Lean's module search takes the first `LEAN_PATH` entry that has an `Arm64/` or `ProofLib/`
-# directory, so a plain `lake env lean --run scripts/TrustedClosure.lean` cannot find modules from
-# the second half of a split root. This script links all halves into one temporary directory and
-# puts it first on `LEAN_PATH` (`Computational/docs/TRUSTED_BASE.md` §1).
+# - `VerifiedLibraries`: ISA-neutral modules in `verified-libraries-core` (`VerifiedLibraries/Core/`) and ARM64 modules in `verified-libraries-arm64` (`VerifiedLibraries/Arm64/`).
+# Lean's module search takes the first `LEAN_PATH` entry that has an `Arm64/`, `ProofLib/`, or
+# `VerifiedLibraries/` directory, so a plain `lake env lean --run scripts/TrustedClosure.lean`
+# cannot find modules from the second half of a split root. This script links all halves into one
+# temporary directory and puts it first on `LEAN_PATH` (`Computational/docs/TRUSTED_BASE.md` §1).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-nested=arm64-semantics/Arm64/.lake/build/lib/lean # nested `arm64` package: `Arm64.Trusted.*`
-engine=arm64-semantics/Arm64/Testing/.lake/build/lib/lean # nested `arm64-testing` package: `Arm64.Testing.*` (when built)
+nested=asm-verify/Arm64/.lake/build/lib/lean # nested `arm64` package: `Arm64.Trusted.*`
+engine=asm-verify/Arm64/Testing/.lake/build/lib/lean # nested `arm64-testing` package: `Arm64.Testing.*` (when built)
 if [[ ! -d "$nested/Arm64" ]]; then
   echo "trusted-closure.sh: $nested/Arm64 does not exist; run \`lake build\` first" >&2
   exit 2
@@ -50,7 +51,7 @@ for f in "$nested"/Arm64/* "$engine"/Arm64/*; do
   }
 done
 
-# Merge split `ProofLib` packages (`prooflib-core`, `prooflib-arm64`, and root `arm64-semantics`
+# Merge split `ProofLib` packages (`prooflib-core`, `prooflib-arm64`, and root `asm-verify`
 # if it contributes any `ProofLib` artifacts) recursively so leaf files from every half resolve.
 merge_split_root() {
   local root="$1"
@@ -99,8 +100,11 @@ PY
 }
 
 merge_split_root ProofLib \
-  arm64-semantics/ProofLib/Core/.lake/build/lib/lean \
-  arm64-semantics/ProofLib/Arm64/.lake/build/lib/lean
+  asm-verify/ProofLib/Core/.lake/build/lib/lean \
+  asm-verify/ProofLib/Arm64/.lake/build/lib/lean
+merge_split_root VerifiedLibraries \
+  asm-verify/VerifiedLibraries/Core/.lake/build/lib/lean \
+  asm-verify/VerifiedLibraries/Arm64/.lake/build/lib/lean
 
 export TRUSTED_CLOSURE_MERGED_ARM64="$merged"
 if [[ ${1:-} == --lean-file ]]; then

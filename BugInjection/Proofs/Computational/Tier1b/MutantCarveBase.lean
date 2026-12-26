@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64.Process.StaticCarve
 public import LibsignalBinary.Proofs.LinkBase
 public import BugInjection.Proofs.Computational.Tier1b.MutantStartup
 import GeneratedLean.RuntimeAtoms

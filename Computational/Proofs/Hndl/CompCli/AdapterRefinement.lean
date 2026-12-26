@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.Hndl.CompCli.Defs
-public import Computational.Proofs.Hndl.CompCli.HndlBadKemBound -- proof-setup: allow-public-import
+import Computational.Proofs.GameHop.Advantage
+import Computational.Proofs.Hndl.CompCli.HndlBadKemBound
 public import Computational.Proofs.Hndl.CompCli.HndlOomHopA -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.CliKemFailCouplingDefs
 import Computational.Proofs.LibsignalCli.CliKemFailCouplingHopBCoreAux
@@ -131,7 +132,7 @@ namespace Computational.Proofs.Hndl.CompCli.AdapterRefinement
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhGameSpec S ℓ (BitVec 512))
-      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := fun q =>
+      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := QueryImpl.mk fun q =>
   StateT.mk fun σ_ad =>
     simulateQ (cliHndlE2EDrvImplWithCoinLogged P ki C K qep decT encT)
       ((bhShallowAdapterImpl S ℓ (BitVec 512) q).run σ_ad)
@@ -143,7 +144,7 @@ namespace Computational.Proofs.Hndl.CompCli.AdapterRefinement
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (cliGameSpec S ℓ (BitVec 512))
-      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := fun q =>
+      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := QueryImpl.mk fun q =>
   match q with
   | .inl (.inl (.inl n)) =>
     cliHndlAdapterStepImplWithCoinLogged P ki C K qep decT encT (.inl n)
@@ -244,7 +245,7 @@ private theorem bhShallowAdapterImpl_no_revealDh_of_ne {S : SignalPqxdh.Setup} {
       | some _ => cases (CryptoVerification.E2E.bhShallowStepMirrorGuard (Sum.inr (σ_ad.2.2, sid))).2 <;> exact hpure _
   · dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep]
     rcases sq with (((⟨p, _, _⟩ | ⟨p, _, _, _⟩) | ⟨p, _⟩) | ⟨p, _⟩) | p
-    all_goals try cases p
+    all_goals cases p
     all_goals dsimp only []
     all_goals repeat (
       first
@@ -414,8 +415,7 @@ private theorem simulateQ_cliHndlE2EDrvImplWithCoinLogged_L_bh_run {S : SignalPq
     | pure _ => simp only [simulateQ_pure]
     | query_bind q mx ih =>
       rcases q with ((_ | _) | _) | _ <;> (simp only [simulateQ_bind, simulateQ_query,
-                                            OracleSpec.query_def,
-                                            cliHndlComposedAdapterImplWithCoinLogged, ih]; rfl)
+                                            OracleSpec.query_def, ih]; rfl)
   dsimp [BhShallowRed.eval, L_bh]
   simp only [pure_bind, map_eq_bind_pure_comp, Function.comp_def, simulateQ_bind, StateT.run_bind,
     simulateQ_pure, StateT.run_pure]
@@ -485,7 +485,8 @@ private theorem simulateQ_cliHndlDrvImplCoinLogged_adapter_coupling_le
     {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
     {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
     (hRel : CliAdapterDrvRel S ℓ X W b n qs_rem st_cli ds_cli σ_ad σ_e2e)
-    (hRem : CliE2ERemoteIdInv σ_e2e) :
+    (hRem : CliE2ERemoteIdInv σ_e2e)
+    (filterLog : Bool := true) :
     let P := modelPrims X W
     let impl_cli_log := cliHndlDrvImplCoinLogged S ℓ P run W qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
     let impl_cli := cliHndlDrvImplProj S ℓ P run W qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
@@ -493,11 +494,11 @@ private theorem simulateQ_cliHndlDrvImplCoinLogged_adapter_coupling_le
     let G_cli : List (BitVec 512) →
       (((α × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S) × List (BitVec 512)) → ProbComp Bool :=
       fun acc0 xw => obs_cli xw.1 >>=
-        fun out => pure (if W.Q.K.KemFailBad ((acc0 ++ xw.2).map coinBytes) then false else (out == val))
+        fun out => pure (if filterLog && W.Q.K.KemFailBad ((acc0 ++ xw.2).map coinBytes) then false else (out == val))
     let G_ad : List (BitVec 512) → (((α × CliAdapterState S) × BHE2EDrvState S ℓ) × List (BitVec 512)) →
       ProbComp Bool :=
       fun acc0 yw => obs_ad yw.1 >>=
-        fun out => pure (if W.Q.K.KemFailBad ((acc0 ++ yw.2).map coinBytes) then false else (out == val))
+        fun out => pure (if filterLog && W.Q.K.KemFailBad ((acc0 ++ yw.2).map coinBytes) then false else (out == val))
     let F_bad : ((α × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S) → ProbComp Bool :=
       fun x => pure (cliClause2BadKemBool S P x.2 x.1.2)
     𝒟[WriterT.run (((simulateQ impl_cli_log oa).run ds_cli).run st_cli) >>= G_cli acc] {true} ≤
@@ -1114,7 +1115,7 @@ private def drvImplCoupledHndl {τ : Type} {S : SignalPqxdh.Setup} {ℓ : ℕ} {
       (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) (StateT (List (BitVec 512)) ProbComp)) := fun
+      (StateT (BHE2EDrvState S ℓ × List τ) (StateT (List (BitVec 512)) ProbComp)) := QueryImpl.mk fun
   | .inl n => liftProb2H (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
     let σH ← get; let σ := σH.1
@@ -1134,7 +1135,7 @@ private def bhE2EHndlDrvImplWithSessionTrackedCoupling {τ : Type} {S : SignalPq
     (P : SignalPqxdh.Primitives)
       (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (C : Crypto) (K : MlKem) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
     let σH ← get; let σ := σH.1
@@ -1260,19 +1261,19 @@ private theorem drvImplLoggedHndl_proj {τ : Type} {S : SignalPqxdh.Setup} {ℓ 
       (cliHndlE2EDrvImplWithCoinLogged P ki C K qep decT encT t) := by
   intro σ tracks gLog; rcases t with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
   · exact liftProb2H_projLogged _ σ tracks gLog
-  · dsimp only [drvImplCoupledHndl, cliHndlE2EDrvImplWithCoinLogged]
+  · dsimp only [drvImplCoupledHndl, cliHndlE2EDrvImplWithCoinLogged, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases (!bhHndlDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;>
         simp [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, liftProb2H_run,
           WriterT.run_bind, WriterT.run_pure, map_eq_bind_pure_comp, bind_assoc, List.append_nil]
     · simp [WriterT.run_pure, List.append_nil]
-  · dsimp only [drvImplCoupledHndl, cliHndlE2EDrvImplWithCoinLogged]
+  · dsimp only [drvImplCoupledHndl, cliHndlE2EDrvImplWithCoinLogged, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
       pure_bind, WriterT.run_bind, WriterT.run_pure, liftProb2H_run, writerT_run_liftM_prob]
     rw [← bhE2ELocalStartSessionTracked_proj_hndl T.init ki C K (some σ.b) σ tracks sid]
     simp [map_eq_bind_pure_comp, bind_assoc, List.append_nil]
-  · dsimp only [drvImplCoupledHndl, stepLocalSmCoupledH, cliHndlE2EDrvImplWithCoinLogged]
+  · dsimp only [drvImplCoupledHndl, stepLocalSmCoupledH, cliHndlE2EDrvImplWithCoinLogged, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, pure_bind, WriterT.run_bind, StateT.run_lift]
     rw [bhE2EStepLocalSmCoinLogged_eq_decode_hndl]
     cases bhE2EDrvInstClean σ i
@@ -1324,19 +1325,19 @@ private theorem drvImplHaltedHndl_proj {τ : Type} {S : SignalPqxdh.Setup} {ℓ 
       (bhE2EHndlDrvImplWithSessionTrackedCoupling T P ki C K qep decT encT t) := by
   intro ⟨σ, tracks⟩ gLog; rcases t with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
   · exact liftProb2H_projHalted _ (σ, tracks) gLog
-  · dsimp only [drvImplCoupledHndl, bhE2EHndlDrvImplWithSessionTrackedCoupling]
+  · dsimp only [drvImplCoupledHndl, bhE2EHndlDrvImplWithSessionTrackedCoupling, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases (!bhHndlDrvKiQueryOk P σ.toModelDriverBase kq)
     · simp only [Bool.false_eq_true, ↓reduceIte]
       split_ifs <;> simp [StateT.run_bind, StateT.run_set, StateT.run_pure, liftProb2H_run,
         map_eq_bind_pure_comp, bind_assoc]
     · simp
-  · dsimp only [drvImplCoupledHndl, bhE2EHndlDrvImplWithSessionTrackedCoupling]
+  · dsimp only [drvImplCoupledHndl, bhE2EHndlDrvImplWithSessionTrackedCoupling, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind, liftProb2H_run]
     dsimp only [liftM, monadLift, MonadLiftT.monadLift, MonadLift.monadLift, StateT.lift, StateT.run]
     simp [map_eq_bind_pure_comp, bind_assoc]
   · dsimp only [drvImplCoupledHndl, stepLocalSmCoupledH, bhE2EHndlDrvImplWithSessionTrackedCoupling,
-      Computational.Proofs.LibsignalCli.MainHaltedCoupling.bhE2EStepLocalSmSessionTracked]
+      Computational.Proofs.LibsignalCli.MainHaltedCoupling.bhE2EStepLocalSmSessionTracked, QueryImpl.mk_apply]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases bhE2EDrvInstClean σ i
     · simp
@@ -1387,7 +1388,7 @@ private theorem drvImplCoupledHndl_agreeInv {τ : Type} {S : SignalPqxdh.Setup} 
   let DrvInv : BHE2EDrvState S ℓ × List τ → List (BitVec 512) → Prop := fun σH gLog => ∀ tr ∈ σH.2, TrInv tr gLog
   rcases t with _ | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
   · exact liftProb2H_agreeInv good DrvInv _
-  · dsimp only [drvImplCoupledHndl]
+  · dsimp only [drvImplCoupledHndl, QueryImpl.mk_apply]
     have hKqSupp : ∀ (σ : BHE2EDrvState S ℓ) (tracks : List τ) (gLog : List (BitVec 512)) z,
         z ∈ support ((((do
           let σH ← get; let σ := σH.1
@@ -1415,7 +1416,7 @@ private theorem drvImplCoupledHndl_agreeInv {τ : Type} {S : SignalPqxdh.Setup} 
       { pres_bad := fun ⟨σ, tracks⟩ gLog hbad z hz => by rw [(hKqSupp σ tracks gLog z hz).2]; exact hbad
         pres_inv :=
           fun ⟨σ, tracks⟩ gLog hinv z hz => by obtain ⟨ht, hg⟩ := hKqSupp σ tracks gLog z hz; rw [ht, hg]; exact hinv }
-  · dsimp only [drvImplCoupledHndl]
+  · dsimp only [drvImplCoupledHndl, QueryImpl.mk_apply]
     refine AgreeInv.refl
       { pres_bad := fun ⟨σ, tracks⟩ gLog hbad z hz => ?_, pres_inv := fun ⟨σ, tracks⟩ gLog hinv z hz => ?_ }
     · simp only [StateT.run_bind, StateT.run_get, pure_bind, liftProb2H_run, StateT.run_set,
@@ -1428,7 +1429,7 @@ private theorem drvImplCoupledHndl_agreeInv {τ : Type} {S : SignalPqxdh.Setup} 
       rcases hz with ⟨p, hp, rfl⟩; intro tr htr
       exact (bhE2ELocalStartSessionTracked_support_hndl T.init ki C K (some σ.b) σ tracks sid hp htr).elim
         (hinv tr) fun ⟨k, h⟩ => h ▸ hT.inv_init k gLog
-  · dsimp only [drvImplCoupledHndl]
+  · dsimp only [drvImplCoupledHndl, QueryImpl.mk_apply]
     have htr_get : ∀ {tracks : List τ} {gLog : List (BitVec 512)}, (∀ tr ∈ tracks, TrInv tr gLog) →
       TrInv ((tracks[i]?).getD (T.init default)) gLog := fun {tracks gLog} hinv => by
       cases hget : tracks[i]? with
@@ -1581,9 +1582,8 @@ private theorem injectRM_smSchemeTrackState_eq_h {Key St Msg Coins RCoins C τ :
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P,
-    c⟩; ext s tr; rw [show ((liftStateT (injectR sm Δ qep cfg (P, c)) : StateT _ (StateT τ ProbComp) _).run s).run tr =
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr; rw [show ((liftStateT (injectR sm Δ qep cfg (P, c)) : StateT _ (StateT τ ProbComp) _).run s).run tr =
     (fun x => (x, tr)) <$> (injectR sm Δ qep cfg (P, c)).run s from liftM_state_run_h _ tr]
   unfold injectRM injectR Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -1610,7 +1610,7 @@ private theorem oracleImplRSessionTracked_coupling_eq_prefixCore_h {Key St Msg C
   have htr :
     Computational.Proofs.LibsignalCli.MainHaltedCoupling.transmitRSessionTracked (toCouplingTrackerH T) sm Δ qep cfg =
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.transmitRSessionTracked T sm Δ qep cfg := by
-    rcases T with ⟨init, onSend, onDeliver⟩; funext ⟨P, m, r⟩ s tr
+    rcases T with ⟨init, onSend, onDeliver⟩; apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s tr
     unfold Computational.Proofs.LibsignalCli.MainHaltedCoupling.transmitRSessionTracked
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.transmitRSessionTracked toCouplingTrackerH
     dsimp only
@@ -1629,7 +1629,7 @@ private theorem oracleImplRSessionTracked_coupling_eq_prefixCore_h {Key St Msg C
   have hch :
     Computational.Proofs.LibsignalCli.MainHaltedCoupling.challRSessionTracked (toCouplingTrackerH T) sm Δ qep cfg =
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.challRSessionTracked T sm Δ qep cfg := by
-    rcases T with ⟨init, onSend, onDeliver⟩; funext ⟨P, m₀, m₁, r⟩ s tr
+    rcases T with ⟨init, onSend, onDeliver⟩; apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s tr
     unfold Computational.Proofs.LibsignalCli.MainHaltedCoupling.challRSessionTracked
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.challRSessionTracked toCouplingTrackerH
     dsimp only
@@ -1650,7 +1650,7 @@ private theorem oracleImplRSessionTracked_coupling_eq_prefixCore_h {Key St Msg C
   have hdel :
     Computational.Proofs.LibsignalCli.MainHaltedCoupling.deliverRSessionTracked (toCouplingTrackerH T) sm cfg =
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.deliverRSessionTracked T sm cfg := by
-    funext ⟨P, c⟩
+    apply QueryImpl.ext; rintro ⟨P, c⟩
     unfold Computational.Proofs.LibsignalCli.MainHaltedCoupling.deliverRSessionTracked
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.deliverRSessionTracked
     simp only [deliverRM_smSchemeTrackState_eq_h]
@@ -1728,8 +1728,8 @@ private theorem cliHndlE2EExpWithKiCoinLogged_good_not_true_le_sessionTracked_pr
       𝒟[bhE2EHndlExpWithKiSessionTracked T secb S P ki C K qep decT encT B] {val} := by
   have hdrv : bhE2EHndlDrvImplWithSessionTrackedCoupling (toCouplingTrackerH T) P ki C K qep decT encT =
       bhE2EHndlDrvImplWithSessionTracked T P ki C K qep decT encT := by
-    funext q; rcases q with _ | ((_ | _) | ⟨_, _⟩) <;> try rfl
-    dsimp only [bhE2EHndlDrvImplWithSessionTrackedCoupling, bhE2EHndlDrvImplWithSessionTracked]
+    apply QueryImpl.ext; intro q; rcases q with _ | ((_ | _) | ⟨_, _⟩) <;> try rfl
+    dsimp only [bhE2EHndlDrvImplWithSessionTrackedCoupling, bhE2EHndlDrvImplWithSessionTracked, QueryImpl.mk_apply]
     simp only [bhE2EStepLocalSmSessionTracked_coupling_eq_prefixCore_h]
   have h :=
     cliHndlE2EExpWithKiCoinLogged_good_le_sessionTrackedCoupling_pr hBad (T := toCouplingTrackerH T) (TrInv := TrInv)
@@ -1985,5 +1985,143 @@ theorem cliRun_hndl_refines_model_excused
   have hKem := two_mul_cliHndlBadKemProb_modelPrims_le_kemCorrTerm S ℓ qep X run₀ W decT encT
     δ_kem hKemBin A
   exact hAdv.trans (add_le_add (add_le_add (add_le_add le_rfl hKem) le_rfl) le_rfl)
+
+/-! ## Filterless adapter coupling (honest-coins path, zero `KemFailBad` predicate) -/
+
+private theorem evalDist_fst_eq_bind_beq_hndl {α : Type} (oa : ProbComp (Bool × α)) (val : Bool) :
+    𝒟[Prod.fst <$> oa] {val} = 𝒟[oa >>= fun w => pure (w.1 == val)] {true} := by
+  have h1 : 𝒟[Prod.fst <$> oa] {val} = Pr{let w ← oa}[w.1 = val] := by
+    rw [← prEvent_eq_evalDist_singleton, prEvent_map]
+  have hmap : (oa >>= fun w => pure (w.1 == val)) = (fun w : Bool × α => w.1 == val) <$> oa := by
+    rw [map_eq_bind_pure_comp]; rfl
+  have h2 : 𝒟[oa >>= fun w => pure (w.1 == val)] {true} = Pr{let w ← oa}[(w.1 == val) = true] := by
+    rw [hmap, ← prEvent_eq_evalDist_singleton, prEvent_map]
+  rw [h1, h2]
+  exact prEvent_congr oa _ _ fun w => by simp [beq_iff_eq]
+
+private theorem boolDist_le_of_evalDist_val_le_hndl (E₁ E₂ : ProbComp Bool) {ε : ℝ≥0∞}
+    (hT : 𝒟[E₁] {true} ≤ 𝒟[E₂] {true} + ε) (hF : 𝒟[E₁] {false} ≤ 𝒟[E₂] {false} + ε) :
+    𝒟[E₁].boolDist 𝒟[E₂] ≤ ε := by
+  have hSum1 : ∀ (c : ProbComp Bool), 𝒟[c] {true} + 𝒟[c] {false} = 1 := fun c => by
+    have hU : ({true} : Set Bool) ∪ {false} = Set.univ := by ext b; cases b <;> simp
+    have hD : Disjoint ({true} : Set Bool) {false} := by simp
+    rw [← MeasureTheory.measure_union hD (MeasurableSet.of_discrete), hU,
+      MeasureTheory.measure_univ]
+  have h1 := hSum1 E₁
+  have h2 := hSum1 E₂
+  have hAdd : 𝒟[E₂] {true} + 𝒟[E₁] {false} ≤ 𝒟[E₁] {true} + ε + 𝒟[E₁] {false} :=
+    calc 𝒟[E₂] {true} + 𝒟[E₁] {false}
+        ≤ 𝒟[E₂] {true} + (𝒟[E₂] {false} + ε) := add_le_add le_rfl hF
+      _ = (𝒟[E₂] {true} + 𝒟[E₂] {false}) + ε := (add_assoc _ _ _).symm
+      _ = 1 + ε := by rw [h2]
+      _ = (𝒟[E₁] {true} + 𝒟[E₁] {false}) + ε := by rw [h1]
+      _ = 𝒟[E₁] {true} + ε + 𝒟[E₁] {false} := by rw [add_right_comm]
+  have hT2 : 𝒟[E₂] {true} ≤ 𝒟[E₁] {true} + ε :=
+    (ENNReal.add_le_add_iff_right (MeasureTheory.measure_ne_top _ _)).mp hAdd
+  exact Computational.Proofs.GameHop.Advantage.boolDist_le_of_both_true_le 𝒟[E₁] 𝒟[E₂] hT hT2
+
+/-- Filterless Hop B for the full-PCS HNDL game (`filterLog := false`): bounds `𝒟[Prod.fst <$>
+cliPqHndlFullPcsExpProjCoinLogged ... A] {val}` directly by `𝒟[Prod.fst <$>
+cliHndlE2EExpWithKiCoinLogged true ... B_Lbh] {val} + 𝒟[cliHndlFullPcsRunBadKemExp ... A] {true}`
+without any `KemFailBad` filtering predicate. -/
+theorem cliPqHndlFullPcsExpProj_fst_val_le_e2e
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (hCli : CliSpecPqxdh run X W)
+    (hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+    (hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (qep : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (hDh : Dh.Commutes) (hX : X25519RealizesDh W.C Dh encPt encT)
+    (hdec : ∀ T, decT (encT T) = some T)
+    (hdum : ∀ T, encT T ≠ dummyKey) (hz : ∀ x, Dh.dh x 0 = 0)
+    (hD : ∀ k x, W.C.D k (W.C.E k x) = x)
+    (b_bud : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (hA : CliGameAdversaryPerInstanceBounded A b_bud qStart qs)
+    (val : Bool) :
+    let P := modelPrims X W
+    let B_Lbh := (L_bh (S := S) (ℓ := ℓ) (PQC := BitVec 512) decT encT).eval
+      (fun _ => cliGameAdversaryReassoc A) ()
+    𝒟[Prod.fst <$> cliPqHndlFullPcsExpProjCoinLogged S run X W ℓ qep decT encT A] {val} ≤
+      𝒟[Prod.fst <$> cliHndlE2EExpWithKiCoinLogged true S P
+          (pqxdhKeyIndImpl1KeyHndl S P) W.C W.Q.K ℓ qep decT encT B_Lbh] {val} +
+      𝒟[cliHndlFullPcsRunBadKemExp S P run W ℓ qep decT encT A] {true} := by
+  intro P B_Lbh
+  have hinj : Function.Injective encT := fun x y hxy => Option.some.inj (by rw [← hdec x, ← hdec y, hxy])
+  have hb_start0 : OracleComp.IsQueryBoundP A.run (fun q => q matches .inl (.inr _)) qStart := by
+    have hcongr : ∀ {p₁ p₂ : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred p₁] [DecidablePred p₂],
+        (∀ q, p₁ q ↔ p₂ q) →
+        ∀ (oa : OracleComp (cliGameSpec S ℓ (BitVec 512)) Bool) {n}, oa.IsQueryBoundP p₁ n → oa.IsQueryBoundP p₂ n := by
+      intro p₁ p₂ _ _ hp oa; induction oa using OracleComp.inductionOn with
+      | pure _ => intro _ _; exact OracleComp.isQueryBoundP_pure _ _ _
+      | query_bind q k ih =>
+        intro n hq; rw [OracleComp.isQueryBoundP_query_bind_iff] at hq ⊢
+        refine ⟨by rw [← hp q]; exact hq.1, fun u => ?_⟩
+        by_cases h : p₁ q
+        · simpa [h, (hp q).mp h] using ih u (by simpa [h] using hq.2 u)
+        · simpa [h, mt (hp q).mpr h] using ih u (by simpa [h] using hq.2 u)
+    exact hcongr (fun q => by rcases q with ((_ | _) | _) | _ <;> exact Iff.rfl) A.run hA.2.1
+  let pVal : Bool × List (BitVec 512) → ProbComp Bool := fun w => pure (w.1 == val)
+  rw [evalDist_fst_eq_bind_beq_hndl, evalDist_fst_eq_bind_beq_hndl]
+  change 𝒟[cliPqHndlFullPcsExpProjCoinLogged S run X W ℓ qep decT encT A >>= pVal] {true} ≤
+    𝒟[cliHndlE2EExpWithKiCoinLogged true S P (pqxdhKeyIndImpl1KeyHndl S P) W.C W.Q.K ℓ qep decT encT B_Lbh >>=
+      pVal] {true} +
+      𝒟[cliHndlFullPcsRunBadKemExp S P run W ℓ qep decT encT A] {true}
+  rw [cliPqHndlFullPcsExpProjCoinLogged_bind run X W qep decT encT A pVal,
+      cliHndlE2EExpWithKiCoinLogged_L_bh_bind P (pqxdhKeyIndImpl1KeyHndl S P) W.C W.Q.K qep decT encT A pVal]
+  unfold cliHndlFullPcsRunBadKemExp
+  dsimp only [P, pVal]
+  rw [evalDist_bind_true_eq_probExpect_hopB ($ᵗ Bool), evalDist_bind_true_eq_probExpect_hopB ($ᵗ Bool),
+      evalDist_bind_true_eq_probExpect_hopB ($ᵗ Bool), ← probExpect_add_hopB]
+  exact SignalPqxdh.Security.probExpect_mono_of_support ($ᵗ Bool) _ _ fun b_chal _ => by
+    simpa only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] using
+      simulateQ_cliHndlDrvImplCoinLogged_adapter_coupling_le run X W qep decT encT hCli hℓ
+        (cliKeyIndStepBridgeProp_holds S ℓ X W hK_tot hP qep decT encT)
+        (cliStartStepBridgeProp_holds S ℓ run X W hCli hK_tot hP Dh encPt encT decT qep hℓ hDh hX hdec hinj hdum hz hD)
+        (cliSmStepBridgeProp_holds S ℓ run X W hCli hK_tot hP Dh encPt encT decT qep hℓ hDh hX hdec hinj hdum hz hD)
+        b_chal val qStart
+        (fun x => if !allTestedSessionsFreshHndl (modelPrims X W) x.2 then ($ᵗ Bool : ProbComp Bool)
+                  else pure (x.1.1 == b_chal || driverSomeInstanceWon x.1.2 b_chal))
+        (fun y => if !allTestedSessionsFreshHndl (modelPrims X W) y.2.st then ($ᵗ Bool : ProbComp Bool)
+                  else pure (y.1.1 == b_chal || bhE2EDrvWon y.2 b_chal))
+        (fun _ _ hr hRel => evalDist_cliHndlPostObs_eq_of_rel hr hRel)
+        A.run [] (n := 0) (qStart_rem := qStart) (qs_rem := qs)
+        (Nat.zero_add qStart).le hb_start0 hA.2.2 (cliAdapterDrvRel_init S ℓ X W b_chal 0 qs)
+        (cliE2ERemoteIdInv_init S ℓ b_chal true) (filterLog := false)
+
+/-- Filterless `boolDist` bound for the full-PCS HNDL game (`Prod.fst <$> cliPqHndlFullPcsExpProjCoinLogged`
+vs `Prod.fst <$> cliHndlE2EExpWithKiCoinLogged true` at `L_bh A`), bounded solely by
+`𝒟[cliHndlFullPcsRunBadKemExp ... A] {true}` with zero `KemFailBad` predicate. -/
+theorem cliPqHndlFullPcsExpProj_boolDist_le_badKem
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (hCli : CliSpecPqxdh run X W)
+    (hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+    (hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (qep : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (hDh : Dh.Commutes) (hX : X25519RealizesDh W.C Dh encPt encT)
+    (hdec : ∀ T, decT (encT T) = some T)
+    (hdum : ∀ T, encT T ≠ dummyKey) (hz : ∀ x, Dh.dh x 0 = 0)
+    (hD : ∀ k x, W.C.D k (W.C.E k x) = x)
+    (b_bud : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (hA : CliGameAdversaryPerInstanceBounded A b_bud qStart qs) :
+    let P := modelPrims X W
+    let B_Lbh := (L_bh (S := S) (ℓ := ℓ) (PQC := BitVec 512) decT encT).eval
+      (fun _ => cliGameAdversaryReassoc A) ()
+    𝒟[Prod.fst <$> cliPqHndlFullPcsExpProjCoinLogged S run X W ℓ qep decT encT A].boolDist
+      𝒟[Prod.fst <$> cliHndlE2EExpWithKiCoinLogged true S P
+          (pqxdhKeyIndImpl1KeyHndl S P) W.C W.Q.K ℓ qep decT encT B_Lbh] ≤
+      𝒟[cliHndlFullPcsRunBadKemExp S P run W ℓ qep decT encT A] {true} := by
+  intro P B_Lbh
+  exact boolDist_le_of_evalDist_val_le_hndl _ _
+    (cliPqHndlFullPcsExpProj_fst_val_le_e2e S ℓ run X W hCli hK_tot hP
+      Dh encPt encT decT qep hℓ hDh hX hdec hdum hz hD b_bud qStart qs A hA true)
+    (cliPqHndlFullPcsExpProj_fst_val_le_e2e S ℓ run X W hCli hK_tot hP
+      Dh encPt encT decT qep hℓ hDh hX hdec hdum hz hD b_bud qStart qs A hA false)
 
 end Computational.Proofs.Hndl.CompCli.AdapterRefinement

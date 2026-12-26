@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsB -- proof-setup: allow-public-import
 import Computational.Proofs.GameHop.StateSim
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.QueryTracking.SubSpec
 
@@ -543,7 +543,7 @@ theorem simulateQ_runKeyIndInitiatePrim (useRo : Bool) (S : Setup) (P : Primitiv
               cases findHonestPrincipal P st.principals bundle.ikB <;> rfl
 
 @[expose] def pqxdhKeyIndCachedImpl (useRo : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .registerKey sk => do
     let st ← get

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -187,12 +187,12 @@ theorem bug33_handshake_chain_clone_ok {pl : LinkPlacement}
 private theorem bug33DecPrekeyEval_isPanic_false {F : ShaCompress}
     {K : CryptoVerification.LibsignalSpqrV1.MlKem}
     {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
-    {entries : FsPath → Option FsEntry} {pm : PreKeySignalMessage}
+    {tree : FsTree} {pm : PreKeySignalMessage}
     {rName : List (BitVec 8)} {rDev : BitVec 8} {lName : List (BitVec 8)} {lDev : BitVec 8}
     {c1 c2 c3 c4 c5 c6 c7 : DirChanges} {tape : List (BitVec 8)}
-    (hdom : bug33DecPrekeyDom F K pops sops entries pm rName rDev lName lDev
+    (hdom : bug33DecPrekeyDom F K pops sops tree pm rName rDev lName lDev
       c1 c2 c3 c4 c5 c6 c7 tape) :
-    (bug33DecPrekeyEval F K pops sops entries pm rName rDev lName lDev
+    (bug33DecPrekeyEval F K pops sops tree.entries pm rName rDev lName lDev
       c1 c2 c3 c4 c5 c6 c7 tape).isPanic = false := by
   rcases hdom with ⟨_, _, _, _, _, _, _, _, hload_none, _,
     ⟨peerOpt, hpeer, htrusted⟩, _, hpm_false, hver_ne3,
@@ -228,7 +228,7 @@ theorem bug33_decrypt_prekey_runEnv_ok {onExit : ProcessOutcome → Prop}
     (hops : CliHrmModelOps) (abortPre abortEnv' : SepProp)
     (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr : BitVec 64)
     (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
@@ -258,11 +258,11 @@ theorem bug33_decrypt_prekey_runEnv_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.symAddr handshakeDecryptPrekeySym) ctx
       (handshakeDecryptPrekeySpec m hops abortEnv' sretPtr ctPtr remotePtr
         localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr dqCt dqR dqL dqSpk
-        dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev chIdOwn
+        dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev chIdOwn
         chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail) := by
   have hbase := bug33_decrypt_prekey_ok m F K pops sops hops abortPre sretPtr
     ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr dqCt
-    dqR dqL dqSpk dqFs dqTape dqSp entries pm innerAddrs rName rDev lName lDev
+    dqR dqL dqSpk dqFs dqTape dqSp tree pm innerAddrs rName rDev lName lDev
     chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape physAvail slotsAvail
     hpl hndef_mc hctx hrt hm hrts hchain hp hs hdom heval hphys hslots hstack
     hevict hcommit hmlkem
@@ -270,10 +270,10 @@ theorem bug33_decrypt_prekey_runEnv_ok {onExit : ProcessOutcome → Prop}
     (fun _ => ?_) (fun _ _ => by dsimp only [handshakeDecryptPrekeySpec]; exact Entails.rfl) hbase
   dsimp only [handshakeDecryptPrekeySpec]
   refine pure_sepConj_elim_left fun h => ?_
-  have hdom' : bug33DecPrekeyDom F K pops sops entries pm rName rDev lName lDev
+  have hdom' : bug33DecPrekeyDom F K pops sops tree pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape := by
     rw [← hdom]; exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hnp : (hops.decPrekeyEval entries pm rName rDev lName lDev chIdOwn chIdPeers
+  have hnp : (hops.decPrekeyEval tree.entries pm rName rDev lName lDev chIdOwn chIdPeers
       chSpk chKpkOt chKpkLr chOpk chSess tape).isPanic = false := by
     rw [heval]; exact bug33DecPrekeyEval_isPanic_false hdom'
   simp only [hnp, Bool.false_eq_true, ↓reduceIte] at h ⊢
@@ -298,7 +298,7 @@ theorem bug33_prekey_bridge :
       (bug33DecPrekeyEval realCrypto.F realPqxdhPrims.K recvCleanOps recvMutStoresSpqrOps)
       (hrmStackMax recvCleanOps recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) = .exited 0 out fs ∧
@@ -383,7 +383,7 @@ theorem bug33_prekey_bridge :
       (some bobOpkKp0) (isSameAccountBool bobIk0 bobAddrName aliceIk0 aliceAddrName) bobSpkKp0 = _
     rw [hsf]; exact hbob_sd0
   have hdom_bug33 : bug33DecPrekeyDom realCrypto.F realPqxdhPrims.K recvCleanOps
-      recvMutStoresSpqrOps fs0.entries cleanPksmOpk0 aliceAddrName aliceAddrDev
+      recvMutStoresSpqrOps fs0.tree cleanPksmOpk0 aliceAddrName aliceAddrDev
       bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 recvCoins0) :=
     ⟨by decide, by rw [hpm_ser]; omega, by decide, by decide, by decide, by decide,
       hdvr_s, hds_sess, hload_none, hdvr_p, ⟨none, hfs_peer, rfl⟩,
@@ -494,7 +494,7 @@ theorem bug33_prekey_bridge :
       kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
         leBytes32 7#32 ++ cleanPksmOpk0.baseKey.serialize)],
       oneTime := [], sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] }
-  have hfs_eq : fsView ({ fs0 with entries := commitStoresEntries fs0.entries stCommit })
+  have hfs_eq : fsView ({ fs0 with tree := commitStoresTree fs0.tree stCommit })
         (oneTimePreKeyFile 3#32) =
       filesOf ((pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) bobSt0Opk
         (.recv (partyAddress .A)) [] (keyToBytes32 recvCoins0)
@@ -605,7 +605,7 @@ theorem bug22_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K recvBug22Ops recvMutStoresSpqrOps)
       (hrmStackMax recvBug22Ops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) = .exited 0 out fs ∧

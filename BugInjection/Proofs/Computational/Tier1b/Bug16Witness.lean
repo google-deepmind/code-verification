@@ -233,6 +233,10 @@ open BugInjection.Proofs.Computational.Tier1b.WitnessCommon (
 @[expose] noncomputable def bug16Inputs : Inputs :=
   pqRecvInputs realPEParams bug16StB0 (wirePrekey :: bug16Msg.bytes) bug16Rc
 
+/-- Initial engine filesystem tree for `bug16Inputs`. -/
+@[expose] noncomputable def bug16Tree : Arm64.FsTree :=
+  (initFsState (cliProcessInputs bug16Inputs)).tree
+
 /-- Initial engine filesystem entries for `bug16Inputs`. -/
 @[expose] noncomputable def bug16Entries : Arm64.FsPath → Option Arm64.FsEntry :=
   (initFsState (cliProcessInputs bug16Inputs)).entries
@@ -442,6 +446,11 @@ theorem bug16_model_reject (X : UnreachedPqxdhPrimitives) :
   updateFsEntries bug16Entries (normalizePath (cStringOfBytes bug16SessRelBytes))
     (some (.file bug16SessBs))
 
+/-- Dirty filesystem tree after `Bug16`'s eager `Dir::put` writes `bug16SessBs`. -/
+@[expose] noncomputable def bug16DirtyTree : Arm64.FsTree :=
+  LibsignalBinary.Proofs.Cli.IoDefs.writeFileTree bug16Tree
+    (normalizePath (cStringOfBytes bug16SessRelBytes)) bug16SessBs
+
 private theorem pqxdhSpqrSession_init_b2a_eq (k : BitVec 256) :
     (pqxdhSpqrSession realPEParams).init .b2a k =
       CryptoVerification.LibsignalSpqrV1.spqrV1Init realCrypto.F realPqxdhPrims.K .b2a k := rfl
@@ -583,34 +592,37 @@ theorem bug16_bobSd_serBounded : cliStoresSpqrOps.sessSerBounded [] (some bug16B
   have hlaws := cliProtocolFullLawsFor_holds
   exact hlaws.sessSerBounded_of_bounded [] bug16BobSd (Nat.zero_le _) nofun bug16_bobSd_bounded
 
-/-- `CommitEntryValid` for `Bug16`'s eager write of `"sessions/<alice>"` on `bug16Entries`. -/
+/-- `CommitEntryValid` for `Bug16`'s eager write of `"sessions/<alice>"` on `bug16Tree`. -/
 theorem bug16_commit_sess_valid :
-    CommitEntryValid bug16Entries sessionsDirBytes
+    CommitEntryValid bug16Tree sessionsDirBytes
       (addressTextBytes bug16RName bug16RDev) bug16SessBs := by
   have hpair := validAddressPair_partyAddress
-  have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
-    (aA := partyAddress .A) (aB := partyAddress .B) (st := bug16StB0)
-    (cmd := .recv bug16PeerAddr) (extra := []) (coins := keyToBytes32 bug16Rc)
-    (stdin := wirePrekey :: bug16Msg.bytes) hpair (by intro _ h; cases h) (by intro _ h; cases h)
-  have hsess_vr := hdvr.2.2.2.2.1 bug16PeerAddr (validCliAddress_of_pair hpair .A) [] nofun
-  unfold LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead at hsess_vr
-  dsimp only [LibsignalBinary.Proofs.Cli.StoresDefs.dirLookup] at hsess_vr
+  have hpeer : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress (partyAddress .A) :=
+    validCliAddress_of_pair hpair .A
   have hser_le : bug16SessBs.length ≤ Arm64.FS_SAFE_MAX_FILESIZE := by
     have h2cap : bug16SessBs.length ≤ 2 * LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP :=
       bug16_bobSd_serBounded.2.2.2.1
     unfold LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP at h2cap
     unfold Arm64.FS_SAFE_MAX_FILESIZE
     omega
-  have hpeer : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress (partyAddress .A) :=
-    validCliAddress_of_pair hpair .A
-  have hat_len : 1 ≤ (addressTextBytes bug16RName bug16RDev).length ∧
-      (addressTextBytes bug16RName bug16RDev).length ≤ 4096 := by
-    dsimp only [bug16RName, bug16RDev, bug16PeerAddr]
-    rw [LibsignalBinary.Proofs.Cli.MainBridge2.addressTextBytes_validCliAddress hpeer]
-    have hbd := LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_length hpeer
-    simp only [bytesOfString, List.length_map, String.length_toList]; omega
-  exact ⟨hat_len.1, hat_len.2, hsess_vr.1, hsess_vr.2.1, hsess_vr.2.2.1, hser_le,
-    hsess_vr.2.2.2.1, hsess_vr.2.2.2.2.1, hsess_vr.2.2.2.2.2⟩
+  have hdirs : (cliProcessInputs bug16Inputs).dirs =
+      CryptoVerification.SignalSession.partyDirs ++ [] :=
+    (List.append_nil _).symm
+  have hflat : FlatTwoTierFiles (cliProcessInputs bug16Inputs).files :=
+    flatTwoTierFiles_pqInputsFor (W := realPEParams) (aA := partyAddress .A) (aB := partyAddress .B)
+      (st := bug16StB0) (cmd := .recv bug16PeerAddr) (extra := []) (coins := keyToBytes32 bug16Rc)
+      (stdin := wirePrekey :: bug16Msg.bytes) hpair (by intro _ h; cases h)
+  let st : LibsignalBinary.Proofs.Cli.ExtDepsTypes.StoresState :=
+    { sessions := [(addressTextBytes bug16RName bug16RDev, bug16SessBs)] }
+  have hbnd : LibsignalBinary.Proofs.Cli.MainBridge1.StoresCommitBounded st :=
+    ⟨rfl, rfl, rfl, by simp [LibsignalBinary.Proofs.Cli.MainExecDefs.totalStoresEntries, st],
+     nofun, nofun, nofun, nofun,
+     fun kv hkv => by
+       rw [List.mem_singleton] at hkv; subst hkv
+       exact ⟨LibsignalBinary.Proofs.Cli.MainBridge2.validStoreKey_validCliAddr hpeer, hser_le⟩⟩
+  obtain ⟨hcv, _, _, _⟩ :=
+    LibsignalBinary.Proofs.Cli.MainBridge1.commitStoresValid_and_fsView hdirs (by simp) hflat hbnd
+  exact hcv.2.2.2.2.2.2.2.1.1
 
 /-! ## 4. Unconditional Filesystem Separation & Top-Level Refutation Helper -/
 
@@ -680,9 +692,9 @@ private theorem bug16_expected_sess_none :
 /-- Any `exit 1` outcome whose filesystem contains a file at `"sessions/<alice>"` differs from the
 clean `pqRecvPrekeyModel` expected outcome (where `"sessions/<alice>"` is absent). -/
 theorem bug16_dirty_exit1_ne_expected (X : UnreachedPqxdhPrimitives)
-    (entries' : Arm64.FsPath → Option Arm64.FsEntry) (sessBs : List (BitVec 8))
-    (hSess : entries' (normalizePath (cStringOfBytes bug16SessRelBytes)) = some (.file sessBs)) :
-    Outcome.exited 1 [] (fsView { entries := entries' }) ≠
+    (fs' : Arm64.FsState) (sessBs : List (BitVec 8))
+    (hSess : fs'.entries (normalizePath (cStringOfBytes bug16SessRelBytes)) = some (.file sessBs)) :
+    Outcome.exited 1 [] (fsView fs') ≠
     pqxdhExpectedOutcome realPEParams bug16Inputs
       (pqRecvPrekeyModel X realPEParams bug16StB0 bug16Msg bug16Rc) := by
   rw [bug16_model_reject X]
@@ -696,10 +708,11 @@ theorem bug16_dirty_exit1_ne_expected (X : UnreachedPqxdhPrimitives)
     rw [bug16_sessRel_norm.2]
     exact fun hm => (by decide : ∀ q ∈ CryptoVerification.SignalSession.stdioPaths.map normalizePath,
       q.head? ≠ some "sessions") _ hm rfl
-  unfold fsView FsState.files FsState.getEntry at hAt
+  unfold fsView FsState.files FsState.getEntry FsTree.getEntry at hAt
   rw [ite_eq_right hns, ← bug16_sessRel_norm.1] at hAt
   have hne : (normalizePath (cStringOfBytes bug16SessRelBytes)).isEmpty = false := by
     rw [bug16_sessRel_norm.1, bug16_sessRel_norm.2]; rfl
+  rw [show fs'.tree.entries = fs'.entries from rfl] at hAt
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hSess] at hAt
   cases hAt
 
@@ -708,13 +721,13 @@ theorem bug16_dirty_exit1_ne_expected (X : UnreachedPqxdhPrimitives)
 `BinaryRefinementRefuted bytes` directly. -/
 theorem bug16_refute_of_exit1_dirty_session {bytes : List (BitVec 8)} {elf : ElfImage}
     (hParse : ElfImage.parse bytes = .ok elf)
-    (entries' : Arm64.FsPath → Option Arm64.FsEntry) (sessBs : List (BitVec 8))
-    (hSess : entries' (normalizePath (cStringOfBytes bug16SessRelBytes)) = some (.file sessBs))
-    (hRun : cliRun elf bug16Inputs = some (Outcome.exited 1 [] (fsView { entries := entries' }))) :
+    (fs' : Arm64.FsState) (sessBs : List (BitVec 8))
+    (hSess : fs'.entries (normalizePath (cStringOfBytes bug16SessRelBytes)) = some (.file sessBs))
+    (hRun : cliRun elf bug16Inputs = some (Outcome.exited 1 [] (fsView fs'))) :
     BinaryRefinementRefuted bytes :=
   let bug16X : UnreachedPqxdhPrimitives := realUnreachedPrims (fun _ => ([], []))
   binaryRefinementRefuted_of_recvPrekey_ne hParse bug16X bug16StB0
     bug16_stB0_in_domain rfl bug16Msg bug16_stdin_le bug16_inner_lt bug16Rc hRun
-    (bug16_dirty_exit1_ne_expected bug16X entries' sessBs hSess)
+    (bug16_dirty_exit1_ne_expected bug16X fs' sessBs hSess)
 
 end BugInjection.Proofs.Computational.Tier1b.Bug16Witness

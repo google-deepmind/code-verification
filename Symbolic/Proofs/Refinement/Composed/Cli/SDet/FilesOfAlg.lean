@@ -11,8 +11,10 @@ module
 
 import all Init.Data.Repr
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+public import LibsignalBinary.UntrustedSpecs.SignalSession.FsFoldDefs
 public import Symbolic.Specifications.Concrete.MachineEvents
 import LibsignalBinary.UntrustedSpecs.Cli.AddressParams
+import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
 
 /-!
 # Regular / Flat File Lists and `filesOf` Fold Algebra
@@ -30,7 +32,7 @@ namespace DY.Libsignal.Composed.Refinement.Cli.SDet
 
 open DY.Libsignal (HwBytes)
 open CryptoVerification.E2E (PEParams)
-open CryptoVerification.SignalSession
+open CryptoVerification.SignalSession hiding fileOfEntry filesFold
 
 @[expose] def topFileDirs : List String :=
   ["identities", "sessions", "signed-pre-keys", "one-time-pre-keys",
@@ -214,7 +216,7 @@ theorem regularFile_two' {p d : String} {v : HwBytes}
     (hhd : (Arm64.normalizePath p).head? = some d := by decide)
     (hd : d ∈ topFileDirs := by decide) :
     RegularFileList [(p, v)] := by
-  rcases hn : Arm64.normalizePath p with _ | ⟨x, _ | ⟨y, _ | _⟩⟩ <;> try (simp [hn] at hlen)
+  rcases hn : Arm64.normalizePath p with _ | ⟨x, _ | ⟨y, _ | _⟩⟩ <;> simp [hn] at hlen
   exact regularFile_two ((by simpa [hn] using hhd : x = d) ▸ hn) hd
 
 theorem regularFile_root {p : String} {v : HwBytes}
@@ -359,52 +361,79 @@ private def fileOfEntry : Option Arm64.FsEntry → Option HwBytes
 
 @[expose] def filesFold (files : List (String × HwBytes)) (a : Arm64.FsState) : Arm64.FsState :=
   files.foldl (fun fs (p, bs) =>
-    (setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast fs).setFile
-      p (some (.file bs))) a
+    let norm := Arm64.normalizePath p
+    if norm.isEmpty then fs
+    else
+      (setDirs (Arm64.FsPath.nonEmptyPrefixes norm).dropLast fs).setEntry
+        norm (some (.file bs))) a
 
-theorem setDirs_entries (ps : List Arm64.FsPath) (a : Arm64.FsState) (q : Arm64.FsPath) :
+theorem setDirs_entries (ps : List Arm64.FsPath) (a : Arm64.FsState) (ha : FsTreeWf a.tree)
+    (q : Arm64.FsPath) :
     (setDirs ps a).entries q = if q ∈ ps then some .dir else a.entries q := by
   induction ps generalizing a with
   | nil => simp [setDirs]
   | cons p ps ih =>
-    rw [setDirs, List.foldl_cons]; change (setDirs ps _).entries q = _; rw [ih]
+    rw [setDirs, List.foldl_cons]
+    change (setDirs ps (a.setEntry p (some .dir))).entries q = _
+    rw [ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry ha p (some .dir))]
     by_cases hmem : q ∈ ps
     · simp [hmem]
-    · simp only [hmem, ↓reduceIte, List.mem_cons, or_false, Arm64.FsState.setEntry]
-      by_cases hqp : q = p <;> simp [hqp]
+    · simp only [hmem, ↓reduceIte, List.mem_cons, or_false]
+      rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry ha p q
+        (some .dir)]
 
 private theorem fileOfEntry_empty (q : Arm64.FsPath) :
-    fileOfEntry (({} : Arm64.FsState).entries q) = none := by
-  show fileOfEntry (if q.isEmpty then some .dir else none) = none; split <;> rfl
+    fileOfEntry (({} : Arm64.FsState).entries q) = none :=
+  LibsignalBinary.UntrustedSpecs.SignalSession.NoFiles.base q
 
 private theorem fileOfEntry_filesFold_dirOnly {files : List (String × HwBytes)} {q : Arm64.FsPath}
     (hne_all : ∀ f ∈ files, q ≠ Arm64.normalizePath f.1) (a : Arm64.FsState)
-    (ha : fileOfEntry (a.entries q) = none) :
+    (ha_wf : FsTreeWf a.tree) (ha : fileOfEntry (a.entries q) = none) :
     fileOfEntry ((filesFold files a).entries q) = none := by
   induction files generalizing a with
   | nil => exact ha
   | cons f fs ih =>
-    refine ih (fun x hx => hne_all x (List.mem_cons_of_mem f hx)) _ ?_
-    change fileOfEntry (if q == Arm64.normalizePath f.1 then some (.file f.2) else
-      (setDirs _ a).entries q) = none
-    rw [beq_false_of_ne (hne_all f List.mem_cons_self)]
-    simp only [Bool.false_eq_true, ↓reduceIte, setDirs_entries]; split <;> [rfl; exact ha]
+    refine ih (fun x hx => hne_all x (List.mem_cons_of_mem f hx)) _ ?_ ?_
+    · change FsTreeWf (if (Arm64.normalizePath f.1).isEmpty then a else _).tree
+      split
+      · exact ha_wf
+      · exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf _) _ _
+    · change fileOfEntry ((if (Arm64.normalizePath f.1).isEmpty then a else _).entries q) = none
+      split
+      · exact ha
+      · have hdir_wf : FsTreeWf
+            (setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast a).tree :=
+          LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf _
+        rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hdir_wf,
+          ite_eq_right (hne_all f List.mem_cons_self), setDirs_entries _ a ha_wf q]
+        split <;> [rfl; exact ha]
 
 private theorem fileOfEntry_filesFold_nonDir {files : List (String × HwBytes)} {q : Arm64.FsPath}
+    (hne_path : ∀ f ∈ files, Arm64.normalizePath f.1 ≠ [])
     (hnpref : ∀ f ∈ files, q ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast)
-    (a : Arm64.FsState) :
+    (a : Arm64.FsState) (ha_wf : FsTreeWf a.tree) :
     fileOfEntry ((filesFold files a).entries q) = pFold q files (fileOfEntry (a.entries q)) := by
   induction files generalizing a with
   | nil => rfl
   | cons f fs ih =>
+    have hne_f : (Arm64.normalizePath f.1).isEmpty = false :=
+      List.isEmpty_eq_false_iff.mpr (hne_path f List.mem_cons_self)
+    have hdir_wf : FsTreeWf
+        (setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast a).tree :=
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf _
+    have hstep_wf : FsTreeWf ((setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
+        a).setEntry (Arm64.normalizePath f.1) (some (.file f.2))).tree :=
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hdir_wf _ _
     have hstep : fileOfEntry (((setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
-        a).setFile f.1 (some (.file f.2))).entries q) =
+        a).setEntry (Arm64.normalizePath f.1) (some (.file f.2))).entries q) =
         if q == Arm64.normalizePath f.1 then some f.2 else fileOfEntry (a.entries q) := by
-      change fileOfEntry (if q == Arm64.normalizePath f.1 then some (.file f.2) else
-        (setDirs _ a).entries q) = _
-      simp only [setDirs_entries, hnpref f List.mem_cons_self, ↓reduceIte]; split <;> rfl
-    simpa only [filesFold, pFold, List.foldl_cons, ← hstep] using
-      ih (fun x hx => hnpref x (List.mem_cons_of_mem f hx)) _
+      rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hdir_wf,
+        setDirs_entries _ a ha_wf q, ite_eq_right (hnpref f List.mem_cons_self)]
+      by_cases hqp : q = Arm64.normalizePath f.1 <;> simp [hqp, fileOfEntry]
+    simpa only [filesFold, pFold, List.foldl_cons, hne_f, Bool.false_eq_true, ↓reduceIte, ← hstep] using
+      ih (fun x hx => hne_path x (List.mem_cons_of_mem f hx))
+        (fun x hx => hnpref x (List.mem_cons_of_mem f hx)) _ hstep_wf
 
 theorem filesOf_eq_pFold_flat {files : List (String × HwBytes)}
     (hflat : FlatFsEntries files) (p : String) :
@@ -413,7 +442,7 @@ theorem filesOf_eq_pFold_flat {files : List (String × HwBytes)}
   by_cases hstd : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
   · simp only [hstd, ↓reduceIte]
     exact (pFold_eq_none_of_forall_ne fun f hf he => (hflat.1 f hf).2 (he ▸ hstd)).symm
-  · simp only [hstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
+  · simp only [hstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry]
     by_cases hemp : (Arm64.normalizePath p).isEmpty = true
     · simp only [hemp, ↓reduceIte]
       exact (pFold_eq_none_of_forall_ne fun f hf he =>
@@ -425,8 +454,13 @@ theorem filesOf_eq_pFold_flat {files : List (String × HwBytes)}
       · rcases hdir with ⟨g, hg, hmem⟩
         have hne : ∀ f ∈ files, Arm64.normalizePath p ≠ Arm64.normalizePath f.1 :=
           fun f hf he => hflat.2 f hf g hg (he ▸ hmem)
-        rw [fileOfEntry_filesFold_dirOnly hne _ (fileOfEntry_empty _), pFold_eq_none_of_forall_ne hne]
-      · rw [fileOfEntry_filesFold_nonDir (fun g hg hm => hdir ⟨g, hg, hm⟩), fileOfEntry_empty]
+        rw [fileOfEntry_filesFold_dirOnly hne _
+            LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base (fileOfEntry_empty _),
+          pFold_eq_none_of_forall_ne hne]
+      · rw [fileOfEntry_filesFold_nonDir (fun g hg => (hflat.1 g hg).1)
+            (fun g hg hm => hdir ⟨g, hg, hm⟩) _
+            LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base,
+          fileOfEntry_empty]
 
 theorem filesOf_append_flat {l₁ l₂ : List (String × HwBytes)}
     (hflat : FlatFsEntries (l₁ ++ l₂)) (p : String) :

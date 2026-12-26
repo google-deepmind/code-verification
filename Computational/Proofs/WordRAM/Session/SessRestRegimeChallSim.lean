@@ -22,7 +22,7 @@ import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.InlineWordOps
 import Computational.Proofs.WordRAM.Session.Fig8Compile
 import Computational.Proofs.WordRAM.Session.Fig8WireBij
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared Mirror-Simulator Regime Functor (`SessRestRegimeChallSim`)

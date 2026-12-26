@@ -465,8 +465,9 @@ attribute [local irreducible] bhE2EDrvInstCleanE
     (corrPrinsE : E2EExpr Γ (.list (FinT S.N_id))) (ρ : Env Γ)
     (hlen : (corrPrinsE.eval ρ).length ≤ nCorr) (u : Fin S.N_id) :
     (corrTblE nCorr corrPrinsE).eval ρ u.val = (corrPrinsE.eval ρ).contains u := by
-  simp only [corrTblE, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_e2ePureOp, E2EPureOp.eval,
+  simp only [corrTblE, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_e2ePureOp,
     List.take_of_length_le hlen]
+  dsimp only [E2EPureOp.eval]
   exact foldr_corrTbl_apply (corrPrinsE.eval ρ) u
 
 theorem cost_corrTblE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -501,9 +502,10 @@ theorem cost_corrTblE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
   unfold bhE2EInstIkACorrE bhE2EInstIkACorr
   simp only [eLet, eval_orE, eCaseOpt, eAny, v, Ext.wk, Expr.eval, Env.get,
     drvCorrPrins, drvBase, mbPrins, miSid, miHdr, hdrIkA, eval_bhDrvSessionInitPrinE,
-    eval_e2ePureOp, E2EPureOp.eval,
+    eval_e2ePureOp,
     hσ, hd, e2eDrvStateEnc, e2eMirrorBaseEnc, e2eModelInstEnc, sidOfV_sidV, hdrV,
     List.take_of_length_le hPrins]
+  dsimp only [E2EPureOp.eval]
   congr 1
   · rcases bhDrvSessionInitPrin? d.sid with _ | u
     · rfl
@@ -685,7 +687,9 @@ theorem eval_filterSmQueryE {Γ : List (Ty (e2eSig ℓ))}
         hd, him, hsq, imBobAccepted, miSid, miHdr, e2eModelInstEnc, e2eInstMetaEnc,
         eval_bhInitRegIdE, sidOfV_sidV, eval_e2ePureOp]
       by_cases hacc : !im.bobAccepted
-      · simp only [hacc, ↓reduceIte, E2EPureOp.eval, hdrOfV_hdrV, e2ePartneredInnerBytes_false_eq]
+      · simp only [hacc, ↓reduceIte]
+        dsimp only [E2EPureOp.eval]
+        simp only [hdrOfV_hdrV, e2ePartneredInnerBytes_false_eq]
         unfold bhPartneredInnerBytes
         simp only [Bool.not_false, ↓reduceIte]
         rcases bhDecodePreKeyMsgE cDl with _ | m
@@ -711,9 +715,10 @@ theorem eval_filterSmQueryE {Γ : List (Ty (e2eSig ℓ))}
       · simp only [hacc, Bool.false_eq_true, ↓reduceIte, hparse]
         rcases bhDecodePreKeyMsgE cIj with _ | m
         · rfl
-        · simp only [Option.map, eval_hdrEqE, Expr.eval, Env.get, hdrOfV_hdrV,
-            E2EPureOp.eval, Bool.and_assoc]
-          split_ifs <;> rfl
+        · simp only [Option.map, eval_hdrEqE, Expr.eval, Env.get, hdrOfV_hdrV]
+          dsimp only [E2EPureOp.eval]
+          simp only [Bool.and_assoc]
+          split_ifs with h <;> simp only [h, ↓reduceIte] <;> rfl
   · simp [filterSmQueryE, bhFilterSmQuery, smQenc, eLet, eCaseSum, v, Ext.wk,
       Expr.eval, hsq]
 

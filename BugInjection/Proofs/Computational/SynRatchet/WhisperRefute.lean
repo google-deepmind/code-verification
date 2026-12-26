@@ -54,7 +54,7 @@ set_option maxRecDepth 200000
 
 namespace BugInjection.Proofs.Computational.SynRatchet.WhisperRefute
 
-open Arm64 (FS_SAFE_MAX_FILESIZE FsPath FsEntry)
+open Arm64 (FS_SAFE_MAX_FILESIZE FsPath FsEntry FsTree)
 open Arm64.Process (ElfImage bytesOfString initFsState)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost)
 open CryptoGames (Party)
@@ -146,7 +146,7 @@ open LibsignalBinary.Proofs.Cli.MainRunDefs (
   addressFileBytes cliRunDom cliRunEval resolveOwnAddress?
 )
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  CommitStoresValid commitStoresEntries totalStoresEntries
+  CommitStoresValid commitStoresTree totalStoresEntries
 )
 open LibsignalBinary.Proofs.Cli.MainBridge1
 open LibsignalBinary.Proofs.Cli.MainBridge2
@@ -830,7 +830,7 @@ abbrev TryDecryptFn :=
 /-- Single-path happy-path domain predicate for `libsignal_cli_ratchet::decrypt_signal`. -/
 @[expose] def synDecSignalDom (evalTry : TryDecryptFn)
     (persistMut : ProtoSessionData → ProtoSessionData → ProtoSessionData)
-    (entries : FsPath → Option FsEntry) (sm : SignalMessage)
+    (tree : FsTree) (sm : SignalMessage)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (_chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8)) : Prop :=
@@ -839,13 +839,13 @@ abbrev TryDecryptFn :=
   8 ≤ sm.serialized.length ∧ sm.serialized.length < 2 ^ 58 ∧
   sm.pqRatchet.length ≤ 2097152 ∧ sm.ciphertext.length ≤ MAX_MALLOC_REQ ∧
   sm.ciphertext.length ≤ sm.serialized.length + 4096 ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
   chIdPeers.length ≤ 64 ∧ chSess.length ≤ 64 ∧
-  (∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+  (∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
     bs ≠ [] → cliStoresSpqrOps.sessDeserBounded bs) ∧
   ∃ sd pt sdAfter remoteIk,
-    evalLoadSession cliStoresSpqrOps.sessDec entries chSess rName rDev = some (some ([], some sd)) ∧
+    evalLoadSession cliStoresSpqrOps.sessDec tree.entries chSess rName rDev = some (some ([], some sd)) ∧
     sd.sessionVersion ≠ 0#32 ∧ sd.sessionVersion = sm.messageVersion.zeroExtend 32 ∧
     sd.localIdentityPublic.length = 33 ∧ sd.remoteIdentityPublic.length = 33 ∧
     sd.rootKey.length = 32 ∧ sd.aliceBaseKey.length = 33 ∧ sd.pqRatchetState.length ≠ 0 ∧
@@ -861,7 +861,7 @@ abbrev TryDecryptFn :=
     amortizedSessionClonePhysCost sd ≤ 33554432 ∧
     amortizedSessionCloneSlotsCost sd ≤ 16384 ∧
     evalTry sd sm rName rDev lName lDev tape = .ok (pt, sdAfter, remoteIk) ∧
-    evalPeerIdentity entries chIdPeers rName = some (some remoteIk) ∧
+    evalPeerIdentity tree.entries chIdPeers rName = some (some remoteIk) ∧
     cliStoresSpqrOps.sessSerBounded [] (some (persistMut sd sdAfter)) ∧
     synTryHappyDom sd sm rName lName tape
 
@@ -1443,8 +1443,8 @@ private theorem syn_commit_session_at_peer (serBs : List (BitVec 8))
         identityPeers := [(bytesOfString peerAddr.name, synIdB.publicKey.serialize)],
         sessions := [(addressTextBytes (bytesOfString peerAddr.name)
           (BitVec.ofNat 8 peerAddr.device), serBs)] }
-    CommitStoresValid (initFsState pi).entries stStores ∧
-    fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores }
+    CommitStoresValid (initFsState pi).tree stStores ∧
+    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores }
       (sessionFile peerAddr) = some serBs := by
   intro pi peerAddr stStores
   have hpair := validAddressPair_partyAddress
@@ -1469,7 +1469,7 @@ private theorem syn_commit_session_at_peer (serBs : List (BitVec 8))
        exact ⟨validStoreKey_validCliAddr hpeer, hser_len⟩⟩
   have hdirs : pi.dirs = partyDirs ++ [] := by
     rw [hpi_eq, List.append_nil]; rfl
-  obtain ⟨hcv, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs nofun hflat hbnd
+  obtain ⟨hcv, _, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs nofun hflat hbnd
   refine ⟨hcv, ?_⟩
   rw [hfs, filesOf_eq_of_flat (flatTwoTierFiles_append hflat hflat_ch) (sessionFile peerAddr)]
   have hp_se := (normalizePath_encodeDirFor_paths hpeer 0#32).2.2.2.2.2.1
@@ -1571,7 +1571,7 @@ private theorem syn_tryHappyDom :
 abbrev SynRecvRefutes (hops : CliHrmModelOps) : Prop :=
   let fs0 := initFsState (cliProcessInputs synRecvInp)
   let cmd := Cmd.recv (partyAddress .B)
-  cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+  cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
     (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ∧
   cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ≠
     pqxdhExpectedOutcome realPEParams synRecvInp
@@ -1592,7 +1592,7 @@ private theorem syn_recv_exec_and_ne (evalTry : TryDecryptFn)
   let hops := mkSynHops evalTry persistMut
   let fs0 := initFsState (cliProcessInputs synRecvInp)
   let cmd := Cmd.recv (partyAddress .B)
-  change cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries _ _ ∧ _
+  change cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree _ _ ∧ _
   set sdMut := persistMut synSdInit sdAfter
   set rName := bytesOfString (partyAddress .B).name
   set rDev := BitVec.ofNat 8 (partyAddress .B).device
@@ -1603,9 +1603,9 @@ private theorem syn_recv_exec_and_ne (evalTry : TryDecryptFn)
     pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr synStA1_in_domain
   have hlaws := cliProtocolFullLawsFor_holds
   obtain ⟨_, _, _, hsess, hkyb⟩ := syn_init_spec
-  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+  have hfs0_eq : fs0 = initFsState (cliProcessInputs
       (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) synStA1 cmd []
-        (keyToBytes32 synRc) (wireWhisper :: synSm.serialized)))).entries := by
+        (keyToBytes32 synRc) (wireWhisper :: synSm.serialized))) := by
     dsimp only [fs0, synRecvInp, cmd]; rw [← pqRecvInputsFor_partyAddress]; rfl
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := synStA1) (cmd := cmd)
@@ -1631,7 +1631,7 @@ private theorem syn_recv_exec_and_ne (evalTry : TryDecryptFn)
   have hsd_of : synSdInit =
       ProtoSessionData.ofSession (pqSessionOf synXA { synGA with session := synInitSession synPA synCk0 synPqr0 }) := by
     dsimp only [synSdInit, ProtoSessionData.ofSession, pqSessionOf]; rw [hsess]
-  have hdec_dom : synDecSignalDom evalTry persistMut fs0.entries synSm rName rDev lName lDev
+  have hdec_dom : synDecSignalDom evalTry persistMut fs0.tree synSm rName rDev lName lDev
       [] [] [] (keyToBytes32 synRc) := by
     have hsm9 := hsm_bnds.2.1; have hct_le := hsm_bnds.2.2.1
     refine ⟨by decide, by decide,
@@ -1678,12 +1678,12 @@ private theorem syn_recv_exec_and_ne (evalTry : TryDecryptFn)
       rw [hsv]; rfl
     simp only [hver, Bool.false_eq_true, ↓reduceIte]
     rw [hTryEq, hpeer]; simp only [beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; rfl
-  have hdom2 : cliRunDom hops fs0.entries (.recv rName rDev) {} (2#8 :: synSm.serialized)
+  have hdom2 : cliRunDom hops fs0.tree (.recv rName rDev) {} (2#8 :: synSm.serialized)
       (keyToBytes32 synRc) =
-      (DirValidRead fs0.entries [] [] addressFileBytes ∧
+      (DirValidRead fs0.tree [] [] addressFileBytes ∧
         ∀ sm, SignalMessage.tryFrom protoSignalCodec synSm.serialized = .ok sm →
-          hops.decSignalDom fs0.entries sm rName rDev lName lDev [] [] [] (keyToBytes32 synRc)) := by
-    unfold cliRunDom; rw [hres_own]; rfl
+          hops.decSignalDom fs0.tree sm rName rDev lName lDev [] [] [] (keyToBytes32 synRc)) := by
+    unfold cliRunDom; rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]; rfl
   have hev2 : cliRunEval hops fs0.entries (.recv rName rDev) {} (2#8 :: synSm.serialized)
       (keyToBytes32 synRc) =
       .ok ({ identityOwn := [], identityPeers := [(rName, synIdB.publicKey.serialize)],

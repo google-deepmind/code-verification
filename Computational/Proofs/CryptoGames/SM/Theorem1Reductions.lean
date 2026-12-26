@@ -47,7 +47,7 @@ variable (Δ qep : ℕ) (challMsg : ℕ → Option Msg) (real : Option (ℕ × M
   | none => transmitQuery P ((challMsg t).getD mb) r
 
 @[expose] def simTransmit : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) RedM :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     let res ← StateT.lift (transmitQuery (St := St) P m r)
     match res, s.epMgmt Δ qep P r.isSome with
@@ -56,7 +56,7 @@ variable (Δ qep : ℕ) (challMsg : ℕ → Option Msg) (real : Option (ℕ × M
     return res
 
 @[expose] def simChall : QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) RedM :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     match s.epMgmt Δ qep P r.isSome with
     | none => return none
@@ -71,7 +71,7 @@ variable (Δ qep : ℕ) (challMsg : ℕ → Option Msg) (real : Option (ℕ × M
         return some c
 
 @[expose] def simDeliver : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) RedM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     let res ← StateT.lift (deliverQuery (St := St) (Coins := Coins) P c)
     match res, s.inTransit P.other c with
@@ -81,7 +81,7 @@ variable (Δ qep : ℕ) (challMsg : ℕ → Option Msg) (real : Option (ℕ × M
     | _, _ => return res
 
 @[expose] def simInject : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) RedM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     let res ← StateT.lift (injectQuery (St := St) (Coins := Coins) P c)
     match res with
@@ -89,13 +89,13 @@ variable (Δ qep : ℕ) (challMsg : ℕ → Option Msg) (real : Option (ℕ × M
     | _ => pure ()
     return res
 
-@[expose] def simCorr : QueryImpl (Party →ₒ Option St) RedM := fun P => do
+@[expose] def simCorr : QueryImpl (Party →ₒ Option St) RedM := QueryImpl.mk fun P => do
   let s ← get
   let res ← StateT.lift (corrQuery (Msg := Msg) (Coins := Coins) (C := C) P)
   if res.isSome then set (s.afterCorr P)
   return res
 
-@[expose] def simCoins : QueryImpl unifSpec RedM := fun n =>
+@[expose] def simCoins : QueryImpl unifSpec RedM := QueryImpl.mk fun n =>
   StateT.lift (query (spec := unifSpec + spec St Msg Coins C) (.inl n))
 
 @[expose] def simOracles : QueryImpl (spec St Msg Coins C) RedM :=

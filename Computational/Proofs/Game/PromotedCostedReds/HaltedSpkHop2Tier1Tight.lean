@@ -15,7 +15,7 @@ import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInitCost
 import Computational.Proofs.E2E.Dsl.SpqrSimSend
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tight Tier-1 Cost Bounds for Tracker-Halted Hop 2

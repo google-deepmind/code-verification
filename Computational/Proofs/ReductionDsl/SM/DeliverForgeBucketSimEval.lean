@@ -45,7 +45,7 @@ theorem transmitEBucket_eq_transmitE {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {γV σV ssV rsV HS : Type} [Inhabited E]
     (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) (Δ qep : ℕ) :
     DeliverForge.transmitEBucket hk Δ qep = transmitE hk Δ qep noDoomPolicy := by
-  funext ⟨P, m, r⟩
+  apply QueryImpl.ext; intro ⟨P, m, r⟩
   apply StateT.ext; intro es
   unfold DeliverForge.transmitEBucket transmitE
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -60,7 +60,7 @@ theorem corrEBucket_eq_corrE {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {γV σV ssV rsV HS : Type}
     (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) :
     DeliverForge.corrEBucket hk = corrE hk noDoomPolicy := by
-  funext P
+  apply QueryImpl.ext; intro P
   apply StateT.ext; intro es
   unfold DeliverForge.corrEBucket corrE
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -73,7 +73,7 @@ theorem corrEPaperBucket_eq_corrEPaper {ι : Type} {TSpec : OracleSpec.{0, 0} ι
     {γV σV ssV rsV HS : Type}
     (hk : Hooks TSpec HS Γ T RSt SS RS M E CCoins γV σV ssV rsV) :
     DeliverForge.corrEPaperBucket hk = corrEPaper hk noDoomPolicy := by
-  funext P
+  apply QueryImpl.ext; intro P
   apply StateT.ext; intro es
   unfold DeliverForge.corrEPaperBucket corrEPaper
   simp only [StateT.run_bind, StateT.run_get, pure_bind]

@@ -14,6 +14,8 @@ public import Computational.Specifications.LibsignalCli.ReadableCommon
 public import Computational.Specifications.LibsignalCli.ReadableHeadlines
 public import Computational.Specifications.Pqxdh.Security.ReadableHeadline
 public import Computational.Specifications.Session.ReadableHeadline
+import Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge
+import Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks
 import Computational.Proofs.LibsignalCli.ConcreteX25519Hop2
 import Computational.Proofs.LibsignalCli.ProcessWellBehaved
 import Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs
@@ -24,8 +26,9 @@ import Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs
 **Checked by Lean.** Verifies standard-3-only `#print axioms` purity
 (`[propext, Classical.choice, Quot.sound]`) for every concrete X25519 hop-2 bound,
 `cliProcessWellBehaved_of_elfCorrect`, all four kernel-checked `↔` readable headline equivalences,
-and the `CliSecureStandardModel` / `CliSecureRandomOracleHkdf` derivations. Concrete
-`T_A = 2 ^ 64` benchmark guards live in `Computational/Tests/Guards/ConcreteBenchmark.lean`.
+and the `CliSecureStandardModel` / `CliSecureRandomOracleHkdf` / `CliSecurePostQuantumHndl`
+derivations. Concrete `T_A = 2 ^ 64` benchmark guards live in
+`Computational/Tests/Guards/ConcreteBenchmark.lean`.
 -/
 
 public section
@@ -127,5 +130,23 @@ info: 'Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.cli_secure_r
 -/
 #guard_msgs in
 #print axioms Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.cli_secure_random_oracle_hkdf_of_correct_and_secure
+
+/-! ## Standard-3 `#print axioms` guards (Theorem 2c: Post-Quantum HNDL) -/
+
+/--
+info: 'Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge.cliSecurePostQuantumHndl_of_binaryCorrect_and_links' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge.cliSecurePostQuantumHndl_of_binaryCorrect_and_links
+
+/--
+info: 'Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks.cliKeygenHndlAbstractLinks_closed' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks.cliKeygenHndlAbstractLinks_closed
 
 end Computational.Tests.Guards.ReadableHeadlines

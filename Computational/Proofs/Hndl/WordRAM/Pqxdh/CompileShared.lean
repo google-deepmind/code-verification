@@ -1061,44 +1061,34 @@ theorem hserListBase_t {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → L
           rw [hSuccEq]
           change _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _
           refine ⟨by omega, ?_, ?_, hHC, hRep, ?_, ?_, ?_⟩
-          · change (execs _ (g3 c2)).data.regs rI = j
-            simp only [execs, exec, RAMData.set, RAMBinOp.eval, Function.update_self,
+          · simp only [execs, exec, RAMData.set, RAMBinOp.eval, Function.update_self,
               Function.update_of_ne (show rI ≠ regOut by decide),
               Function.update_of_ne (show rONE ≠ regOut by decide), h3_I, h3_one]
             omega
-          · change (execs _ (g3 c2)).data.regs regOut = listCellPtr m0 (m0 (x + 1)) (k + 1)
-            simp only [execs, exec, RAMData.set, RAMBinOp.eval, Function.update_self,
+          · simp only [execs, exec, RAMData.set, RAMBinOp.eval, Function.update_self,
               Function.update_of_ne (show regOut ≠ rI by decide), h3_out, h3_one, h3_mem]
             rw [writeWords_below _ _ _ (by have := hCell.2.1; omega), listCellPtr_succ]
           · refine ⟨hPre.wpos,
-              by change (execs _ (g3 c2)).data.regs rONE = 1
-                 simp only [execs, exec, RAMData.set, Function.update_of_ne (show rONE ≠ rI by decide),
+              by simp only [execs, exec, RAMData.set, Function.update_of_ne (show rONE ≠ rI by decide),
                    Function.update_of_ne (show rONE ≠ regOut by decide), h3_one],
-              by change (execs _ (g3 c2)).data.regs rZ = 0
-                 simp only [execs, exec, RAMData.set, Function.update_of_ne (show rZ ≠ rI by decide),
+              by simp only [execs, exec, RAMData.set, Function.update_of_ne (show rZ ≠ rI by decide),
                    Function.update_of_ne (show rZ ≠ regOut by decide), h3_zero],
-              by change (execs _ (g3 c2)).data.regs rWR = w
-                 simp only [execs, exec, RAMData.set, Function.update_of_ne (show rWR ≠ rI by decide),
+              by simp only [execs, exec, RAMData.set, Function.update_of_ne (show rWR ≠ rI by decide),
                    Function.update_of_ne (show rWR ≠ regOut by decide), h3_wr], ?_, ?_, ?_⟩
-            · change WordsAt (execs _ (g3 c2)).data.mem ((execs _ (g3 c2)).data.regs rC) _
-              simp only [execs, exec, RAMData.set, Function.update_of_ne (show rC ≠ rI by decide),
+            · simp only [execs, exec, RAMData.set, Function.update_of_ne (show rC ≠ rI by decide),
                 Function.update_of_ne (show rC ≠ regOut by decide), h3_mem, h3_rC]
               exact wordsAt_writeWords_local _ _ _
-            · change (execs _ (g3 c2)).data.regs lenR = _
-              simp only [execs, exec, RAMData.set, Function.update_of_ne hneLI,
+            · simp only [execs, exec, RAMData.set, Function.update_of_ne hneLI,
                 Function.update_of_ne (regOut_ne_lenR h14).symm, h3_len, hPreSucc]
               simp only [List.length_append, List.length_cons, List.length_nil]; omega
-            · change Fits w ((execs _ (g3 c2)).data.regs rC + _ + _)
-              simp only [execs, exec, RAMData.set, Function.update_of_ne (show rC ≠ rI by decide),
+            · simp only [execs, exec, RAMData.set, Function.update_of_ne (show rC ≠ rI by decide),
                 Function.update_of_ne (show rC ≠ regOut by decide), h3_rC, hPreSucc]
               have hf := hPre.fit; rw [hC_r0, hDropLen] at hf
               have hpreEq : (listBasePreBits enc b (l.take (l.length - (j + 1)))).length = preK.length := rfl
               rw [List.length_append, hpreEq] at hf
               exact fits_mono (by simp only [List.length_append, List.length_cons]; omega) hf
-          · change (execs _ (g3 c2)).data.mem = _
-            simpa [execs, exec] using h3_mem
+          · simpa [execs, exec] using h3_mem
           · intro i i1 i2 i3 i4 i5 i6 i7 i8
-            change (execs _ (g3 c2)).data.regs i = r0 i
             simp only [execs, exec, RAMData.set, Function.update_of_ne i3, Function.update_of_ne i8]
             exact h3_fr i i1 i2 i3 i4 i5 i6 i7 i8
         · simp only [hj, ↓reduceDIte, hkIdx, List.length_cons, List.length_nil]
@@ -2374,7 +2364,7 @@ theorem eval_reSampR_deq_kemCca {κ : Type} {G : OracleSpec κ} {Cd : GameCodec 
     {rIn aIn aOut out : Ty pqAtomicSig} {w : ℕ} (hw0 : 0 < w)
     (R : CostedReduction pqAtomicOps pqKemCcaIface G Cd rIn aIn aOut out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    DEqS (fun n => pqKemCcaIface.fwdU n)
+    DEqS (QueryImpl.mk fun n => pqKemCcaIface.fwdU n)
       ((reSampR (pqBaseSampFn w hw0) R).eval A x) (R.eval A x) :=
   eval_reSampR (pqBaseSampFn w hw0) (pqBaseSampFn_deq w hw0) R A x
 
@@ -2383,7 +2373,7 @@ theorem eval_reSampR_deq_hkdfPrf {κ : Type} {G : OracleSpec κ} {Cd : GameCodec
     {rIn aIn aOut out : Ty pqAtomicSig} {w : ℕ} (hw0 : 0 < w)
     (R : CostedReduction pqAtomicOps pqHkdfPrfIface G Cd rIn aIn aOut out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    DEqS (fun n => pqHkdfPrfIface.fwdU n)
+    DEqS (QueryImpl.mk fun n => pqHkdfPrfIface.fwdU n)
       ((reSampR (pqBaseSampFn w hw0) R).eval A x) (R.eval A x) :=
   eval_reSampR (pqBaseSampFn w hw0) (pqBaseSampFn_deq w hw0) R A x
 

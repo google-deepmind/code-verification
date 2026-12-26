@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Session.Fig8LiftReSOK  -- proof-setup: allow-public-import liftReC, LiftQFree, SessOK, PureAuxBundle, and compilePureAuxComp appear in exported signatures
+public import Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE  -- proof-setup: allow-public-import re-exports exact-signature liftReE/liftReC rules directly
 import Computational.Proofs.WordRAM.Compile.Fits
-import Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE
 import Computational.Proofs.WordRAM.Session.OuterDFPureAuxSOK
 
 /-!
@@ -37,7 +37,6 @@ open ReductionDsl (AtomicGroupOp AtomicPtEncOp AtomicPureOp AtomicSymOp Comp Env
 open SessionPrim (sessPrimSpec)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
 open Computational.Proofs.ReductionDsl.MacroLift (auxVar callMacroAux mapCtx mapTy)
-open Computational.Proofs.ReductionDsl.OpQuery (qFree)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle callPureMacroAux
   compilePureAuxComp compilePureAuxExpr)
@@ -46,7 +45,7 @@ open Computational.Proofs.WordRAM.Compile.Fits (envFitsW_get)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
   opFitsK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (inlOpsE sessBaseIface sessReSampFn
+open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn
   withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LiftQFree liftReC_ret_of_qFree liftReX)
@@ -54,9 +53,12 @@ open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReE)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8CkaLiftE
 
-/-! ## §1. Extraction, renaming, and macro-call helpers -/
+export Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE (
+  liftReE_var liftReE_unit liftReE_bool liftReE_nat liftReE_none)
+export Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE (
+  liftReE_nil liftReE_op_tbl liftReC_iter)
 
-section Extract
+section SharedContext
 
 variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   {ιW : Type} {W : OracleSpec ιW}
@@ -69,6 +71,10 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
     (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+
+/-! ## §1. Extraction, renaming, and macro-call helpers -/
+
+section Extract
 
 /-- `liftReE` of a tabled-op-free expression is `.ret (liftReX e)`. -/
 theorem liftReE_eq_ret_of_qFree {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
@@ -169,51 +175,6 @@ end Extract
 /-! ## §2. Unconditional `liftReE` `SessOK` rules -/
 
 section LiftReERules
-
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ιW : Type} {W : OracleSpec ιW}
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-  {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-  {A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-    (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-
-theorem liftReE_var {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (P : Env Γ → Prop) (v : Var Γ t) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.var v))
-      (fun ρ y => y = ρ.get v) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_var P v
-
-theorem liftReE_unit {Γ : List (Ty (atomicSig ℓ Pt))} (P : Env Γ → Prop) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 .unit)
-      (fun _ y => y = ()) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_unit P
-
-theorem liftReE_bool {Γ : List (Ty (atomicSig ℓ Pt))} (P : Env Γ → Prop) (b : Bool) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.bool b))
-      (fun _ y => y = b) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_bool P b
-
-theorem liftReE_nat {Γ : List (Ty (atomicSig ℓ Pt))} (P : Env Γ → Prop) (n : ℕ) (hn : Fits w n) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.nat n))
-      (fun _ y => y = n) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_nat P n hn
-
-theorem liftReE_none {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (P : Env Γ → Prop) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.none (t := t)))
-      (fun _ y => y = none) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_none P
-
-theorem liftReE_nil {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (P : Env Γ → Prop) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.nil (t := t)))
-      (fun _ y => y = []) 0 :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_nil P
 
 theorem liftReE_not {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
     {Qa : Env Γ → Bool → Prop} {Ba : ℕ}
@@ -448,28 +409,14 @@ theorem liftReE_ite {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ P
     (hbDyn : LiftQFree (W := W) C K Dh encPt encT decT lam (.ite c a b) →
       ∀ ρ, P ρ → EnvFitsW w enc ρ →
         exprWork Wd.f (liftReX C K Dh encPt encT decT lam b) ρ ≤ Bbody) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.ite c a b)) Q (Bc + Bbody) := by
-  by_cases hq : LiftQFree (W := W) C K Dh encPt encT decT lam (.ite c a b)
-  · have hqabc := hq; simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hqabc
-    rw [liftReE_eq_ret_of_qFree (.ite c a b) hq]
-    refine SessOK.ret A Wd ?_ ?_ ?_
-    · intro ρ hp hρ
-      have h1 := expr_of_liftReE_qFree c hqabc.1.1 hc hp hρ
-      refine ⟨h1.1, ?_⟩
-      cases hcv : (liftReX C K Dh encPt encT decT lam c).eval ρ
-      · exact (expr_of_liftReE_qFree b hqabc.2 hb ⟨hp, hcv ▸ h1.2.1⟩ hρ).1
-      · exact (expr_of_liftReE_qFree a hqabc.1.2 ha ⟨hp, hcv ▸ h1.2.1⟩ hρ).1
-    · intro ρ hp hρ
-      have h1 := expr_of_liftReE_qFree c hqabc.1.1 hc hp hρ
-      show Q ρ (if (liftReX C K Dh encPt encT decT lam c).eval ρ then _ else _)
-      cases hcv : (liftReX C K Dh encPt encT decT lam c).eval ρ
-      · exact (expr_of_liftReE_qFree b hqabc.2 hb ⟨hp, hcv ▸ h1.2.1⟩ hρ).2.1
-      · exact (expr_of_liftReE_qFree a hqabc.1.2 ha ⟨hp, hcv ▸ h1.2.1⟩ hρ).2.1
-    · intro ρ hp hρ
-      have h1 := expr_of_liftReE_qFree c hqabc.1.1 hc hp hρ
-      exact Nat.add_le_add h1.2.2 (Nat.max_le.mpr ⟨haDyn hq ρ hp hρ, hbDyn hq ρ hp hρ⟩)
-  · exact Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_ite_notQFree
-      (Bool.eq_false_iff.mpr hq) hc ha hb
+    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.ite c a b)) Q (Bc + Bbody) :=
+  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_ite_cond hc ha hb
+    (fun hq ρ hp hρ =>
+      (Fig8LiftReSOK.exprWork_liftReX C K Dh encPt encT decT lam Wd.f a ρ).symm.trans_le
+        (haDyn hq ρ hp hρ))
+    (fun hq ρ hp hρ =>
+      (Fig8LiftReSOK.exprWork_liftReX C K Dh encPt encT decT lam Wd.f b ρ).symm.trans_le
+        (hbDyn hq ρ hp hρ))
 
 /-- Simpler `liftReE_ite` when both branches already hold under `P` unconditionally. -/
 theorem liftReE_ite_u {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
@@ -550,34 +497,6 @@ theorem liftReE_op_atomicPure {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ �
     SessOK w enc A Wd P
       (liftReE C K Dh encPt encT decT lam I hw0 (Expr.op (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (Sum.inl (Sum.inl p)) a)) Q (Ba + Bo) :=
   Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_op_pure p ha hop
-
-/-- Generic **tabled** primitive operation (`sessTblL (.inl (.inl o))` is `some`). -/
-theorem liftReE_op_tbl {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    (o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op)
-    (htbl : (sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).isSome = true)
-    (hpost : ∀ (y : (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).raw).denote)
-      (x : ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o).denote) (ρ : Env Γ),
-      exprFitsW w enc
-        (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ)
-        (.cons y (.cons x ρ)) ∧
-      exprWork Wd.f
-        (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ)
-        (.cons y (.cons x ρ)) = 0)
-    {Qa : Env Γ → ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o).denote → Prop}
-    {Q : Env Γ → ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).cod o).denote → Prop}
-    {Ba Bq : ℕ}
-    {a : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ
-      ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).dom o)}
-    (ha : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 a) Qa Ba)
-    (hqw : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc _ x →
-      Wd.q (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) x ≤ Bq)
-    (hans : ∀ ρ x y, P ρ → Qa ρ x → ValFitsW w enc _ x →
-      A (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) x y →
-      ValFitsW w enc _ y ∧
-      Q ρ ((((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ).eval
-        (.cons y (.cons x ρ)))) :
-    SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (.op o a)) Q (Ba + Bq) :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReE_op_tbl o htbl hpost ha hqw hans
 
 /-- Typed specialization for **`AtomicPtEncOp.ptEncPk`**. -/
 theorem liftReE_op_ptEncPk {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
@@ -683,18 +602,6 @@ end LiftReERules
 
 section LiftReCRules
 
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ιW : Type} {W : OracleSpec ιW}
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-  {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-  {A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-    (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-
 theorem liftReC_ite {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     {P : Env Γ → Prop} {Qb : Env Γ → Bool → Prop} {Q : Env Γ → t.denote → Prop}
     {Bb Bbody : ℕ}
@@ -768,20 +675,6 @@ theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pr
         (.sample (I := withAtomicSmp I) (UniformSamplerTag.base .pt) e)) Q (Be + Bq) :=
   Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReC_sample_pt_qe he hqw hans
 
-theorem liftReC_iter {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} (n : ℕ) (hn : Fits w n)
-    (Inv : Env Γ → ℕ → t.denote → Prop) {Be Bb : ℕ}
-    {e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t}
-    {body : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) (t :: Γ) t}
-    (he : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 e)
-      (fun ρ v => Inv ρ 0 v) Be)
-    (hb : ∀ j < n, SessOK w enc A Wd (fun ρ' => P (envTl ρ') ∧ Inv (envTl ρ') j (envHd ρ'))
-      (liftReC C K Dh encPt encT decT lam I hw0 body)
-      (fun ρ' y => Inv (envTl ρ') (j + 1) y) Bb) :
-    SessOK w enc A Wd P (liftReC C K Dh encPt encT decT lam I hw0 (.iter n e body))
-      (fun ρ y => Inv ρ n y) (Be + n * Bb) :=
-  Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE.liftReC_iter n hn Inv he hb
-
 theorem liftReC_findM {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)}
     {P : Env Γ → Prop} (Kc Mc : ℕ) (hK : Fits w Kc)
     {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ}
@@ -814,18 +707,7 @@ end LiftReCRules
 
 section CompilePureAux
 
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ιW : Type} {W : OracleSpec ιW}
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-  {enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool}
-  {A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-    (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-  {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
+variable {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
 
 /-- Lifted operator call site `compilePureAuxExpr M (.op o a)` (pure or tabled `M.opMacro o`!). -/
 theorem liftReE_compilePureAuxExpr_op
@@ -933,5 +815,7 @@ structure ULiftMacroCert
     (fun ρ y => QPost g (envHd ρ) (envHd (envTl ρ)) y) (qB g)
 
 end CompilePureAux
+
+end SharedContext
 
 end Computational.Proofs.WordRAM.Session.Fig8CkaLiftE

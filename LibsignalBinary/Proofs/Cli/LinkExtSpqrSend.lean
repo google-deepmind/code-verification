@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -226,12 +226,31 @@ private theorem reaches_false_of_byteVec_ge60 {onExit : ProcessOutcome → Prop}
     {dq : Dfrac} {bs : List (BitVec 8)} {R : SepProp} {Q : BitVec 64 → SepProp}
     (hge : ¬ bs.length < 2 ^ 60) :
     Reaches onExit pc (SpqrByteVecOwn block vecPtr dq bs ∗ R) Q := by
-  unfold SpqrByteVecOwn; sym_open_inv as ⟨cap, _, _, _, _, _, _⟩
+  unfold SpqrByteVecOwn
+  rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun cap => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun _ => ?_
+  rw [AtomSep.sepConj_assoc]; refine Reaches.pure_left fun ⟨_, hle, _, _, _⟩ => ?_
   have hc0 : cap ≠ 0 := by omega
   simp only [hc0, ↓reduceIte]
   exact Reaches.mono_pre (by sep_frame; exact Entails.rfl)
     (Reaches_ptsTo_va_bound (bs := bs) (fun h => hge (by simp [h]))
       fun hva => False.elim (hge (by unfold USER_VA_LIMIT at hva; omega)))
+
+private theorem reaches_false_of_chainOwn_nextRoot_ge60 {onExit : ProcessOutcome → Prop}
+    {block : BitVec 64 → Nat → SepProp} {pc selfPtr : BitVec 64}
+    {dq : Dfrac} {ch : Chain} {R : SepProp} {Q : BitVec 64 → SepProp}
+    (hge : ¬ ch.nextRoot.length < 2 ^ 60) :
+    Reaches onExit pc (Spqr.Defs.ChainOwn block selfPtr dq ch ∗ R) Q := by
+  unfold Spqr.Defs.ChainOwn
+  rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun _ => ?_
+  exact Reaches.mono_pre (by sep_frame; exact Entails.rfl)
+    (reaches_false_of_byteVec_ge60 (block := block) (vecPtr := selfPtr + 0x20#64) (dq := dq) hge)
+
+private theorem reaches_open_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C R : SepProp} {φ : Prop} {Q : BitVec 64 → SepProp}
+    (h : φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) Q) :
+    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) Q :=
+  Reaches.mono_pre (by sep_perm) (Reaches.pure_left h)
 
 private theorem trunc32_and1_of_trunc8_eq1 {w : BitVec 64} (h : w.truncate 8 = 1#8) :
     (w.truncate 32 &&& 1#32) = 1#32 := by
@@ -388,8 +407,7 @@ theorem cliProtocolExtCrypto_of_nonProtocolNoMlKem (hm : ctx ⊢ (mGib2OE).Ctx) 
           m, cliMkMallocngGib2OnExit, mallocngWithFrame, cliShaHwStorageInv]
         rw [hchunks]; sep_perm
     · apply AbiCallOk.of_exact_stack; intro rb _; dsimp only [sha512CompressBlocksCallSpec]
-      sym_open_inv as ⟨_, _, _, _, _, hl, _, _, _⟩
-      exact False.elim (hlen hl)
+      exact reaches_open_pure_4th fun ⟨_, _, _, _, _, hl, _, _, _⟩ => False.elim (hlen hl)
   · have hpk := AbiCallOk.mono_ctx hc25519 ((cf.curve25519.montgomery (onExit := onExit)
       (ctx := Crypto.Curve25519.Top.Curve25519LoadedCtx pl) Entails.rfl).sym_x25519_pk_from_static_ok
       sretPtr skPtr dqSk skBs)
@@ -461,7 +479,7 @@ private theorem cli_hmac_gib2_of_nonProtocolNoMlKem
     (cli_calloc_gib2_10908_of_nonProtocolNoMlKem hfull i sp0 γ hstat hm pa sa 4928 (Nat.le_refl _))
   change AbiCallOk onExit (pl.symAddr Crypto.Hmac.HmacHelpers.libcruxHmacSym) ctx _
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [libcruxHmacSha256CallSpec]
-  sym_open_inv as ⟨hx0, hx1, hx2, hx3, hx4, hx5, hx6, hx8, hk32, hd32, hkb, hdb, hsr_al, hsr24, hpa, hsa⟩
+  refine reaches_open_pure_4th fun ⟨hx0, hx1, hx2, hx3, hx4, hx5, hx6, hx8, hk32, hd32, hkb, hdb, hsr_al, hsr24, hpa, hsa⟩ => ?_
   have hx2_nat : rb.x2.toNat = key.length := by
     rw [hx2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk32 (by decide))]
   have hx4_nat : rb.x4.toNat = data.length := by
@@ -684,9 +702,8 @@ theorem cliSpqrSendExtDeps_of_coreNoMlKem
             exact Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_false_of_byteVec_ge60 hes)
         · apply AbiCallOk.of_exact_stack; intro _ _
           dsimp only [chainAddEpochCallSpec]; rw [← chainOwn_eq]
-          sym_open_inv [Spqr.Defs.ChainOwn]
           exact Reaches.mono_pre (by sep_frame; exact Entails.rfl)
-            (reaches_false_of_byteVec_ge60 (block := m.Block) (vecPtr := selfPtr + 0x20#64) (dq := .full) hnr)
+            (reaches_false_of_chainOwn_nextRoot_ge60 (block := m.Block) (selfPtr := selfPtr) (dq := .full) hnr)
       chain_send_key_ok := fun selfPtr sretPtr ch ch' ep res pa sa => by
         have hp_le : chainSendKeyPhysCost ch ep ≤ cliSpqrSendBudgets.chainSendKeyPhys := by
           unfold chainSendKeyPhysCost; dsimp only [cliSpqrSendBudgets]; split <;> [decide; (split <;> decide)]

@@ -27,7 +27,7 @@ import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 public import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs -- proof-setup: allow-public-import
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Promoted `CostedReduction` Witnesses for `hop2PrgRedK` and `hop2PrfRedK`
@@ -531,8 +531,9 @@ theorem eval_hop2BadAtE2EE {PQC : Type} (P : CryptoGames.LibsignalSession.Params
     (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).eval (.cons (s, (g, c)) .nil) =
       hop2BadAt P s g c := by
   simp only [hop2BadAtE2EE, hop2BadAt, hPC, hcodec, gpIsB, gpCEps, Expr.eval, Expr.v0, Expr.v1, Env.get,
-    eval_e2ePureOp, E2EPureOp.eval, eval_e2eCryptoOp, E2ECryptoOp.eval,
-    ghostSplitEval_eq_of_le hrc, List.take_of_length_le hce]
+    eval_e2ePureOp, eval_e2eCryptoOp]
+  dsimp only [E2EPureOp.eval, E2ECryptoOp.eval]
+  simp only [ghostSplitEval_eq_of_le hrc, List.take_of_length_le hce]
   have hp : Bool.not (CryptoVerification.E2E.Costed.partyToBool g.party) = (g.party == .A) := by cases g.party <;> rfl
   have h0 : g.chainEpochs.any (fun e => decide (e = 0)) = g.chainEpochs.contains 0 := by
     induction g.chainEpochs with
@@ -566,8 +567,9 @@ theorem eval_needsDHE2EE (g : GhostState Bytes) (srk : PublicKey)
     (needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).eval (.cons (g, srk) .nil) =
       (g.session.receiverChains.findIdx? (·.senderRatchetKey == srk)).isNone := by
   have hlen_map : (g.session.receiverChains.map (encodeRecvChain (ℓ := ℓ))).length ≤ 5 := by simpa using hrc
-  simp only [needsDHE2EE, gpRcs, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_e2ePureOp, E2EPureOp.eval,
-    ghostSplitEval_eq_of_le hrc, List.take_of_length_le hlen_map, findIdx_isNone_eq_not_any]
+  simp only [needsDHE2EE, gpRcs, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_e2ePureOp]
+  dsimp only [E2EPureOp.eval]
+  simp only [ghostSplitEval_eq_of_le hrc, List.take_of_length_le hlen_map, findIdx_isNone_eq_not_any]
   congr 1; induction g.session.receiverChains with | nil => rfl | cons _ _ ih => simp [encodeRecvChain, ih]
 
 @[expose] def hasSenderChainE2EE : Expr EOps [CryptoVerification.E2E.Costed.GhostStT] .bool :=
@@ -587,8 +589,9 @@ omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem eval_hasSenderChainE2EE (g : GhostState Bytes) (hrc : g.session.receiverChains.length ≤ 5) :
     (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).eval (.cons g .nil) =
       g.session.senderChain.isSome := by
-  simp only [hasSenderChainE2EE, isSomeE_eval, gpSc, Expr.eval, Expr.v0, Env.get,
-    eval_e2ePureOp, E2EPureOp.eval, ghostSplitEval_eq_of_le hrc, Option.isSome_map]
+  simp only [hasSenderChainE2EE, isSomeE_eval, gpSc, Expr.eval, Expr.v0, Env.get, eval_e2ePureOp]
+  dsimp only [E2EPureOp.eval]
+  simp only [ghostSplitEval_eq_of_le hrc, Option.isSome_map]
 
 @[expose] def sendHalfRealE2EE :
     Expr EOps [.prod CryptoVerification.E2E.Costed.BV256
@@ -739,7 +742,8 @@ theorem eval_prepHop2DHStateE2EE (g : GhostState Bytes)
         (e2ePureOp (.u32Lit 0#32) .unit))) .nil)) = newRcE from rfl, hrcs_eq, hceps_eq]
     simp only [gpIsB, gpVer, gpLocId, gpRemId, gpEp, gpPend, gpPqSt, ρ2, ρ0, partsVal,
       Expr.eval, Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ, encodeSenderChain,
-      ghostSplitEval_eq_of_le hrc5, eval_e2ePureOp, E2EPureOp.eval, eval_e2eCryptoOp, E2ECryptoOp.eval]
+      ghostSplitEval_eq_of_le hrc5, eval_e2ePureOp, eval_e2eCryptoOp]
+    dsimp only [E2EPureOp.eval, E2ECryptoOp.eval]
     rw [ghostJoinEval_eq_of_le _ _ _ _ _ _ _ _ _ _ _ _ hrcs_len]
     simp only [boolToParty_partyToBool_eq, Option.map_some, decodeSenderChain,
       privateKey_roundtrip, hrcs_dec, beq_iff_eq, prepHop2DHState]
@@ -1785,8 +1789,8 @@ theorem hop2LazyC_eval
       rw [hfound] at hr
       simp only [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
         bind_assoc, pure_bind, mem_support_bind_iff] at hr
-      obtain ⟨_, -, hr⟩ := hr; supp_norm; subst hr; exact ⟨rfl, by simp, rfl⟩
-    | some _ => rw [hfound, StateT.run_pure] at hr; supp_norm; subst hr; exact ⟨rfl, Nat.le_succ _, rfl⟩
+      obtain ⟨_, -, hr⟩ := hr; simp only [mem_support_pure_iff] at hr; subst hr; exact ⟨rfl, by simp, rfl⟩
+    | some _ => rw [hfound, StateT.run_pure] at hr; simp only [mem_support_pure_iff] at hr; subst hr; exact ⟨rfl, Nat.le_succ _, rfl⟩
 
 theorem hop2SendHalfSomeC_eval
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -1816,14 +1820,14 @@ theorem hop2SendHalfSomeC_eval
     · simp only [hlt, decide_true, ↓reduceIte, comp_eval_bind,
         hM.embedCoin_eq, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, hop2Unif]
       exact bind_congr fun _ => by
-        simp only [comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_sPureOp,
-          ReductionDsl.AtomicPureOp.eval]
+        simp only [comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_sPureOp]
+        dsimp only [ReductionDsl.AtomicPureOp.eval]
     · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
       rw [comp_eval_ite, show (Expr.eqN (.fst (.snd (Expr.v0 (O := AOps)))) (.nat k)).eval ρ1 = decide (j = k) from rfl]
       by_cases heqk : j = k
       · subst heqk
-        simp only [decide_true, ↓reduceIte, comp_eval_ret, Expr.eval, Expr.v0, Env.get, eval_sPureOp,
-          ReductionDsl.AtomicPureOp.eval]
+        simp only [decide_true, ↓reduceIte, comp_eval_ret, Expr.eval, Expr.v0, Env.get, eval_sPureOp]
+        dsimp only [ReductionDsl.AtomicPureOp.eval]
       · simp only [heqk, decide_false, Bool.false_eq_true, ↓reduceIte, comp_eval_bind]
         have hstep := hM.stepC_eval (.fst (.fst .v0)) (.snd (.snd .v0)) ρ1
         rw [show (Expr.fst (.fst (Expr.v0 (O := AOps)))).eval ρ1 = chall.1 from rfl,

@@ -1445,7 +1445,10 @@ theorem spqrSend_short_coins_of_isKeysUnsampled {st coins : HwBytes}
       rw [decide_eq_true hlt]; rfl
     · unfold spqrSendMsgFast Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
         Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
-      rw [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
+      rw [show (fun k d => some (Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.hmacPureFast k d)) =
+            Symbolic.Swarm.SHARED.HookAuth.hmacFnOfSha Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast from
+          funext fun k => funext fun d => congrArg some (Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.hmacPureFast_eq_fast k d),
+        Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
       unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel CryptoVerification.LibsignalSpqrV1.send
       dsimp only; rw [hd]; dsimp only; rw [hi]
       dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps]; rw [hs]
@@ -1501,7 +1504,10 @@ theorem spqrSend_const_of_isNonSampling {st : HwBytes} (hns : isNonSamplingSendF
       cases st0 <;> first | rfl | cases hns
     · unfold Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrSendFast
         Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
-      rw [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
+      rw [show (fun k d => some (Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.hmacPureFast k d)) =
+            Symbolic.Swarm.SHARED.HookAuth.hmacFnOfSha Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast from
+          funext fun k => funext fun d => congrArg some (Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.hmacPureFast_eq_fast k d),
+        Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
       unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel; dsimp only; rw [hsend]
 
 theorem st0Cert_s1_isKeysUnsampled : isKeysUnsampledFast st0Cert_s1 = true := by decide +kernel

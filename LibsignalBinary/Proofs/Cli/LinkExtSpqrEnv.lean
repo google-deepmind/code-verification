@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec
@@ -24,7 +24,7 @@ public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2i -- proof-setup: al
 public import LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase
 public import LibsignalBinary.Proofs.Spqr.CpuCheck -- proof-setup: allow-public-import
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.Crypto.Aes.Armv8Expand
 import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 import LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs
@@ -941,7 +941,7 @@ private theorem cliAbortPre_to_panicHookAbortPre {pl : LinkPlacement}
   refine Entails.trans (Q := ptsTo (tp + 0x40#64) .full (List.replicate 24 0#8) ∗
       BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗
       PanicHookWritableInit pl ∗ sigActionsOwn (fun _ => {}) ∗ sigMaskOwn 0#64 ∗
-      sigPendingOwn 0#64 ∗ stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full curEntries) ?_ Entails.rfl
+      sigPendingOwn 0#64 ∗ stdoutStream [] ∗ stderrStream [] ∗ |==> fsEntries .full curEntries) ?_ Entails.rfl
   have hkeep : (tpidrOwn .discarded tp ∗ ptsToU32 (tp - 168#64) .discarded 1#32 ∗
       ptsTo (tp + 16#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
       AtomSep.RWDataAtomInit VerifiedLibraries.RustStd.rNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONSAtom pl ∗
@@ -950,11 +950,11 @@ private theorem cliAbortPre_to_panicHookAbortPre {pl : LinkPlacement}
       sigActionsOwn (fun _ => {}) ∗ AtomSep.sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗
       sigPendingOwn 0#64 ∗ AtomSep.fdOwn 1#64 .full AtomSep.stdioOutFdEntry ∗
       AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry ∗ stderrStream []) ∗
-      stdoutStream [] ∗ fsEntries .full curEntries ⊢
+      stdoutStream [] ∗ |==> fsEntries .full curEntries ⊢
       ptsTo (tp + 16#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
       BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗
       PanicHookWritableInit pl ∗ sigActionsOwn (fun _ => {}) ∗ sigMaskOwn 0#64 ∗
-      sigPendingOwn 0#64 ∗ stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full curEntries := by
+      sigPendingOwn 0#64 ∗ stdoutStream [] ∗ stderrStream [] ∗ |==> fsEntries .full curEntries := by
     sep_frame
   refine Entails.trans hkeep ?_
   sep_rw [hsplit_tls]

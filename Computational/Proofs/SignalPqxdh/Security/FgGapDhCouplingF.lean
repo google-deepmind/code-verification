@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhCouplingE -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.FgGapDh
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Hop 4 (`G3 → G3.5`): Tag Invariants and Bad-Event Triggers

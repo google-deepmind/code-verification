@@ -445,7 +445,7 @@ private theorem simulateQ_implEDFPaperBucket_localFs_eq {Pt ι : Type} [Decidabl
   have hLift : ∀ {M' : Type → Type} [Monad M'] {σ' α' : Type} (m : StateT σ' M' α') (s : σ'),
       (liftM m : StateT σ' M' α').run s = m.run s := fun _ _ => rfl
   induction oa using OracleComp.inductionOn generalizing q es winEp with
-  | pure _ => rfl
+  | pure _ => simp only [simulateQ_pure]
   | query_bind qy mx ih =>
     obtain ⟨hBadQ, hBadMx⟩ := badSendMsgDF_query_bind_step' (fun m => atomicShortPubB m.1) qy mx hSendOk
     rw [isQueryBoundP_query_bind_iff] at hoa

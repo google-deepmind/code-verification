@@ -16,6 +16,7 @@ import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a
+import BugInjection.Proofs.Computational.PrekeyReject.MdpKit
 
 /-!
 # Shared Tactics & Combinators for `Synthetic/Bug16` Proofs (`Bug16.Kit`)
@@ -69,14 +70,13 @@ open LibsignalBinary.Proofs.Cli.StoresDrop1 (ofNat64_eq_zero_iff)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   MdpSavedRegs SimdV10To15Eq simdV10To15Eq_step
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs MdpArgsBlock regs_eq_of_fields cs_of_fields simdV10To15Eq_upd
-  reaches_pers_extract sepImp_mp_swap
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (
-  reaches_bind_framed pair32_word64_bytes
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (pair32_word64_bytes)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b (OptBlockOwn cap64_zero_iff)
+open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  regs_eq_of_fields simdV10To15Eq_upd reaches_pers_extract reaches_bind_framed
+)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress IdentityKey PrivateKey KeyPair)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage KyberPayload)
@@ -93,7 +93,7 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_51Atom
 )
 open BugInjection.Proofs.Computational.Bug16.DecryptPrekey0 (
-  bug16MdpClosureAtom Bug16MdpDeps liftB16SymOk reaches_with_b16Sub
+  MdpFrontArgs cs_of_fields bug16MdpClosureAtom Bug16MdpDeps liftB16SymOk reaches_with_b16Sub
 )
 
 /-! ## 1. Segment-Based `ptsToUninit` Splitting/Merging & `|==>` Forgets -/
@@ -643,7 +643,7 @@ abbrev B16CoreRegs (rb0 r : MachineRegs) (a : MdpFrontArgs) : Prop :=
 
 /-- Witness data bundle shared across `Bug16.DecryptPrekey3`, `Bug16.MainRecv`, and `Synthetic.Bug16`. -/
 structure B16Wit where
-  entries : Arm64.FsPath → Option Arm64.FsEntry
+  tree : Arm64.FsTree
   pm : PreKeySignalMessage
   rName : List (BitVec 8)
   rDev : BitVec 8

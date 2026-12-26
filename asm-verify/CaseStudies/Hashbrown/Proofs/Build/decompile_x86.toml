@@ -1,0 +1,218 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V5 (`X86AtomCert`) decompilation configuration for
+# `CaseStudies/Hashbrown` (`Proofs/X86/`, emitted into `.gitignore`d `Generated/X86/`).
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbBasicCerts"
+out = "../../Generated/X86/HbBasicCerts.lean"
+fns = [
+  "hashbrown_len",
+  "hashbrown_is_empty",
+  "hashbrown_new",
+]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbClearDropCerts"
+out = "../../Generated/X86/HbClearDropCerts.lean"
+fns = [
+  "hashbrown_clear",
+  "hashbrown_drop",
+]
+cc = "sysv6"
+stack_need = 2048
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbAllocShimCerts"
+out = "../../Generated/X86/HbAllocShimCerts.lean"
+fns = [
+  "rNvCs1njKG4L9aB3_7_rustc12_rust_alloc",
+  "rNvCs1njKG4L9aB3_7_rustc14_rust_dealloc",
+  "rNvCs1njKG4L9aB3_7_rustc14_rust_realloc",
+  "rNvCs1njKG4L9aB3_7_rustc19_rust_alloc_zeroed",
+  "rNvCs1njKG4L9aB3_7_rustc35_rust_no_alloc_shim_is_unstable_v2",
+]
+cc = "sysv6"
+stack_need = 2048
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbWithCapacityCerts"
+out = "../../Generated/X86/HbWithCapacityCerts.lean"
+fns = ["hashbrown_with_capacity"]
+cc = "sysv6"
+stack_need = 2112
+leak_model = "erased"
+[target.callee_cc]
+rNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility17capacity_overflowAtomId = "sysv6-ret2"
+rNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility9alloc_errAtomId = "sysv6-ret2"
+_RNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility17capacity_overflow = "sysv6-ret2"
+_RNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility9alloc_err = "sysv6-ret2"
+_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2 = "sysv6"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbCliLeafCerts"
+out = "../../Generated/X86/HbCliLeafCerts.lean"
+fns = [
+  "rNvCsbrTBXTtLVdp_13hashbrown_cli8bytes_eq",
+  "rNvCsbrTBXTtLVdp_13hashbrown_cli16split_once_space",
+  "rNvCsbrTBXTtLVdp_13hashbrown_cli10print_bool",
+]
+cc = "sysv6"
+stack_need = 2048
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbCliRet2Certs"
+out = "../../Generated/X86/HbCliRet2Certs.lean"
+fns = [
+  "rNvCsbrTBXTtLVdp_13hashbrown_cli12strip_prefix",
+  "rNvCsbrTBXTtLVdp_13hashbrown_cli17parse_decimal_u64",
+]
+cc = "sysv6-ret2"
+stack_need = 2560
+leak_model = "erased"
+[target.callee_cc]
+rNvCsbrTBXTtLVdp_13hashbrown_cli8bytes_eqAtomId = "sysv6"
+_RNvCsbrTBXTtLVdp_13hashbrown_cli8bytes_eq = "sysv6"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbCliParseCmdCerts"
+out = "../../Generated/X86/HbCliParseCmdCerts.lean"
+fns = ["rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_command"]
+cc = "sysv6"
+stack_need = 3072
+shards = 2
+leak_model = "erased"
+[target.callee_cc]
+rNvCsbrTBXTtLVdp_13hashbrown_cli12strip_prefixAtomId = "sysv6-ret2"
+rNvCsbrTBXTtLVdp_13hashbrown_cli17parse_decimal_u64AtomId = "sysv6-ret2"
+rNvCsbrTBXTtLVdp_13hashbrown_cli16split_once_spaceAtomId = "sysv6"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbStderrCerts"
+out = "../../Generated/X86/HbStderrCerts.lean"
+fns = [
+  "rNvXso_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all",
+]
+cc = "sysv6"
+stack_need = 2048
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbContainsKeyCerts"
+out = "../../Generated/X86/HbContainsKeyCerts.lean"
+fns = ["hashbrown_contains_key"]
+cc = "sysv6"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbGetRemoveCerts"
+out = "../../Generated/X86/HbGetRemoveCerts.lean"
+fns = [
+  "hashbrown_get",
+  "hashbrown_remove",
+]
+cc = "sysv6-ret2"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbReserveRehashCerts"
+out = "../../Generated/X86/HbReserveRehashCerts.lean"
+fns = [
+  "rINvMs6_NtCsdEy6oEZRVJs_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCs9dx4rxz5byR_18hashbrown_verified13FxBuildHasherE0EB1F",
+]
+cc = "sysv6"
+stack_need = 2560
+shards = 4
+leak_model = "erased"
+[target.callee_cc]
+_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2 = "sysv6"
+_RNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility17capacity_overflow = "sysv6-ret2"
+_RNvMNtCsdEy6oEZRVJs_9hashbrown3rawNtB2_11Fallibility9alloc_err = "sysv6-ret2"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbInsertCerts"
+out = "../../Generated/X86/HbInsertCerts.lean"
+fns = ["hashbrown_insert"]
+cc = "sysv6-ret2"
+stack_need = 2640
+leak_model = "erased"
+[target.callee_cc]
+_RINvMs6_NtCsdEy6oEZRVJs_9hashbrown3rawINtB6_8RawTableTyyEE14reserve_rehashNCINvNtB8_3map11make_hasheryyNtCs9dx4rxz5byR_18hashbrown_verified13FxBuildHasherE0EB1F_ = "sysv6"
+
+[[target]]
+atoms = "../../Generated/HashbrownX86Atoms.lean"
+atoms_module = "CaseStudies.Hashbrown.Generated.HashbrownX86Atoms"
+atoms_ns = "CaseStudies.Hashbrown.X86"
+module = "CaseStudies.Hashbrown.Generated.X86.HbRustMainCerts"
+out = "../../Generated/X86/HbRustMainCerts.lean"
+fns = ["rNvCsbrTBXTtLVdp_13hashbrown_cli4main"]
+cc = "sysv6"
+stack_need = 16384
+shards = 4
+leak_model = "erased"
+[target.callee_cc]
+_RNvNtNtCsiaXzZB6mOEP_3std2io5stdio5stdin = "sysv6"
+_RNvXs3_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_5StdinNtB7_4Read11read_to_end = "sysv6-ret2"
+_RNvXsd_NtNtCs9L9tuJX2du2_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop = "sysv6"
+_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc = "sysv6"
+hashbrown_new = "sysv6"
+hashbrown_remove = "sysv6-ret2"
+rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandAtomId = "sysv6"
+_RNvXso_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all = "sysv6"
+hashbrown_contains_key = "sysv6"
+hashbrown_get = "sysv6-ret2"
+rNvCsbrTBXTtLVdp_13hashbrown_cli9print_u64AtomId = "sysv6"
+hashbrown_is_empty = "sysv6"
+rNvCsbrTBXTtLVdp_13hashbrown_cli10print_boolAtomId = "sysv6"
+hashbrown_insert = "sysv6-ret2"
+hashbrown_drop = "sysv6"
+hashbrown_with_capacity = "sysv6"
+hashbrown_len = "sysv6"
+hashbrown_clear = "sysv6"
+_RNvNtNtCsiaXzZB6mOEP_3std2io5stdio6__print = "sysv6"

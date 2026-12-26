@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.Curve25519
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
 

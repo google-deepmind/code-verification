@@ -490,17 +490,16 @@ private theorem byteArray_loop_eq (arr : Array UInt8) (i : Nat) (r : List UInt8)
 termination_by arr.size - i
 decreasing_by have : i < arr.size := ‹_›; omega
 
-private theorem toList_toByteArray_eq (l : List UInt8) : l.toByteArray.toList = l := by
+private theorem toList_byteArray_mk (l : List UInt8) : (ByteArray.mk (Array.mk l)).toList = l := by
   unfold ByteArray.toList
-  have h1 : l.toByteArray = ⟨l.toArray⟩ := by ext1; exact List.data_toByteArray
-  rw [h1, byteArray_loop_eq]; simp
+  rw [byteArray_loop_eq]; simp
 
 theorem textBytes_eq_flatMap (s : String) : textBytes s =
       (s.toList.flatMap String.utf8EncodeChar).map fun b => BitVec.ofNat 8 b.toNat := by
   conv_lhs => rw [← show String.ofList s.toList = s by simp]
   unfold textBytes CryptoVerification.Wire.utf8
   simp only [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    toList_toByteArray_eq]
+    toList_byteArray_mk]
 
 private theorem toString_one : toString (1 : Nat) = "1" := by
   rw [Nat.toString_eq_repr, Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl

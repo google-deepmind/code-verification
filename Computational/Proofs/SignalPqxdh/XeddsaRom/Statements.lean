@@ -77,7 +77,7 @@ abbrev sha512RoSpec : OracleSpec Bytes :=
   Bytes →ₒ Bytes
 
 @[expose] def sha512RoBaseImpl : QueryImpl sha512RoSpec ProbComp :=
-  fun _ => sampleRandom64
+  QueryImpl.mk fun _ => sampleRandom64
 
 abbrev Sha512RoComp : Type → Type :=
   StateT sha512RoSpec.QueryCache ProbComp
@@ -123,7 +123,8 @@ abbrev Sha512RoComp : Type → Type :=
 
 /-- Primitive-oracle handler routing `.sigSign` and `.sigVerify` through `sha512RoSpec` and
 evaluating all other primitives deterministically from `P`. -/
-@[expose] def primRoStep (P : Primitives) : QueryImpl primSpec (OracleComp sha512RoSpec) := fun
+@[expose] def primRoStep (P : Primitives) : QueryImpl primSpec (OracleComp sha512RoSpec) :=
+  QueryImpl.mk fun
   | .x25519 sk pk          => pure (P.x25519 sk pk)
   | .x25519Base sk         => pure (P.x25519Base sk)
   | .isCanonical pk        => pure (P.isCanonical pk)
@@ -145,7 +146,7 @@ evaluating all other primitives deterministically from `P`. -/
   | .aeadDec mk ad ct      => pure (P.aeadDec mk ad ct)
 
 @[expose] def primRoImpl (P : Primitives) : QueryImpl primSpec Sha512RoComp :=
-  fun q => simulateQ sha512RoImpl (primRoStep P q)
+  QueryImpl.mk fun q => simulateQ sha512RoImpl (primRoStep P q)
 
 @[expose] def primBaseRoImpl (P : Primitives) : QueryImpl (PrimBaseSpec + sha512RoSpec) Sha512RoComp :=
   (QueryImpl.ofLift unifSpec Sha512RoComp + primRoImpl P) + sha512RoImpl
@@ -206,10 +207,10 @@ structure GapDhWithSignRoAdv where
   let v ← sampleScalar32
   let U := P.x25519Base u
   let V := P.x25519Base v
-  let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => do
+  let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := QueryImpl.mk fun (.sign m) => do
     let r ← liftM (m := ProbComp) sampleRandom64
     simulateQ sha512RoImpl (xeddsaSignRo P u m r)
-  let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) =>
+  let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) =>
     pure (isValidDhTriple X Y Z)
   let Z ← (simulateQ (primBaseRoImpl P + (sigImpl + ddhImpl)) (A.run U V)).run' ∅
   return (pow8 Z == pow8 (P.x25519 u V))
@@ -245,13 +246,13 @@ structure GapSigEufCmaRoAdv where
   let sk ← sampleScalar32
   let pk := P.sigPkGen sk
   let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-    fun (.sign m) => do
+    QueryImpl.mk fun (.sign m) => do
       let r ← liftM (m := ProbComp) sampleRandom64
       let sig ← liftM (m := Sha512RoComp) (simulateQ sha512RoImpl (xeddsaSignRo P sk m r))
       modify (m :: ·)
       return sig
   let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-    fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   let fullImpl :=
     (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigImpl + ddhImpl)
   let checkInRo : Sha512RoComp Bool := do

@@ -152,7 +152,8 @@ private theorem signalMsgParseFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     have heval_eq : (atomicPureOps ℓ Pt).eval .signalMsgParse body =
         some (smOutVal ℓ Pt body m.messageVersion m.counter m.previousCounter rkPos hrk ctPos ctLen
           pqPos pqLen addrOk addrPos addrLen) := by
-      change AtomicPureOp.eval ℓ Pt .signalMsgParse body = _; simp only [AtomicPureOp.eval, htry, smOutVal]
+      change AtomicPureOp.eval ℓ Pt .signalMsgParse body = _
+      dsimp only [AtomicPureOp.eval, smOutVal]; simp only [htry]
       have hpk_eq : m.senderRatchetKey = ⟨⟨(body.drop (rkPos + 1)).take 32,
           by rw [List.length_take, List.length_drop]; omega⟩⟩ := by rw [hm_pk]
       rw [hpk_eq, hm_ct, hm_pq, hm_ad]
@@ -245,7 +246,8 @@ private theorem signalMsgParseX_le_ioW (body : List (BitVec 8))
   rw [show (AOp).cost .signalMsgParse = ℓ / 32 + 18 from rfl]
   rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | m
   · have hio : body.length / 32 + 1 ≤ (AOp).ioW .signalMsgParse body := by
-      unfold Ops.ioW; simp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, htry, Ty.io, atomicSig, AtomicSort.io]; omega
+      unfold Ops.ioW; dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval]
+      simp only [htry, Ty.io, atomicSig, AtomicSort.io]; omega
     simp only [signalMsgParseX, htry]; omega
   · obtain ⟨hct_le, hpq_le, had_le⟩ := tryFrom_subslice_bounds htry
     have hct_tk : (m.ciphertext.take body.length).length = m.ciphertext.length := by rw [List.length_take]; omega
@@ -253,14 +255,14 @@ private theorem signalMsgParseX_le_ioW (body : List (BitVec 8))
     rcases had : m.addresses with _ | a
     · have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) ≤
           (AOp).ioW .signalMsgParse body := by
-        unfold Ops.ioW; simp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, htry, had,
-          Option.map_none, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk]; omega
+        unfold Ops.ioW; dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval]
+        simp only [htry, had, Option.map_none, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk]; omega
       simp only [signalMsgParseX, smOutBound, htry, had, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Nat.reduceEqDiff]; omega
     · have ha_le := had_le a had; have ha_tk : (a.take body.length).length = a.length := by rw [List.length_take]; omega
       have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) +
           (a.length / 32 + 1) ≤ (AOp).ioW .signalMsgParse body := by
-        unfold Ops.ioW; simp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval, htry, had,
-          Option.map_some, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk, ha_tk]; omega
+        unfold Ops.ioW; dsimp only [atomicPureOps, AtomicPureOp.cod, AtomicPureOp.eval]
+        simp only [htry, had, Option.map_some, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk, ha_tk]; omega
       simp only [signalMsgParseX, smOutBound, htry, had, Option.isSome_some, ↓reduceIte]; omega
 
 theorem atomicSignalMsgParseTbl_bnd (w : Nat) (hw : 64 ≤ w) {N : Nat} (hwN : w ≤ N)

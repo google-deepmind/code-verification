@@ -14,7 +14,7 @@ public import Computational.Proofs.Hndl.Pqxdh.SamplingBase
 public import Computational.Proofs.Hndl.Pqxdh.HybridsDefs
 import Computational.Proofs.GameHop.Rnd
 import VCVio.EvalDist.Monad.Basic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared primitive-oracle simulation helpers for standard-model HNDL reductions
@@ -1682,7 +1682,7 @@ end CommonSteps
 
 /-! ## 8. Preservation of `StateLenInv` and `SpkTableInv` on every transition -/
 
-@[expose] def dummyUnitImpl : QueryImpl (fun (_ : Unit) => Unit) ProbComp := fun _ => pure ()
+@[expose] def dummyUnitImpl : QueryImpl (fun (_ : Unit) => Unit) ProbComp := QueryImpl.mk fun _ => pure ()
 
 private theorem nodup_cons_of_any_false {α β : Type} [BEq β] [LawfulBEq β]
     {l : List α} {k : α → β} {a : β}

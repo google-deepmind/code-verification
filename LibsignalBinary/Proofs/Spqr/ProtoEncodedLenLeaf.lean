@@ -68,7 +68,7 @@ private theorem countLeadingZeros_loop_eq_clzAuxRec (bv : BitVec 64) (n : Nat) (
 
 theorem countLeadingZeros64_bitvec_eq_clz (bv : BitVec 64) :
     BitVec.ofNat 64 (Arm64.countLeadingZeros bv) = bv.clz := by
-  rw [BitVec.clz.eq_1]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
+  rw [BitVec.clz_eq_clzAuxRec]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
 theorem ubfm_lsr6 (w : BitVec 64) :
     (if (BitfieldOp.UBFM == BitfieldOp.UBFM) = true then w >>> 6
      else if (BitfieldOp.UBFM == BitfieldOp.SBFM) = true then w.sshiftRight 6
@@ -313,8 +313,8 @@ theorem enc_len_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (u32VarintFieldEncodedLen idx + repeatedBytesFieldEncodedLen pts + repeatedBytesFieldEncodedLen polys) 16) by
     rcases pts with _ | ⟨v0, vs0⟩
     · sym_branch hbr_idx <;> sym_steps to 0x98
-      · exact reaches_perm_congr (h98 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 _) (by rw [u32_field_zero_eq hbr_idx]; try rfl) (by sep_perm)
-      · exact reaches_perm_congr (h98 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 _) (by simp only [u32_field_nonzero hbr_idx]; try rfl) (by sep_perm)
+      · exact reaches_perm_congr (h98 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 _) (by rw [u32_field_zero_eq hbr_idx]; rfl) (by sep_perm)
+      · exact reaches_perm_congr (h98 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 _) (by simp only [u32_field_nonzero hbr_idx]; rfl) (by sep_perm)
     · have hcap0 : cap ≠ 0 := by simp only [List.length_cons] at hinv_3; omega
       have hlen_lt : (v0 :: vs0).length < 2 ^ 64 := by simp only [List.length_cons] at hinv_3 ⊢; omega
       suffices h34 : ∀ (pst : PState), Reaches onExit (pl.atomAddr encLenPolyEncoderAtom.id + 0x34#64)
@@ -328,10 +328,10 @@ theorem enc_len_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           (encLenRetPost rb (PolynomialEncoderPBOwn block rb.x0 dq { idx := idx, pts := v0 :: vs0, polys := polys })
             (u32VarintFieldEncodedLen idx + repeatedBytesFieldEncodedLen (v0 :: vs0) + repeatedBytesFieldEncodedLen polys) 16) by
         sym_branch hbr_idx <;> sym_steps <;> sym_branch hbr_pts
-        · exact reaches_congr_regs (by rw [u32_field_zero_eq hbr_idx]; try rfl) (h34 _)
+        · exact reaches_congr_regs (by rw [u32_field_zero_eq hbr_idx]; rfl) (h34 _)
         · exact False.elim (ofNat_pos_ne_zero_false (by simp) hlen_lt hbr_pts)
         · exact False.elim (ofNat_pos_eq_zero_false (by simp) hlen_lt hbr_pts)
-        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr_idx]; try rfl) (h34 _)
+        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr_idx]; rfl) (h34 _)
       intro pst34; rw [ite_cap_ne_zero _ hcap0]; sym_steps to 0x44
       refine reaches_perm_congr (poly_enc_pts_loop (block := block) (dq := dq) hcode v0 vs0 bufPtr 0 _
         { rb with
@@ -340,14 +340,14 @@ theorem enc_len_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         hlen_lt (by simp only [repeatedBytesFieldEncodedLen, List.length_cons] at hfit; omega) ?_) (by rfl) (by sep_frame; exact Entails.rfl)
       intro p' r' t' pst'; rw [Nat.zero_add]; sym_steps; sym_branch hbr_7c
       · exact reaches_perm_congr (h98 p' r' _ _ t' _)
-          (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; try rfl) (by rw [ite_cap_ne_zero _ hcap0]; sep_perm)
+          (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; rfl) (by rw [ite_cap_ne_zero _ hcap0]; sep_perm)
       · exact False.elim (adds_ofNat_lo_false (by simp only [repeatedBytesFieldEncodedLen, List.length_cons] at hfit; omega) hbr_7c)
   intro y10_0 y11_0 y12_0 y13_0 y14_0 pst98; dsimp only [ptsRest]; sym_steps; sym_branch hbr_9c
   · exact False.elim (adds_ofNat_hs_false (by omega) hbr_9c)
   · refine reaches_congr_regs (r2 := { rb with
         x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen idx + repeatedBytesFieldEncodedLen pts),
         x9 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen pts), x10 := y10_0, x11 := y11_0, x12 := y12_0,
-        x13 := y13_0, x14 := y14_0, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ofNat_add_comm_eq]; try rfl) ?_
+        x13 := y13_0, x14 := y14_0, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ofNat_add_comm_eq]) ?_
     sym_steps; sym_frame_keep [rb.x0 + 24#64 + 16#64, bufPtr_1] as polysRest
     suffices hf4 : ∀ (z10 z11 z12 z13 z14 : BitVec 64) (pst : PState), Reaches onExit (pl.atomAddr encLenPolyEncoderAtom.id + 0xf4#64)
         (ctx ∗ regsOwn { rb with
@@ -375,14 +375,14 @@ theorem enc_len_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           intro p' r' t' pst'; rw [Nat.zero_add]; sym_steps; sym_branch hbr_f0
           · exact False.elim (adds_ofNat_hs_false (by simp only [repeatedBytesFieldEncodedLen, List.length_cons] at hfit; omega) hbr_f0)
           · exact reaches_perm_congr (hf4 p' r' _ _ t' _)
-              (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; try rfl) (by rw [ite_cap_ne_zero _ hcap1]; sep_perm)
+              (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; rfl) (by rw [ite_cap_ne_zero _ hcap1]; sep_perm)
     intro z10 z11 z12 z13 z14 pstf4; dsimp only [polysRest]; sym_steps; sym_branch hbr_f8
     · exact False.elim (adds_ofNat_hs_false (by omega) hbr_f8)
     · refine reaches_congr_regs (r2 := { rb with
           x0 := BitVec.ofNat 64 (u32VarintFieldEncodedLen idx + repeatedBytesFieldEncodedLen pts + repeatedBytesFieldEncodedLen polys),
           x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen idx + repeatedBytesFieldEncodedLen pts),
           x9 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen polys), x10 := z10, x11 := z11, x12 := z12,
-          x13 := z13, x14 := z14, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ofNat_add_comm_eq]; try rfl) ?_
+          x13 := z13, x14 := z14, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ofNat_add_comm_eq]) ?_
       sym_steps; sym_stack_free; unfold encLenRetPost; sym_ret
       sym_pack_post unfold [PolynomialEncoderPBOwn, ProtoPolyEncoderOwn, SpqrNestedByteVecOwn, pbToProtoPolyEncoder] [pad, cap, bufPtr, cap_1, bufPtr_1]
 
@@ -414,13 +414,13 @@ theorem enc_len_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     rcases pts with _ | ⟨v0, vs0⟩
     · sym_branch hbr8 <;> sym_steps <;> sym_branch hbr9 <;> sym_steps to 0xa4
       · exact reaches_perm_congr (ha4 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15 _)
-          (by simp only [u32_field_zero_eq hbr8, u32_field_ne_true hbr9]; try rfl) (by sep_perm)
+          (by simp only [u32_field_zero_eq hbr8, u32_field_ne_true hbr9]; rfl) (by sep_perm)
       · exact reaches_perm_congr (ha4 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15 _)
-          (by rw [u32_field_zero_eq hbr8, u32_field_ne_false_eq hbr9]; try rfl) (by sep_perm)
+          (by rw [u32_field_zero_eq hbr8, u32_field_ne_false_eq hbr9]; rfl) (by sep_perm)
       · exact reaches_perm_congr (ha4 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15 _)
-          (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_zero_eq hbr9]; try rfl) (by sep_perm)
+          (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_zero_eq hbr9]; rfl) (by sep_perm)
       · exact reaches_perm_congr (ha4 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15 _)
-          (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_nonzero hbr9]; try rfl) (by sep_perm)
+          (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_nonzero hbr9]; rfl) (by sep_perm)
     · have hcap0 : cap ≠ 0 := by simp only [List.length_cons] at hinv_3; omega
       have hlen_lt : (v0 :: vs0).length < 2 ^ 64 := by simp only [List.length_cons] at hinv_3 ⊢; omega
       suffices h58 : ∀ (pst : PState), Reaches onExit (pl.atomAddr encLenPolyDecoderAtom.id + 0x58#64)
@@ -436,13 +436,13 @@ theorem enc_len_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
             (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen (v0 :: vs0) + boolFieldEncodedLen isComplete) 16) by
         sym_branch hbr8 <;> sym_steps <;> sym_branch hbr9 <;> sym_steps <;> sym_branch hbr10
         · exact False.elim (ofNat_pos_eq_zero_false (by simp) hlen_lt hbr10)
-        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_zero_eq hbr8, u32_field_ne_true hbr9]; try rfl) (h58 _)
-        · exact reaches_congr_regs (by rw [u32_field_zero_eq hbr8, u32_field_ne_false_eq hbr9]; try rfl) (h58 _)
+        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_zero_eq hbr8, u32_field_ne_true hbr9]; rfl) (h58 _)
+        · exact reaches_congr_regs (by rw [u32_field_zero_eq hbr8, u32_field_ne_false_eq hbr9]; rfl) (h58 _)
         · exact False.elim (ofNat_pos_ne_zero_false (by simp) hlen_lt hbr10)
-        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_zero_eq hbr9]; try rfl) (h58 _)
+        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_zero_eq hbr9]; rfl) (h58 _)
         · exact False.elim (ofNat_pos_ne_zero_false (by simp) hlen_lt hbr10)
         · exact False.elim (ofNat_pos_eq_zero_false (by simp) hlen_lt hbr10)
-        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_nonzero hbr9]; try rfl) (h58 _)
+        · exact reaches_congr_regs (by simp only [ubfm_lsr6, u32_field_nonzero hbr8, u32_field_nonzero hbr9]; rfl) (h58 _)
       intro pst58; rw [ite_cap_ne_zero _ hcap0]; sym_steps to 0x68
       refine reaches_perm_congr (poly_dec_pts_loop (block := block) (dq := dq) hcode v0 vs0 bufPtr 0 _
         { rb with
@@ -452,27 +452,27 @@ theorem enc_len_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       intro p' r' t' pst'; rw [Nat.zero_add]; sym_steps; sym_branch hbr_a0
       · exact False.elim (adds_ofNat_hs_false (by simp only [repeatedBytesFieldEncodedLen, List.length_cons] at hfit; omega) hbr_a0)
       · exact reaches_perm_congr (ha4 p' r' _ _ t' _)
-          (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; try rfl) (by rw [ite_cap_ne_zero _ hcap0]; sep_perm)
+          (by dsimp only [repeatedBytesFieldEncodedLen]; rw [ofNat_add_eq]; rfl) (by rw [ite_cap_ne_zero _ hcap0]; sep_perm)
   intro y11 y12 y13 y14 y15 psta4; dsimp only [decRest]; sym_steps to 0xa8
   refine reaches_congr_regs (r2 := { rb with
       x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys),
       x9 := BitVec.ofNat 64 (u32VarintFieldEncodedLen polys), x10 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen pts),
       x11 := y11, x12 := y12, x13 := y13, x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := psta4 })
-    (by rw [ofNat_add_comm_eq]; try rfl) ?_
+    (by rw [ofNat_add_comm_eq]) ?_
   sym_steps; sym_branch hbr_ac
   · exact False.elim (adds_ofNat_hs_false (by omega) hbr_ac)
   · refine reaches_congr_regs (r2 := { rb with
         x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen pts),
         x9 := BitVec.ofNat 64 (u32VarintFieldEncodedLen polys), x10 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen pts),
         x11 := y11, x12 := y12, x13 := y13, x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ })
-      (by rw [ofNat_add_comm_eq]; try rfl) ?_
+      (by rw [ofNat_add_comm_eq]) ?_
     cases isComplete <;> sym_steps <;> sym_branch hbr_b8
     · exact False.elim (adds_ofNat_hs_false (a := _ + _ + _) (b := 0) (by dsimp only [boolFieldEncodedLen] at hfit; omega) hbr_b8)
     · refine reaches_congr_regs (r2 := { rb with
           x0 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen pts + boolFieldEncodedLen false),
           x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen pts),
           x9 := 0#64, x10 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen pts), x11 := y11, x12 := y12, x13 := y13,
-          x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ld_bool_false_add]; try rfl) ?_
+          x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ld_bool_false_add]; rfl) ?_
       sym_steps; sym_stack_free; unfold encLenRetPost; sym_ret
       sym_pack_post unfold [PolynomialDecoderPBOwn, ProtoPolyDecoderOwn, SpqrNestedByteVecOwn, pbToProtoPolyDecoder] [pad, cap, bufPtr]
     · exact False.elim (adds_ofNat_hs_false (a := _ + _ + _) (b := 2) (by dsimp only [boolFieldEncodedLen] at hfit; omega) hbr_b8)
@@ -480,7 +480,7 @@ theorem enc_len_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           x0 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen pts + boolFieldEncodedLen true),
           x8 := BitVec.ofNat 64 (u32VarintFieldEncodedLen ptsNeeded + u32VarintFieldEncodedLen polys + repeatedBytesFieldEncodedLen pts),
           x9 := 1#64, x10 := BitVec.ofNat 64 (repeatedBytesFieldEncodedLen pts), x11 := y11, x12 := y12, x13 := y13,
-          x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ld_bool_true_add]; try rfl) ?_
+          x14 := y14, x15 := y15, x29 := rb.sp - 16#64, sp := rb.sp - 16#64, pstate := _ }) (by rw [ld_bool_true_add]; rfl) ?_
       sym_steps; sym_stack_free; unfold encLenRetPost; sym_ret
       sym_pack_post unfold [PolynomialDecoderPBOwn, ProtoPolyDecoderOwn, SpqrNestedByteVecOwn, pbToProtoPolyDecoder] [pad, cap, bufPtr]
 

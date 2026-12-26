@@ -261,7 +261,8 @@ private theorem isQueryBoundP_isRight_of_isGameQuery {κ : Type} {G : OracleSpec
 /-! ## `lSaltRedProg` -/
 
 private def lSaltRedImpl (b : Bool) :
-    QueryImpl (unifSpec + OtSpec) (StateT (Option (SlotAD × LCT)) (OracleComp PrfSpec))
+    QueryImpl (unifSpec + OtSpec) (StateT (Option (SlotAD × LCT)) (OracleComp PrfSpec)) where
+  toFun
   | .inl n => StateT.lift (query (spec := PrfSpec) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).isSome then return none
@@ -406,7 +407,9 @@ private def wSlot (salt : Salt32) : StateT WRedSt (OracleComp WSpec) ℕ := do
   | some n => return n
   | none => set (st.1 ++ [salt], st.2.1, st.2.2.1, st.2.2.2); return st.1.length
 
-private def wRedImpl (j : ℕ) : QueryImpl (unifSpec + OtSpec) (StateT WRedSt (OracleComp WSpec))
+private def wRedImpl (j : ℕ) :
+    QueryImpl (unifSpec + OtSpec) (StateT WRedSt (OracleComp WSpec)) where
+  toFun
   | .inl n => StateT.lift (query (spec := WSpec) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).2.2.2 then return none
@@ -1002,10 +1005,11 @@ theorem slotSaltEncC_eval (b : Bool) (q : ℕ) (st : SaltSlotSt Pt) (hst : st.ta
     simp only [map_eq_bind_pure_comp, Function.comp_def, monadLift_bind, monadLift_pure,
       bind_assoc, pure_bind]
     refine bind_congr fun _ => ?_
-    cases b <;> (simp only [eval_ite, eval_bind, eval_ret, hid, encKE, Expr.v3, Expr.v4, Expr.eval,
+    cases b <;> simp only [eval_ite, eval_bind, eval_ret, hid, encKE, Expr.v3, Expr.v4, Expr.eval,
       Env.get, encSaltSlotSt, Prod.map, id_eq, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
       StateT.run_modify, StateT.run_lift, StateT.run_pure, pure_bind, bind_assoc, monadLift_bind,
-      monadLift_pure]; try rfl)
+      monadLift_pure]
+    rfl
 
 theorem slotSaltDecC_false_eval (b : Bool) (q : ℕ) (st : SaltSlotSt Pt)
     (hst : st.table.length ≤ q) (a : SlotAD) (e : LCT) {Γ : List SWT} (ρ : Env Γ) :

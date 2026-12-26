@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.NatTail.Nat39CliRun
 import LibsignalBinary.Proofs.Protocol.DefsLayout

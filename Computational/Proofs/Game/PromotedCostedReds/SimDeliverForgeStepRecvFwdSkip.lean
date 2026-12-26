@@ -413,9 +413,9 @@ theorem fwdHonestCE_eval (Lq : ℕ) {Γ : List (Ty ASig)}
         wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map honestPairEnc := by
     rw [List.find?_map]; congr 1; congr 1; funext wc
     dsimp only [Function.comp_def]; rw [party_senderOf_beq_other wc.2.1.1 Q]
-    by_cases h0 : wc.2.1.1 % 2 = 0 <;>
-      simp [Expr.eval, eval_sOpPure, ReductionDsl.AtomicPureOp.eval,
-        boolEq_eval, honestPairEnc, fig8CtV, Expr.v0, Expr.v1, h0]
+    simp only [Expr.eval, eval_sOpPure, boolEq_eval, honestPairEnc, fig8CtV,
+      Expr.v0, Expr.v1, Env.get]
+    dsimp only [ReductionDsl.AtomicPureOp.eval]
   rw [show (ssHonest (O' := AOps) (.fst .v0)).eval (Env.cons (t := tupH) (simBaseEnc s, (partyEnc Q, w)) ρ) =
     s.honest.map honestPairEnc from rfl, List.take_of_length_le (by simpa using hHon), hfind]
   rcases hf : (s.honest.find? fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other) with _ | wc <;>

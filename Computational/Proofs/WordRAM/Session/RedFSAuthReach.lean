@@ -174,8 +174,9 @@ theorem lPubOfExpr_eval_bytes_sum_le {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT 
         (Computational.Proofs.ReductionDsl.FsAtomicOps.opPure ℓ Pt C encT
           (.bytesLit 8 (List.replicate 8 0#8)) .unit))).eval
       (.cons wsc (.cons wsc .nil)) = wsc.1.1 ++ List.replicate 8 0#8 := by
-    simp [Computational.Proofs.ReductionDsl.FsAtomicOps.opPure_eval,
-      ReductionDsl.AtomicPureOp.eval, Expr.eval]
+    simp only [Computational.Proofs.ReductionDsl.FsAtomicOps.opPure_eval, Expr.eval]
+    dsimp only [ReductionDsl.AtomicPureOp.eval, Env.get]
+    rfl
   dsimp only [Computational.Proofs.ReductionDsl.FsAtomicOps.lPubOfExpr, Expr.eval] at h
   simp only [Computational.Proofs.ReductionDsl.FsAtomicOps.env_get_zero] at h
   rw [Computational.Proofs.ReductionDsl.FsAtomicOps.opPure_eval, happ] at h

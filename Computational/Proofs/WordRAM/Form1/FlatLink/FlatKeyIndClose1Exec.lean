@@ -14,6 +14,7 @@ public import Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight -- proof-se
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly -- proof-setup: allow-public-import RAMRedForAbstract, KeyIndAdvOK appear in public theorem signatures
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Form1.Composition.KeyIndMPrimRouting
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkKiClose
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkQuery
@@ -49,130 +50,6 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatKeyIndClose1Exec
-
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !(← Lean.Meta.isProp ty) then continue
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
 
 open scoped ENNReal BigOperators
 open OracleComp OracleSpec
@@ -1094,7 +971,9 @@ private theorem mprimEval1Abort_honest_eq_some (ℓ : ℕ) (Pt : Type) [Decidabl
           refine bind_congr fun v => ih v fuel rem rCaps snap (advGameBounded_unif_step hAdv v) hLoopH hHon fun cls hne => ?_
           have h0 := hQB cls hne
           rw [simMPrimAdv_inl_bind, runRAMHandleLoop_rand, bind_assoc, simulateQ_bind, simulateQ_spec_query] at h0
-          dsimp only [restrictAnsAt] at h0; simpa [isKi1SrcCls] using ((isQueryBoundP_query_bind_iff _ _ _ _).1 h0).2 v
+          rw [show restrictAnsAt (spec := Ki1SrcSpec) ki1SrcBud (.inl u) =
+            liftM (OracleSpec.query (spec := unifSpec + specAnsAt Ki1SrcSpec ki1SrcBud) (.inl u)) from rfl] at h0
+          simpa [isKi1SrcCls] using ((isQueryBoundP_query_bind_iff _ _ _ _).1 h0).2 v
         · change simulateQ _ ((kiPrimEnv_sigDdh ℓ Pt).simMPrim mpq >>= _) = _
           rw [simulateQ_bind]
           change _ = some <$> simulateQ _ (((liftM (OracleSpec.query (spec := unifSpec + Ki1OutSpec ℓ Pt) (.inr (.inl mpq))) : OracleComp _ _) >>= _) >>= _)
@@ -2322,11 +2201,11 @@ theorem flatLink_gapSig_mprim {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
       IsQueryBoundP (g_nat pk) P ((![q_prim + cExec, cExec, q_sig, q_ddh] : Fin 4 → ℕ) cls) :=
     fun pk cls {_} _ hImp => isQueryBoundP_mono_pred _ hImp (hQBc pk cls)
   exact ⟨sigNat,
-    ⟨⟨fun pk => isQueryBoundP_routeMPrimToSigDdh_sig_of MP.sP (g_nat pk) (hQBOf pk 2 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)),
-      fun pk => isQueryBoundP_routeMPrimToSigDdh_ddh_of MP.sP (g_nat pk) (hQBOf pk 3 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)),
-      fun pk => isQueryBoundP_routeMPrimToSigDdh_prim_of MP.sP (g_nat pk) (hQBOf pk 0 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl))⟩,
+    ⟨⟨fun pk => isQueryBoundP_routeMPrimToSigDdh_sig_of MP.sP (g_nat pk) (hQBOf pk 2 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq),
+      fun pk => isQueryBoundP_routeMPrimToSigDdh_ddh_of MP.sP (g_nat pk) (hQBOf pk 3 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq),
+      fun pk => isQueryBoundP_routeMPrimToSigDdh_prim_of MP.sP (g_nat pk) (hQBOf pk 0 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq)⟩,
      le_refl _, le_refl _, by dsimp [sigNat]; have := C.hcExec; pm_omega⟩,
-    ⟨g_nat, fun pk => isQueryBoundP_mono_nat (hQBOf pk 1 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)) C.hcExec,
+    ⟨g_nat, fun pk => isQueryBoundP_mono_nat (hQBOf pk 1 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq) C.hcExec,
      targetRAMWithin_mono hTarget (le_refl _) (by dsimp [sigNat]; have := C.hcExec; pm_omega) (le_refl _), fun _ _ => rfl⟩,
     gapSig_adv_le_of_mprimEval1 ℓ Pt C.hPt C.hP C.hSpqr B C.hFitB rfl C.hSimB hRed (fun _ _ => rfl) hObs⟩
 
@@ -2366,11 +2245,11 @@ theorem flatLink_gapDh_mprim {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
       IsQueryBoundP (g_nat uv) P ((![q_prim + cExec, cExec, q_sig, q_ddh] : Fin 4 → ℕ) cls) :=
     fun uv cls {_} _ hImp => isQueryBoundP_mono_pred _ hImp (hQBc uv cls)
   exact ⟨gdhNat,
-    ⟨⟨fun U V => isQueryBoundP_routeMPrimToSigDdh_ddh_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 3 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)),
-      fun U V => isQueryBoundP_routeMPrimToSigDdh_sig_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 2 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)),
-      fun U V => isQueryBoundP_routeMPrimToSigDdh_prim_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 0 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl))⟩,
+    ⟨⟨fun U V => isQueryBoundP_routeMPrimToSigDdh_ddh_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 3 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq),
+      fun U V => isQueryBoundP_routeMPrimToSigDdh_sig_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 2 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq),
+      fun U V => isQueryBoundP_routeMPrimToSigDdh_prim_of MP.sP (g_nat (U, V)) (hQBOf (U, V) 0 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq)⟩,
      le_refl _, le_refl _, by dsimp [gdhNat]; have := C.hcExec; pm_omega⟩,
-    ⟨g_nat, fun uv => isQueryBoundP_mono_nat (hQBOf uv 1 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> (simp at hq <;> rfl)) C.hcExec,
+    ⟨g_nat, fun uv => isQueryBoundP_mono_nat (hQBOf uv 1 fun q hq => by rcases q with _ | ((_ | _) | (_ | _)) <;> first | rfl | simp at hq) C.hcExec,
      targetRAMWithin_mono hTarget (le_refl _) (by dsimp [gdhNat]; have := C.hcExec; pm_omega) (le_refl _), fun _ _ _ => rfl⟩,
     gapDh_adv_le_of_mprimEval1 ℓ Pt C.hPt C.hP C.hSpqr B C.hFitB rfl C.hSimB hRed (fun _ _ _ => rfl) hObs⟩
 

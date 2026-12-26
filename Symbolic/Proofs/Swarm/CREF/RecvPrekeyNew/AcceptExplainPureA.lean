@@ -192,7 +192,7 @@ private theorem logSkippedKeys_empty {α : Type} (F : ExecTrace → ExecTrace �
 private theorem newRandoms_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁) (h12 : tr₁ ≤ tr₂) :
     newRandoms tr₀ tr₂ = newRandoms tr₀ tr₁ ++ newRandoms tr₁ tr₂ := by
   unfold newRandoms; rw [newIndices_trans h01 h12, List.filterMap_append]; congr 1
-  exact List.filterMap_congr fun i hi => by rw [at?_of_le h12 (mem_newIndices_lt hi)]
+  exact List.filterMap_congr rfl fun i hi => by rw [at?_of_le h12 (mem_newIndices_lt hi)]
 
 private theorem newRandoms_snoc_other {E : Type} [ExecTraceTypes.Has E] {tr₀ tr : ExecTrace}
     {e : E} (hle : tr₀ ≤ tr := by rpk_le_tac)

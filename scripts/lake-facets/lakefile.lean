@@ -11,9 +11,9 @@ import Lake
 open Lake DSL
 
 -- Intermediate path package required first by the root `lakefile.lean`. This places its child
--- `«cv-input-facet-leaf»` at BFS depth 2 after `«arm64-semantics»` and its depth-2 subpackages
--- (`«verified-libraries»`, `«casestudy-common»`, `«arm64-testing»`), so `crypto-verification`'s
--- workspace-compatible `Module.inputFacet` wins.
+-- `«cv-input-facet-leaf»` at BFS depth 2 after `«verified-libraries-arm64»` and the other
+-- `asm-verify` single-ISA subpackages, so `crypto-verification`'s workspace-compatible
+-- `Module.inputFacet` wins.
 require «cv-input-facet-leaf» from "leaf"
 
 package «cv-input-facet»

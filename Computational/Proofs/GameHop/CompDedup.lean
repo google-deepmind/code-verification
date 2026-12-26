@@ -417,7 +417,7 @@ theorem map_run_simulateQ_eq_of_idem_proj_inv {ι κ : Type} {G : OracleSpec.{0,
     Prod.map id proj <$> (simulateQ impl₁ oa).run s₁ =
       Prod.map id proj <$> (simulateQ impl₂ oa).run s₂ := by
   let impl₀ : QueryImpl G (StateT σ (OracleComp T)) :=
-    fun t => StateT.mk fun s => Prod.map id proj <$> (impl₂ t).run s
+    QueryImpl.mk fun t => StateT.mk fun s => Prod.map id proj <$> (impl₂ t).run s
   have h₁ := map_run_simulateQ_eq_of_inv_dis impl₁ impl₀ inv proj (fun _ => False)
     (fun t s _ hs z hz => hinv₁ t s hs z hz)
     (fun t s _ hs => hstep₁ t s hs)
@@ -460,7 +460,7 @@ theorem run'_simulateQ_eq_of_idem_proj {ι κ : Type} {G : OracleSpec.{0, 0} κ}
 
 /-- `SM.corrR` using `afterCorrDedup` instead of `GameState.afterCorr`. -/
 @[expose] def corrRDedup {St Msg C : Type} (cfg : ConfigR St Msg C) :
-    QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) := fun P => do
+    QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) := QueryImpl.mk fun P => do
   let s ← get
   if s.win || !(s.corrAllowed P) || (cfg.r1 && CryptoGames.SM.inWindow s P) || !(cfg.corrOK s P) then
     return none

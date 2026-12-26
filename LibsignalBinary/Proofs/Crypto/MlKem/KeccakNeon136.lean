@@ -9,30 +9,29 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec -- proof-setup: allow-public-import
-import ProofLib.ABI.V2
-import ProofLib.VDec.V2
-import ProofLib.IPM
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64WpSteps
+import ProofLib.Arm64.V4.Arm64ErasedBridges
+import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.IPM
 import VerifiedLibraries.MuslRust
-import GeneratedLean.VDec.MlkemKeccak2_136_06Decomp
-import GeneratedLean.VDec.MlkemKeccak2_136_1fDecomp
-import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs
+import GeneratedLean.VDec.MlKemV5Keccak2_136_06Decomp
+import GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonBlockSim
-meta import Lean
-meta import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute
 
 /-!
-# Dual-Lane NEON `keccak2<136, {0x06, 0x1f}>` (`SHA3-256` & `SHAKE-256`) V2 Proofs (`KeccakNeon136`)
+# Dual-Lane NEON `keccak2<136, {0x06, 0x1f}>` (`SHA3-256` & `SHAKE-256`) V5 Proofs (`KeccakNeon136`)
 
-Unified `0-sorry`, `0-maxHeartbeats` AAPCS64 `AbiCallOk` proofs for both `keccak2_136_06Atom`
-(`SHA3-256`) and `keccak2_136_1fAtom` (`SHAKE-256`, `outLen ∈ {32, 128}`), sharing the
-block-absorption loop (`B0–B7`) across both variants via `KeccakNeonPermute` and
-`KeccakNeonBlockSim` (`LibsignalBinary`).
+Unified `0-sorry`, `0-maxHeartbeats` AAPCS64 `AbiCallOk` proofs on ProofLib V5 for both
+`keccak2_136_06Atom` (`SHA3-256`) and `keccak2_136_1fAtom` (`SHAKE-256`, `outLen ∈ {32, 128}`),
+sharing the block-absorption loop (`B2–B6`) and final-block XOR/permutation tail (`B7–B12`)
+across both variants via `KeccakNeonPermute` and `KeccakNeonBlockSim` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -47,26 +46,25 @@ open AtomSep (
   Dfrac AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToUninit
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open AtomSep.ABI.V2 (CallSig CallSpec)
-open VDec.IR (AllocaId BasicBlock Val)
-open VDec.V2 (CallCfg checkFnCallSpecShape wpBlock wpOps)
-open VerifiedLibraries.MuslRust (memcpyAtom memcpy_sym_ok)
-open GeneratedLean.VDec.MlkemKeccak2_136_06Decomp (
-  mlkemKeccak2_136_06MachCFG mlkemKeccak2_136_06Hints mlkemKeccak2_136_06IR
-  mlkemKeccak2_136_06_decompiled mlkemKeccak2_136_06_ir_2 mlkemKeccak2_136_06_ir_4
-  mlkemKeccak2_136_06_ir_6 mlkemKeccak2_136_06_ir_8
+open ProofLib.V4 (
+  AllocaId Val V4Block V4Fn Op wpFnTerm wpBlockTerm wpOps wpOps_append wpTerm envGetList
 )
-open GeneratedLean.VDec.MlkemKeccak2_136_1fDecomp (
-  mlkemKeccak2_136_1fMachCFG mlkemKeccak2_136_1fHints mlkemKeccak2_136_1fIR
-  mlkemKeccak2_136_1f_decompiled mlkemKeccak2_136_1f_ir_2 mlkemKeccak2_136_1f_ir_4
-  mlkemKeccak2_136_1f_ir_6 mlkemKeccak2_136_1f_ir_8
+open ProofLib.Arm64.V4 (
+  Arm64EnvCtx Arm64CallCfg Arm64Loc Arm64AtomHints arm64V4Arch allocaRes
+  AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers readCallConvArgs
+)
+open VerifiedLibraries.MuslRust (memcpyAtom memcpy_sym_ok)
+open GeneratedLean.VDec.MlKemV5Keccak2_136_06Decomp (
+  mlkemV5Keccak2_136_06_cc mlkemV5Keccak2_136_06_ccTable mlkemV5Keccak2_136_06_hints
+  mlkemV5Keccak2_136_06_l1 mlkemV5Keccak2_136_06_atom_ok
+)
+open GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp (
+  mlkemV5Keccak2_136_1f_cc mlkemV5Keccak2_136_1f_ccTable mlkemV5Keccak2_136_1f_hints
+  mlkemV5Keccak2_136_1f_l1 mlkemV5Keccak2_136_1f_atom_ok
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakZeroState keccakF1600 keccakAbsorb sha3_256List shake256List
-)
-open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs (
-  FnV2OkUpper liftFn_sound_liveVen_noNonNull noLiveVen_of_offsets
-  memcpyFullCallSpec fnSpecAt_memcpy_full ptsTo_to_uninit_exact
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (
   loadBlock136Atom squeeze2_136Atom keccak2_136_06Atom keccak2_136_1fAtom keccakRcAtom
@@ -82,1127 +80,264 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase (
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute (
   KeccakLoopSpec evalLoopParams evalLoopExitArgs loopSlotsProp
-  checkKeccakLoop wpBlock_keccak24_of_check
+  checkKeccakLoop wpBlockTerm_keccak24_of_check
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad (
   ptsTo_keccakSlicePairBytes leBytes128_zero_eq leBytes64_zero_eq packDualState_zero
   zeroChunks ptsTo_zeroChunks_eq padPreLast replicate_split_at pad_pre_strb
   pad_after_strb_merge pad0_split_last pad0_merge_last truncate8_or32_0x80
   ptsTo_split_drop ptsTo_split_block136 single_of_dual_136_06 single_of_dual_136_1f
-  umulh_lsr7_magic_eq_div136 condHolds_CC_lt136_iff condHolds_HI_self_false
-  condHolds_NE_sub_eq_decide bv64_sub_of_le_nat rem136_src_bound
-  loadBlock136CallSpec fnSpecAt_loadBlock136
-  squeeze2_136_CallSpec fnSpecAt_squeeze2_136 extract_sha3_256_eq extract_shake256_eq
-  argsMatch_c3 argsMatch_c5
+  umulh_lsr7_magic_eq_div136 bv64_sub_of_le_nat rem136_src_bound
+  ptsTo_to_uninit_exact memcpyFullV4Spec fnSpecAt_memcpy_v4
+  loadBlock136V4Spec fnSpecAt_loadBlock136_v4
+  squeeze2_136V4Spec fnSpecAt_squeeze2_136_v4
+  abiCallOk_absorb_ctx extract_sha3_256_eq extract_shake256_eq
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonBlockSim (
-  ipm_cut wpOps_append uninitChunks ptsToUninit_eq_chunks BBase BVal BSlot BSemCtx
+  ipm_cut uninitChunks ptsToUninit_eq_chunks BBase BVal BSlot BSemCtx
   bSlotsProp bSlotsProp_append scratchChain bSlotsProp_scratch_eq
   uninit16s_elim_scratchChain scratchChain_bupd_uninit16 packDualState_to_scratchChain
-  checkKeccakBlockOps wpOps_jump_of_check wpBlock_ret_of_check wpBlock_condBrNE_of_check
-  wpOps_prefix_of_check dualSlotsList scratchSlotsList uninit16SlotsList loopSlotsList
+  checkKeccakBlockOps checkKeccakBrChain
+  wpOps_br_of_check wpOps_brChain_of_check wpBlockTerm_ret_of_check
+  wpBlockTerm_condBr_of_check wpOps_prefix_of_check
+  dualSlotsList scratchSlotsList uninit16SlotsList loopSlotsList
   blkSlotsList pad1PreSlotsList sqzSlotsList
   ptsTo_packDualState_eq_bSlots loopSlotsProp_eq_bSlots ptsTo_blk_eq_bSlots
   ptsTo_pad1Pre_eq_bSlots ptsToUninit16s_eq_bSlots bSlots_sqz_eq_extract
   loopParamsBVal loopExitBVal map_loopParamsBVal map_loopExitBVal
 )
 
-/-! ## 1. Variant Dispatch, Loop Specs, & Reflective Block Checkers -/
+/-! ## 1. V5 Environment, Live Veneers, Loop Specs, & Reflective Block Checkers -/
 
-private def mkCtx136 (ds : BitVec 8) (ab0 : BitVec 64) (s0 s1 : KeccakState)
+private def envCtx136 (pl : LinkPlacement) (is1f : Bool) : Arm64EnvCtx where
+  symAddr := fun s => if s = 0 then pl.atomAddr keccakRcAtom.id else 0#64
+  calls := fun sym ccId spec =>
+    (sym = 1 ∧ ccId = 1 ∧
+      ∃ (dqDesc dq0 dq1 : Dfrac) (p0 : BitVec 64) (len0 : Nat) (p1 : BitVec 64) (len1 off : Nat)
+        (s0 s1 : KeccakState) (blk0 blk1 : List (BitVec 8)),
+        spec = loadBlock136V4Spec 1 dqDesc dq0 dq1 p0 len0 p1 len1 off s0 s1 blk0 blk1) ∨
+    (sym = 2 ∧ ccId = 2 ∧
+      ∃ (dq : Dfrac) (dstBs srcBs : List (BitVec 8)),
+        spec = memcpyFullV4Spec 2 dq dstBs srcBs) ∨
+    (is1f = true ∧ sym = 3 ∧ ccId = 3 ∧
+      ∃ (outLen : Nat) (dqS : Dfrac) (s0 s1 : KeccakState),
+        (outLen = 32 ∨ outLen = 128) ∧ spec = squeeze2_136V4Spec 3 outLen dqS s0 s1)
+  callsInd := fun _ _ _ => False
+
+private theorem atomLiveVeneers_of_allowed (atom : AtomSep.ObjLink.CodeAtom)
+    (hints : Arm64AtomHints) (pl : LinkPlacement) (allowed : List Nat)
+    (hchk : atom.relocs.all (fun r =>
+      if r.kind == .call26 || r.kind == .jump26 then
+        if hints.blocks.any (fun b => !b.dead && decide (b.off ≤ r.offset) &&
+            decide (r.offset < b.off + b.insnsLen * 4)) then
+          allowed.contains r.offset
+        else true
+      else true) = true)
+    (hnone : ∀ off ∈ allowed, pl.veneerAt atom.id off = none) :
+    emp ⊢ AtomLiveVeneersLoaded atom hints pl := by
+  refine atomLiveVeneersLoaded_of_relocs fun r hmem hkind ⟨b, hb, hnd, hlo, hhi⟩ => ?_
+  have h1 := List.all_eq_true.mp hchk r hmem
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hkind with h | h <;> simp [h]
+  have hlive : hints.blocks.any (fun b => !b.dead && decide (b.off ≤ r.offset) &&
+      decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+    List.any_eq_true.mpr ⟨b, hb, by simp [hnd, hlo, hhi]⟩
+  simp only [hk, hlive, ↓reduceIte, List.contains_eq_mem, decide_eq_true_eq] at h1
+  exact hnone r.offset h1
+
+private def mkCtx136 (pl : LinkPlacement) (ds : BitVec 8) (ab0 : BitVec 64) (s0 s1 : KeccakState)
     (msg0 msg1 : List (BitVec 8)) (pass64 : List (BitVec 64)) : BSemCtx :=
-  ⟨17, ds, ab0, s0, s1, msg0, msg1, pass64⟩
+  ⟨17, ds, ab0, pl.atomAddr keccakRcAtom.id, .full, s0, s1, msg0, msg1, pass64⟩
 
-private def cfg136 (pl : LinkPlacement) (is1f : Bool) : CallCfg :=
-  if is1f then CallCfg.ofFn pl mlkemKeccak2_136_1fMachCFG mlkemKeccak2_136_1fHints 96 .sysv
-  else CallCfg.ofFn pl mlkemKeccak2_136_06MachCFG mlkemKeccak2_136_06Hints 16 .sysv
+private def fn136 (is1f : Bool) : V4Fn :=
+  if is1f then mlkemV5Keccak2_136_1f_l1 else mlkemV5Keccak2_136_06_l1
 
-private def ir136 (is1f : Bool) : VDec.IR.IRFn :=
-  if is1f then mlkemKeccak2_136_1fIR else mlkemKeccak2_136_06IR
-
+private def off136 (is1f : Bool) : Nat := if is1f then 16 else 0
 private def ds136 (is1f : Bool) : BitVec 8 := if is1f then 0x1f#8 else 0x06#8
 private def ds64_136 (is1f : Bool) : BitVec 64 := if is1f then 31#64 else 6#64
-private def ir2_136 (is1f : Bool) : BasicBlock :=
-  if is1f then mlkemKeccak2_136_1f_ir_2 else mlkemKeccak2_136_06_ir_2
-private def ir4_136 (is1f : Bool) : BasicBlock :=
-  if is1f then mlkemKeccak2_136_1f_ir_4 else mlkemKeccak2_136_06_ir_4
-private def ir6_136 (is1f : Bool) : BasicBlock :=
-  if is1f then mlkemKeccak2_136_1f_ir_6 else mlkemKeccak2_136_06_ir_6
+
+private def blk0_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[0]!
+private def blk1_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[1]!
+private def blk2_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[2]!
+private def blk6_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[6]!
+private def blk7_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[7]!
+private def blk8_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[8]!
+private def blk9_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[9]!
+private def blk13_136 (is1f : Bool) : V4Block := (fn136 is1f).blocks[13]!
 
 private theorem ds136_and_80 (is1f : Bool) : ds136 is1f &&& 0x80#8 = 0#8 := by
   cases is1f <;> decide
 
+-- Loop 1 (`B3 → B4 → B5 → B6`): `pass = [k, Q, desc, len0, out0, out1 (, outLen0)]`
 private def spec06_L1 : KeccakLoopSpec := {
-  params := [.lane 11, .lane 23, .lane 16, .lane 9, .lane 19, .lane 18, .lane 4, .lane 12,
-             .lane 17, .lane 6, .lane 1, .lane 24, .lane 13, .lane 2, .rcBase, .rcOff,
-             .lane 5, .lane 0, .lane 3, .lane 21, .lane 22, .lane 10, .lane 15, .lane 20,
-             .pass 0, .pass 1, .pass 2, .pass 3, .pass 4, .pass 5]
+  params := [.pass 5, .pass 4, .pass 2, .pass 3, .pass 1, .rcBase, .abOff 928#64, .pass 0, .rcOff,
+             .lane 23, .lane 10, .lane 1, .lane 6, .lane 20, .lane 3, .lane 22, .lane 12,
+             .lane 4, .lane 16, .lane 17, .lane 24, .lane 19, .lane 0, .lane 9, .lane 18,
+             .lane 13, .lane 11, .lane 2, .lane 21, .lane 15, .lane 5]
   slots := [(0#64, none), (16#64, none), (32#64, none), (48#64, none),
             (64#64, none), (80#64, none), (96#64, none), (112#64, none),
             (128#64, some 7), (144#64, some 8), (160#64, some 14)]
-  exitArgs := [.pass 0, .pass 1, .lane 0, .lane 1, .lane 2, .lane 3, .lane 4, .lane 5,
-               .lane 24, .lane 6, .lane 9, .lane 10, .lane 11, .lane 12, .lane 13, .lane 15,
-               .lane 16, .lane 17, .lane 18, .lane 19, .lane 20, .lane 21, .lane 22, .lane 23,
-               .pass 2, .pass 3, .rcBase, .pass 4, .pass 5]
+  exitArgs := [.pass 5, .pass 4, .pass 2, .pass 3, .pass 1, .rcBase, .abOff 928#64, .pass 0,
+               .lane 23, .lane 10, .lane 1, .lane 6, .lane 20, .lane 3, .lane 22, .lane 12,
+               .lane 4, .lane 16, .lane 17, .lane 24, .lane 19, .lane 0, .lane 9, .lane 18,
+               .lane 13, .lane 11, .lane 2, .lane 21, .lane 15, .lane 5]
 }
 
+private def spec1f_L1 : KeccakLoopSpec := {
+  params := [.pass 6, .pass 5, .pass 4, .pass 3, .pass 2, .pass 1, .rcBase, .abOff 944#64, .pass 0, .rcOff,
+             .lane 24, .lane 19, .lane 23, .lane 10, .lane 6, .lane 20, .lane 0, .lane 9,
+             .lane 18, .lane 3, .lane 22, .lane 12, .lane 4, .lane 16, .lane 2, .lane 15,
+             .lane 1, .lane 13, .lane 11, .lane 17, .lane 21, .lane 5]
+  slots := [(16#64, none), (32#64, none), (48#64, none), (64#64, none),
+            (80#64, none), (96#64, none), (112#64, none), (128#64, none),
+            (144#64, some 7), (160#64, some 8), (176#64, some 14)]
+  exitArgs := [.pass 6, .pass 5, .pass 4, .pass 3, .pass 2, .pass 1, .rcBase, .abOff 944#64, .pass 0,
+               .lane 24, .lane 19, .lane 23, .lane 10, .lane 6, .lane 20, .lane 0, .lane 9,
+               .lane 18, .lane 3, .lane 22, .lane 12, .lane 4, .lane 16, .lane 2, .lane 15,
+               .lane 1, .lane 13, .lane 11, .lane 17, .lane 21, .lane 5]
+}
+
+-- Loop 2 (`B10 → B11 → B12 → B13`): `pass = [out0, out1, ret2/outLen0]`
 private def spec06_L2 : KeccakLoopSpec := {
-  params := [.lane 12, .lane 18, .lane 11, .lane 16, .lane 14, .lane 19, .lane 24, .lane 23,
-             .lane 1, .lane 2, .lane 17, .lane 13, .lane 5, .lane 0, .lane 3, .rcBase, .rcOff,
-             .lane 21, .lane 22, .lane 10, .lane 15, .lane 20, .pass 0, .pass 1, .pass 2]
+  params := [.pass 2, .pass 1, .pass 0, .rcBase, .rcOff, .abOff 208#64,
+             .lane 24, .lane 1, .lane 19, .lane 20, .lane 3, .lane 2, .lane 22, .lane 11,
+             .lane 10, .lane 21, .lane 23, .lane 15, .lane 18, .lane 14, .lane 12, .lane 5,
+             .lane 16, .lane 13, .lane 17, .lane 0]
   slots := [(0#64, none), (16#64, none), (32#64, none), (48#64, none),
             (64#64, none), (80#64, none), (96#64, some 7), (112#64, some 6),
             (128#64, some 9), (144#64, some 8), (160#64, some 4)]
-  exitArgs := [.lane 0, .lane 1, .lane 24, .lane 2, .lane 3, .lane 5, .lane 20, .lane 21,
-               .lane 22, .lane 23, .pass 0, .pass 1, .pass 2]
+  exitArgs := [.pass 2, .pass 1, .pass 0, .abOff 208#64,
+               .lane 24, .lane 1, .lane 20, .lane 3, .lane 2, .lane 22, .lane 21, .lane 23,
+               .lane 5, .lane 0]
 }
 
-private def spec1f_L1 : KeccakLoopSpec :=
-  { spec06_L1 with
-    params := spec06_L1.params ++ [.pass 6, .pass 7]
-    exitArgs := spec06_L1.exitArgs ++ [.pass 6, .pass 7] }
-
 private def spec1f_L2 : KeccakLoopSpec := {
-  params := [.lane 11, .lane 16, .lane 12, .lane 18, .lane 7, .lane 23, .lane 24, .lane 1,
-             .lane 19, .lane 17, .lane 9, .lane 14, .rcBase, .rcOff, .lane 13, .lane 8,
-             .lane 5, .lane 0, .lane 21, .lane 22, .lane 10, .lane 15, .lane 20,
-             .pass 0, .pass 1, .pass 2, .pass 3]
-  slots := [(0#64, none), (16#64, none), (32#64, none), (48#64, none),
-            (64#64, none), (80#64, none), (96#64, none),
-            (112#64, some 2), (128#64, some 3), (144#64, some 6), (160#64, some 4)]
-  exitArgs := [.pass 0, .pass 1, .pass 2, .pass 3,
-               .lane 24, .lane 0, .lane 1, .lane 8, .lane 9, .lane 10, .lane 11,
-               .lane 5, .lane 7, .lane 12, .lane 13, .lane 14, .lane 15, .lane 16,
-               .lane 17, .lane 18, .lane 19, .lane 20, .lane 21, .lane 22, .lane 23]
+  params := [.pass 2, .pass 1, .pass 0, .rcBase, .rcOff,
+             .lane 19, .lane 23, .lane 20, .lane 0, .lane 7, .lane 18, .lane 9, .lane 13,
+             .lane 1, .lane 11, .lane 17, .lane 8, .lane 10, .lane 22, .lane 21, .lane 14,
+             .lane 16, .lane 15, .lane 5, .lane 24, .lane 12]
+  slots := [(16#64, none), (32#64, none), (48#64, none), (64#64, none),
+            (80#64, none), (96#64, none), (112#64, none),
+            (128#64, some 2), (144#64, some 3), (160#64, some 6), (176#64, some 4)]
+  exitArgs := [.pass 2, .pass 1, .pass 0,
+               .lane 19, .lane 23, .lane 20, .lane 0, .lane 7, .lane 18, .lane 9, .lane 13,
+               .lane 1, .lane 11, .lane 17, .lane 8, .lane 10, .lane 22, .lane 21, .lane 14,
+               .lane 16, .lane 15, .lane 5, .lane 24, .lane 12]
 }
 
 private def specL1 (is1f : Bool) : KeccakLoopSpec := if is1f then spec1f_L1 else spec06_L1
 private def specL2 (is1f : Bool) : KeccakLoopSpec := if is1f then spec1f_L2 else spec06_L2
 
-/-! ### Fast Primitive-Recursor Checker for `checkKeccakLoop` -/
+private theorem specL1_chk (is1f : Bool) : checkKeccakLoop (fn136 is1f) 3 6 (specL1 is1f) 8 = true := by
+  cases is1f <;> decide +kernel
 
-private noncomputable def fastNatCmp (a b : Nat) : Ordering :=
-  @Bool.rec (fun _ => Ordering)
-    (@Bool.rec (fun _ => Ordering) .gt .eq (Nat.beq a b))
-    .lt (Nat.blt a b)
+private theorem specL2_chk (is1f : Bool) : checkKeccakLoop (fn136 is1f) 10 13 (specL2 is1f) 8 = true := by
+  cases is1f <;> decide +kernel
 
-private theorem fastNatCmp_eq (a b : Nat) : fastNatCmp a b = compare a b := by
-  unfold fastNatCmp
-  change @Bool.rec (fun _ => Ordering) (@Bool.rec (fun _ => Ordering) .gt .eq (Nat.beq a b)) .lt (Nat.blt a b) =
-    compareOfLessAndEq a b
-  unfold compareOfLessAndEq
-  by_cases hlt : a < b
-  · have hb : Nat.blt a b = true := Nat.blt_eq.mpr hlt
-    rw [hb]; simp [hlt]
-  · have hb : Nat.blt a b = false := by
-      cases h : Nat.blt a b
-      · rfl
-      · exact absurd (Nat.blt_eq.mp h) hlt
-    rw [hb]; simp only [hlt, ↓reduceIte]
-    by_cases heq : a = b
-    · subst heq; rw [Nat.beq_refl]; simp
-    · have hne : Nat.beq a b = false := by
-        cases h : Nat.beq a b
-        · rfl
-        · exact absurd (Nat.eq_of_beq_eq_true h) heq
-      rw [hne]; simp [heq]
+-- Straight-line reflective checks (`B2` post-call, `B6`, `B8→B9→B10`, `B13`)
+private def l1PassBVs (is1f : Bool) : List BVal :=
+  if is1f then [.pass 0, .pass 1, .pass 2, .pass 3, .pass 4, .pass 5, .pass 6]
+  else [.pass 0, .pass 1, .pass 2, .pass 3, .pass 4, .pass 5]
 
-private noncomputable def fastKExprTag : KeccakNeonPermute.KExpr → Nat :=
-  @KeccakNeonPermute.KExpr.rec (fun _ => Nat)
-    (fun _ => 0) 1 (fun _ => 2) (fun _ _ _ _ => 3) (fun _ _ _ _ => 4)
-    (fun _ _ _ _ => 5) (fun _ _ _ _ => 6) (fun _ _ _ => 7) (fun _ _ _ _ _ => 8) (fun _ _ _ => 9)
-
-private theorem fastKExprTag_eq (e : KeccakNeonPermute.KExpr) : fastKExprTag e = e.tag := by
-  cases e <;> rfl
-
-private noncomputable def fastKExprBeq : KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr → Bool :=
-  @KeccakNeonPermute.KExpr.rec (fun _ => KeccakNeonPermute.KExpr → Bool)
-    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun k2 => Nat.beq k1 k2) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) true (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun k2 => Nat.beq k1 k2) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2))
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun s2 a2 _ => @Bool.rec (fun _ => Bool) false (iha a2) (Nat.beq s1 s2)) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
-    (fun s1 _ _ ihd ihn e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false)
-      (fun s2 d2 n2 _ _ => @Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (ihn n2) (ihd d2)) (Nat.beq s1 s2)) (fun _ _ _ => false) e2)
-    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
-      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
-      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false)
-      (fun s2 a2 _ => @Bool.rec (fun _ => Bool) false (iha a2) (Nat.beq s1 s2)) e2)
-
-private theorem bool_rec_and (a b : Bool) : @Bool.rec (fun _ => Bool) false b a = (a && b) := by
-  cases a <;> rfl
-
-private theorem fastKExprBeq_eq (a b : KeccakNeonPermute.KExpr) : fastKExprBeq a b = a.beq b := by
-  induction a generalizing b with
-  | var k1 => cases b <;> rfl
-  | rc => cases b <;> rfl
-  | scratch k1 => cases b <;> rfl
-  | xor a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
-    rw [bool_rec_and, iha, ihb]; rfl
-  | bic a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
-    rw [bool_rec_and, iha, ihb]; rfl
-  | or a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
-    rw [bool_rec_and, iha, ihb]; rfl
-  | add2d a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
-    rw [bool_rec_and, iha, ihb]; rfl
-  | shl2d s1 a1 iha =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq a1 _) (Nat.beq s1 _) = _
-    rw [bool_rec_and, iha]; rfl
-  | usra2d s1 d1 n1 ihd ihn =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (fastKExprBeq n1 _) (fastKExprBeq d1 _)) (Nat.beq s1 _) = _
-    rw [bool_rec_and, bool_rec_and, ihd, ihn, ← Bool.and_assoc]; rfl
-  | rot2d s1 a1 iha =>
-    cases b <;> try rfl
-    change @Bool.rec (fun _ => Bool) false (fastKExprBeq a1 _) (Nat.beq s1 _) = _
-    rw [bool_rec_and, iha]; rfl
-
-private noncomputable def fastOrdThen (o1 o2 : Ordering) : Ordering :=
-  @Ordering.rec (fun _ => Ordering) .lt o2 .gt o1
-
-private theorem fastOrdThen_eq (o1 o2 : Ordering) :
-    fastOrdThen o1 o2 = (match o1 with | .eq => o2 | o => o) := by
-  cases o1 <;> rfl
-
-private noncomputable def fastKExprCmp : KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr → Ordering :=
-  @KeccakNeonPermute.KExpr.rec (fun _ => KeccakNeonPermute.KExpr → Ordering)
-    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun k2 => fastNatCmp k1 k2) .lt (fun _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
-      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .eq (fun _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
-      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun k2 => fastNatCmp k1 k2) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
-      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ _ => .lt)
-      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2))
-      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
-      (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
-      (fun _ _ _ _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
-      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun s2 a2 _ => fastOrdThen (fastNatCmp s1 s2) (iha a2)) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
-    (fun s1 _ _ ihd ihn e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
-      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ => .gt)
-      (fun s2 d2 n2 _ _ => fastOrdThen (fastNatCmp s1 s2) (fastOrdThen (ihd d2) (ihn n2))) (fun _ _ _ => .lt) e2)
-    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
-      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
-      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ => .gt) (fun _ _ _ _ _ => .gt)
-      (fun s2 a2 _ => fastOrdThen (fastNatCmp s1 s2) (iha a2)) e2)
-
-private theorem fastKExprCmp_eq (a b : KeccakNeonPermute.KExpr) : fastKExprCmp a b = a.cmp b := by
-  induction a generalizing b with
-  | var k1 => cases b <;> first | exact fastNatCmp_eq _ _ | rfl
-  | rc => cases b <;> rfl
-  | scratch k1 => cases b <;> first | exact fastNatCmp_eq _ _ | rfl
-  | xor a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
-    rw [fastOrdThen_eq, iha, ihb]; rfl
-  | bic a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
-    rw [fastOrdThen_eq, iha, ihb]; rfl
-  | or a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
-    rw [fastOrdThen_eq, iha, ihb]; rfl
-  | add2d a1 b1 iha ihb =>
-    cases b <;> try rfl
-    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
-    rw [fastOrdThen_eq, iha, ihb]; rfl
-  | shl2d s1 a1 iha =>
-    cases b <;> try rfl
-    change fastOrdThen (fastNatCmp s1 _) (fastKExprCmp a1 _) = _
-    rw [fastOrdThen_eq, fastNatCmp_eq, iha]; rfl
-  | usra2d s1 d1 n1 ihd ihn =>
-    cases b <;> try rfl
-    change fastOrdThen (fastNatCmp s1 _) (fastOrdThen (fastKExprCmp d1 _) (fastKExprCmp n1 _)) = _
-    rw [fastOrdThen_eq, fastOrdThen_eq, fastNatCmp_eq, ihd, ihn]; rfl
-  | rot2d s1 a1 iha =>
-    cases b <;> try rfl
-    change fastOrdThen (fastNatCmp s1 _) (fastKExprCmp a1 _) = _
-    rw [fastOrdThen_eq, fastNatCmp_eq, iha]; rfl
-
-private noncomputable def fastFlattenXorAcc :
-    KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
-  @KeccakNeonPermute.KExpr.rec (fun _ => List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr)
-    (fun k acc => .var k :: acc)
-    (fun acc => .rc :: acc)
-    (fun id acc => .scratch id :: acc)
-    (fun _ _ iha ihb acc => iha (ihb acc))
-    (fun a b _ _ acc => .bic a b :: acc)
-    (fun a b _ _ acc => .or a b :: acc)
-    (fun a b _ _ acc => .add2d a b :: acc)
-    (fun sh a _ acc => .shl2d sh a :: acc)
-    (fun sh vd vn _ _ acc => .usra2d sh vd vn :: acc)
-    (fun k a _ acc => .rot2d k a :: acc)
-
-private theorem fastFlattenXorAcc_eq (e : KeccakNeonPermute.KExpr) (acc : List KeccakNeonPermute.KExpr) :
-    fastFlattenXorAcc e acc = KeccakNeonPermute.flattenXor e ++ acc := by
-  induction e generalizing acc with
-  | xor a b iha ihb =>
-    change fastFlattenXorAcc a (fastFlattenXorAcc b acc) = _
-    rw [ihb, iha, KeccakNeonPermute.flattenXor, List.append_assoc]
-  | _ => rfl
-
-private noncomputable def fastInsertSorted (x : KeccakNeonPermute.KExpr) :
-    List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
-  @List.rec KeccakNeonPermute.KExpr (fun _ => List KeccakNeonPermute.KExpr)
-    [x]
-    (fun y ys ih =>
-      @Ordering.rec (fun _ => List KeccakNeonPermute.KExpr)
-        (x :: y :: ys) (x :: y :: ys) (y :: ih) (fastKExprCmp x y))
-
-private theorem fastInsertSorted_eq (x : KeccakNeonPermute.KExpr) (xs : List KeccakNeonPermute.KExpr) :
-    fastInsertSorted x xs = KeccakNeonPermute.insertSorted x xs := by
-  induction xs with
-  | nil => rfl
-  | cons y ys ih =>
-    change @Ordering.rec (fun _ => List KeccakNeonPermute.KExpr) (x :: y :: ys) (x :: y :: ys)
-      (y :: fastInsertSorted x ys) (fastKExprCmp x y) = _
-    rw [fastKExprCmp_eq, ih]
-    conv => rhs; unfold KeccakNeonPermute.insertSorted
-    cases x.cmp y <;> rfl
-
-private noncomputable def fastSortKExprs :
-    List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
-  @List.rec KeccakNeonPermute.KExpr (fun _ => List KeccakNeonPermute.KExpr)
-    []
-    (fun x _ ih => fastInsertSorted x ih)
-
-private theorem fastSortKExprs_eq (xs : List KeccakNeonPermute.KExpr) :
-    fastSortKExprs xs = KeccakNeonPermute.sortKExprs xs := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    change fastInsertSorted x (fastSortKExprs xs) = _
-    rw [ih, fastInsertSorted_eq]; rfl
-
-private noncomputable def fastRebuildXor : List KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr :=
-  @List.rec KeccakNeonPermute.KExpr (fun _ => KeccakNeonPermute.KExpr)
-    (.var 0)
-    (fun x rest ih =>
-      @List.rec KeccakNeonPermute.KExpr (fun _ => KeccakNeonPermute.KExpr) x (fun _ _ _ => .xor x ih) rest)
-
-private theorem fastRebuildXor_eq : ∀ xs : List KeccakNeonPermute.KExpr,
-    fastRebuildXor xs = KeccakNeonPermute.rebuildXor xs
-  | [] => rfl
-  | [_] => rfl
-  | x :: y :: rest => by
-    change KeccakNeonPermute.KExpr.xor x (fastRebuildXor (y :: rest)) = _
-    rw [fastRebuildXor_eq (y :: rest)]; rfl
-
-private noncomputable def fastMkXor (a b : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
-  fastRebuildXor (fastSortKExprs (fastFlattenXorAcc a (fastFlattenXorAcc b [])))
-
-private theorem fastMkXor_eq (a b : KeccakNeonPermute.KExpr) :
-    fastMkXor a b = KeccakNeonPermute.mkXor a b := by
-  unfold fastMkXor KeccakNeonPermute.mkXor
-  rw [fastFlattenXorAcc_eq, fastFlattenXorAcc_eq, List.append_nil, fastSortKExprs_eq, fastRebuildXor_eq]
-
-private noncomputable def fastMkOr (a b : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
-  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.or a b) a (fastKExprBeq a b)
-
-private theorem fastMkOr_eq (a b : KeccakNeonPermute.KExpr) :
-    fastMkOr a b = KeccakNeonPermute.mkOr a b := by
-  unfold fastMkOr KeccakNeonPermute.mkOr; rw [fastKExprBeq_eq]; cases a.beq b <;> rfl
-
-private noncomputable def fastMkRot (k : Nat) (a : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
-  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.rot2d k a) a (Nat.beq k 0)
-
-private theorem fastMkRot_eq (k : Nat) (a : KeccakNeonPermute.KExpr) :
-    fastMkRot k a = KeccakNeonPermute.mkRot k a := by
-  unfold fastMkRot KeccakNeonPermute.mkRot
-  cases h : Nat.beq k 0
-  · have h' : (k == 0) = false := h
-    simp only [h', Bool.false_eq_true, ↓reduceIte]
-  · have h' : (k == 0) = true := h
-    simp only [h', ↓reduceIte]
-
-private noncomputable def fastMkUsra (sh : Nat) (vd vn : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
-  match vd with
-  | .add2d x y =>
-    @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.usra2d sh (.add2d x y) vn) (.rot2d 1 vn)
-      (@Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (fastKExprBeq y vn) (fastKExprBeq x vn)) (Nat.beq sh 63))
-  | .shl2d k x =>
-    @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.usra2d sh (.shl2d k x) vn) (.rot2d k vn)
-      (@Bool.rec (fun _ => Bool) false
-        (@Bool.rec (fun _ => Bool) false
-          (@Bool.rec (fun _ => Bool) false (Nat.beq (Nat.add k sh) 64) (Nat.blt k 64))
-          (Nat.blt 0 k))
-        (fastKExprBeq x vn))
-  | _ => .usra2d sh vd vn
-
-private theorem fastMkUsra_eq (sh : Nat) (vd vn : KeccakNeonPermute.KExpr) :
-    fastMkUsra sh vd vn = KeccakNeonPermute.mkUsra sh vd vn := by
-  cases vd with
-  | add2d x y =>
-    unfold fastMkUsra KeccakNeonPermute.mkUsra; dsimp only
-    rw [bool_rec_and, bool_rec_and, fastKExprBeq_eq, fastKExprBeq_eq]
-    have h1 : (Nat.beq sh 63 && (x.beq vn && y.beq vn)) = ((sh == 63) && x.beq vn && y.beq vn) := by
-      rw [← Bool.and_assoc]; rfl
-    rw [h1]; cases ((sh == 63) && x.beq vn && y.beq vn) <;> rfl
-  | shl2d k x =>
-    unfold fastMkUsra KeccakNeonPermute.mkUsra; dsimp only
-    rw [bool_rec_and, bool_rec_and, bool_rec_and, fastKExprBeq_eq]
-    have h1 : (x.beq vn && (Nat.blt 0 k && (Nat.blt k 64 && Nat.beq (Nat.add k sh) 64))) =
-        (x.beq vn && Nat.blt 0 k && Nat.blt k 64 && (k + sh == 64)) := by
-      simp only [Bool.and_assoc]; rfl
-    rw [h1]; cases (x.beq vn && Nat.blt 0 k && Nat.blt k 64 && (k + sh == 64)) <;> rfl
-  | _ => rfl
-
-private noncomputable def fastKeccakCExpr (x : Nat) : KeccakNeonPermute.KExpr :=
-  fastMkXor (fastMkXor (fastMkXor (fastMkXor (.var x) (.var (x + 5))) (.var (x + 10))) (.var (x + 15)))
-    (.var (x + 20))
-
-private noncomputable def fastKeccakDExpr (x : Nat) : KeccakNeonPermute.KExpr :=
-  fastMkXor (fastKeccakCExpr ((x + 4) % 5)) (fastMkRot 1 (fastKeccakCExpr ((x + 1) % 5)))
-
-private noncomputable def fastKeccakAThetaExpr (idx : Nat) : KeccakNeonPermute.KExpr :=
-  fastMkXor (.var idx) (fastKeccakDExpr (idx % 5))
-
-private noncomputable def fastKeccakBRhoPiExpr (idx : Nat) : KeccakNeonPermute.KExpr :=
-  let x' := idx % 5
-  let y' := idx / 5
-  let x := (x' + 3 * y') % 5
-  let y := x'
-  fastMkRot (HookDischarge.CryptoMlKem.Spec.Keccak.keccakRhoOffset (5 * y + x)) (fastKeccakAThetaExpr (5 * y + x))
-
-private noncomputable def fastKeccakSpecRound (idx : Nat) : KeccakNeonPermute.KExpr :=
-  let x := idx % 5
-  let y := idx / 5
-  let chi := fastMkXor (fastKeccakBRhoPiExpr (5 * y + x))
-    (.bic (fastKeccakBRhoPiExpr (5 * y + (x + 2) % 5))
-          (fastKeccakBRhoPiExpr (5 * y + (x + 1) % 5)))
-  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) chi (fastMkXor chi .rc) (Nat.beq idx 0)
-
-private theorem fastKeccakSpecRound_eq (idx : Nat) :
-    fastKeccakSpecRound idx = KeccakNeonPermute.keccakSpecRound idx := by
-  have hc : ∀ x, fastKeccakCExpr x = KeccakNeonPermute.keccakCExpr x := fun x => by
-    unfold fastKeccakCExpr KeccakNeonPermute.keccakCExpr; repeat rw [fastMkXor_eq]
-  have hd : ∀ x, fastKeccakDExpr x = KeccakNeonPermute.keccakDExpr x := fun x => by
-    unfold fastKeccakDExpr KeccakNeonPermute.keccakDExpr; rw [fastMkXor_eq, fastMkRot_eq, hc, hc]
-  have ha : ∀ i, fastKeccakAThetaExpr i = KeccakNeonPermute.keccakAThetaExpr i := fun i => by
-    unfold fastKeccakAThetaExpr KeccakNeonPermute.keccakAThetaExpr; rw [fastMkXor_eq, hd]
-  have hb : ∀ i, fastKeccakBRhoPiExpr i = KeccakNeonPermute.keccakBRhoPiExpr i := fun i => by
-    unfold fastKeccakBRhoPiExpr KeccakNeonPermute.keccakBRhoPiExpr; dsimp only; rw [fastMkRot_eq, ha]
-  unfold fastKeccakSpecRound KeccakNeonPermute.keccakSpecRound
-  dsimp only; rw [fastMkXor_eq, hb, hb, hb]
-  cases h : Nat.beq idx 0
-  · have h' : (idx == 0) = false := h
-    simp only [h', Bool.false_eq_true, ↓reduceIte]
-  · rw [fastMkXor_eq]
-    have h' : (idx == 0) = true := h
-    simp only [h', ↓reduceIte]
-
-private meta def kExprToExpr : KeccakNeonPermute.KExpr → Lean.Expr
-  | .var k => Lean.mkApp (Lean.mkConst ``KeccakNeonPermute.KExpr.var) (Lean.mkNatLit k)
-  | .rc => Lean.mkConst ``KeccakNeonPermute.KExpr.rc
-  | .scratch id => Lean.mkApp (Lean.mkConst ``KeccakNeonPermute.KExpr.scratch) (Lean.mkNatLit id)
-  | .xor a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.xor) (kExprToExpr a) (kExprToExpr b)
-  | .bic a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.bic) (kExprToExpr a) (kExprToExpr b)
-  | .or a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.or) (kExprToExpr a) (kExprToExpr b)
-  | .add2d a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.add2d) (kExprToExpr a) (kExprToExpr b)
-  | .shl2d sh a => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.shl2d) (Lean.mkNatLit sh) (kExprToExpr a)
-  | .usra2d sh vd vn => Lean.mkApp3 (Lean.mkConst ``KeccakNeonPermute.KExpr.usra2d) (Lean.mkNatLit sh) (kExprToExpr vd) (kExprToExpr vn)
-  | .rot2d k a => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.rot2d) (Lean.mkNatLit k) (kExprToExpr a)
-
-local syntax (name := keccakSpecListSyn) "keccak_spec_list%" : term
-
-@[local term_elab keccakSpecListSyn]
-private meta def elabKeccakSpecList : Lean.Elab.Term.TermElab := fun _ _ => do
-  let keTy := Lean.mkConst ``KeccakNeonPermute.KExpr
-  let mut acc := Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) keTy
-  for i in [0 : 25] do
-    let k := 24 - i
-    acc := Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.Level.zero]) keTy
-      (kExprToExpr (KeccakNeonPermute.keccakSpecRound k)) acc
-  return acc
-
-private def kSpecList : List KeccakNeonPermute.KExpr := keccak_spec_list%
-
-private noncomputable def fastGetKExpr : List KeccakNeonPermute.KExpr → Nat → KeccakNeonPermute.KExpr :=
-  @List.rec KeccakNeonPermute.KExpr (fun _ => Nat → KeccakNeonPermute.KExpr)
-    (fun _ => .var 0)
-    (fun v _ ih i => @Nat.rec (fun _ => KeccakNeonPermute.KExpr) v (fun j _ => ih j) i)
-
-private noncomputable def fastSpecTbl (k : Nat) : KeccakNeonPermute.KExpr := fastGetKExpr kSpecList k
-
-private noncomputable def checkKSpecTblAux : Nat → List KeccakNeonPermute.KExpr → Bool :=
-  fun k xs => @List.rec KeccakNeonPermute.KExpr (fun _ => Nat → Bool)
-    (fun _ => true)
-    (fun e _ ih i => @Bool.rec (fun _ => Bool) false (ih (Nat.succ i)) (fastKExprBeq e (fastKeccakSpecRound i)))
-    xs k
-
-private theorem checkKSpecTblAux_sound : ∀ (xs : List KeccakNeonPermute.KExpr) (base k : Nat),
-    checkKSpecTblAux base xs = true → k < xs.length →
-    fastGetKExpr xs k = KeccakNeonPermute.keccakSpecRound (base + k)
-  | [], _, _, _, hk => by cases hk
-  | e :: rest, base, k, h, hk => by
-    change @Bool.rec (fun _ => Bool) false (checkKSpecTblAux (Nat.succ base) rest)
-      (fastKExprBeq e (fastKeccakSpecRound base)) = true at h
-    rw [bool_rec_and, Bool.and_eq_true, fastKExprBeq_eq] at h
-    cases k with
-    | zero =>
-      rw [Nat.add_zero]
-      exact (eq_of_beq h.1).trans (fastKeccakSpecRound_eq base)
-    | succ j =>
-      have hj : j < rest.length := Nat.lt_of_succ_lt_succ hk
-      have ih := checkKSpecTblAux_sound rest (base + 1) j h.2 hj
-      change fastGetKExpr rest j = _
-      rw [ih, show base + 1 + j = base + (j + 1) by omega]
-
-private theorem kSpecList_ok : checkKSpecTblAux 0 kSpecList = true := rfl
-
-private theorem fastSpecTbl_eq (k : Nat) (hk : Nat.blt k 25 = true) :
-    fastSpecTbl k = KeccakNeonPermute.keccakSpecRound k := by
-  have hlt : k < kSpecList.length := Nat.blt_eq.mp hk
-  have h := checkKSpecTblAux_sound kSpecList 0 k kSpecList_ok hlt
-  rw [Nat.zero_add] at h; exact h
-
-private noncomputable def fastKValBeq : KeccakNeonPermute.KVal → KeccakNeonPermute.KVal → Bool :=
-  @KeccakNeonPermute.KVal.rec (fun _ => KeccakNeonPermute.KVal → Bool)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun b => Nat.beq a.toFin.val b.toFin.val) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) true false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false true false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false true false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false true false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false true (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) (fun _ => false) (fun _ => false) v2)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) (fun _ => false) v2)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun b => fastKExprBeq a b) (fun _ => false) v2)
-    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun b => Nat.beq a b) v2)
-
-private theorem bv_natBeq_eq {w : Nat} (a b : BitVec w) : Nat.beq a.toFin.val b.toFin.val = (a == b) := by
-  cases h : (a == b)
-  · cases hb : Nat.beq a.toFin.val b.toFin.val
-    · rfl
-    · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb); subst heq; simp at h
-  · rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
-
-private theorem fastKValBeq_eq (a b : KeccakNeonPermute.KVal) : fastKValBeq a b = a.beq b := by
-  cases a <;> cases b <;> first | rfl | exact fastKExprBeq_eq _ _
-
-private noncomputable def fastKValListBeq :
-    List KeccakNeonPermute.KVal → List KeccakNeonPermute.KVal → Bool :=
-  @List.rec KeccakNeonPermute.KVal (fun _ => List KeccakNeonPermute.KVal → Bool)
-    (fun ys => @List.rec KeccakNeonPermute.KVal (fun _ => Bool) true (fun _ _ _ => false) ys)
-    (fun x _ ih ys =>
-      @List.rec KeccakNeonPermute.KVal (fun _ => Bool) false
-        (fun y ys' _ => @Bool.rec (fun _ => Bool) false (ih ys') (fastKValBeq x y)) ys)
-
-private theorem fastKValListBeq_eq (xs ys : List KeccakNeonPermute.KVal) :
-    fastKValListBeq xs ys = (xs == ys) := by
-  induction xs generalizing ys with
-  | nil => cases ys <;> rfl
-  | cons x xs ih =>
-    cases ys with
-    | nil => rfl
-    | cons y ys =>
-      change @Bool.rec (fun _ => Bool) false (fastKValListBeq xs ys) (fastKValBeq x y) = _
-      rw [bool_rec_and, fastKValBeq_eq, ih]; rfl
-
-private noncomputable def fastKEnvGet : List KeccakNeonPermute.KVal → Nat → KeccakNeonPermute.KVal :=
-  @List.rec KeccakNeonPermute.KVal (fun _ => Nat → KeccakNeonPermute.KVal)
-    (fun _ => .const64 0#64)
-    (fun v _ ih i => @Nat.rec (fun _ => KeccakNeonPermute.KVal) v (fun j _ => ih j) i)
-
-private theorem fastKEnvGet_eq (env : List KeccakNeonPermute.KVal) (i : Nat) :
-    fastKEnvGet env i = KeccakNeonPermute.kEnvGet env i := by
-  induction env generalizing i with
-  | nil => rfl
-  | cons v rest ih => cases i with | zero => rfl | succ j => exact ih j
-
-private noncomputable def fastSlotPull (offVal : Nat) :
-    List (BitVec 64 × KeccakNeonPermute.KExpr) →
-      Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)) :=
-  @List.rec (BitVec 64 × KeccakNeonPermute.KExpr)
-    (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
-    none
-    (fun kv rest ih =>
-      @Bool.rec (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
-        (@Option.rec (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr))
-          (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
-          none (fun p => some (p.1, kv :: p.2)) ih)
-        (some (kv.2, rest))
-        (Nat.beq kv.1.toFin.val offVal))
-
-private theorem fastSlotPull_eq (off : BitVec 64) (slots : List (BitVec 64 × KeccakNeonPermute.KExpr)) :
-    fastSlotPull off.toFin.val slots = KeccakNeonPermute.slotPull off slots := by
-  induction slots with
-  | nil => rfl
-  | cons kv rest ih =>
-    rcases kv with ⟨k, v⟩
-    change @Bool.rec (fun _ => _)
-      (@Option.rec _ (fun _ => _) none (fun p => some (p.1, (k, v) :: p.2)) (fastSlotPull off.toFin.val rest))
-      (some (v, rest)) (Nat.beq k.toFin.val off.toFin.val) = _
-    rw [bv_natBeq_eq, ih]
-    conv => rhs; unfold KeccakNeonPermute.slotPull
-    cases h : (k == off)
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases KeccakNeonPermute.slotPull off rest <;> rfl
-    · simp only [↓reduceIte]
-
-private theorem bv4_3_append_toNat (a : BitVec 4) (b : BitVec 3) :
-    (a ++ b).toNat = Nat.add (Nat.mul a.toFin.val 8) b.toFin.val := by
-  rw [BitVec.toNat_append]
-  have h1 : a.toNat <<< 3 = a.toNat * 8 := by rw [Nat.shiftLeft_eq]
-  have hb : b.toNat < 8 := b.isLt
-  have h2 : a.toNat * 8 ||| b.toNat = a.toNat * 8 + b.toNat := by
-    apply Nat.eq_of_testBit_eq; intro i
-    rw [Nat.testBit_or, show a.toNat * 8 + b.toNat = 2 ^ 3 * a.toNat + b.toNat by omega,
-        Nat.testBit_two_pow_mul_add a.toNat hb i]
-    by_cases hi : i < 3
-    · have h0 : (a.toNat * 8).testBit i = false := by
-        rw [show a.toNat * 8 = 2 ^ 3 * a.toNat + 0 by omega, Nat.testBit_two_pow_mul_add _ (by decide) i]; simp [hi]
-      simp [hi, h0]
-    · have h0 : b.toNat.testBit i = false := Nat.testBit_lt_two_pow (by
-        have hpow : 2 ^ 3 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega); omega)
-      rw [show a.toNat * 8 = 2 ^ 3 * a.toNat + 0 by omega, Nat.testBit_two_pow_mul_add _ (by decide) i]
-      simp [hi, h0]
-  rw [h1, h2]; rfl
-
-private noncomputable def fastSimKeccakPure (op : VDec.IR.PureOp) (args : List KeccakNeonPermute.KVal) :
-    Option KeccakNeonPermute.KVal :=
-  match op with
-  | .allocaAddr slot n =>
-    @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-      (@List.rec KeccakNeonPermute.KVal (fun _ => Option KeccakNeonPermute.KVal)
-        (some (.ab (BitVec.ofInt 64 n))) (fun _ _ _ => none) args)
-      (Nat.beq slot 0)
-  | .const64 v =>
-    @List.rec KeccakNeonPermute.KVal (fun _ => Option KeccakNeonPermute.KVal)
-      (some (.const64 v)) (fun _ _ _ => none) args
-  | .add64 =>
-    match args with
-    | [.ab off, .const64 c] => some (.ab (off + c))
-    | [.rcBase, .rcOff] => some .rcPtr
-    | [.rcOff, .const64 c] => @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some .rcOffNext) (Nat.beq c.toFin.val 8)
-    | _ => none
-  | .sub64 =>
-    match args with | [.rcOffNext, .const64 c] => some (.subNext c) | _ => none
-  | .subFlags64 =>
-    match args with | [.rcOffNext, .const64 c] => some (.flagsSub c) | _ => none
-  | .simdReplicate q w =>
-    match q, w, args with | true, .X64, [.rcVal64] => some (.v128 .rc) | _, _, _ => none
-  | .simdThreeSame q u size opc =>
-    match args with
-    | [.v128 a, .v128 b] =>
-      @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-        (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
-          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
-            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-              (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
-                (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (fastMkOr a b))) (Nat.beq size.toFin.val 2))
-                (some (.v128 (.bic a b))) (Nat.beq size.toFin.val 1))
-              (Nat.beq opc.toFin.val 3))
-            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (.add2d a b))) (Nat.beq size.toFin.val 3))
-            (Nat.beq opc.toFin.val 16))
-          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (fastMkXor a b))) (Nat.beq opc.toFin.val 3))
-            (Nat.beq size.toFin.val 0))
-          u)
-        q
-    | _ => none
-  | .simdImmShift q isOp immh immb opc =>
-    let imm := Nat.add (Nat.mul immh.toFin.val 8) immb.toFin.val
-    @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-      (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-        (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
-          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-            (match args with | [.v128 a] => some (.v128 (.shl2d (Nat.sub imm 64) a)) | _ => none)
-            (Nat.beq opc.toFin.val 10))
-          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
-            (match args with | [.v128 vn, .v128 vd] => some (.v128 (fastMkUsra (Nat.sub 128 imm) vd vn)) | _ => none)
-            (Nat.beq opc.toFin.val 2))
-          isOp)
-        (Nat.ble 64 imm))
-      q
-  | _ => none
-
-private theorem fastSimKeccakPure_eq (op : VDec.IR.PureOp) (args : List KeccakNeonPermute.KVal) :
-    fastSimKeccakPure op args = KeccakNeonPermute.simKeccakPure op args := by
-  cases op with
-  | allocaAddr slot n =>
-    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure; dsimp only
-    cases h : Nat.beq slot 0 <;> cases args <;>
-      simp [show (slot == 0) = _ from h]
-  | const64 v =>
-    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
-    cases args <;> rfl
-  | add64 =>
-    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
-    rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
-    cases a1 <;> cases a2 <;> try rfl
-    rename_i c
-    have hc : Nat.beq c.toFin.val 8 = (c == 8#64) := bv_natBeq_eq c 8#64
-    dsimp only; rw [hc]; cases (c == 8#64) <;> rfl
-  | sub64 => rfl
-  | subFlags64 => rfl
-  | simdReplicate q w => rfl
-  | simdThreeSame q u size opc =>
-    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
-    rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
-    cases a1 <;> cases a2 <;> try rfl
-    have hs0 : Nat.beq size.toFin.val 0 = (size == 0#2) := bv_natBeq_eq size 0#2
-    have hs1 : Nat.beq size.toFin.val 1 = (size == 1#2) := bv_natBeq_eq size 1#2
-    have hs2 : Nat.beq size.toFin.val 2 = (size == 2#2) := bv_natBeq_eq size 2#2
-    have hs3 : Nat.beq size.toFin.val 3 = (size == 3#2) := bv_natBeq_eq size 3#2
-    have ho3 : Nat.beq opc.toFin.val 3 = (opc == 3#5) := bv_natBeq_eq opc 3#5
-    have ho16 : Nat.beq opc.toFin.val 16 = (opc == 16#5) := bv_natBeq_eq opc 16#5
-    dsimp only
-    rw [hs0, hs1, hs2, hs3, ho3, ho16, fastMkXor_eq, fastMkOr_eq]
-    cases q <;> cases u <;> cases h0 : (size == 0#2) <;> cases h1 : (size == 1#2) <;>
-      cases h2 : (size == 2#2) <;> cases h3 : (size == 3#2) <;>
-      cases hc3 : (opc == 3#5) <;> cases hc16 : (opc == 16#5) <;> simp_all
-  | simdImmShift q isOp immh immb opc =>
-    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure; dsimp only
-    rw [bv4_3_append_toNat immh immb]
-    have ho10 : Nat.beq opc.toFin.val 10 = (opc == 10#5) := bv_natBeq_eq opc 10#5
-    have ho2 : Nat.beq opc.toFin.val 2 = (opc == 2#5) := bv_natBeq_eq opc 2#5
-    rw [ho10, ho2]
-    cases q <;> cases hle : Nat.ble 64 (Nat.add (Nat.mul immh.toFin.val 8) immb.toFin.val) <;>
-      cases isOp <;> cases h10 : (opc == 10#5) <;> cases h2 : (opc == 2#5) <;>
-      try (simp_all; done)
-    · simp only [Bool.not_true, Bool.not_false, Bool.or_self, Bool.and_self,
-        Bool.false_eq_true, ↓reduceIte]
-      rcases args with _ | ⟨a1, _ | _⟩ <;> try (simp; done)
-      cases a1 <;> rfl
-    · simp only [Bool.not_true, Bool.or_self, Bool.and_self,
-        Bool.false_eq_true, ↓reduceIte]
-      rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
-      cases a1 <;> cases a2 <;> try (simp; done)
-      dsimp only; rw [fastMkUsra_eq]; rfl
-  | _ => rfl
-
-private noncomputable def fastMapEnv (env : List KeccakNeonPermute.KVal) :
-    List Nat → List KeccakNeonPermute.KVal :=
-  @List.rec Nat (fun _ => List KeccakNeonPermute.KVal) [] (fun i _ ih => fastKEnvGet env i :: ih)
-
-private theorem fastMapEnv_eq (env : List KeccakNeonPermute.KVal) (idxs : List Nat) :
-    fastMapEnv env idxs = idxs.map (KeccakNeonPermute.kEnvGet env) := by
-  induction idxs with
-  | nil => rfl
-  | cons i rest ih =>
-    change fastKEnvGet env i :: fastMapEnv env rest = _
-    rw [fastKEnvGet_eq, ih]; rfl
-
-private noncomputable def fastSimKeccakOps :
-    List VDec.IR.Op → List KeccakNeonPermute.KVal → List (BitVec 64 × KeccakNeonPermute.KExpr) →
-      Option (List KeccakNeonPermute.KVal × List (BitVec 64 × KeccakNeonPermute.KExpr)) :=
-  @List.rec VDec.IR.Op
-    (fun _ => List KeccakNeonPermute.KVal → List (BitVec 64 × KeccakNeonPermute.KExpr) →
-      Option (List KeccakNeonPermute.KVal × List (BitVec 64 × KeccakNeonPermute.KExpr)))
-    (fun env slots => some (env, slots))
-    (fun op _ ih env slots =>
-      match op with
-      | .pure pOp argIdxs =>
-        match fastSimKeccakPure pOp (fastMapEnv env argIdxs) with
-        | some v => ih (v :: env) slots
-        | none => none
-      | .load .X64 false true addrIdx =>
-        match fastKEnvGet env addrIdx with
-        | .rcPtr => ih (.rcVal64 :: env) slots
-        | _ => none
-      | .loadQ addrIdx =>
-        match fastKEnvGet env addrIdx with
-        | .ab off =>
-          match fastSlotPull off.toFin.val slots with
-          | some (e, _) => ih (.v128 e :: env) slots
-          | none => none
-        | _ => none
-      | .loadPairQ addrIdx =>
-        match fastKEnvGet env addrIdx with
-        | .ab off =>
-          match fastSlotPull off.toFin.val slots with
-          | some (e1, rem1) =>
-            match fastSlotPull (off + 16#64).toFin.val rem1 with
-            | some (e2, _) => ih (.v128 e2 :: .v128 e1 :: env) slots
-            | none => none
-          | none => none
-        | _ => none
-      | .storeQ addrIdx valIdx =>
-        match fastKEnvGet env addrIdx, fastKEnvGet env valIdx with
-        | .ab off, .v128 eNew =>
-          match fastSlotPull off.toFin.val slots with
-          | some (_, rem) => ih env ((off, eNew) :: rem)
-          | none => none
-        | _, _ => none
-      | .storePairQ addrIdx v1Idx v2Idx =>
-        match fastKEnvGet env addrIdx, fastKEnvGet env v1Idx, fastKEnvGet env v2Idx with
-        | .ab off, .v128 e1New, .v128 e2New =>
-          match fastSlotPull off.toFin.val slots with
-          | some (_, rem1) =>
-            match fastSlotPull (off + 16#64).toFin.val rem1 with
-            | some (_, rem2) => ih env ((off, e1New) :: (off + 16#64, e2New) :: rem2)
-            | none => none
-          | none => none
-        | _, _, _ => none
-      | _ => none)
-
-private theorem fastSimKeccakOps_eq (ops : List VDec.IR.Op) (env : List KeccakNeonPermute.KVal)
-    (slots : List (BitVec 64 × KeccakNeonPermute.KExpr)) :
-    fastSimKeccakOps ops env slots = KeccakNeonPermute.simKeccakOps ops env slots := by
-  induction ops generalizing env slots with
-  | nil => rfl
-  | cons op rest ih =>
-    cases op with
-    | pure pOp argIdxs =>
-      change (match fastSimKeccakPure pOp (fastMapEnv env argIdxs) with
-        | some v => fastSimKeccakOps rest (v :: env) slots | none => none) = _
-      rw [fastMapEnv_eq, fastSimKeccakPure_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.simKeccakPure pOp (argIdxs.map (KeccakNeonPermute.kEnvGet env)) with
-      | none => rfl
-      | some v => exact ih (v :: env) slots
-    | load w sgn o64 addrIdx =>
-      cases w <;> cases sgn <;> cases o64 <;> try rfl
-      change (match fastKEnvGet env addrIdx with | .rcPtr => fastSimKeccakOps rest (.rcVal64 :: env) slots | _ => none) = _
-      rw [fastKEnvGet_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
-      exact ih (.rcVal64 :: env) slots
-    | loadQ addrIdx =>
-      change (match fastKEnvGet env addrIdx with
-        | .ab off => match fastSlotPull off.toFin.val slots with | some (e, _) => fastSimKeccakOps rest (.v128 e :: env) slots | none => none
-        | _ => none) = _
-      rw [fastKEnvGet_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
-      rename_i off; dsimp only; rw [fastSlotPull_eq]
-      cases KeccakNeonPermute.slotPull off slots with | none => rfl | some p => exact ih (.v128 p.1 :: env) slots
-    | loadPairQ addrIdx =>
-      change (match fastKEnvGet env addrIdx with
-        | .ab off => match fastSlotPull off.toFin.val slots with
-          | some (e1, rem1) => match fastSlotPull (off + 16#64).toFin.val rem1 with
-            | some (e2, _) => fastSimKeccakOps rest (.v128 e2 :: .v128 e1 :: env) slots | none => none
-          | none => none
-        | _ => none) = _
-      rw [fastKEnvGet_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
-      rename_i off; dsimp only; rw [fastSlotPull_eq]
-      cases KeccakNeonPermute.slotPull off slots with
-      | none => rfl
-      | some p1 =>
-        dsimp only; rw [fastSlotPull_eq]
-        cases KeccakNeonPermute.slotPull (off + 16#64) p1.2 with
-        | none => rfl
-        | some p2 => exact ih (.v128 p2.1 :: .v128 p1.1 :: env) slots
-    | storeQ addrIdx valIdx =>
-      change (match fastKEnvGet env addrIdx, fastKEnvGet env valIdx with
-        | .ab off, .v128 eNew => match fastSlotPull off.toFin.val slots with
-          | some (_, rem) => fastSimKeccakOps rest env ((off, eNew) :: rem) | none => none
-        | _, _ => none) = _
-      rw [fastKEnvGet_eq, fastKEnvGet_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.kEnvGet env addrIdx <;> cases KeccakNeonPermute.kEnvGet env valIdx <;> try rfl
-      rename_i off eNew; dsimp only; rw [fastSlotPull_eq]
-      cases KeccakNeonPermute.slotPull off slots with | none => rfl | some p => exact ih env ((off, eNew) :: p.2)
-    | storePairQ addrIdx v1Idx v2Idx =>
-      change (match fastKEnvGet env addrIdx, fastKEnvGet env v1Idx, fastKEnvGet env v2Idx with
-        | .ab off, .v128 e1New, .v128 e2New => match fastSlotPull off.toFin.val slots with
-          | some (_, rem1) => match fastSlotPull (off + 16#64).toFin.val rem1 with
-            | some (_, rem2) => fastSimKeccakOps rest env ((off, e1New) :: (off + 16#64, e2New) :: rem2) | none => none
-          | none => none
-        | _, _, _ => none) = _
-      rw [fastKEnvGet_eq, fastKEnvGet_eq, fastKEnvGet_eq]
-      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
-      dsimp only
-      cases KeccakNeonPermute.kEnvGet env addrIdx <;> cases KeccakNeonPermute.kEnvGet env v1Idx <;>
-        cases KeccakNeonPermute.kEnvGet env v2Idx <;> try rfl
-      rename_i off e1New e2New; dsimp only; rw [fastSlotPull_eq]
-      cases KeccakNeonPermute.slotPull off slots with
-      | none => rfl
-      | some p1 =>
-        dsimp only; rw [fastSlotPull_eq]
-        cases KeccakNeonPermute.slotPull (off + 16#64) p1.2 with
-        | none => rfl
-        | some p2 => exact ih env ((off, e1New) :: (off + 16#64, e2New) :: p2.2)
-    | _ => rfl
-
-private noncomputable def fastParamNextKVal : KeccakNeonPermute.KParamDesc → KeccakNeonPermute.KVal
-  | .lane k => .v128 (fastSpecTbl k)
-  | .rcBase => .rcBase
-  | .rcOff => .rcOffNext
-  | .pass i => .pass i
-
-private noncomputable def fastExitNextKVal : KeccakNeonPermute.KExitDesc → KeccakNeonPermute.KVal
-  | .lane k => .v128 (fastSpecTbl k)
-  | .rcBase => .rcBase
-  | .pass i => .pass i
-
-private theorem map_fastParamNextKVal_eq (ps : List KeccakNeonPermute.KParamDesc)
-    (hbd : ps.all (fun | .lane k => Nat.blt k 25 | _ => true) = true) :
-    ps.map fastParamNextKVal = ps.map KeccakNeonPermute.KParamDesc.nextKVal := by
-  induction ps with
-  | nil => rfl
-  | cons p rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at hbd
-    cases p with
-    | lane k =>
-      simp only [List.map_cons, fastParamNextKVal, KeccakNeonPermute.KParamDesc.nextKVal,
-        fastSpecTbl_eq k hbd.1, ih hbd.2]
-    | _ => simp [fastParamNextKVal, KeccakNeonPermute.KParamDesc.nextKVal, ih hbd.2]
-
-private theorem map_fastExitNextKVal_eq (es : List KeccakNeonPermute.KExitDesc)
-    (hbd : es.all (fun | .lane k => Nat.blt k 25 | _ => true) = true) :
-    es.map fastExitNextKVal = es.map KeccakNeonPermute.KExitDesc.nextKVal := by
-  induction es with
-  | nil => rfl
-  | cons e rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at hbd
-    cases e with
-    | lane k =>
-      simp only [List.map_cons, fastExitNextKVal, KeccakNeonPermute.KExitDesc.nextKVal,
-        fastSpecTbl_eq k hbd.1, ih hbd.2]
-    | _ => simp [fastExitNextKVal, KeccakNeonPermute.KExitDesc.nextKVal, ih hbd.2]
-
-private noncomputable def fastCheckFinalSlots :
-    List (BitVec 64 × Option Nat) → List (BitVec 64 × KeccakNeonPermute.KExpr) → Bool :=
-  @List.rec (BitVec 64 × Option Nat) (fun _ => List (BitVec 64 × KeccakNeonPermute.KExpr) → Bool)
-    (fun cur => @List.rec _ (fun _ => Bool) true (fun _ _ _ => false) cur)
-    (fun p _ ih cur =>
-      match fastSlotPull p.1.toFin.val cur with
-      | none => false
-      | some (e, rem) =>
-        @Bool.rec (fun _ => Bool) false (ih rem)
-          (match p.2 with | none => true | some k => fastKExprBeq e (fastSpecTbl k)))
-
-private theorem fastCheckFinalSlots_eq (specSlots : List (BitVec 64 × Option Nat))
-    (cur : List (BitVec 64 × KeccakNeonPermute.KExpr))
-    (hbd : specSlots.all (fun | (_, some k) => Nat.blt k 25 | _ => true) = true) :
-    fastCheckFinalSlots specSlots cur = KeccakNeonPermute.checkFinalSlots specSlots cur := by
-  induction specSlots generalizing cur with
-  | nil => cases cur <;> rfl
-  | cons p rest ih =>
-    rcases p with ⟨off, optLane⟩
-    simp only [List.all_cons, Bool.and_eq_true] at hbd
-    unfold fastCheckFinalSlots; dsimp only
-    rw [fastSlotPull_eq]
-    conv => rhs; unfold KeccakNeonPermute.checkFinalSlots
-    cases KeccakNeonPermute.slotPull off cur with
-    | none => rfl
-    | some er =>
-      rcases er with ⟨e, rem⟩
-      dsimp only
-      change @Bool.rec (fun _ => Bool) false (fastCheckFinalSlots rest rem) _ = _
-      rw [bool_rec_and, ih rem hbd.2]
-      cases optLane with
-      | none => rfl
-      | some k =>
-        dsimp only at hbd ⊢
-        rw [fastKExprBeq_eq, fastSpecTbl_eq k hbd.1]; rfl
-
-private noncomputable def fastCheckKeccakLoop (fn : VDec.IR.IRFn) (bid exitBid : VDec.IR.BlockId)
-    (spec : KeccakLoopSpec) : Bool :=
-  if !KeccakNeonPermute.checkLaneBounds spec then false
-  else
-    match fn.blocks[bid]? with
-    | none => false
-    | some blk =>
-      match blk.term with
-      | .condBr (.flags .NE fIdx) tBid tArgs fBid fArgs =>
-        if tBid != bid || fBid != exitBid then false
-        else
-          let initEnv := (spec.params.map KeccakNeonPermute.KParamDesc.initKVal).reverse
-          let initSlots := KeccakNeonPermute.initSymSlots 0 spec.slots
-          match fastSimKeccakOps blk.ops initEnv initSlots with
-          | none => false
-          | some (env', slots') =>
-            @Bool.rec (fun _ => Bool) false
-              (@Bool.rec (fun _ => Bool) false
-                (@Bool.rec (fun _ => Bool) false
-                  (fastCheckFinalSlots spec.slots slots')
-                  (fastKValListBeq (fastMapEnv env' fArgs) (spec.exitArgs.map fastExitNextKVal)))
-                (fastKValListBeq (fastMapEnv env' tArgs) (spec.params.map fastParamNextKVal)))
-              (fastKValBeq (fastKEnvGet env' fIdx) (.flagsSub 0xc0#64))
-      | _ => false
-
-private theorem fastCheckKeccakLoop_sound {fn : VDec.IR.IRFn} {bid exitBid : VDec.IR.BlockId}
-    {spec : KeccakLoopSpec} (h : fastCheckKeccakLoop fn bid exitBid spec = true) :
-    checkKeccakLoop fn bid exitBid spec = true := by
-  unfold fastCheckKeccakLoop at h; unfold checkKeccakLoop
-  cases hbd : KeccakNeonPermute.checkLaneBounds spec
-  · simp [hbd] at h
-  · simp only [hbd, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    unfold KeccakNeonPermute.checkLaneBounds at hbd
-    simp only [Bool.and_eq_true] at hbd
-    cases hblk : fn.blocks[bid]? with
-    | none => simp [hblk] at h
-    | some blk =>
-      simp only [hblk] at h ⊢
-      generalize blk.term = tm at h ⊢
-      cases tm with
-      | condBr c tBid tArgs fBid fArgs =>
-        cases c with
-        | flags cc fIdx =>
-          cases cc <;> try (simp at h)
-          dsimp only at h ⊢
-          rcases h with ⟨⟨rfl, rfl⟩, h⟩
-          simp only [bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-          rw [fastSimKeccakOps_eq] at h
-          cases hsim : KeccakNeonPermute.simKeccakOps blk.ops _ _ with
-          | none => rw [hsim] at h; cases h
-          | some es =>
-            rw [hsim] at h; dsimp only at h ⊢
-            rw [bool_rec_and, bool_rec_and, bool_rec_and, fastKValBeq_eq, fastKEnvGet_eq,
-              fastKValListBeq_eq, fastKValListBeq_eq, fastMapEnv_eq, fastMapEnv_eq,
-              map_fastParamNextKVal_eq _ hbd.1.1, map_fastExitNextKVal_eq _ hbd.2,
-              fastCheckFinalSlots_eq _ _ hbd.1.2] at h
-            simpa only [Bool.and_assoc, BEq.beq] using h
-        | _ => simp at h
-      | _ => simp at h
-
-private theorem specL1_chk (is1f : Bool) : checkKeccakLoop (ir136 is1f) 3 4 (specL1 is1f) = true := by
-  cases is1f <;> exact fastCheckKeccakLoop_sound rfl
-private theorem specL2_chk (is1f : Bool) : checkKeccakLoop (ir136 is1f) 7 8 (specL2 is1f) = true := by
-  cases is1f <;> exact fastCheckKeccakLoop_sound rfl
-
-private theorem chkShape_06 :
-    checkFnCallSpecShape mlkemKeccak2_136_06MachCFG mlkemKeccak2_136_06Hints mlkemKeccak2_136_06IR
-      (CallSig.c 3 1 1040).argLocs (CallSig.c 3 1 1040).retLocs = true := by decide +kernel
-private theorem chkShape_1f :
-    checkFnCallSpecShape mlkemKeccak2_136_1fMachCFG mlkemKeccak2_136_1fHints mlkemKeccak2_136_1fIR
-      (CallSig.c 5 1 1136).argLocs (CallSig.c 5 1 1136).retLocs = true := by decide +kernel
-
--- Straight-line reflective checks (`B2`, `B4`, `B6`, `B8`) for both `0x06` and `0x1f`
 private def b2Env136 (is1f : Bool) : List BVal :=
   if is1f then
-    [.ptr .ab0 176#64, .pass 9, .pass 2, .const64 0#64, .pass 10, .pass 11,
-     .pass 8, .pass 7, .pass 6, .pass 5, .pass 3, .pass 1, .pass 4, .pass 2, .pass 0]
+    [.pass 8, .const64 3#64, .pass 2, .const64 0#64, .ptr .ab0 192#64, .pass 7, .pass 9,
+     .const64 4#64, .pass 0, .ptr .ab0 944#64, .rcBase, .pass 1, .pass 2, .pass 3, .pass 4,
+     .pass 5, .pass 6]
   else
-    [.ptr .ab0 176#64, .pass 7, .pass 2, .const64 0#64, .pass 8, .pass 9,
-     .pass 6, .pass 5, .pass 3, .pass 1, .pass 4, .pass 2, .pass 0]
-private def b2PassBVs (is1f : Bool) : List BVal :=
-  [.pass 0, .pass 1, .pass 2, .pass 3, .pass 5, .pass 6] ++ if is1f then [.pass 7, .pass 8] else []
-private def b2Exp136 (is1f : Bool) : List BVal :=
-  loopParamsBVal false (.pass 4) (.const64 0#64) (b2PassBVs is1f) (specL1 is1f).params
+    [.pass 7, .const64 3#64, .pass 2, .const64 0#64, .ptr .ab0 176#64, .pass 6, .pass 8,
+     .const64 4#64, .pass 0, .ptr .ab0 928#64, .rcBase, .pass 1, .pass 3, .pass 2, .pass 4,
+     .pass 5]
+
 private def b2Idxs136 (is1f : Bool) : List Nat :=
-  if is1f then [29, 16, 24, 34, 13, 14, 2, 20, 23, 8, 10, 32, 19, 5, 55, 37,
-                1, 11, 4, 26, 17, 30, 40, 27, 57, 54, 56, 53, 52, 51, 50, 49]
-  else [51, 28, 42, 60, 23, 24, 4, 34, 41, 14, 18, 56, 33, 9, 83, 65,
-        3, 19, 8, 46, 29, 52, 68, 47, 85, 82, 84, 81, 80, 79]
+  if is1f then [85, 84, 83, 82, 81, 80, 79, 78, 77, 61, 54, 21, 26, 52, 14, 47, 19, 56, 24, 6, 29, 34, 4, 42, 9, 64, 16, 31, 49, 39, 44, 1]
+  else [84, 83, 82, 81, 80, 79, 78, 77, 61, 26, 52, 16, 14, 47, 6, 29, 34, 4, 42, 39, 54, 21, 19, 56, 24, 31, 49, 9, 44, 64, 1]
+
+private def b2Exp136 (is1f : Bool) : List BVal :=
+  loopParamsBVal false .rcBase (.const64 0#64) (l1PassBVs is1f) (specL1 is1f).params
+
 private theorem chkB2_136 (is1f : Bool) :
-    checkKeccakBlockOps 17 ((ir2_136 is1f).ops.drop 7) (b2Env136 is1f)
-      (dualSlotsList .ab0 176 false ++ scratchSlotsList .ab0 0 11)
-      (dualSlotsList .ab0 176 false ++ loopSlotsList (specL1 is1f).slots false)
+    checkKeccakBlockOps 17 ((blk2_136 is1f).ops.drop 9) (b2Env136 is1f)
+      (dualSlotsList .ab0 (176 + off136 is1f) false ++ scratchSlotsList .ab0 (off136 is1f) 11)
+      (dualSlotsList .ab0 (176 + off136 is1f) false ++ loopSlotsList (specL1 is1f).slots false)
       [(b2Idxs136 is1f, b2Exp136 is1f)] = true := by cases is1f <;> decide +kernel
 
-private def b4In136 (is1f : Bool) : List BVal :=
-  loopExitBVal (.pass 4) (b2PassBVs is1f) (specL1 is1f).exitArgs
-private def b4T136 (is1f : Bool) : List BVal :=
-  [.passAdd 0 1#64, .pass 2, .pass 4, .pass 1, .pass 3, .pass 5, .pass 6] ++
-  if is1f then [.pass 7, .pass 8] else []
-private def b4F136 (is1f : Bool) : List BVal :=
-  [.pass 1, .pass 2, .pass 3, .pass 4, .pass 5, .pass 6] ++
-  if is1f then [.pass 7, .pass 8] else []
-private def b4CIdx136 (is1f : Bool) : Nat := if is1f then 15 else 43
-private def b4TIdxs136 (is1f : Bool) : List Nat :=
-  if is1f then [17, 28, 26, 51, 27, 25, 24, 23, 22] else [45, 56, 54, 79, 55, 53, 52]
-private def b4FIdxs136 (is1f : Bool) : List Nat :=
-  if is1f then [51, 28, 27, 26, 25, 24, 23, 22] else [79, 56, 55, 54, 53, 52]
-private theorem chkB4_136 (is1f : Bool) :
-    checkKeccakBlockOps 17 (ir4_136 is1f).ops (b4In136 is1f).reverse
-      (scratchSlotsList .ab0 176 25 ++ loopSlotsList (specL1 is1f).slots false)
-      (dualSlotsList .ab0 176 false ++ scratchSlotsList .ab0 0 11)
-      [([b4CIdx136 is1f], [.flagsSub 0 1#64 1]), (b4TIdxs136 is1f, b4T136 is1f),
-       (b4FIdxs136 is1f, b4F136 is1f)] = true := by cases is1f <;> decide +kernel
+private def b6In136 (is1f : Bool) : List BVal :=
+  loopExitBVal .rcBase (l1PassBVs is1f) (specL1 is1f).exitArgs
 
-private def b6Env136 (is1f : Bool) : List BVal :=
-  if is1f then
-    [.const32 31#32, .pass 9, .ptr .ab0 720#64, .ptr .ab0 720#64, .ptr .ab0 720#64,
-     .pass 10, .pass 7, .const64 0#64, .pass 6, .pass 11, .const64 16#64,
-     .pass 3, .pass 2, .pass 1, .pass 0, .pass 4, .const64 31#64, .pass 8, .pass 7, .pass 5]
-  else
-    [.const32 6#32, .pass 7, .ptr .ab0 720#64, .ptr .ab0 720#64, .ptr .ab0 720#64,
-     .pass 8, .pass 5, .const64 0#64, .pass 4, .pass 9, .const64 16#64,
-     .pass 1, .pass 0, .pass 2, .const64 6#64, .pass 6, .pass 5, .pass 3]
-private def b6RcPass (is1f : Bool) : BVal := if is1f then .pass 4 else .pass 2
-private def b6PassBVs (is1f : Bool) : List BVal :=
-  if is1f then [.pass 0, .pass 1, .pass 2, .pass 3] else [.pass 0, .pass 1, .ptr .ab0 720#64]
-private def b6Exp136 (is1f : Bool) : List BVal :=
-  loopParamsBVal true (b6RcPass is1f) (.const64 0#64) (b6PassBVs is1f) (specL2 is1f).params
-private def b6Idxs136 (is1f : Bool) : List Nat :=
-  if is1f then [31, 9, 18, 96, 58, 11, 10, 64, 36, 97, 49, 13, 141, 19, 14, 50,
-                1, 65, 111, 110, 48, 5, 35, 140, 139, 138, 137]
-  else [32, 21, 54, 18, 25, 20, 13, 14, 8, 110, 27, 26, 3, 9, 109, 197,
-        168, 142, 141, 55, 19, 126, 196, 195, 187]
+private def b6T136 (is1f : Bool) : List BVal :=
+  if is1f then [.pass 6, .pass 5, .pass 4, .pass 3, .pass 2, .pass 1, .rcBase, .ptr .ab0 944#64, .passAdd 0 1#64]
+  else [.pass 5, .pass 4, .pass 2, .pass 3, .pass 1, .rcBase, .ptr .ab0 928#64, .passAdd 0 1#64]
+
+private def b6F136 (is1f : Bool) : List BVal :=
+  if is1f then [.pass 6, .pass 5, .pass 4, .pass 3, .pass 2, .pass 1, .rcBase, .ptr .ab0 944#64]
+  else [.pass 5, .pass 4, .pass 2, .pass 3, .pass 1, .rcBase, .ptr .ab0 928#64]
+
+private def b6TIdxs136 (is1f : Bool) : List Nat :=
+  if is1f then [83, 82, 81, 80, 79, 78, 77, 76, 46] else [82, 81, 80, 79, 78, 77, 76, 46]
+
+private def b6FIdxs136 (is1f : Bool) : List Nat :=
+  if is1f then [83, 82, 81, 80, 79, 78, 77, 76] else [82, 81, 80, 79, 78, 77, 76]
+
 private theorem chkB6_136 (is1f : Bool) :
-    checkKeccakBlockOps 17 ((ir6_136 is1f).ops.drop 12) (b6Env136 is1f)
-      (dualSlotsList .ab0 176 false ++ scratchSlotsList .ab0 0 11 ++
-       blkSlotsList .ab0 576 8 false ++ pad1PreSlotsList .ab0 720 8)
-      (scratchSlotsList .ab0 176 25 ++ loopSlotsList (specL2 is1f).slots true ++
-       blkSlotsList .ab0 576 8 false ++ blkSlotsList .ab0 720 8 true)
-      [(b6Idxs136 is1f, b6Exp136 is1f)] = true := by cases is1f <;> decide +kernel
+    checkKeccakBlockOps 17 (blk6_136 is1f).ops (b6In136 is1f).reverse
+      (scratchSlotsList .ab0 (176 + off136 is1f) 25 ++ loopSlotsList (specL1 is1f).slots false)
+      (dualSlotsList .ab0 (176 + off136 is1f) false ++ scratchSlotsList .ab0 (off136 is1f) 11)
+      [([0], [.cmpNeSub 0 1#64 1]), (b6TIdxs136 is1f, b6T136 is1f),
+       (b6FIdxs136 is1f, b6F136 is1f)] = true := by cases is1f <;> decide +kernel
 
-private def b8In06 : List BVal :=
-  loopExitBVal (.pass 2) [.ptr (.pass 0) 0#64, .ptr (.pass 1) 0#64, .ptr .ab0 720#64] spec06_L2.exitArgs
-private theorem chk06_b8 :
-    checkKeccakBlockOps 17 mlkemKeccak2_136_06_ir_8.ops b8In06.reverse
+private def b8Env136 (is1f : Bool) : List BVal :=
+  if is1f then
+    [.const8 31#8, .pass 9, .pass 3, .pass 8, .ptr .ab0 736#64, .const64 208#64, .pass 6,
+     .const64 0#64, .ptr .ab0 736#64, .const64 208#64, .pass 7, .pass 10, .const64 16#64,
+     .const64 31#64, .pass 6, .ptr .ab0 944#64, .rcBase, .pass 5, .pass 4, .pass 0, .pass 1,
+     .pass 2]
+  else
+    [.const8 6#8, .pass 8, .pass 2, .pass 7, .ptr .ab0 720#64, .const64 208#64, .pass 5,
+     .const64 0#64, .ptr .ab0 720#64, .const64 208#64, .pass 6, .pass 9, .const64 16#64,
+     .const64 6#64, .pass 5, .ptr .ab0 928#64, .rcBase, .pass 4, .pass 3, .pass 0, .pass 1]
+
+private def b8To9Idxs136 (is1f : Bool) : List Nat :=
+  if is1f then [173, 172, 171, 168, 104, 10, 5, 0, 12, 4, 7, 50, 41, 99, 30, 24, 17, 47, 6, 3, 102, 31, 29, 123, 126]
+  else [155, 173, 172, 169, 132, 80, 140, 8, 3, 0, 25, 11, 82, 22, 60, 63, 5, 96, 6, 7, 99]
+
+private def b9Exp136 (is1f : Bool) : List BVal :=
+  loopParamsBVal true .rcBase (.const64 0#64) [.pass 0, .pass 1, .pass 2] (specL2 is1f).params
+
+private theorem chkB8B9_136 (is1f : Bool) :
+    checkKeccakBrChain 17 (fn136 is1f) ((blk8_136 is1f).ops.drop 14) 9 (b8To9Idxs136 is1f) 10
+      (b8Env136 is1f) (b9Exp136 is1f)
+      (dualSlotsList .ab0 (176 + off136 is1f) false ++ scratchSlotsList .ab0 (off136 is1f) 11 ++
+       blkSlotsList .ab0 (576 + off136 is1f) 8 false ++ pad1PreSlotsList .ab0 (720 + off136 is1f) 8)
+      (scratchSlotsList .ab0 (176 + off136 is1f) 25 ++ loopSlotsList (specL2 is1f).slots true ++
+       blkSlotsList .ab0 (576 + off136 is1f) 8 false ++ blkSlotsList .ab0 (720 + off136 is1f) 8 true)
+      false 4 = true := by cases is1f <;> decide +kernel
+
+private def b13In06 : List BVal :=
+  loopExitBVal .rcBase [.ptr (.pass 0) 0#64, .ptr (.pass 1) 0#64, .pass 2] spec06_L2.exitArgs
+
+private theorem chkB13_06 :
+    checkKeccakBlockOps 17 (blk13_136 false).ops b13In06.reverse
       (loopSlotsList spec06_L2.slots false ++ scratchSlotsList .ab0 176 25 ++
        uninit16SlotsList (.pass 0) 0 2 ++ uninit16SlotsList (.pass 1) 0 2)
       (scratchSlotsList .ab0 0 11 ++ scratchSlotsList .ab0 176 25 ++
        sqzSlotsList (.pass 0) 0 2 false ++ sqzSlotsList (.pass 1) 0 2 true)
-      [([36], [.ptr .ab0 720#64])] = true := by decide +kernel
+      [([46], [.pass 2])] = true := by decide +kernel
 
-private def b8In1f : List BVal :=
-  loopExitBVal (.pass 4) [.pass 0, .pass 1, .pass 2, .pass 3] spec1f_L2.exitArgs
-private def b8CallArgs1f : List BVal :=
-  [.ptr .ab0 176#64, .pass 1, .pass 2, .pass 3, .pass 0, .pass 2]
-private theorem chk1f_b8 :
-    checkKeccakBlockOps 17 (mlkemKeccak2_136_1f_ir_8.ops.take 39) b8In1f.reverse
-      (loopSlotsList spec1f_L2.slots false ++ scratchSlotsList .ab0 176 25)
-      (scratchSlotsList .ab0 0 11 ++ dualSlotsList .ab0 176 false)
-      [([0, 23, 21, 19, 52, 17], b8CallArgs1f)] = true := by decide +kernel
+private def b13In1f : List BVal :=
+  loopExitBVal .rcBase [.pass 0, .pass 1, .pass 2] spec1f_L2.exitArgs
 
-/-! ## 2. Stack Splitting, `B0`/`B5` Helpers, & Unified `B1–B7` Proofs -/
+private def b13Args1f : List BVal :=
+  [.ptr .ab0 192#64, .pass 0, .pass 2, .pass 1, .pass 2, .pass 2,
+   .v128 (.lane 20), .v128 (.lane 0), .v128 (.lane 7), .v128 (.lane 18), .v128 (.lane 9), .v128 (.lane 14)]
+
+private theorem chkB13_1f :
+    checkKeccakBlockOps 17 ((blk13_136 true).ops.take 83) b13In1f.reverse
+      (loopSlotsList spec1f_L2.slots false ++ scratchSlotsList .ab0 192 25 ++ [(.ab0, 8#64, .full64 2)])
+      (scratchSlotsList .ab0 16 11 ++ dualSlotsList .ab0 192 false ++ [(.ab0, 8#64, .full64 2)])
+      [([52, 48, 46, 44, 50, 42, 76, 75, 74, 73, 72, 63], b13Args1f)] = true := by decide +kernel
+
+/-! ## 2. Stack Splitting, O(1) V5 Stepping Helpers, & Unified `B0–B12` Proofs -/
 
 private theorem split_uninit_864 (ab0 : BitVec 64) :
     ptsToUninit ab0 864 =
@@ -1212,27 +347,24 @@ private theorem split_uninit_864 (ab0 : BitVec 64) :
   have h := ptsToUninit_eq_chunks ab0 0 [176, 400, 136, 8, 136, 8] (by decide) (by decide)
   simpa [uninitChunks] using h
 
+private theorem split_uninit_880 (ab0 : BitVec 64) :
+    ptsToUninit ab0 880 =
+      (ptsToUninit ab0 8 ∗ ptsToUninit (ab0 + 8#64) 8 ∗
+       ptsToUninit (ab0 + 16#64) 176 ∗ ptsToUninit (ab0 + 192#64) 400 ∗
+       ptsToUninit (ab0 + 592#64) 136 ∗ ptsToUninit (ab0 + 728#64) 8 ∗
+       ptsToUninit (ab0 + 736#64) 136 ∗ ptsToUninit (ab0 + 872#64) 8) := by
+  have h := ptsToUninit_eq_chunks ab0 0 [8, 8, 176, 400, 136, 8, 136, 8] (by decide) (by decide)
+  simpa [uninitChunks] using h
+
 private theorem split_uninit_136_pad (ab0 : BitVec 64) (off : Nat) :
-    ptsToUninit (ab0 + BitVec.ofNat 64 off) 136 = uninitChunks ab0 off [32, 32, 32, 32, 8] :=
-  ptsToUninit_eq_chunks ab0 off [32, 32, 32, 32, 8] (by decide) (by decide)
+    ptsToUninit (ab0 + BitVec.ofNat 64 off) 136 =
+      uninitChunks ab0 off [16, 16, 16, 16, 16, 16, 16, 16, 8] :=
+  ptsToUninit_eq_chunks ab0 off [16, 16, 16, 16, 16, 16, 16, 16, 8] (by decide) (by decide)
 
 private theorem merge_zero_136_pad (ab0 : BitVec 64) (off : Nat) :
     ptsTo (ab0 + BitVec.ofNat 64 off) .full (List.replicate 136 0#8) =
       zeroChunks ab0 off [16, 16, 16, 16, 16, 16, 16, 16, 8] :=
   ptsTo_zeroChunks_eq ab0 off [16, 16, 16, 16, 16, 16, 16, 16, 8] (by decide) (by decide)
-
-private theorem list_eq_2 {α : Type} {xs : List α} (h : xs.length = 2) :
-    ∃ a b, xs = [a, b] := by
-  rcases xs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at h; exact ⟨a, b, rfl⟩
-
-private theorem list_eq_4 {α : Type} {xs : List α} (h : xs.length = 4) :
-    ∃ a b c d, xs = [a, b, c, d] := by
-  rcases xs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | _⟩⟩⟩⟩ <;> simp at h; exact ⟨a, b, c, d, rfl⟩
-
-local macro "rcases_extra" hex:term : tactic => `(tactic| (
-  first
-  | (rcases list_eq_2 $hex with ⟨_, _, _hEx⟩; subst _hEx)
-  | (rcases list_eq_4 $hex with ⟨_, _, _, _, _hEx⟩; subst _hEx)))
 
 private abbrev q136 (m : List (BitVec 8)) : Nat := m.length / 136
 private abbrev r136 (m : List (BitVec 8)) : Nat := m.length % 136
@@ -1241,110 +373,250 @@ private abbrev rcAddr (pl : LinkPlacement) : BitVec 64 := pl.atomAddr keccakRcAt
 private abbrev slicePts (desc : BitVec 64) (dq : Dfrac) (p0 p1 : BitVec 64)
     (m0 m1 : List (BitVec 8)) : SepProp :=
   ptsTo desc dq (keccakSlicePairBytes p0 m0.length p1 m1.length)
+
 private abbrev wp136 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (is1f : Bool)
-    (ab : AllocaId → BitVec 64) (post : List Val → SepProp)
-    (bid : Nat) (args : List Val) (tailPost : List Val → SepProp) : SepProp :=
-  wpBlock onExit (cfg136 pl is1f) (ir136 is1f) ab post bid args tailPost
+    (ab : AllocaId → BitVec 64) (post tailPost : List Val → SepProp)
+    (bid : ProofLib.V4.BlockId) (args : List Val) : SepProp :=
+  wpBlockTerm arm64V4Arch .erased (envCtx136 pl is1f) { tlsBase := 0#64 } (fn136 is1f) ab
+    post tailPost (fun out _ => onExit out) bid args
 
-local macro "dsimp_mc" : tactic => `(tactic|
-  dsimp only [memcpyFullCallSpec, CallSpec.fn3, CallSpec.a64, CallSpec.listGetD,
-    AtomSep.ABI.V2.AbiVal.as64])
+private theorem bv64_add_ofNat (a : BitVec 64) (m n : Nat) :
+    (a + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = a + BitVec.ofNat 64 ((m + n) % 2 ^ 64) := by
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp
 
-private abbrev B0Spec136 (pl : LinkPlacement) (onExit : ProcessOutcome → Prop)
-    (ab : AllocaId → BitVec 64) (dqDesc : Dfrac) (desc : BitVec 64) (len : Nat)
-    (post tailPost : List Val → SepProp) (is1f : Bool) (extraIn extraOut : List (BitVec 64)) : Prop :=
-  ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗ ptsToUninit (ab 0 + 176#64) 400) ∗
-   ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗
-     ptsTo (ab 0 + 176#64) .full (packDualState keccakZeroState keccakZeroState)) -∗
-    (if len < 136 then
-      wp136 onExit pl is1f ab post 5
-        ([.i64 (BitVec.ofNat 64 (len / 136)), .i64 desc, .i64 (BitVec.ofNat 64 len),
-          .i64 (rcAddr pl)] ++ extraOut.map .i64) tailPost
-     else
-      wp136 onExit pl is1f ab post 1
-        ([.i64 desc, .i64 (rcAddr pl), .i64 (BitVec.ofNat 64 (len / 136)),
-          .i64 (BitVec.ofNat 64 len)] ++ extraOut.map .i64) tailPost))) ⊢
-  wp136 onExit pl is1f ab post 0 (.i64 desc :: extraIn.map .i64) tailPost
+private theorem umulh_magic136_lsr7_eq_div {len : Nat} (hlt32 : len < 2 ^ 32) :
+    BitVec.ofNat ProofLib.V4.W.w64.bits
+      ((BitVec.ofNat 64 len).toNat *
+        (ProofLib.V4.bvInsertBits 0 16 (0#64 ||| 17361641481138401520#64) 61681#64).toNat /
+       2 ^ ProofLib.V4.W.w64.bits) >>> ((7#64 : BitVec 64).toNat % ProofLib.V4.W.w64.bits) =
+    BitVec.ofNat 64 (len / 136) := by
+  have hm : (ProofLib.V4.bvInsertBits 0 16 (0#64 ||| 17361641481138401520#64) 61681#64).toNat =
+      0xf0f0f0f0f0f0f0f1 := rfl
+  rw [hm]
+  apply BitVec.eq_of_toNat_eq
+  simp only [ProofLib.V4.W.bits, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+    Nat.shiftRight_eq_div_pow, Nat.reducePow, Nat.reduceMod]
+  rw [Nat.mod_eq_of_lt (by omega : len < 18446744073709551616),
+    Nat.mod_eq_of_lt (by omega : len * 17361641481138401521 / 18446744073709551616 < 18446744073709551616),
+    Nat.mod_eq_of_lt (by omega : len / 136 < 18446744073709551616)]
+  omega
 
-local macro "prove_b0_136" ab:term:max hlt32:term:max mcfg:ident upat:ipat : tactic => `(tactic| (
-  have hrcId : Generated.Crypto.lanon_20fd3809e27370e8d94213001821c248_29AtomId = keccakRcAtom.id := rfl
-  dsimp only [B0Spec136, wp136, cfg136, ir136, rcAddr, List.map, List.cons_append, List.nil_append]
-  try simp only [Bool.false_eq_true]
-  simp only [↓reduceIte]
-  iStart as [[hd1 hu400] hcont]
-  have hsp := ptsToUninit_eq_chunks ($ab 0) 176
-    [16, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32] (by decide) (by decide)
-  simp only [uninitChunks, Nat.reduceAdd] at hsp
-  iDestruct (Entails.of_eq hsp) with [hu400] as $upat
-  wp_steps
-  wp_branch hbr0 <;> (
-    rw [condHolds_CC_lt136_iff $hlt32] at hbr0
-    try (rw [decide_eq_true_eq] at hbr0)
-    try (rw [decide_eq_false_iff_not] at hbr0)
-    simp only [hbr0, ↓reduceIte, umulh_lsr7_magic_eq_div136 $hlt32, $mcfg:ident,
-      List.getElem?_cons_succ, List.getElem?_cons_zero, BitVec.add_zero, hrcId]
-    iApply hcont
-    rw [packDualState_zero,
-      show ptsTo ($ab 0 + 176#64) .full (List.replicate 400 0#8) =
-          zeroChunks ($ab 0) 176 (List.replicate 25 16) from
-        ptsTo_zeroChunks_eq ($ab 0) 176 (List.replicate 25 16) (by decide) (by decide)]
-    simp only [zeroChunks, List.replicate, Nat.reduceAdd, leBytes128_zero_eq]; iFrame)))
+private theorem wpOps_call_wand {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sym : ProofLib.V4.SymId} {cc : ProofLib.V4.CallConvId} {argVars : List ProofLib.V4.VarId}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    (spec : ProofLib.V4.V4CallSpec SepProp) (hCall : envCtx.calls sym cc spec) :
+    (spec.pre (envGetList env argVars) ∗
+     (∀ₛ retVals : List Val, spec.post (envGetList env argVars) retVals -∗
+       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym cc argVars :: rest) env k :=
+  ProofLib.Arm64.V4.wpOps_cons_call_erased hCall fun retVals => by
+    ipm enter as [hk, hpost]; ipm have hk' from hyp hk with [val retVals]
+    ipm goal apply hyp hk'; ipm goal exact hpost
 
-private theorem b0_zero_136_06 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
-    {ab : AllocaId → BitVec 64} {dqDesc : Dfrac} {desc e0 e1 : BitVec 64} {len : Nat}
-    {post tailPost : List Val → SepProp} (hlt32 : len < 2 ^ 32) :
-    B0Spec136 pl onExit ab dqDesc desc len post tailPost false [e0, e1] [e0, e1] := by
-  prove_b0_136 ab hlt32 mlkemKeccak2_136_06MachCFG [u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 u10 u11 u12]
+private theorem wpOps_store_uninit_wand {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {w : ProofLib.V4.MemW} {addrVar valVar : ProofLib.V4.VarId} {addr : BitVec 64}
+    {bs : List (BitVec 8)} {rest : List Op} {env : List Val} {k : List Val → SepProp} :
+    (ptsToUninit addr w.bytes ∗
+     ⌜(ProofLib.V4.envGet env addrVar).as64 = addr ∧
+       Val.encodeLE w (ProofLib.V4.envGet env valVar) = bs⌝ ∗
+     (ptsTo addr .full bs -∗
+       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.store w addrVar valVar :: rest) env k := by
+  ipm enter as [hu, pure hp, hk]
+  rcases hp with ⟨hAddr, hBs⟩
+  subst hBs
+  ipm exit
+  refine Entails.trans ?_ (ProofLib.Arm64.V4.wpOps_cons_store_uninit_erased
+    (P := ptsTo addr .full (Val.encodeLE w (ProofLib.V4.envGet env valVar)) -∗
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) hAddr (by
+      ipm enter as [hk', hpt]; ipm goal apply hyp hk'; ipm goal exact hpt))
+  ipm enter as [_, hu, hk]; ipm frame
 
-private theorem b0_zero_136_1f {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
-    {ab : AllocaId → BitVec 64} {dqDesc : Dfrac} {desc o0 l0 o1 l1 : BitVec 64} {len : Nat}
-    {post tailPost : List Val → SepProp} (hlt32 : len < 2 ^ 32) :
-    B0Spec136 pl onExit ab dqDesc desc len post tailPost true [o0, l0, o1, l1] [l1, o0, l0, o1] := by
-  prove_b0_136 ab hlt32 mlkemKeccak2_136_1fMachCFG [u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 u10 u11 u12]
+private theorem wpOps_store_full_wand {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {w : ProofLib.V4.MemW} {addrVar valVar : ProofLib.V4.VarId} {addr : BitVec 64}
+    {oldBs newBs : List (BitVec 8)} {rest : List Op} {env : List Val} {k : List Val → SepProp} :
+    (ptsTo addr .full oldBs ∗
+     ⌜(ProofLib.V4.envGet env addrVar).as64 = addr ∧ oldBs.length = w.bytes ∧
+       Val.encodeLE w (ProofLib.V4.envGet env valVar) = newBs⌝ ∗
+     (ptsTo addr .full newBs -∗
+       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.store w addrVar valVar :: rest) env k := by
+  ipm enter as [hpt, pure hp, hk]
+  rcases hp with ⟨hAddr, hLen, hBs⟩
+  subst hBs
+  ipm exit
+  refine Entails.trans ?_ (ProofLib.Arm64.V4.wpOps_cons_store_full_erased
+    (P := ptsTo addr .full (Val.encodeLE w (ProofLib.V4.envGet env valVar)) -∗
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) hAddr hLen (by
+      ipm enter as [hk', hpt']; ipm goal apply hyp hk'; ipm goal exact hpt'))
+  ipm enter as [_, hpt, hk]; ipm frame
 
-private theorem b0_zero_136 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
-    {ab : AllocaId → BitVec 64} {dqDesc : Dfrac} {desc : BitVec 64} {len : Nat}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extraIn extraOut : List (BitVec 64))
-    (hex : extraOut.length = if is1f then 4 else 2)
-    (hin : if is1f then ∃ o0 l0 o1 l1, extraIn = [o0, l0, o1, l1] ∧ extraOut = [l1, o0, l0, o1]
-           else extraIn = extraOut)
-    (hlt32 : len < 2 ^ 32) :
-    B0Spec136 pl onExit ab dqDesc desc len post tailPost is1f extraIn extraOut := by
-  cases is1f
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hin hex; subst hin
-    rcases list_eq_2 hex with ⟨e0, e1, rfl⟩; exact b0_zero_136_06 hlt32
-  · simp only [↓reduceIte] at hin; rcases hin with ⟨o0, l0, o1, l1, rfl, rfl⟩
-    exact b0_zero_136_1f hlt32
+private theorem wpOps_load_wand {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {w : ProofLib.V4.MemW} {addrVar : ProofLib.V4.VarId} {addr : BitVec 64} {dq : Dfrac}
+    {bs : List (BitVec 8)} {v : Val} {rest : List Op} {env : List Val} {k : List Val → SepProp} :
+    (ptsTo addr dq bs ∗
+     ⌜(ProofLib.V4.envGet env addrVar).as64 = addr ∧ bs.length = w.bytes ∧
+       Val.decodeLE w bs = v⌝ ∗
+     (ptsTo addr dq bs -∗
+       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load w addrVar :: rest) env k := by
+  ipm enter as [hpt, pure hp, hk]
+  rcases hp with ⟨hAddr, hLen, hVal⟩
+  ipm exit
+  refine Entails.trans ?_ (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (dq := dq)
+    (P := ptsTo addr dq bs -∗ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k)
+    hAddr hLen hVal (by
+      ipm enter as [hk', hpt']; ipm goal apply hyp hk'; ipm goal exact hpt'))
+  ipm enter as [_, hpt, hk]; ipm frame
 
-private structure B5Facts (ab0 p0 : BitVec 64) (ds : BitVec 8) (dq0 : Dfrac) (m : List (BitVec 8)) where
+private theorem wpOps_isaRaw_280_wand {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {v : BitVec 128} {var : ProofLib.V4.VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} :
+    (⌜envGetList env [var] = [.v128 v]⌝ ∗
+     (∀ₛ v' : BitVec 128, ⌜v'.truncate 64 = v.truncate 64⌝ -∗
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.v128 v' :: env) k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 280 [var] :: rest) env k := by
+  ipm enter as [pure hIns, hk]
+  ipm exit
+  exact ProofLib.Arm64.V5.wpOps_isaRaw_preserveLow64 hIns fun v' hv' => by
+    ipm enter as [_, hk']; ipm have hk'' from hyp hk' with [val v']; ipm goal apply hyp hk''
+    ipm goal pure; exact hv'
+
+private theorem wpOps_skipPure_entails {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (ops : List Op) (env : List Val) (k : List Val → SepProp) :
+    let res := ProofLib.Arm64.V4.evalPurePrefix envCtx.symAddr ab cfg.tlsBase ops env
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit res.2 res.1 k ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k :=
+  ProofLib.Arm64.V4.wpOps_skipPure_erased (Entails.refl _)
+
+private theorem wpOps_append_entails {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (ops1 ops2 : List Op) (env : List Val) (k : List Val → SepProp) :
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops1 env
+      (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit ops2 env' k) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (ops1 ++ ops2) env k :=
+  Entails.of_eq (wpOps_append arm64V4Arch .erased envCtx cfg ab onExit ops1 ops2 env k).symm
+
+private theorem wpOps_load_elim_scratch {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {w : ProofLib.V4.MemW} {av : ProofLib.V4.VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} (base : BitVec 64) (off n : Nat) (hn : 16 * n ≤ 2 ^ 64) :
+    (ptsToUninit (base + BitVec.ofNat 64 off) (16 * n) ∗
+     (scratchChain base off n -∗
+       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load w av :: rest) env k)) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load w av :: rest) env k :=
+  @uninit16s_elim_scratchChain _
+    (ProofLib.Arm64.V5.instElimUninitArm64WpOpsLoad envCtx cfg ab onExit w av rest env k)
+    base off n hn
+
+private theorem wpTerm_condBr_false_entails {envCtx : Arm64EnvCtx}
+    {bid tTgt fTgt : ProofLib.V4.BlockId}
+    {wpBlk : ProofLib.V4.BlockId → List Val → SepProp} {onRet onPanic : List Val → SepProp}
+    {c : ProofLib.V4.VarId} {tArgs fArgs : List ProofLib.V4.VarId} {env : List Val} :
+    (⌜(ProofLib.V4.envGet env c).asBool = false⌝ ∗ wpBlk fTgt (envGetList env fArgs)) ⊢
+    wpTerm arm64V4Arch .erased envCtx bid wpBlk onRet onPanic
+      (ProofLib.V4.Term.condBr c tTgt tArgs fTgt fArgs) env := by
+  ipm enter as [pure hCond, hk]
+  ipm goal apply by ProofLib.Arm64.V4.wpTerm_condBr_false_erased hCond (Entails.refl _)
+  ipm goal exact hk
+
+private theorem wpTerm_condBr_erased_entails {envCtx : Arm64EnvCtx}
+    {bid tTgt fTgt : ProofLib.V4.BlockId}
+    {wpBlk : ProofLib.V4.BlockId → List Val → SepProp} {onRet onPanic : List Val → SepProp}
+    {c : ProofLib.V4.VarId} {tArgs fArgs : List ProofLib.V4.VarId} {env : List Val} :
+    (if (ProofLib.V4.envGet env c).asBool then wpBlk tTgt (envGetList env tArgs)
+     else wpBlk fTgt (envGetList env fArgs)) ⊢
+    wpTerm arm64V4Arch .erased envCtx bid wpBlk onRet onPanic
+      (ProofLib.V4.Term.condBr c tTgt tArgs fTgt fArgs) env :=
+  ProofLib.Arm64.V4.wpTerm_condBr_erased (Entails.refl _)
+
+local macro "dsimp_pure136" : tactic => `(tactic|
+  simp only [ProofLib.Arm64.V4.evalPurePrefix, ProofLib.V4.evalCorePureOp,
+    ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, ProofLib.V4.Val.as64,
+    ProofLib.V4.Val.asBool, envGetList, List.map, ProofLib.V4.envGet,
+    List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD_some, BitVec.ofInt_ofNat, ↓reduceDIte])
+
+local macro "step_su16_136" addr:term:arg u:ident z:ipmPat : tactic => `(tactic| (
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_store_uninit_wand (addr := $addr) (bs := List.replicate 16 0#8)
+  ipm goal split left [$u]; · ipm goal exact $u
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨by simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+        ProofLib.V4.Val.as64, bv64_add_ofNat, Nat.reduceAdd, Nat.reducePow, Nat.reduceMod,
+        BitVec.add_zero],
+      leBytes128_zero_eq⟩
+  ipm intro $z))
+
+local macro "step_su8_136" addr:term:arg u:ident z:ipmPat : tactic => `(tactic| (
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_store_uninit_wand (addr := $addr) (bs := List.replicate 8 0#8)
+  ipm goal split left [$u]; · ipm goal exact $u
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨by simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+        ProofLib.V4.Val.as64, bv64_add_ofNat, Nat.reduceAdd, Nat.reducePow, Nat.reduceMod,
+        BitVec.add_zero],
+      leBytes64_zero_eq⟩
+  ipm intro $z))
+
+private structure B7Facts (ab0 : BitVec 64) (padOff : Nat) (p0 : BitVec 64) (ds : BitVec 8)
+    (dq0 : Dfrac) (m : List (BitVec 8)) where
   rem0_len : (tail136 m).length = r136 m
   rem0_lt : (tail136 m).length < 136
   rem0_eq : tail136 m = m.drop (q136 m * 136)
   mul_q : ((BitVec.ofNat 64 (q136 m) + (BitVec.ofNat 64 (q136 m) <<< 4)) <<< 3) =
     BitVec.ofNat 64 (136 * q136 m)
   sub_q : BitVec.ofNat 64 m.length - BitVec.ofNat 64 (136 * q136 m) = BitVec.ofNat 64 (r136 m)
-  mc0_dst : (ab0 + 576#64).toNat + r136 m ≤ 2 ^ 64
+  mc0_dst : (ab0 + BitVec.ofNat 64 padOff).toNat + r136 m ≤ 2 ^ 64
   mc0_src : (p0 + BitVec.ofNat 64 (136 * q136 m)).toNat + r136 m ≤ 2 ^ 64
   sp_msg0 : ptsTo p0 dq0 m =
-    (ptsTo p0 dq0 (m.take (136 * q136 m)) ∗ ptsTo (p0 + BitVec.ofNat 64 (136 * q136 m)) dq0 (tail136 m))
-  sp0_strb : ptsTo (ab0 + BitVec.ofNat 64 (576 + r136 m)) .full (List.replicate (136 - r136 m) 0#8) =
-    (ptsTo (ab0 + BitVec.ofNat 64 (576 + r136 m)) .full [0#8] ∗
-     ptsTo (ab0 + BitVec.ofNat 64 (576 + (r136 m + 1))) .full (List.replicate (136 - 1 - r136 m) 0#8))
-  hm0_strb : (ptsTo (ab0 + 576#64) .full (tail136 m) ∗
-     ptsTo (ab0 + BitVec.ofNat 64 (576 + r136 m)) .full [ds] ∗
-     ptsTo (ab0 + BitVec.ofNat 64 (576 + (r136 m + 1))) .full (List.replicate (136 - 1 - r136 m) 0#8)) =
-    ptsTo (ab0 + 576#64) .full (padPreLast 136 ds (tail136 m))
-  hsp0_last : ptsTo (ab0 + 576#64) .full (padPreLast 136 ds (tail136 m)) =
-    (ptsTo (ab0 + 576#64) .full ((padPreLast 136 ds (tail136 m)).take 135) ∗
-     ptsTo (ab0 + 711#64) .full [(padPreLast 136 ds (tail136 m)).getD 135 0#8])
-  hm0_last : (ptsTo (ab0 + 576#64) .full ((padPreLast 136 ds (m.drop (q136 m * 136))).take 135) ∗
-     ptsTo (ab0 + 711#64) .full [(padPreLast 136 ds (m.drop (q136 m * 136))).getD 135 0#8 ||| 0x80#8]) =
-    ptsTo (ab0 + 576#64) .full (keccakLastBlock 136 ds m)
+    (ptsTo p0 dq0 (m.take (136 * q136 m)) ∗
+     ptsTo (p0 + BitVec.ofNat 64 (136 * q136 m)) dq0 (tail136 m))
+  sp0_strb : ptsTo (ab0 + BitVec.ofNat 64 padOff + BitVec.ofNat 64 (r136 m)) .full
+      (List.replicate (136 - r136 m) 0#8) =
+    (ptsTo (ab0 + BitVec.ofNat 64 padOff + BitVec.ofNat 64 (r136 m)) .full [0#8] ∗
+     ptsTo (ab0 + BitVec.ofNat 64 padOff + BitVec.ofNat 64 (r136 m + 1)) .full
+       (List.replicate (136 - 1 - r136 m) 0#8))
+  hm0_strb : (ptsTo (ab0 + BitVec.ofNat 64 padOff) .full (tail136 m) ∗
+     ptsTo (ab0 + BitVec.ofNat 64 padOff + BitVec.ofNat 64 (r136 m)) .full [ds] ∗
+     ptsTo (ab0 + BitVec.ofNat 64 padOff + BitVec.ofNat 64 (r136 m + 1)) .full
+       (List.replicate (136 - 1 - r136 m) 0#8)) =
+    ptsTo (ab0 + BitVec.ofNat 64 padOff) .full (padPreLast 136 ds (tail136 m))
+  hsp0_last : ptsTo (ab0 + BitVec.ofNat 64 padOff) .full (padPreLast 136 ds (tail136 m)) =
+    (ptsTo (ab0 + BitVec.ofNat 64 padOff) .full ((padPreLast 136 ds (tail136 m)).take 135) ∗
+     ptsTo (ab0 + BitVec.ofNat 64 (padOff + 135)) .full [(padPreLast 136 ds (tail136 m)).getD 135 0#8])
+  hm0_last : (ptsTo (ab0 + BitVec.ofNat 64 padOff) .full
+        ((padPreLast 136 ds (m.drop (q136 m * 136))).take 135) ∗
+     ptsTo (ab0 + BitVec.ofNat 64 (padOff + 135)) .full
+       [(padPreLast 136 ds (m.drop (q136 m * 136))).getD 135 0#8 ||| 0x80#8]) =
+    ptsTo (ab0 + BitVec.ofNat 64 padOff) .full (keccakLastBlock 136 ds m)
 
-private theorem mkB5Facts (ab0 p0 : BitVec 64) (ds : BitVec 8) (dq0 : Dfrac) (msg0 : List (BitVec 8))
+private theorem mkB7Facts (ab0 : BitVec 64) (padOff : Nat) (p0 : BitVec 64) (ds : BitVec 8)
+    (dq0 : Dfrac) (msg0 : List (BitVec 8))
     (hds80 : ds &&& 0x80#8 = 0#8) (hlt32 : msg0.length < 2 ^ 32)
-    (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64) (hpad0_bnd : (ab0 + 576#64).toNat + 136 ≤ 2 ^ 64) :
-    B5Facts ab0 p0 ds dq0 msg0 := by
+    (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64)
+    (hpad0_bnd : (ab0 + BitVec.ofNat 64 padOff).toNat + 136 ≤ 2 ^ 64) :
+    B7Facts ab0 padOff p0 ds dq0 msg0 := by
   have hdiv0 := Nat.div_add_mod msg0.length 136
   have hle0 : (msg0.length / 136) * 136 ≤ msg0.length := by omega
   have hrem_len : (msg0.drop (136 * (msg0.length / 136))).length = msg0.length % 136 := by simp; omega
@@ -1358,383 +630,697 @@ private theorem mkB5Facts (ab0 p0 : BitVec 64) (ds : BitVec 8) (dq0 : Dfrac) (ms
     rwa [show msg0.length - (msg0.length / 136) * 136 = msg0.length % 136 by omega] at this
   · have h := ptsTo_split_drop p0 dq0 msg0 ((msg0.length / 136) * 136) hle0 (by omega)
     rwa [Nat.mul_comm] at h
-  · simpa only [AtomSep.atomAddr_add_off_add] using
-      pad_pre_strb (ab0 + 576#64) (rateBytes := 136) (remLen := msg0.length % 136) (by omega) (by decide)
-  · have h := pad_after_strb_merge (ab0 + 576#64) (rateBytes := 136) ds
+  · exact pad_pre_strb (ab0 + BitVec.ofNat 64 padOff) (rateBytes := 136)
+      (remLen := msg0.length % 136) (by omega) (by decide)
+  · have h := pad_after_strb_merge (ab0 + BitVec.ofNat 64 padOff) (rateBytes := 136) ds
       (msg0.drop (136 * (msg0.length / 136))) hrem_lt (by decide)
-    rw [hrem_len] at h; simpa only [AtomSep.atomAddr_add_off_add] using h
+    rwa [hrem_len] at h
   · simpa only [AtomSep.atomAddr_add_off_add] using
-      pad0_split_last (ab0 + 576#64) (rateBytes := 136) (by decide) ds
+      pad0_split_last (ab0 + BitVec.ofNat 64 padOff) (rateBytes := 136) (by decide) ds
         (msg0.drop (136 * (msg0.length / 136))) hrem_lt (by decide)
   · simpa only [AtomSep.atomAddr_add_off_add] using
-      pad0_merge_last (ab0 + 576#64) (rateBytes := 136) (by decide) (ds := ds) hds80 msg0 (by decide)
+      pad0_merge_last (ab0 + BitVec.ofNat 64 padOff) (rateBytes := 136) (by decide)
+        (ds := ds) hds80 msg0 (by decide)
 
-private abbrev B5Spec136 (pl : LinkPlacement) (onExit : ProcessOutcome → Prop)
-    (ab : AllocaId → BitVec 64) (dqDesc dq0 : Dfrac) (desc p0 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) (post tailPost : List Val → SepProp)
-    (is1f : Bool) (extra : List (BitVec 64)) : Prop :=
-  ((CodeAtomLoaded memcpyAtom pl ∗ ptsTo desc dqDesc (leBytes64 p0) ∗
-    ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
-    ptsTo p0 dq0 msg0 ∗ ptsToUninit (ab 0 + 576#64) 136 ∗ ptsToUninit (ab 0 + 720#64) 136) ∗
-   ((ptsTo desc dqDesc (leBytes64 p0) ∗
-     ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
-     ptsTo p0 dq0 msg0 ∗ ptsTo (ab 0 + 576#64) .full (keccakLastBlock 136 (ds136 is1f) msg0) ∗
-     ptsTo (ab 0 + 720#64) .full (List.replicate 136 0#8)) -∗
-    wp136 onExit pl is1f ab post 6
-      ([.i64 desc, .i64 (BitVec.ofNat 64 (r136 msg0)),
-        .i64 (BitVec.ofNat 64 (136 * q136 msg0)), .i64 (ds64_136 is1f),
-        .i64 (rcAddr pl)] ++ extra.map .i64) tailPost)) ⊢
-  wp136 onExit pl is1f ab post 5
-    ([.i64 (BitVec.ofNat 64 (q136 msg0)), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length),
-      .i64 (rcAddr pl)] ++ extra.map .i64) tailPost
+private def b1Args (pl : LinkPlacement) (ab0 desc len q out0 out1 : BitVec 64)
+    (outLen? : Option (BitVec 64)) : List Val :=
+  match outLen? with
+  | none =>
+    [.int .w64 out1, .int .w64 out0, .int .w64 desc, .int .w64 len,
+     .int .w64 q, .int .w64 (rcAddr pl), .int .w64 (ab0 + 928#64)]
+  | some ol =>
+    [.int .w64 ol, .int .w64 out1, .int .w64 out0, .int .w64 len, .int .w64 desc,
+     .int .w64 q, .int .w64 (rcAddr pl), .int .w64 (ab0 + 944#64)]
 
-local macro "prove_b5_136" pl:term:max hpl:term:max onExit:term:max ab:term:max
-    dq0:term:max p0:term:max msg0:term:max hlen_eq:ident hlt32:term:max
-    hp0_bnd:term:max hpad0_bnd:term:max ds:term:max upat:ipat vpat:ipat : tactic => `(tactic| (
-  have bf := mkB5Facts ($ab 0) $p0 $ds $dq0 $msg0 (by decide) $hlt32 $hp0_bnd $hpad0_bnd
-  have hrep := replicate_split_at ($ab 0 + 576#64) (rateBytes := 136) (remLen := r136 $msg0)
-    (Nat.le_of_lt (Nat.mod_lt ($msg0).length (show 0 < 136 by decide))) (by decide)
-  simp only [AtomSep.atomAddr_add_off_add] at hrep
-  dsimp only [B5Spec136, wp136, cfg136, ir136, ds136, ds64_136, List.map, List.cons_append, List.nil_append]
-  try simp only [Bool.false_eq_true]
-  simp only [↓reduceIte]
-  iStart as [[#hmc hd0 hd3 hm0 hupad0 hupad1] hcont]
-  have hsp0 := split_uninit_136_pad ($ab 0) 576; simp only [uninitChunks, Nat.reduceAdd] at hsp0
-  iDestruct (Entails.of_eq hsp0) with [hupad0] as $upat
-  wp_steps
-  iApply (ipm_cut (ptsTo ($ab 0 + 576#64) .full (List.replicate 136 0#8)))
-  iSplitR [hd0 hd3 hm0 hupad1 hcont]
-  · rw [merge_zero_136_pad]; simp only [zeroChunks, Nat.reduceAdd, leBytes128_zero_eq, leBytes64_zero_eq]; iFrame
-  iIntros hpad0; rw [bf.mul_q, bf.sub_q]
-  iDestruct (Entails.of_eq hrep) with [hpad0] as [hpad0_pre hpad0_tail]
-  iDestruct (Entails.of_eq bf.sp_msg0) with [hm0] as [hm0_pre hm0_rem]
-  iDestruct (fnSpecAt_memcpy_full (onExit := $onExit) (entry := ($pl).symAddr "memcpy")
-    (dq := $dq0) (dstBs := List.replicate (r136 $msg0) 0#8)
-    (srcBs := tail136 $msg0) (n := r136 $msg0) (stackNeed := 0)
-    (memcpy_sym_ok $dq0 _ _ ($hpl).sym_memcpy) (hn := by dsimp only [r136]; omega)) with [#hmc] as #hmc0
-  wp_call (memcpyFullCallSpec $dq0 (List.replicate (r136 $msg0) 0#8) (tail136 $msg0) (r136 $msg0) 0)
-  iSplitL [hpad0_pre hm0_rem]
-  · dsimp_mc; iSplitL []
-    · iPureIntro; exact ⟨by simp, bf.rem0_len, rfl, bf.mc0_dst, bf.mc0_src⟩
-    · iFrame
-  dsimp_mc; iIntros %_mc0 [%_hmc0_ret hpad0_msg hm0_rem]
-  iDestruct (Entails.of_eq bf.sp_msg0.symm) with [hm0_pre hm0_rem] as hm0
-  iDestruct (Entails.of_eq bf.sp0_strb) with [hpad0_tail] as [hpad0_ds hpad0_rem]
-  wp_steps
-  iDestruct (Entails.of_eq bf.hm0_strb) with [hpad0_msg hpad0_ds hpad0_rem] as hpad0_prelast
-  iDestruct (Entails.of_eq bf.hsp0_last) with [hpad0_prelast] as [hpad0_135 hpad0_last]
-  have hsp1 := split_uninit_136_pad ($ab 0) 720; simp only [uninitChunks, Nat.reduceAdd] at hsp1
-  iDestruct (Entails.of_eq hsp1) with [hupad1] as $vpat
-  wp_steps
-  rw [truncate8_or32_0x80, leBytes128_zero_eq, leBytes64_zero_eq, bf.rem0_eq]
-  iDestruct (Entails.of_eq bf.hm0_last) with [hpad0_135 hpad0_last] as hpad0
-  iApply (ipm_cut (ptsTo ($ab 0 + 720#64) .full (List.replicate 136 0#8)))
-  iSplitR [hd0 hd3 hm0 hpad0 hcont]
-  · rw [merge_zero_136_pad]; simp only [zeroChunks, Nat.reduceAdd]; iFrame
-  iIntros hpad1
-  wp_branch hbr5
-  · rw [$hlen_eq:ident, condHolds_HI_self_false] at hbr5; cases hbr5
-  · try rw [show BitVec.zeroExtend 64 6#32 = 6#64 from rfl]
-    try rw [show BitVec.zeroExtend 64 0x1f#32 = 31#64 from rfl]
-    iApply hcont; iFrame))
+private def b8Args (pl : LinkPlacement) (ab0 desc q136v rem : BitVec 64)
+    (out0 out1 : BitVec 64) (outLen? : Option (BitVec 64)) : List Val :=
+  match outLen? with
+  | none =>
+    [.int .w64 out1, .int .w64 out0, .int .w64 desc, .int .w64 q136v,
+     .int .w64 (rcAddr pl), .int .w64 (ab0 + 928#64), .int .w64 rem, .int .w64 6#64]
+  | some ol =>
+    [.int .w64 ol, .int .w64 out1, .int .w64 out0, .int .w64 desc, .int .w64 q136v,
+     .int .w64 (rcAddr pl), .int .w64 (ab0 + 944#64), .int .w64 rem, .int .w64 31#64]
 
-private theorem b5_pad_136_06 {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    {dqDesc dq0 : Dfrac} {desc p0 e0 e1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp}
+private def l2ExitPass (ab0 out0 out1 : BitVec 64) (outLen? : Option (BitVec 64)) : List Val :=
+  match outLen? with
+  | none => [.int .w64 out0, .int .w64 out1, .int .w64 (ab0 + 720#64)]
+  | some ol => [.int .w64 out0, .int .w64 out1, .int .w64 ol]
+
+private theorem blk0_06_term_eq :
+    (blk0_136 false).term =
+      ProofLib.V4.Term.condBr 0 7 [53, 51, 48, 61, 29, 40, 64] 1 [53, 51, 48, 61, 29, 40, 64] := rfl
+
+private theorem blk0_1f_term_eq :
+    (blk0_136 true).term =
+      ProofLib.V4.Term.condBr 0 7 [54, 56, 51, 64, 49, 32, 41, 67] 1 [54, 56, 51, 64, 49, 32, 41, 67] := rfl
+
+private theorem blk7_06_term_eq :
+    (blk7_136 false).term =
+      ProofLib.V4.Term.condBr 0 14 [] 8 [77, 76, 75, 61, 72, 71, 51, 42] := rfl
+
+private theorem blk7_1f_term_eq :
+    (blk7_136 true).term =
+      ProofLib.V4.Term.condBr 0 14 [] 8 [78, 77, 76, 74, 61, 72, 71, 51, 42] := rfl
+
+local macro "step_zero_state25" ab:ident stOff:term:arg hu400:ident hst:ipmPat : tactic => `(tactic| (
+  have hsp400 := ptsToUninit_eq_chunks ($ab 0) $stOff (List.replicate 25 16) (by decide) (by decide)
+  simp only [uninitChunks, List.replicate, List.sum_cons, List.sum_nil, Nat.reduceAdd] at hsp400
+  ipm have [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15,
+    u16, u17, u18, u19, u20, u21, u22, u23, u24] consuming $hu400 by Entails.of_eq hsp400
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 16)) u1 z1; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 32)) u2 z2
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 48)) u3 z3; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 64)) u4 z4
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 80)) u5 z5; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 96)) u6 z6
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 112)) u7 z7; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 128)) u8 z8
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 144)) u9 z9; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 160)) u10 z10
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 176)) u11 z11; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 192)) u12 z12
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 208)) u13 z13; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 224)) u14 z14
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 240)) u15 z15; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 256)) u16 z16
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 272)) u17 z17; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 288)) u18 z18
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 304)) u19 z19; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 320)) u20 z20
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 336)) u21 z21; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 352)) u22 z22
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 368)) u23 z23; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($stOff + 384)) u24 z24
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 $stOff) u0 z0
+  have hz400_eq : ptsTo ($ab 0 + BitVec.ofNat 64 $stOff) .full
+      (packDualState keccakZeroState keccakZeroState) =
+      zeroChunks ($ab 0) $stOff (List.replicate 25 16) := by
+    have h := ptsTo_zeroChunks_eq ($ab 0) $stOff (List.replicate 25 16) (by decide) (by decide)
+    rw [show (List.replicate 25 16).sum = 400 from rfl] at h
+    rw [packDualState_zero]; exact h
+  simp only [zeroChunks, List.replicate, Nat.reduceAdd] at hz400_eq
+  ipm have $hst consuming [z0, z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15,
+    z16, z17, z18, z19, z20, z21, z22, z23, z24] by Entails.of_eq hz400_eq.symm))
+
+private theorem b0_zero_136_06 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ab : AllocaId → BitVec 64} {dqDesc : Dfrac} {desc out0 out1 : BitVec 64} {len : Nat}
+    {post tailPost : List Val → SepProp} (hlt32 : len < 2 ^ 32) :
+    ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗
+      ptsToUninit (ab 0) 176 ∗ ptsToUninit (ab 0 + 176#64) 400) ∗
+     ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗
+       scratchChain (ab 0) 0 11 ∗
+       ptsTo (ab 0 + 176#64) .full (packDualState keccakZeroState keccakZeroState)) -∗
+      (if len < 136 then
+        wp136 onExit pl false ab post tailPost 7
+          (b1Args pl (ab 0) desc (BitVec.ofNat 64 len) (BitVec.ofNat 64 (len / 136)) out0 out1 none)
+       else
+        wp136 onExit pl false ab post tailPost 1
+          (b1Args pl (ab 0) desc (BitVec.ofNat 64 len) (BitVec.ofNat 64 (len / 136)) out0 out1 none)))) ⊢
+    wp136 onExit pl false ab post tailPost 0 [.int .w64 desc, .int .w64 out0, .int .w64 out1] := by
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased (blk := blk0_136 false) rfl ?_
+  ipm enter as [[hd1, hu176, hu400], hcont]
+  set k0 := (fun env' => wpTerm arm64V4Arch .erased (envCtx136 pl false) 0
+    (wp136 onExit pl false ab post tailPost) post tailPost (blk0_136 false).term env')
+  simp only [blk0_136, fn136, Bool.false_eq_true, ↓reduceIte, mlkemV5Keccak2_136_06_l1,
+    List.getElem!_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some,
+    List.reverse, List.reverseAux]
+  -- ops 0..3: ldr len0 from desc + 8 (also materialize scratchChain at .load head)
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_load_elim_scratch (ab 0) 0 11 (by decide)
+  ipm goal split left [hu176]; · rw [BitVec.add_zero]; ipm goal exact hu176
+  ipm intro hscr
+  ipm goal apply by wpOps_load_wand (addr := desc + 8#64) (dq := dqDesc)
+    (bs := leBytes64 (BitVec.ofNat 64 len)) (v := .int .w64 (BitVec.ofNat 64 len))
+  ipm goal split left [hd1]; · ipm goal exact hd1
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨rfl, AtomSep.length_leBytes64 _,
+      by simp [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]⟩
+  ipm intro hd1
+  -- ops 4..88: zero 400B state at ab 0 + 176..575
+  step_zero_state25 ab 176 hu400 hst
+  -- op 89: boolNot -> nil -> k0 -> condBr
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+  ipm goal apply by (show _ ⊢ k0 _ from by
+    dsimp only [k0]; rw [blk0_06_term_eq]; exact wpTerm_condBr_erased_entails)
+  simp only [ProofLib.V4.envGet, envGetList, List.map, List.getD_eq_getElem?_getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ProofLib.V4.Val.asBool]
+  have hcond : (!ProofLib.V4.evalCmpPred .uge .w64 (BitVec.ofNat 64 len) 136#64) = decide (len < 136) := by
+    simp only [ProofLib.V4.evalCmpPred, BitVec.ule, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show len < 2 ^ 64 by omega), show (136#64 : BitVec 64).toNat = 136 from rfl]
+    by_cases h : len < 136 <;> simp [h, show 136 ≤ len ↔ ¬len < 136 by omega]
+  rw [hcond, umulh_magic136_lsr7_eq_div hlt32,
+    show (envCtx136 pl false).symAddr 0 + 0#64 = rcAddr pl by simp [envCtx136, rcAddr],
+    show (0#64 : BitVec 64) ||| out1 = out1 from BitVec.zero_or,
+    show (0#64 : BitVec 64) ||| out0 = out0 from BitVec.zero_or,
+    show (0#64 : BitVec 64) ||| desc = desc from BitVec.zero_or]
+  by_cases hlt : len < 136 <;> simp only [hlt, decide_true, decide_false, ↓reduceIte, Bool.false_eq_true] <;>
+    (ipm goal apply hyp hcont; ipm frame)
+
+private theorem b0_zero_136_1f {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ab : AllocaId → BitVec 64} {dqDesc : Dfrac} {desc out0 outLen0 out1 outLen1 : BitVec 64}
+    {len : Nat} {post tailPost : List Val → SepProp} (hlt32 : len < 2 ^ 32) :
+    ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗
+      ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 176 ∗ ptsToUninit (ab 0 + 192#64) 400) ∗
+     ((ptsTo (desc + 8#64) dqDesc (leBytes64 (BitVec.ofNat 64 len)) ∗
+       ptsTo (ab 0 + 8#64) .full (leBytes64 outLen1) ∗
+       scratchChain (ab 0) 16 11 ∗
+       ptsTo (ab 0 + 192#64) .full (packDualState keccakZeroState keccakZeroState)) -∗
+      (if len < 136 then
+        wp136 onExit pl true ab post tailPost 7
+          (b1Args pl (ab 0) desc (BitVec.ofNat 64 len) (BitVec.ofNat 64 (len / 136)) out0 out1 (some outLen0))
+       else
+        wp136 onExit pl true ab post tailPost 1
+          (b1Args pl (ab 0) desc (BitVec.ofNat 64 len) (BitVec.ofNat 64 (len / 136)) out0 out1 (some outLen0))))) ⊢
+    wp136 onExit pl true ab post tailPost 0
+      [.int .w64 desc, .int .w64 out0, .int .w64 outLen0, .int .w64 out1, .int .w64 outLen1] := by
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased (blk := blk0_136 true) rfl ?_
+  ipm enter as [[hd1, hu8, hu176, hu400], hcont]
+  set k0 := (fun env' => wpTerm arm64V4Arch .erased (envCtx136 pl true) 0
+    (wp136 onExit pl true ab post tailPost) post tailPost (blk0_136 true).term env')
+  simp only [blk0_136, fn136, ↓reduceIte, mlkemV5Keccak2_136_1f_l1,
+    List.getElem!_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some,
+    List.reverse, List.reverseAux]
+  -- ops 0..3: ldr len0 from desc + 8 (also materialize scratchChain at .load head)
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_load_elim_scratch (ab 0) 16 11 (by decide)
+  ipm goal split left [hu176]; · ipm goal exact hu176
+  ipm intro hscr
+  ipm goal apply by wpOps_load_wand (addr := desc + 8#64) (dq := dqDesc)
+    (bs := leBytes64 (BitVec.ofNat 64 len)) (v := .int .w64 (BitVec.ofNat 64 len))
+  ipm goal split left [hd1]; · ipm goal exact hd1
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨rfl, AtomSep.length_leBytes64 _,
+      by simp [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]⟩
+  ipm intro hd1
+  -- ops 4..28: store outLen1 at ab 0 + 8
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_store_uninit_wand (addr := ab 0 + 8#64) (bs := leBytes64 outLen1)
+  ipm goal split left [hu8]; · ipm goal exact hu8
+  ipm goal split left []
+  · ipm goal pure; exact ⟨rfl, rfl⟩
+  ipm intro hol1
+  -- ops 29..92: zero 400B state at ab 0 + 192..591
+  step_zero_state25 ab 192 hu400 hst
+  -- op 93: boolNot -> nil -> k0 -> condBr
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+  ipm goal apply by (show _ ⊢ k0 _ from by
+    dsimp only [k0]; rw [blk0_1f_term_eq]; exact wpTerm_condBr_erased_entails)
+  simp only [ProofLib.V4.envGet, envGetList, List.map, List.getD_eq_getElem?_getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ProofLib.V4.Val.asBool]
+  have hcond : (!ProofLib.V4.evalCmpPred .uge .w64 (BitVec.ofNat 64 len) 136#64) = decide (len < 136) := by
+    simp only [ProofLib.V4.evalCmpPred, BitVec.ule, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (show len < 2 ^ 64 by omega), show (136#64 : BitVec 64).toNat = 136 from rfl]
+    by_cases h : len < 136 <;> simp [h, show 136 ≤ len ↔ ¬len < 136 by omega]
+  rw [hcond, umulh_magic136_lsr7_eq_div hlt32,
+    show (envCtx136 pl true).symAddr 0 + 0#64 = rcAddr pl by simp [envCtx136, rcAddr],
+    show (0#64 : BitVec 64) ||| outLen0 = outLen0 from BitVec.zero_or,
+    show (0#64 : BitVec 64) ||| out1 = out1 from BitVec.zero_or,
+    show (0#64 : BitVec 64) ||| out0 = out0 from BitVec.zero_or,
+    show (0#64 : BitVec 64) ||| desc = desc from BitVec.zero_or]
+  by_cases hlt : len < 136 <;> simp only [hlt, decide_true, decide_false, ↓reduceIte, Bool.false_eq_true] <;>
+    (ipm goal apply hyp hcont; ipm frame)
+
+local macro "prove_b7_136" is1f:term:max pad0Off:term:max pad1Off:term:max ds:term:max
+    termEq:ident pl:ident onExit:ident ab:ident dqDesc:ident dq0:ident desc:ident p0:ident
+    msg0:ident msg1:ident post:ident tailPost:ident hlen_eq:ident hlt32:ident hp0_bnd:ident
+    hpad0_bnd:ident : tactic => `(tactic| (
+  have bf := mkB7Facts ($ab 0) $pad0Off $p0 $ds $dq0 $msg0 (by decide) $hlt32 $hp0_bnd $hpad0_bnd
+  have hrep := replicate_split_at ($ab 0 + BitVec.ofNat 64 $pad0Off) (rateBytes := 136)
+    (remLen := r136 $msg0) (Nat.le_of_lt (Nat.mod_lt ($msg0).length (show 0 < 136 by decide))) (by decide)
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased (blk := blk7_136 $is1f) rfl ?_
+  ipm enter as [[hd0, hd3, hm0, hupad0, hupad1], hcont]
+  have hsp0 := split_uninit_136_pad ($ab 0) $pad0Off
+  simp only [uninitChunks, Nat.reduceAdd] at hsp0
+  ipm have [u0, u1, u2, u3, u4, u5, u6, u7, u8] consuming hupad0 by Entails.of_eq hsp0
+  set k7 := (fun env' => wpTerm arm64V4Arch .erased (envCtx136 $pl $is1f) 7
+    (wp136 $onExit $pl $is1f $ab $post $tailPost) $post $tailPost (blk7_136 $is1f).term env')
+  simp only [blk7_136, fn136, Bool.false_eq_true, ↓reduceIte,
+    mlkemV5Keccak2_136_06_l1, mlkemV5Keccak2_136_1f_l1,
+    List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+    Option.getD_some, b1Args, List.reverse, List.reverseAux]
+  -- ops 0..7: store 0#64 at pad0 + 128
+  step_su8_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 128)) u8 z8
+  -- ops 8..11: load p0 from desc
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_load_wand (addr := $desc) (dq := $dqDesc) (bs := leBytes64 $p0)
+    (v := .int .w64 $p0)
+  ipm goal split left [hd0]; · ipm goal exact hd0
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨rfl, AtomSep.length_leBytes64 $p0,
+      by simp [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]⟩
+  ipm intro hd0
+  -- ops 12..34: 8x 16B zero-stores into pad0
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 $pad0Off) u0 z0; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 16)) u1 z1
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 32)) u2 z2; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 48)) u3 z3
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 64)) u4 z4; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 80)) u5 z5
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 96)) u6 z6; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad0Off + 112)) u7 z7
+  -- Merge zero pad0, split at remLen, split msg0 at 136*q
+  have hzp0_eq := merge_zero_136_pad ($ab 0) $pad0Off
+  simp only [zeroChunks, Nat.reduceAdd] at hzp0_eq
+  ipm have hpad0 consuming [z0, z1, z2, z3, z4, z5, z6, z7, z8] by Entails.of_eq hzp0_eq.symm
+  ipm have [hpad0_pre, hpad0_tail] consuming hpad0 by Entails.of_eq hrep
+  ipm have [hm0_pre, hm0_rem] consuming hm0 by Entails.of_eq bf.sp_msg0
+  -- op 35: Op.call 2 2: memcpy(pad0, p0 + 136*q, remLen)
+  have hmul_q' : (BitVec.ofNat 64 (q136 $msg0) +
+      BitVec.ofNat 64 (q136 $msg0) <<< ((4#64 : BitVec 64).toNat % ProofLib.V4.W.w64.bits)) <<<
+      ((3#64 : BitVec 64).toNat % ProofLib.V4.W.w64.bits) = BitVec.ofNat 64 (136 * q136 $msg0) :=
+    bf.mul_q
+  ipm goal apply by
+    wpOps_call_wand (memcpyFullV4Spec 2 $dq0 (List.replicate (r136 $msg0) 0#8) (tail136 $msg0))
+      (Or.inr (Or.inl ⟨rfl, rfl, $dq0, List.replicate (r136 $msg0) 0#8, tail136 $msg0, rfl⟩))
+  ipm goal split left [hpad0_pre, hm0_rem]
+  · simp only [memcpyFullV4Spec, envGetList, List.map, ProofLib.V4.envGet,
+      List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some, Val.as64, hmul_q', bf.sub_q]
+    ipm goal split left []
+    · ipm goal pure
+      have hrem_nat : (BitVec.ofNat 64 (r136 $msg0)).toNat = r136 $msg0 := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [r136]; omega)]
+      exact ⟨by simp [hrem_nat], by simp [hrem_nat, bf.rem0_len],
+        by simpa [hrem_nat] using bf.mc0_dst, by simpa [hrem_nat] using bf.mc0_src⟩
+    · ipm frame
+  simp only [memcpyFullV4Spec, envGetList, List.map, ProofLib.V4.envGet,
+    List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD_some, Val.as64, hmul_q', bf.sub_q]
+  ipm intro retVals, [hpad0_msg, hm0_rem, pure hret]
+  subst hret
+  simp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
+  ipm have hm0 consuming [hm0_pre, hm0_rem] by Entails.of_eq bf.sp_msg0.symm
+  ipm have [hpad0_ds, hpad0_rem] consuming hpad0_tail by Entails.of_eq bf.sp0_strb
+  -- ops 36..40: strb ds at pad0 + remLen
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_store_full_wand
+    (addr := $ab 0 + BitVec.ofNat 64 $pad0Off + BitVec.ofNat 64 (r136 $msg0))
+    (oldBs := [0#8]) (newBs := [$ds])
+  ipm goal split left [hpad0_ds]; · ipm goal exact hpad0_ds
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨by simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+        ProofLib.V4.Val.as64, hmul_q', bf.sub_q], rfl, rfl⟩
+  ipm intro hpad0_ds
+  ipm have hpad0_prelast consuming [hpad0_msg, hpad0_ds, hpad0_rem] by Entails.of_eq bf.hm0_strb
+  ipm have [hpad0_135, hpad0_last] consuming hpad0_prelast by Entails.of_eq bf.hsp0_last
+  have hsp1 := split_uninit_136_pad ($ab 0) $pad1Off
+  simp only [uninitChunks, Nat.reduceAdd] at hsp1
+  ipm have [v0, v1, v2, v3, v4, v5, v6, v7, v8] consuming hupad1 by Entails.of_eq hsp1
+  -- ops 41..43: ldrb pad0[135]
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_load_wand (addr := $ab 0 + BitVec.ofNat 64 ($pad0Off + 135))
+    (dq := .full)
+    (bs := [(padPreLast 136 $ds (tail136 $msg0)).getD 135 0#8])
+    (v := .int .w8 ((padPreLast 136 $ds (tail136 $msg0)).getD 135 0#8))
+  ipm goal split left [hpad0_last]; · ipm goal exact hpad0_last
+  ipm goal split left []
+  · ipm goal pure; exact ⟨rfl, rfl, rfl⟩
+  ipm intro hpad0_last
+  -- ops 44..47: ldr len1 from desc + 24
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_load_wand (addr := $desc + 24#64) (dq := $dqDesc)
+    (bs := leBytes64 (BitVec.ofNat 64 ($msg1).length)) (v := .int .w64 (BitVec.ofNat 64 ($msg1).length))
+  ipm goal split left [hd3]; · ipm goal exact hd3
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨rfl, AtomSep.length_leBytes64 _,
+      by simp [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]⟩
+  ipm intro hd3
+  -- ops 48..85: zero pad1 (1x 8B + 8x 16B)
+  step_su8_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 128)) v8 w8
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 $pad1Off) v0 w0; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 16)) v1 w1
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 32)) v2 w2; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 48)) v3 w3
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 64)) v4 w4; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 80)) v5 w5
+  step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 96)) v6 w6; step_su16_136 ($ab 0 + BitVec.ofNat 64 ($pad1Off + 112)) v7 w7
+  -- ops 86..88: strb (pad0[135] ||| 0x80) at pad0 + 135
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by wpOps_store_full_wand (addr := $ab 0 + BitVec.ofNat 64 ($pad0Off + 135))
+    (oldBs := [(padPreLast 136 $ds (tail136 $msg0)).getD 135 0#8])
+    (newBs := [(padPreLast 136 $ds (tail136 $msg0)).getD 135 0#8 ||| 0x80#8])
+  ipm goal split left [hpad0_last]; · ipm goal exact hpad0_last
+  ipm goal split left []
+  · ipm goal pure
+    exact ⟨rfl, rfl,
+      by simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+          Option.getD_some, ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt, ↓reduceDIte]
+         congr 1; bv_solve⟩
+  ipm intro hpad0_last
+  -- ops 89..90 -> nil -> k7 -> condBr false to B8
+  ipm goal apply by wpOps_skipPure_entails _ _ _
+  dsimp_pure136
+  ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+  ipm goal apply by (show _ ⊢ k7 _ from by
+    dsimp only [k7]; rw [$termEq:ident]; exact wpTerm_condBr_false_entails)
+  ipm goal split left []
+  · ipm goal pure
+    simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, ProofLib.V4.Val.asBool]
+    have hle' := $hlen_eq
+    rw [hle', BitVec.sub_self]; simp [ProofLib.V4.evalCmpPred]
+  have hm0_last := bf.hm0_last
+  rw [← bf.rem0_eq] at hm0_last
+  ipm have hpad0 consuming [hpad0_135, hpad0_last] by Entails.of_eq hm0_last
+  have hzp1_eq := merge_zero_136_pad ($ab 0) $pad1Off
+  simp only [zeroChunks, Nat.reduceAdd] at hzp1_eq
+  ipm have hpad1 consuming [w0, w1, w2, w3, w4, w5, w6, w7, w8] by Entails.of_eq hzp1_eq.symm
+  simp only [envGetList, List.map, ProofLib.V4.envGet, List.getD_eq_getElem?_getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+  try rw [show Val.int .w64 (BitVec.zeroExtend ProofLib.V4.W.w64.bits (6#32)) = Val.int .w64 6#64 from rfl]
+  try rw [show Val.int .w64 (BitVec.zeroExtend ProofLib.V4.W.w64.bits (31#32)) = Val.int .w64 31#64 from rfl]
+  ipm goal apply hyp hcont
+  ipm frame))
+
+private theorem b7_pad_136_06 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ab : AllocaId → BitVec 64} {dqDesc dq0 : Dfrac} {desc p0 out0 out1 : BitVec 64}
+    {msg0 msg1 : List (BitVec 8)} {post tailPost : List Val → SepProp}
     (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
     (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64)
     (hpad0_bnd : (ab 0 + 576#64).toNat + 136 ≤ 2 ^ 64) :
-    B5Spec136 pl onExit ab dqDesc dq0 desc p0 msg0 msg1 post tailPost false [e0, e1] := by
-  prove_b5_136 pl hpl onExit ab dq0 p0 msg0 hlen_eq hlt32 hp0_bnd hpad0_bnd 0x06#8 [u0 u1 u2 u3 u4] [v0 v1 v2 v3 v4]
+    ((ptsTo desc dqDesc (leBytes64 p0) ∗
+      ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
+      ptsTo p0 dq0 msg0 ∗ ptsToUninit (ab 0 + 576#64) 136 ∗ ptsToUninit (ab 0 + 720#64) 136) ∗
+     ((ptsTo desc dqDesc (leBytes64 p0) ∗
+       ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
+       ptsTo p0 dq0 msg0 ∗ ptsTo (ab 0 + 576#64) .full (keccakLastBlock 136 0x06#8 msg0) ∗
+       ptsTo (ab 0 + 720#64) .full (List.replicate 136 0#8)) -∗
+      wp136 onExit pl false ab post tailPost 8
+        (b8Args pl (ab 0) desc (BitVec.ofNat 64 (136 * q136 msg0))
+          (BitVec.ofNat 64 (r136 msg0)) out0 out1 none))) ⊢
+    wp136 onExit pl false ab post tailPost 7
+      (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length)
+        (BitVec.ofNat 64 (q136 msg0)) out0 out1 none) := by
+  prove_b7_136 false 576 720 0x06#8 blk7_06_term_eq
+    pl onExit ab dqDesc dq0 desc p0 msg0 msg1 post tailPost hlen_eq hlt32 hp0_bnd hpad0_bnd
 
-private theorem b5_pad_136_1f {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    {dqDesc dq0 : Dfrac} {desc p0 e0 e1 e2 e3 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp}
+private theorem b7_pad_136_1f {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ab : AllocaId → BitVec 64} {dqDesc dq0 : Dfrac} {desc p0 out0 out1 outLen0 : BitVec 64}
+    {msg0 msg1 : List (BitVec 8)} {post tailPost : List Val → SepProp}
     (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
     (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64)
-    (hpad0_bnd : (ab 0 + 576#64).toNat + 136 ≤ 2 ^ 64) :
-    B5Spec136 pl onExit ab dqDesc dq0 desc p0 msg0 msg1 post tailPost true [e0, e1, e2, e3] := by
-  prove_b5_136 pl hpl onExit ab dq0 p0 msg0 hlen_eq hlt32 hp0_bnd hpad0_bnd 0x1f#8 [u0 u1 u2 u3 u4] [v0 v1 v2 v3 v4]
-
-private theorem b5_pad_136 {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    {dqDesc dq0 : Dfrac} {desc p0 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extra : List (BitVec 64))
-    (hex : extra.length = if is1f then 4 else 2)
-    (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
-    (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64)
-    (hpad0_bnd : (ab 0 + 576#64).toNat + 136 ≤ 2 ^ 64) :
-    B5Spec136 pl onExit ab dqDesc dq0 desc p0 msg0 msg1 post tailPost is1f extra := by
-  cases is1f
-  · rcases list_eq_2 hex with ⟨e0, e1, rfl⟩
-    exact b5_pad_136_06 hpl hlen_eq hlt32 hp0_bnd hpad0_bnd
-  · rcases list_eq_4 hex with ⟨e0, e1, e2, e3, rfl⟩
-    exact b5_pad_136_1f hpl hlen_eq hlt32 hp0_bnd hpad0_bnd
-
-private theorem b2_prefix_136 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
-    {ab : AllocaId → BitVec 64} {dqDesc dq0 dq1 : Dfrac}
-    {desc p0 p1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (k : Nat) (extra : List (BitVec 64))
-    (hex : extra.length = if is1f then 4 else 2)
-    (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
-    (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64) (hp1_bnd : p1.toNat + msg1.length ≤ 2 ^ 64)
-    (hk1_le : (k + 1) * 136 ≤ msg0.length) :
-    let q := msg0.length / 136
-    let blk0 := (msg0.drop (k * 136)).take 136
-    let blk1 := (msg1.drop (k * 136)).take 136
-    let s0 := keccakAbsorbPrefix 17 msg0 k
-    let s1 := keccakAbsorbPrefix 17 msg1 k
-    let s0x := keccakXorBlock 17 s0 blk0
-    let s1x := keccakXorBlock 17 s1 blk1
-    let c2 := mkCtx136 (ds136 is1f) (ab 0) s0x s1x msg0 msg1
-      ([BitVec.ofNat 64 k, BitVec.ofNat 64 q, desc, BitVec.ofNat 64 msg0.length,
-        rcAddr pl] ++ extra ++
-       [((BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4)) <<< 3),
-        BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4), BitVec.ofNat 64 k <<< 4])
-    ((CodeAtomLoaded loadBlock136Atom pl ∗
-      slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-      ptsTo (ab 0 + 176#64) .full (packDualState s0 s1)) ∗
-     ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-       ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-       ptsTo (ab 0 + 176#64) .full (packDualState s0x s1x)) -∗
-      wpOps onExit (cfg136 pl is1f) ab ((ir2_136 is1f).ops.drop 7) ((b2Env136 is1f).map (BVal.denote c2))
-        (fun env => VDec.V2.wpTerm onExit (cfg136 pl is1f)
-          (fun bid args => wp136 onExit pl is1f ab post bid args tailPost)
-          post (ir2_136 is1f).term env (ir136 is1f).allocas ab tailPost))) ⊢
-    wp136 onExit pl is1f ab post 2
-      ([.i64 (BitVec.ofNat 64 k), .i64 desc, .i64 (rcAddr pl),
-        .i64 (BitVec.ofNat 64 q), .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64) tailPost := by
-  dsimp only
-  set q := msg0.length / 136
-  set blk0 := (msg0.drop (k * 136)).take 136; set blk1 := (msg1.drop (k * 136)).take 136
-  set s0 := keccakAbsorbPrefix 17 msg0 k; set s1 := keccakAbsorbPrefix 17 msg1 k
-  have hlbId :
-      Generated.Crypto.rINvXs_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtB9_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtB9_6traits6AbsorbKB1o_E10load_blockKj88_ECsfhQiQHXAZCx_14libcrux_ml_kemAtomId =
-      loadBlock136Atom.id := rfl
-  cases is1f <;>
-    (rcases_extra hex
-     simp only [wp136, cfg136, ir136, ir2_136, b2Env136, ds136, mkCtx136, Bool.false_eq_true, ↓reduceIte,
-       List.map, List.cons_append, List.nil_append, BVal.denote, BBase.denote,
-       List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-     iStart as [[#hlb hdesc hm0 hm1 hst] hcont]
-     iApply (VDec.V2.wpBlock_step (by rfl))
-     conv =>
-       arg 3
-       first
-         | (rw [← List.take_append_drop 7 mlkemKeccak2_136_06_ir_2.ops]
-            dsimp only [mlkemKeccak2_136_06_ir_2, List.take, List.cons_append, List.nil_append])
-         | (rw [← List.take_append_drop 7 mlkemKeccak2_136_1f_ir_2.ops]
-            dsimp only [mlkemKeccak2_136_1f_ir_2, List.take, List.cons_append, List.nil_append])
-     wp_steps
-     iDestruct (Entails.of_eq (ptsTo_split_block136 p0 dq0 msg0 k hk1_le (by omega))) with [hm0] as [hm0_pre hm0_blk hm0_post]
-     iDestruct (Entails.of_eq (ptsTo_split_block136 p1 dq1 msg1 k (by omega) (by omega))) with [hm1] as [hm1_pre hm1_blk hm1_post]
-     iDestruct (fnSpecAt_loadBlock136 (pl := pl) (onExit := onExit) (dqDesc := dqDesc)
-       (dq0 := dq0) (dq1 := dq1) (p0 := p0) (len0 := msg0.length) (p1 := p1) (len1 := msg1.length)
-       (off := 136 * k) (s0 := s0) (s1 := s1) (blk0 := blk0) (blk1 := blk1)) with [#hlb] as #hlbFn
-     wp_call (loadBlock136CallSpec dqDesc dq0 dq1 p0 msg0.length p1 msg1.length (136 * k) s0 s1 blk0 blk1)
-     iSplitL []; · rw [hlbId]; iExact hlbFn
-     iSplitL [hst hdesc hm0_blk hm1_blk]
-     · simp only [loadBlock136CallSpec, List.getD_eq_getElem?_getD,
-         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AtomSep.ABI.V2.AbiVal.as64]
-       iSplitL []; · iPureIntro; exact ⟨add_lsl4_lsl3_eq_mul136 k, by simp [blk0]; omega, by simp [blk1]; omega,
-         by omega, by omega, hlt32, by omega, by omega, by omega⟩
-       · iFrame
-     simp only [loadBlock136CallSpec, List.getD_eq_getElem?_getD,
-       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AtomSep.ABI.V2.AbiVal.as64]
-     iIntros [hst hdesc hm0_blk hm1_blk]
-     iDestruct (Entails.of_eq (ptsTo_split_block136 p0 dq0 msg0 k hk1_le (by omega)).symm) with [hm0_pre hm0_blk hm0_post] as hm0
-     iDestruct (Entails.of_eq (ptsTo_split_block136 p1 dq1 msg1 k (by omega) (by omega)).symm) with [hm1_pre hm1_blk hm1_post] as hm1
-     dsimp only [mlkemKeccak2_136_06_ir_2, mlkemKeccak2_136_1f_ir_2]
-     iApply hcont; iFrame)
+    (hpad0_bnd : (ab 0 + 592#64).toNat + 136 ≤ 2 ^ 64) :
+    ((ptsTo desc dqDesc (leBytes64 p0) ∗
+      ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
+      ptsTo p0 dq0 msg0 ∗ ptsToUninit (ab 0 + 592#64) 136 ∗ ptsToUninit (ab 0 + 736#64) 136) ∗
+     ((ptsTo desc dqDesc (leBytes64 p0) ∗
+       ptsTo (desc + 24#64) dqDesc (leBytes64 (BitVec.ofNat 64 msg1.length)) ∗
+       ptsTo p0 dq0 msg0 ∗ ptsTo (ab 0 + 592#64) .full (keccakLastBlock 136 0x1f#8 msg0) ∗
+       ptsTo (ab 0 + 736#64) .full (List.replicate 136 0#8)) -∗
+      wp136 onExit pl true ab post tailPost 8
+        (b8Args pl (ab 0) desc (BitVec.ofNat 64 (136 * q136 msg0))
+          (BitVec.ofNat 64 (r136 msg0)) out0 out1 (some outLen0)))) ⊢
+    wp136 onExit pl true ab post tailPost 7
+      (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length)
+        (BitVec.ofNat 64 (q136 msg0)) out0 out1 (some outLen0)) := by
+  prove_b7_136 true 592 736 0x1f#8 blk7_1f_term_eq
+    pl onExit ab dqDesc dq0 desc p0 msg0 msg1 post tailPost hlen_eq hlt32 hp0_bnd hpad0_bnd
 
 private theorem keccak136_block_loop {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
     {ab : AllocaId → BitVec 64} (dqDesc dq0 dq1 : Dfrac)
-    {desc p0 p1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extra : List (BitVec 64))
-    (hex : extra.length = if is1f then 4 else 2)
+    {desc p0 p1 out0 out1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
+    {post tailPost : List Val → SepProp} (is1f : Bool) (outLen? : Option (BitVec 64))
+    (hol : outLen?.isSome = is1f)
     (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
     (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64) (hp1_bnd : p1.toNat + msg1.length ≤ 2 ^ 64)
     (hge136 : 136 ≤ msg0.length) :
-    ((CodeAtomLoaded loadBlock136Atom pl ∗ RODataAtomLoaded keccakRcAtom pl ∗
+    ((RODataAtomLoaded keccakRcAtom pl ∗
       slicePts desc dqDesc p0 p1 msg0 msg1 ∗
       ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-      ptsTo (ab 0 + 176#64) .full (packDualState keccakZeroState keccakZeroState) ∗
-      scratchChain (ab 0) 0 11) ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
+        (packDualState keccakZeroState keccakZeroState) ∗
+      scratchChain (ab 0) (off136 is1f) 11) ∗
      ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
        ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-       ptsTo (ab 0 + 176#64) .full
+       ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
          (packDualState (keccakAbsorbPrefix 17 msg0 (msg0.length / 136))
            (keccakAbsorbPrefix 17 msg1 (msg0.length / 136))) ∗
-       scratchChain (ab 0) 0 11) -∗
-      wp136 onExit pl is1f ab post 5
-        ([.i64 (BitVec.ofNat 64 (msg0.length / 136)), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length),
-          .i64 (rcAddr pl)] ++ extra.map .i64) tailPost)) ⊢
-    wp136 onExit pl is1f ab post 1
-      ([.i64 desc, .i64 (rcAddr pl), .i64 (BitVec.ofNat 64 (msg0.length / 136)),
-        .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64) tailPost := by
+       scratchChain (ab 0) (off136 is1f) 11) -∗
+      wp136 onExit pl is1f ab post tailPost 7
+        (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length)
+          (BitVec.ofNat 64 (msg0.length / 136)) out0 out1 outLen?))) ⊢
+    wp136 onExit pl is1f ab post tailPost 1
+      (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length)
+        (BitVec.ofNat 64 (msg0.length / 136)) out0 out1 outLen?) := by
   set q := msg0.length / 136
   have hq_pos : 0 < q := Nat.div_pos hge136 (by decide)
   have hq_lt : q < 2 ^ 64 := by omega
   have hdiv0 := Nat.div_add_mod msg0.length 136
-  have hir2_term : (ir2_136 is1f).term = .jump 3 (b2Idxs136 is1f) := by cases is1f <;> rfl
-  have hir4_blk : (ir136 is1f).blocks[4]? = some (ir4_136 is1f) := by cases is1f <;> rfl
-  have hir4_term : (ir4_136 is1f).term = .condBr (.flags .NE (b4CIdx136 is1f)) 2 (b4TIdxs136 is1f) 5 (b4FIdxs136 is1f) := by
+  have hblk1 : (fn136 is1f).blocks[1]? = some (blk1_136 is1f) := by cases is1f <;> rfl
+  have hblk2 : (fn136 is1f).blocks[2]? = some (blk2_136 is1f) := by cases is1f <;> rfl
+  have hblk6 : (fn136 is1f).blocks[6]? = some (blk6_136 is1f) := by cases is1f <;> rfl
+  have hterm2 : (blk2_136 is1f).term = .br 3 (b2Idxs136 is1f) := by cases is1f <;> rfl
+  have hterm6 : (blk6_136 is1f).term = .condBr 0 2 (b6TIdxs136 is1f) 7 (b6FIdxs136 is1f) := by
     cases is1f <;> rfl
-  let Inv : Nat → VDec.IR.BlockId → List Val → SepProp := fun rem bid args =>
-    ∃ₛ k : Nat,
-      ⌜bid = 2 ∧ k < q ∧ rem = q - k ∧
-        args = [.i64 (BitVec.ofNat 64 k), .i64 desc, .i64 (rcAddr pl),
-                .i64 (BitVec.ofNat 64 q), .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64⌝ ∗
-      CodeAtomLoaded loadBlock136Atom pl ∗ RODataAtomLoaded keccakRcAtom pl ∗
-      slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-      ptsTo (ab 0 + 176#64) .full (packDualState (keccakAbsorbPrefix 17 msg0 k) (keccakAbsorbPrefix 17 msg1 k)) ∗
-      scratchChain (ab 0) 0 11 ∗
-      ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+  -- First step B1 → B2 (pushes k = 0)
+  have hb1 : ∀ (k : Nat),
+      wp136 onExit pl is1f ab post tailPost 2
+        (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen? ++
+          [.int .w64 0#64]) ⊢
+      wp136 onExit pl is1f ab post tailPost 1
+        (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen?) := by
+    intro _
+    refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk1 ?_
+    cases is1f <;> cases outLen? <;> simp at hol <;>
+      (ipm enter as [hk]
+       set k1 := (fun env' => wpTerm arm64V4Arch .erased (envCtx136 pl _) 1
+         (wp136 onExit pl _ ab post tailPost) post tailPost (blk1_136 _).term env')
+       simp only [blk1_136, fn136, Bool.false_eq_true, ↓reduceIte,
+         mlkemV5Keccak2_136_06_l1, mlkemV5Keccak2_136_1f_l1,
+         List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+         Option.getD_some, b1Args, List.reverse, List.reverseAux]
+       ipm goal apply by wpOps_skipPure_entails _ _ _
+       dsimp_pure136
+       ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+       dsimp only [k1]
+       ipm goal apply by ProofLib.Arm64.V4.wpTerm_br_erased (Entails.refl _)
+       simpa [b1Args, envGetList, ProofLib.V4.envGet] using (by ipm goal exact hk : _))
+  -- Inductive loop invariant over remaining iterations `rem = q - k`
+  have hloop : ∀ (rem k : Nat), k < q → rem = q - k →
+      ((RODataAtomLoaded keccakRcAtom pl ∗
+        slicePts desc dqDesc p0 p1 msg0 msg1 ∗
         ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-        ptsTo (ab 0 + 176#64) .full (packDualState (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q)) ∗
-        scratchChain (ab 0) 0 11) -∗
-       wp136 onExit pl is1f ab post 5
-         ([.i64 (BitVec.ofNat 64 q), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length),
-           .i64 (rcAddr pl)] ++ extra.map .i64) tailPost)
-  have hloop := VDec.V2.wpBlock_nat_loop (onExit := onExit) (cfg := cfg136 pl is1f) (fn := ir136 is1f)
-    (allocaBase := ab) (post := post) (tailPost := tailPost) Inv (by
-      intro rem bid args ih; dsimp only [Inv]
-      iStart as ⟨k, %hp, #hlb, #hrc, hdesc, hm0, hm1, hst, hscr, hcont⟩
-      rcases hp with ⟨rfl, hk_lt, hrem_eq, rfl⟩
+        ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
+          (packDualState (keccakAbsorbPrefix 17 msg0 k) (keccakAbsorbPrefix 17 msg1 k)) ∗
+        scratchChain (ab 0) (off136 is1f) 11) ∗
+       ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+         ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
+           (packDualState (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q)) ∗
+         scratchChain (ab 0) (off136 is1f) 11) -∗
+        wp136 onExit pl is1f ab post tailPost 7
+          (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen?))) ⊢
+      wp136 onExit pl is1f ab post tailPost 2
+        (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen? ++
+          [.int .w64 (BitVec.ofNat 64 k)]) := by
+    intro rem
+    induction rem with
+    | zero => intro k hk hrem; omega
+    | succ rem ih =>
+      intro k hk_lt hrem_eq
       have hk1_le : (k + 1) * 136 ≤ msg0.length := by omega
-      set blk0 := (msg0.drop (k * 136)).take 136; set blk1 := (msg1.drop (k * 136)).take 136
-      set s0 := keccakAbsorbPrefix 17 msg0 k; set s1 := keccakAbsorbPrefix 17 msg1 k
-      set s0x := keccakXorBlock 17 s0 blk0; set s1x := keccakXorBlock 17 s1 blk1
-      let c2 := mkCtx136 (ds136 is1f) (ab 0) s0x s1x msg0 msg1
-        ([BitVec.ofNat 64 k, BitVec.ofNat 64 q, desc, BitVec.ofNat 64 msg0.length,
-          rcAddr pl] ++ extra ++
-         [((BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4)) <<< 3),
-          BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4), BitVec.ofNat 64 k <<< 4])
-      iApply (b2_prefix_136 (dqDesc := dqDesc) (dq0 := dq0) (dq1 := dq1) is1f k extra hex hlen_eq hlt32 hp0_bnd hp1_bnd hk1_le)
-      iSplitL [hdesc hm0 hm1 hst]; · iFrame
-      iIntros [hdesc hm0 hm1 hst]
-      rw [hir2_term]
-      iApply (wpOps_jump_of_check c2 rfl (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f) (chkB2_136 is1f))
-      iSplitL [hst hscr]
-      · rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c2 .ab0 176 false,
-          bSlotsProp_scratch_eq c2 .ab0 0 11]
-        dsimp only [BBase.denote, c2, mkCtx136]; iFrame
-      iIntros hsl2
-      have hsl2_eq : bSlotsProp c2 (dualSlotsList .ab0 176 false ++ loopSlotsList (specL1 is1f).slots false) =
-          (ptsTo (ab 0 + 176#64) .full (packDualState s0x s1x) ∗ loopSlotsProp (ab 0) s0x s1x (specL1 is1f).slots) := by
-        rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c2 .ab0 176 false, ← loopSlotsProp_eq_bSlots c2 _ false]
+      set blk0 := (msg0.drop (k * 136)).take 136
+      set blk1 := (msg1.drop (k * 136)).take 136
+      set s0 := keccakAbsorbPrefix 17 msg0 k
+      set s1 := keccakAbsorbPrefix 17 msg1 k
+      set s0x := keccakXorBlock 17 s0 blk0
+      set s1x := keccakXorBlock 17 s1 blk1
+      let passBase : List (BitVec 64) := match outLen? with
+        | none => [BitVec.ofNat 64 k, BitVec.ofNat 64 q, desc, BitVec.ofNat 64 msg0.length, out0, out1]
+        | some ol => [BitVec.ofNat 64 k, BitVec.ofNat 64 q, desc, BitVec.ofNat 64 msg0.length, out0, out1, ol]
+      let c2 := mkCtx136 pl (ds136 is1f) (ab 0) s0x s1x msg0 msg1
+        (passBase ++ [BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4),
+          (BitVec.ofNat 64 k + (BitVec.ofNat 64 k <<< 4)) <<< 3, BitVec.ofNat 64 k <<< 4])
+      refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk2 ?_
+      ipm enter as [[pers hrc, hdesc, hm0, hm1, hst, hscr], hcont]
+      -- Step B2 ops 0..8 (load_block<136> call)
+      rw [← List.take_append_drop 9 (blk2_136 is1f).ops]
+      ipm goal apply by wpOps_append_entails _ _ _ _
+      set k2rest := (fun env' => wpOps arm64V4Arch .erased (envCtx136 pl is1f) { tlsBase := 0#64 }
+        ab (fun out _ => onExit out) ((blk2_136 is1f).ops.drop 9) env'
+        (fun env'' => wpTerm arm64V4Arch .erased (envCtx136 pl is1f) 2
+          (wp136 onExit pl is1f ab post tailPost) post tailPost (blk2_136 is1f).term env''))
+      ipm have [hm0_pre, hm0_blk, hm0_post] consuming hm0 by
+        Entails.of_eq (ptsTo_split_block136 p0 dq0 msg0 k hk1_le (by omega))
+      ipm have [hm1_pre, hm1_blk, hm1_post] consuming hm1 by
+        Entails.of_eq (ptsTo_split_block136 p1 dq1 msg1 k (by omega) (by omega))
+      -- Run B2 ops 0..8 for 06 / 1f
+      have hb2_step :
+          ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+            ptsTo (p0 + BitVec.ofNat 64 (136 * k)) dq0 blk0 ∗
+            ptsTo (p1 + BitVec.ofNat 64 (136 * k)) dq1 blk1 ∗
+            ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full (packDualState s0 s1)) ∗
+           ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+             ptsTo (p0 + BitVec.ofNat 64 (136 * k)) dq0 blk0 ∗
+             ptsTo (p1 + BitVec.ofNat 64 (136 * k)) dq1 blk1 ∗
+             ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full (packDualState s0x s1x)) -∗
+            k2rest ((b2Env136 is1f).map (BVal.denote c2)))) ⊢
+          wpOps arm64V4Arch .erased (envCtx136 pl is1f) { tlsBase := 0#64 } ab
+            (fun out _ => onExit out) ((blk2_136 is1f).ops.take 9)
+            (b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen? ++
+              [Val.int .w64 (BitVec.ofNat 64 k)]).reverse k2rest := by
+        cases is1f <;> cases outLen? <;> simp at hol <;>
+          (ipm enter as [[hdesc', hm0b, hm1b, hst'], hk2]
+           simp only [blk2_136, fn136, off136, Bool.false_eq_true, ↓reduceIte,
+             mlkemV5Keccak2_136_06_l1, mlkemV5Keccak2_136_1f_l1,
+             List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+             Option.getD_some, List.take, b1Args, List.cons_append, List.nil_append,
+             List.reverse, List.reverseAux]
+           ipm goal apply by wpOps_skipPure_entails _ _ _
+           dsimp_pure136
+           ipm goal apply by
+             wpOps_call_wand (loadBlock136V4Spec 1 dqDesc dq0 dq1 p0 msg0.length p1 msg1.length
+               (136 * k) s0 s1 blk0 blk1)
+               (Or.inl ⟨rfl, rfl, dqDesc, dq0, dq1, p0, msg0.length, p1, msg1.length, 136 * k,
+                 s0, s1, blk0, blk1, rfl⟩)
+           ipm goal split left [hst', hdesc', hm0b, hm1b]
+           · simp only [loadBlock136V4Spec, envGetList, List.map, ProofLib.V4.envGet,
+               List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+               Option.getD_some, Val.as64, BitVec.zero_or]
+             ipm goal split left []
+             · ipm goal pure
+               exact ⟨add_lsl4_lsl3_eq_mul136 k, by simp [blk0]; omega, by simp [blk1]; omega,
+                 by omega, by omega, hlt32, by omega, by omega, by omega⟩
+             · ipm frame
+           simp only [loadBlock136V4Spec, envGetList, List.map, ProofLib.V4.envGet,
+             List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+             Option.getD_some, Val.as64, BitVec.zero_or]
+           ipm intro rvs, [pure hrvs, hst', hdesc', hm0b, hm1b]
+           subst hrvs
+           ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+           simp only [List.reverse, List.reverseAux, List.nil_append]
+           ipm goal apply hyp hk2; ipm frame)
+      ipm goal apply by hb2_step
+      ipm goal split left [hdesc, hm0_blk, hm1_blk, hst]
+      · ipm frame
+      ipm intro [hdesc, hm0_blk, hm1_blk, hst]
+      ipm have hm0 consuming [hm0_pre, hm0_blk, hm0_post] by
+        Entails.of_eq (ptsTo_split_block136 p0 dq0 msg0 k hk1_le (by omega)).symm
+      ipm have hm1 consuming [hm1_pre, hm1_blk, hm1_post] by
+        Entails.of_eq (ptsTo_split_block136 p1 dq1 msg1 k (by omega) (by omega)).symm
+      -- Reflective B2 ops 9..80 → B3
+      dsimp only [k2rest]; rw [hterm2]
+      ipm goal apply by wpOps_br_of_check c2 rfl (by cases is1f <;> rfl)
+        (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f) (chkB2_136 is1f)
+      ipm goal split left [hst, hscr]
+      · rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c2 .ab0 (176 + off136 is1f) false,
+          bSlotsProp_scratch_eq c2 .ab0 (off136 is1f) 11]
+        dsimp only [BBase.denote, c2, mkCtx136]; ipm frame
+      ipm intro hsl2
+      have hsl2_eq : bSlotsProp c2 (dualSlotsList .ab0 (176 + off136 is1f) false ++
+            loopSlotsList (specL1 is1f).slots false) =
+          (ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full (packDualState s0x s1x) ∗
+           loopSlotsProp (ab 0) s0x s1x (specL1 is1f).slots) := by
+        rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c2 .ab0 (176 + off136 is1f) false,
+          ← loopSlotsProp_eq_bSlots c2 _ false]
         simp only [Bool.false_eq_true, ↓reduceIte, BBase.denote, c2, mkCtx136]
-      iDestruct (Entails.of_eq hsl2_eq) with [hsl2] as [hst hslots]
-      have hpass2 : (b2PassBVs is1f).map (BVal.denote c2) =
-          [.i64 (BitVec.ofNat 64 k), .i64 (BitVec.ofNat 64 q), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length)] ++
-          extra.map .i64 := by cases is1f <;> (rcases_extra hex; rfl)
+      ipm have [hst, hslots] consuming hsl2 by Entails.of_eq hsl2_eq
+      -- 24-round Keccak-f[1600] loop (B3 → B4 → B5 → B6)
+      have hpass2 : (l1PassBVs is1f).map (BVal.denote c2) = passBase.map (.int .w64) := by
+        cases is1f <;> cases outLen? <;> simp at hol <;> rfl
       dsimp only [b2Exp136]
-      rw [map_loopParamsBVal c2 false (.pass 4) (.const64 0#64) (rcAddr pl) 0#64 _ _ rfl rfl, hpass2]
-      iApply (wpBlock_keccak24_of_check (specL1 is1f) (specL1_chk is1f) s0x s1x _)
-      iSplitL []; · iExact hrc
-      iSplitL [hslots]; · iExact hslots
-      iIntros [_hrc hslots]
-      let c4 := mkCtx136 (ds136 is1f) (ab 0) (keccakF1600 s0x) (keccakF1600 s1x) msg0 msg1
-        ([BitVec.ofNat 64 k, BitVec.ofNat 64 q, desc, BitVec.ofNat 64 msg0.length,
-          rcAddr pl] ++ extra)
-      have hb4 : evalLoopExitArgs (keccakF1600 s0x) (keccakF1600 s1x) (rcAddr pl)
-          ([.i64 (BitVec.ofNat 64 k), .i64 (BitVec.ofNat 64 q), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length)] ++
-            extra.map .i64) (specL1 is1f).exitArgs = (b4In136 is1f).map (BVal.denote c4) := by
-        dsimp only [b4In136]
-        rw [map_loopExitBVal c4 (.pass 4) (rcAddr pl) _ _ rfl]
-        congr 1; cases is1f <;> (rcases_extra hex; rfl)
-      rw [hb4]
-      iApply (wpBlock_condBrNE_of_check c4 rfl (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f) hir4_blk hir4_term (chkB4_136 is1f))
-      iDestruct (packDualState_to_scratchChain (ab 0) 176 s0x s1x) with [hst] as hstScr
-      iSplitL [hstScr hslots]
-      · rw [bSlotsProp_append, bSlotsProp_scratch_eq c4 .ab0 176 25, ← loopSlotsProp_eq_bSlots c4 _ false]
-        dsimp only [BBase.denote, c4, mkCtx136]; iFrame
-      iIntros hsl4
-      have hsl4_eq : bSlotsProp c4 (dualSlotsList .ab0 176 false ++ scratchSlotsList .ab0 0 11) =
-          (ptsTo (ab 0 + 176#64) .full (packDualState (keccakF1600 s0x) (keccakF1600 s1x)) ∗
-           scratchChain (ab 0) 0 11) := by
-        rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c4 .ab0 176 false, bSlotsProp_scratch_eq c4 .ab0 0 11]
-        simp only [Bool.false_eq_true, ↓reduceIte, BBase.denote, c4, mkCtx136]
-      iDestruct (Entails.of_eq hsl4_eq) with [hsl4] as [hst hscr]
-      have hb4T : (b4T136 is1f).map (BVal.denote c4) =
-          [.i64 (BitVec.ofNat 64 k + 1#64), .i64 desc, .i64 (rcAddr pl),
-           .i64 (BitVec.ofNat 64 q), .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64 := by
-        cases is1f <;> (rcases_extra hex; rfl)
-      have hb4F : (b4F136 is1f).map (BVal.denote c4) =
-          [.i64 (BitVec.ofNat 64 q), .i64 desc, .i64 (BitVec.ofNat 64 msg0.length),
-           .i64 (rcAddr pl)] ++ extra.map .i64 := by
-        cases is1f <;> (rcases_extra hex; rfl)
-      rw [hb4T, hb4F]
-      simp only [BVal.denote, Val.asFlags, c4, mkCtx136,
-        List.cons_append, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
-        List.getElem?_cons_succ, Option.getD_some]
-      rw [show BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) by simp [BitVec.ofNat_add],
-        condHolds_NE_sub_eq_decide (by omega) hq_lt,
-        ← keccakAbsorbPrefix_succ 17 msg0 k, ← keccakAbsorbPrefix_succ 17 msg1 k]
+      rw [map_loopParamsBVal c2 false .rcBase (.const64 0#64) (rcAddr pl) 0#64 _ _ rfl rfl, hpass2]
+      ipm goal apply by wpBlockTerm_keccak24_of_check (specL1 is1f) (specL1_chk is1f) s0x s1x _
+      ipm goal split left []; · ipm goal exact hrc
+      ipm goal split left [hslots]; · ipm goal exact hslots
+      ipm intro [_, hslots]
+      -- Reflective B6: store 25 lanes + check (k + 1) != q → B2 / B7
+      let c6 := mkCtx136 pl (ds136 is1f) (ab 0) (keccakF1600 s0x) (keccakF1600 s1x) msg0 msg1 passBase
+      have hb6 : evalLoopExitArgs (ab 0) (keccakF1600 s0x) (keccakF1600 s1x) (rcAddr pl)
+          (passBase.map (.int .w64)) (specL1 is1f).exitArgs = (b6In136 is1f).map (BVal.denote c6) := by
+        dsimp only [b6In136]
+        rw [map_loopExitBVal c6 .rcBase (rcAddr pl) _ _ rfl]
+        congr 1; cases is1f <;> cases outLen? <;> simp at hol <;> rfl
+      rw [hb6]
+      ipm have hstScr consuming hst by packDualState_to_scratchChain (ab 0) (176 + off136 is1f) s0x s1x
+      ipm goal apply by wpBlockTerm_condBr_of_check c6 rfl (by cases is1f <;> rfl)
+        (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f) hblk6 hterm6 (chkB6_136 is1f)
+      ipm goal split left [hstScr, hslots]
+      · rw [bSlotsProp_append, bSlotsProp_scratch_eq c6 .ab0 (176 + off136 is1f) 25,
+          ← loopSlotsProp_eq_bSlots c6 _ false]
+        dsimp only [BBase.denote, c6, mkCtx136]; ipm frame
+      ipm intro hsl6
+      have hsl6_eq : bSlotsProp c6 (dualSlotsList .ab0 (176 + off136 is1f) false ++
+            scratchSlotsList .ab0 (off136 is1f) 11) =
+          (ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
+            (packDualState (keccakF1600 s0x) (keccakF1600 s1x)) ∗
+           scratchChain (ab 0) (off136 is1f) 11) := by
+        rw [bSlotsProp_append, ← ptsTo_packDualState_eq_bSlots c6 .ab0 (176 + off136 is1f) false,
+          bSlotsProp_scratch_eq c6 .ab0 (off136 is1f) 11]
+        simp only [Bool.false_eq_true, ↓reduceIte, BBase.denote, c6, mkCtx136]
+      ipm have [hst, hscr] consuming hsl6 by Entails.of_eq hsl6_eq
+      have hb6T : (b6T136 is1f).map (BVal.denote c6) =
+          b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen? ++
+            [.int .w64 (BitVec.ofNat 64 (k + 1))] := by
+        cases is1f <;> cases outLen? <;> simp at hol <;>
+          simp [b6T136, b1Args, BVal.denote, BBase.denote, c6, mkCtx136, passBase, BitVec.ofNat_add]
+      have hb6F : (b6F136 is1f).map (BVal.denote c6) =
+          b1Args pl (ab 0) desc (BitVec.ofNat 64 msg0.length) (BitVec.ofNat 64 q) out0 out1 outLen? := by
+        cases is1f <;> cases outLen? <;> simp at hol <;>
+          simp [b6F136, b1Args, BVal.denote, BBase.denote, c6, mkCtx136, passBase]
+      have hcond6 : (BVal.denote c6 (.cmpNeSub 0 1#64 1)).asBool = decide (k + 1 ≠ q) := by
+        simp only [BVal.denote, ProofLib.V4.Val.asBool, c6, mkCtx136, passBase]
+        have h1 : (BitVec.ofNat 64 (k + 1) == BitVec.ofNat 64 q) = decide (k + 1 = q) := by
+          by_cases h : k + 1 = q
+          · rw [h]; simp
+          · have hne : BitVec.ofNat 64 (k + 1) ≠ BitVec.ofNat 64 q := fun heq => h <| by
+              have htn := congrArg BitVec.toNat heq
+              rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                Nat.mod_eq_of_lt hq_lt] at htn; exact htn
+            simp [h, hne]
+        cases outLen? <;> (
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+            Option.getD_some, bne]
+          rw [show BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) by simp [BitVec.ofNat_add], h1]
+          by_cases hne : k + 1 = q <;> simp [hne])
+      rw [hcond6, hb6T, hb6F, ← keccakAbsorbPrefix_succ 17 msg0 k, ← keccakAbsorbPrefix_succ 17 msg1 k]
       by_cases hne : k + 1 ≠ q
       · rw [decide_eq_true hne]; simp only [↓reduceIte]
-        iApply (ih (q - (k + 1)) (by omega) 2 _); dsimp only [Inv]; iExists (k + 1)
-        iSplitL []; · iPureIntro; exact ⟨rfl, by omega, rfl, rfl⟩
-        iFrame
+        ipm goal apply by ih (k + 1) (by omega) (by omega)
+        ipm frame
       · rw [decide_eq_false hne]; simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [show k + 1 = q from Classical.byContradiction hne]; iApply hcont; iFrame)
-  have hb1 : wp136 onExit pl is1f ab post 2
-        ([.i64 0#64, .i64 desc, .i64 (rcAddr pl), .i64 (BitVec.ofNat 64 q),
-          .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64) tailPost ⊢
-      wp136 onExit pl is1f ab post 1
-        ([.i64 desc, .i64 (rcAddr pl), .i64 (BitVec.ofNat 64 q),
-          .i64 (BitVec.ofNat 64 msg0.length)] ++ extra.map .i64) tailPost := by
-    cases is1f <;> (
-      rcases_extra hex
-      dsimp only [wp136, cfg136, ir136, List.map, List.cons_append, List.nil_append]
-      try simp only [Bool.false_eq_true]
-      simp only [↓reduceIte]
-      iStart as h; wp_steps; wp_jump; iExact h)
-  iStart as [[#hlb #hrc hdesc hm0 hm1 hst hscr] hcont]
-  iApply (hb1)
+        rw [show k + 1 = q from Classical.byContradiction hne]
+        ipm goal apply hyp hcont; ipm frame
+  ipm enter as [[pers hrc, hdesc, hm0, hm1, hst, hscr], hcont]
+  ipm goal apply by hb1 0
   rw [show packDualState keccakZeroState keccakZeroState =
       packDualState (keccakAbsorbPrefix 17 msg0 0) (keccakAbsorbPrefix 17 msg1 0) by
     rw [keccakAbsorbPrefix_zero, keccakAbsorbPrefix_zero]]
-  iApply (hloop q 2 _); dsimp only [Inv]; iExists 0
-  iSplitL []; · iPureIntro; exact ⟨rfl, hq_pos, by omega, rfl⟩
-  iFrame
+  ipm goal apply by hloop q 0 hq_pos (by omega)
+  ipm frame
 
-private def l2PassArgs (is1f : Bool) (ab0 : BitVec 64) (extra : List (BitVec 64)) : List Val :=
-  if is1f then extra.map .i64 else extra.map .i64 ++ [.i64 (ab0 + 720#64)]
-
-private theorem b6_prefix_136 {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    {dqDesc dq1 : Dfrac} {desc p1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extra : List (BitVec 64))
-    (hex : extra.length = if is1f then 4 else 2)
+private theorem keccak136_b8_to_b13 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ab : AllocaId → BitVec 64} (dqDesc dq1 : Dfrac) {desc p1 out0 out1 : BitVec 64}
+    {msg0 msg1 : List (BitVec 8)} {post tailPost : List Val → SepProp}
+    (is1f : Bool) (outLen? : Option (BitVec 64)) (hol : outLen?.isSome = is1f)
     (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
     (hp1_bnd : p1.toNat + msg1.length ≤ 2 ^ 64)
-    (hpad1_bnd : (ab 0 + 720#64).toNat + 136 ≤ 2 ^ 64) :
+    (hpad1_bnd : (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)).toNat + 136 ≤ 2 ^ 64) :
     let q := msg0.length / 136
-    let remLen := msg0.length % 136
-    let rem1 := msg1.drop ((msg1.length / 136) * 136)
-    let c6 := mkCtx136 (ds136 is1f) (ab 0) (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q) msg0 msg1
-      (extra ++ [rcAddr pl, desc, p1, BitVec.ofNat 64 remLen,
-        BitVec.ofNat 64 (136 * q), ab 0 + BitVec.ofNat 64 (720 + remLen),
-        p1 + BitVec.ofNat 64 (136 * q), desc + 16#64])
-    ((CodeAtomLoaded memcpyAtom pl ∗ ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗
-      ptsTo p1 dq1 msg1 ∗ ptsTo (ab 0 + 720#64) .full (List.replicate 136 0#8)) ∗
+    let s0f := keccakAbsorb 17 (ds136 is1f) msg0
+    let s1f := keccakAbsorb 17 (ds136 is1f) msg1
+    ((RODataAtomLoaded keccakRcAtom pl ∗
+      ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 (176 + off136 is1f)) .full
+        (packDualState (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q)) ∗
+      scratchChain (ab 0) (off136 is1f) 11 ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 (576 + off136 is1f)) .full (keccakLastBlock 136 (ds136 is1f) msg0) ∗
+      ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)) .full (List.replicate 136 0#8)) ∗
      ((ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
-       ptsTo (ab 0 + 720#64) .full ((padPreLast 136 (ds136 is1f) rem1).take 135) ∗
-       ptsTo (ab 0 + 855#64) .full [(padPreLast 136 (ds136 is1f) rem1).getD 135 0#8]) -∗
-      wpOps onExit (cfg136 pl is1f) ab ((ir6_136 is1f).ops.drop 12) ((b6Env136 is1f).map (BVal.denote c6))
-        (fun env => VDec.V2.wpTerm onExit (cfg136 pl is1f)
-          (fun bid args => wp136 onExit pl is1f ab post bid args tailPost)
-          post (ir6_136 is1f).term env (ir136 is1f).allocas ab tailPost))) ⊢
-    wp136 onExit pl is1f ab post 6
-      ([.i64 desc, .i64 (BitVec.ofNat 64 remLen), .i64 (BitVec.ofNat 64 (136 * q)),
-        .i64 (ds64_136 is1f), .i64 (rcAddr pl)] ++ extra.map .i64) tailPost := by
+       loopSlotsProp (ab 0) s0f s1f (specL2 is1f).slots ∗
+       scratchChain (ab 0) (176 + off136 is1f) 25 ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 (576 + off136 is1f)) .full (keccakLastBlock 136 (ds136 is1f) msg0) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)) .full (keccakLastBlock 136 (ds136 is1f) msg1)) -∗
+      wp136 onExit pl is1f ab post tailPost 13
+        (evalLoopExitArgs (ab 0) s0f s1f (rcAddr pl)
+          (l2ExitPass (ab 0) out0 out1 outLen?) (specL2 is1f).exitArgs))) ⊢
+    wp136 onExit pl is1f ab post tailPost 8
+      (b8Args pl (ab 0) desc (BitVec.ofNat 64 (136 * q))
+        (BitVec.ofNat 64 (msg0.length % 136)) out0 out1 outLen?) := by
   dsimp only
-  set q := msg0.length / 136; set remLen := msg0.length % 136; set rem1 := msg1.drop (136 * q)
+  set q := msg0.length / 136
+  set remLen := msg0.length % 136
+  set rem1 := msg1.drop (136 * q)
   have hq_eq : msg1.length / 136 = q := by simp [q, hlen_eq]
   have hdiv1 := Nat.div_add_mod msg1.length 136
   have hle1 : q * 136 ≤ msg1.length := by omega
@@ -1746,169 +1332,213 @@ private theorem b6_prefix_136 {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl
     rwa [show msg1.length - q * 136 = remLen by omega] at this
   have hsp_msg1 := ptsTo_split_drop p1 dq1 msg1 (q * 136) hle1 (by omega)
   rw [Nat.mul_comm q 136] at hsp_msg1
-  have hsp1_strb := pad_pre_strb (ab 0 + 720#64) (rateBytes := 136) (remLen := remLen) (by omega) (by decide)
-  simp only [AtomSep.atomAddr_add_off_add] at hsp1_strb
-  let ds := ds136 is1f
-  cases is1f <;>
-    (rcases_extra hex
-     simp only [wp136, cfg136, ir136, ir6_136, b6Env136, ds136, ds64_136, mkCtx136, Bool.false_eq_true, ↓reduceIte,
-       List.map, List.cons_append, List.nil_append, BVal.denote, BBase.denote,
-       List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-     iStart as [[#hmc hd2 hm1 hpad1] hcont]
-     iApply (VDec.V2.wpBlock_step (by rfl))
-     conv =>
-       arg 3
-       first
-         | (rw [← List.take_append_drop 12 mlkemKeccak2_136_06_ir_6.ops]
-            dsimp only [mlkemKeccak2_136_06_ir_6, List.take, List.cons_append, List.nil_append])
-         | (rw [← List.take_append_drop 12 mlkemKeccak2_136_1f_ir_6.ops]
-            dsimp only [mlkemKeccak2_136_1f_ir_6, List.take, List.cons_append, List.nil_append])
-     wp_steps
-     iDestruct (Entails.of_eq (replicate_split_at (ab 0 + 720#64) (rateBytes := 136) (remLen := remLen) (by omega) (by decide)))
-       with [hpad1] as [hpad1_pre hpad1_tail]
-     iDestruct (Entails.of_eq hsp_msg1) with [hm1] as [hm1_pre hm1_rem]
-     iDestruct (fnSpecAt_memcpy_full (onExit := onExit) (entry := pl.symAddr "memcpy")
-       (dq := dq1) (dstBs := List.replicate remLen 0#8) (srcBs := rem1) (n := remLen) (stackNeed := 0)
-       (memcpy_sym_ok dq1 _ _ hpl.sym_memcpy)) with [#hmc] as #hmc1
-     wp_call (memcpyFullCallSpec dq1 (List.replicate remLen 0#8) rem1 remLen 0)
-     iSplitL [hpad1_pre hm1_rem]
-     · dsimp_mc; iSplitL []; · iPureIntro; exact ⟨by simp, hrem1_len, rfl, by omega, hmc1_src⟩
-       iFrame
-     dsimp_mc; iIntros %_mc1 [%hmc1_ret hpad1_msg hm1_rem]
-     iDestruct (Entails.of_eq hsp_msg1.symm) with [hm1_pre hm1_rem] as hm1
-     iDestruct (Entails.of_eq hsp1_strb) with [hpad1_tail] as [hpad1_ds hpad1_rem]
-     iterate 4 wp_step
-     have hm1_strb := pad_after_strb_merge (ab 0 + 720#64) (rateBytes := 136) ds rem1 hrem1_lt (by decide)
-     rw [hrem1_len] at hm1_strb
-     simp only [ds, ds136, Bool.false_eq_true, ↓reduceIte, AtomSep.atomAddr_add_off_add] at hm1_strb
-     iDestruct (Entails.of_eq hm1_strb) with [hpad1_msg hpad1_ds hpad1_rem] as hpad1_prelast
-     have hsp1_last := pad0_split_last (ab 0 + 720#64) (rateBytes := 136) (by decide) ds rem1 hrem1_lt (by decide)
-     simp only [ds, ds136, Bool.false_eq_true, ↓reduceIte, AtomSep.atomAddr_add_off_add] at hsp1_last
-     iDestruct (Entails.of_eq hsp1_last) with [hpad1_prelast] as [hpad1_135 hpad1_last]
-     rw [hmc1_ret, hrem1_eq]
-     dsimp only [mlkemKeccak2_136_06_ir_6, mlkemKeccak2_136_1f_ir_6]
-     try rw [show BitVec.truncate 32 6#64 = 6#32 from rfl]
-     try rw [show BitVec.truncate 32 31#64 = 31#32 from rfl]
-     iApply hcont; iFrame)
-
-private theorem keccak136_b6_to_b8 {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    (dqDesc dq1 : Dfrac) {desc p1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extra : List (BitVec 64))
-    (hex : extra.length = if is1f then 4 else 2)
-    (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
-    (hp1_bnd : p1.toNat + msg1.length ≤ 2 ^ 64)
-    (hpad1_bnd : (ab 0 + 720#64).toNat + 136 ≤ 2 ^ 64) :
-    let q := msg0.length / 136
-    let s0f := keccakAbsorb 17 (ds136 is1f) msg0
-    let s1f := keccakAbsorb 17 (ds136 is1f) msg1
-    ((CodeAtomLoaded memcpyAtom pl ∗ RODataAtomLoaded keccakRcAtom pl ∗
-      ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
-      ptsTo (ab 0 + 176#64) .full (packDualState (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q)) ∗
-      scratchChain (ab 0) 0 11 ∗
-      ptsTo (ab 0 + 576#64) .full (keccakLastBlock 136 (ds136 is1f) msg0) ∗
-      ptsTo (ab 0 + 720#64) .full (List.replicate 136 0#8)) ∗
-     ((ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
-       loopSlotsProp (ab 0) s0f s1f (specL2 is1f).slots ∗ scratchChain (ab 0) 176 25 ∗
-       ptsToUninit (ab 0 + 576#64) 136 ∗ ptsToUninit (ab 0 + 720#64) 136) -∗
-      wp136 onExit pl is1f ab post 8
-        (evalLoopExitArgs s0f s1f (rcAddr pl)
-          (l2PassArgs is1f (ab 0) extra) (specL2 is1f).exitArgs) tailPost)) ⊢
-    wp136 onExit pl is1f ab post 6
-      ([.i64 desc, .i64 (BitVec.ofNat 64 (msg0.length % 136)), .i64 (BitVec.ofNat 64 (136 * q)),
-        .i64 (ds64_136 is1f), .i64 (rcAddr pl)] ++ extra.map .i64) tailPost := by
-  dsimp only
-  set q := msg0.length / 136; set remLen := msg0.length % 136
-  have hq_eq : msg1.length / 136 = q := by simp [q, hlen_eq]
-  have hir6_term : (ir6_136 is1f).term = .jump 7 (b6Idxs136 is1f) := by cases is1f <;> rfl
-  let c6 := mkCtx136 (ds136 is1f) (ab 0) (keccakAbsorbPrefix 17 msg0 q) (keccakAbsorbPrefix 17 msg1 q) msg0 msg1
-    (extra ++ [rcAddr pl, desc, p1, BitVec.ofNat 64 remLen,
-      BitVec.ofNat 64 (136 * q), ab 0 + BitVec.ofNat 64 (720 + remLen),
-      p1 + BitVec.ofNat 64 (136 * q), desc + 16#64])
-  iStart as [[#hmc #hrc hd2 hm1 hst hscr hpad0 hpad1] hcont]
-  iApply (b6_prefix_136 hpl (dqDesc := dqDesc) (dq1 := dq1) is1f extra hex hlen_eq hlt32 hp1_bnd hpad1_bnd)
-  iSplitL [hd2 hm1 hpad1]; · iFrame
-  iIntros [hd2 hm1 hpad1_135 hpad1_last]
-  rw [hir6_term]
-  iApply (wpOps_jump_of_check c6 rfl (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f) (chkB6_136 is1f))
-  iSplitL [hst hscr hpad0 hpad1_135 hpad1_last]
+  have hblk8 : (fn136 is1f).blocks[8]? = some (blk8_136 is1f) := by cases is1f <;> rfl
+  have hterm8 : (blk8_136 is1f).term = .br 9 (b8To9Idxs136 is1f) := by cases is1f <;> rfl
+  let pass8 : List (BitVec 64) := match outLen? with
+    | none => [out0, out1, ab 0 + 720#64, desc, BitVec.ofNat 64 (136 * q),
+        BitVec.ofNat 64 remLen, p1, p1 + BitVec.ofNat 64 (136 * q),
+        ab 0 + 720#64 + BitVec.ofNat 64 remLen, desc + 16#64]
+    | some ol => [out0, out1, ol, ab 0 + 736#64, desc, BitVec.ofNat 64 (136 * q),
+        BitVec.ofNat 64 remLen, p1, p1 + BitVec.ofNat 64 (136 * q),
+        ab 0 + 736#64 + BitVec.ofNat 64 remLen, desc + 16#64]
+  let c8 := mkCtx136 pl (ds136 is1f) (ab 0) (keccakAbsorbPrefix 17 msg0 q)
+    (keccakAbsorbPrefix 17 msg1 q) msg0 msg1 pass8
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk8 ?_
+  ipm enter as [[pers hrc, hd2, hm1, hst, hscr, hpad0, hpad1], hcont]
+  -- Split B8 at op 14: ops 0..13 (ldr p1, memcpy, strb ds) then reflective B8[14..] → B9 → B10
+  rw [← List.take_append_drop 14 (blk8_136 is1f).ops]
+  ipm goal apply by wpOps_append_entails _ _ _ _
+  set k8rest := (fun env' => wpOps arm64V4Arch .erased (envCtx136 pl is1f) { tlsBase := 0#64 }
+    ab (fun out _ => onExit out) ((blk8_136 is1f).ops.drop 14) env'
+    (fun env'' => wpTerm arm64V4Arch .erased (envCtx136 pl is1f) 8
+      (wp136 onExit pl is1f ab post tailPost) post tailPost (blk8_136 is1f).term env''))
+  have hb8_pre :
+      ((ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)) .full (List.replicate 136 0#8)) ∗
+       ((ptsTo (desc + 16#64) dqDesc (leBytes64 p1) ∗ ptsTo p1 dq1 msg1 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)) .full
+           ((padPreLast 136 (ds136 is1f) (msg1.drop ((msg1.length / 136) * 136))).take 135) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f + 135)) .full
+           [(padPreLast 136 (ds136 is1f) (msg1.drop ((msg1.length / 136) * 136))).getD 135 0#8]) -∗
+        k8rest ((b8Env136 is1f).map (BVal.denote c8)))) ⊢
+      wpOps arm64V4Arch .erased (envCtx136 pl is1f) { tlsBase := 0#64 } ab
+        (fun out _ => onExit out) ((blk8_136 is1f).ops.take 14)
+        (b8Args pl (ab 0) desc (BitVec.ofNat 64 (136 * q))
+          (BitVec.ofNat 64 remLen) out0 out1 outLen?).reverse k8rest := by
+    let pad1Base := ab 0 + BitVec.ofNat 64 (720 + off136 is1f)
+    let dsVal := ds136 is1f
+    have hsub208 : ab 0 + BitVec.ofNat 64 (928 + off136 is1f) - 208#64 = pad1Base := by
+      cases is1f <;> (dsimp only [pad1Base, off136]; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl)
+    have hrep1 := replicate_split_at pad1Base (rateBytes := 136) (remLen := remLen)
+      (by omega) (by decide)
+    have hsp1_strb := pad_pre_strb pad1Base (rateBytes := 136) (remLen := remLen)
+      (by omega) (by decide)
+    have hm1_strb := pad_after_strb_merge pad1Base (rateBytes := 136) dsVal rem1 hrem1_lt (by decide)
+    rw [hrem1_len] at hm1_strb
+    have hsp1_last :
+        ptsTo pad1Base .full (padPreLast 136 dsVal rem1) =
+        (ptsTo pad1Base .full ((padPreLast 136 dsVal (msg1.drop ((msg1.length / 136) * 136))).take 135) ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f + 135)) .full
+           [(padPreLast 136 dsVal (msg1.drop ((msg1.length / 136) * 136))).getD 135 0#8]) := by
+      have h := pad0_split_last pad1Base (rateBytes := 136) (by decide) dsVal rem1 hrem1_lt (by decide)
+      simpa only [pad1Base, AtomSep.atomAddr_add_off_add, Nat.reduceSub, hrem1_eq] using h
+    cases is1f <;> cases outLen? <;> simp at hol <;>
+      (simp only [pad1Base, dsVal, off136, ds136, Bool.false_eq_true, ↓reduceIte, Nat.reduceAdd] at hsub208 hrep1 hsp1_strb hm1_strb hsp1_last hpad1_bnd ⊢
+       ipm enter as [[hd2', hm1', hpad1'], hk8]
+       simp only [blk8_136, fn136, Bool.false_eq_true, ↓reduceIte,
+         mlkemV5Keccak2_136_06_l1, mlkemV5Keccak2_136_1f_l1,
+         List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+         Option.getD_some, List.take, b8Args, List.reverse, List.reverseAux]
+       -- ops 0..2: ldr p1 from desc + 16
+       ipm goal apply by wpOps_skipPure_entails _ _ _
+       dsimp_pure136
+       ipm goal apply by wpOps_load_wand (addr := desc + 16#64) (dq := dqDesc)
+         (bs := leBytes64 p1) (v := .int .w64 p1)
+       ipm goal split left [hd2']; · ipm goal exact hd2'
+       ipm goal split left []
+       · ipm goal pure
+         exact ⟨rfl, AtomSep.length_leBytes64 p1,
+           by simp [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]⟩
+       ipm intro hd2'
+       -- ops 3..10: memcpy(pad1, p1 + 136*q, remLen)
+       ipm goal apply by wpOps_skipPure_entails _ _ _
+       dsimp_pure136
+       ipm have [hpad1_pre, hpad1_tail] consuming hpad1' by Entails.of_eq hrep1
+       ipm have [hm1_pre, hm1_rem] consuming hm1' by Entails.of_eq hsp_msg1
+       ipm goal apply by
+         wpOps_call_wand (memcpyFullV4Spec 2 dq1 (List.replicate remLen 0#8) rem1)
+           (Or.inr (Or.inl ⟨rfl, rfl, dq1, List.replicate remLen 0#8, rem1, rfl⟩))
+       ipm goal split left [hpad1_pre, hm1_rem]
+       · simp only [memcpyFullV4Spec, envGetList, List.map, ProofLib.V4.envGet,
+           List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+           Option.getD_some, Val.as64, BitVec.zero_or, hsub208]
+         ipm goal split left []
+         · ipm goal pure
+           have hrem_nat : (BitVec.ofNat 64 remLen).toNat = remLen := by
+             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+           exact ⟨by simp [hrem_nat], by simp [hrem_nat, hrem1_len],
+             by simp only [hrem_nat]; exact le_trans (Nat.add_le_add_left (by omega) _) hpad1_bnd,
+             by simpa [hrem_nat] using hmc1_src⟩
+         · ipm frame
+       simp only [memcpyFullV4Spec, envGetList, List.map, ProofLib.V4.envGet,
+         List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+         Option.getD_some, Val.as64, BitVec.zero_or, hsub208]
+       ipm intro retVals, [hpad1_msg, hm1_rem, pure hret]
+       subst hret
+       simp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
+       ipm have hm1' consuming [hm1_pre, hm1_rem] by Entails.of_eq hsp_msg1.symm
+       ipm have [hpad1_ds, hpad1_rem] consuming hpad1_tail by Entails.of_eq hsp1_strb
+       -- ops 11..13: strb ds at pad1 + remLen
+       ipm goal apply by wpOps_skipPure_entails _ _ _
+       dsimp_pure136
+       ipm goal apply by wpOps_store_full_wand (addr := pad1Base + BitVec.ofNat 64 remLen)
+         (oldBs := [0#8]) (newBs := [dsVal])
+       ipm goal split left [hpad1_ds]; · ipm goal exact hpad1_ds
+       ipm goal split left []
+       · ipm goal pure
+         exact ⟨by simp only [ProofLib.V4.envGet, List.getD_eq_getElem?_getD,
+             List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+             ProofLib.V4.Val.as64, pad1Base, off136, Bool.false_eq_true, ↓reduceIte],
+           rfl, rfl⟩
+       simp only [pad1Base, dsVal, off136, ds136, Bool.false_eq_true, ↓reduceIte, Nat.reduceAdd]
+       ipm intro hpad1_ds
+       ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+       ipm have hpad1_prelast consuming [hpad1_msg, hpad1_ds, hpad1_rem] by Entails.of_eq hm1_strb
+       ipm have [hpad1_135, hpad1_last] consuming hpad1_prelast by Entails.of_eq hsp1_last
+       ipm goal apply hyp hk8; ipm frame)
+  ipm goal apply by hb8_pre
+  ipm goal split left [hd2, hm1, hpad1]
+  · ipm frame
+  ipm intro [hd2, hm1, hpad1_135, hpad1_last]
+  -- Reflective 2-block chain: B8[14..] → B9 → B10
+  dsimp only [k8rest]; rw [hterm8]
+  ipm goal apply by wpOps_brChain_of_check c8 rfl (by cases is1f <;> rfl)
+    (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide) (ds136_and_80 is1f)
+    (chkB8B9_136 is1f)
+  ipm goal split left [hst, hscr, hpad0, hpad1_135, hpad1_last]
   · rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
-      ← ptsTo_packDualState_eq_bSlots c6 .ab0 176 false, bSlotsProp_scratch_eq c6 .ab0 0 11,
-      ← ptsTo_blk_eq_bSlots c6 .ab0 576 8 false rfl (by decide),
-      ← ptsTo_pad1Pre_eq_bSlots c6 .ab0 720 8 rfl (by decide) (ds136_and_80 is1f)]
-    dsimp only [BBase.denote, BSemCtx.s0, BSemCtx.s1, BSemCtx.blk0, BSemCtx.pad1Pre, BSemCtx.rateBytes, c6, mkCtx136]
-    iFrame
-  iIntros hsl6
-  have hsl6_eq :
-      bSlotsProp c6 (scratchSlotsList .ab0 176 25 ++ loopSlotsList (specL2 is1f).slots true ++
-        blkSlotsList .ab0 576 8 false ++ blkSlotsList .ab0 720 8 true) =
-      (((scratchChain (ab 0) 176 25 ∗ loopSlotsProp (ab 0) c6.s0' c6.s1' (specL2 is1f).slots) ∗
-        ptsTo (ab 0 + 576#64) .full (keccakLastBlock 136 (ds136 is1f) msg0)) ∗
-       ptsTo (ab 0 + 720#64) .full (keccakLastBlock 136 (ds136 is1f) msg1)) := by
+      ← ptsTo_packDualState_eq_bSlots c8 .ab0 (176 + off136 is1f) false,
+      bSlotsProp_scratch_eq c8 .ab0 (off136 is1f) 11,
+      ← ptsTo_blk_eq_bSlots c8 .ab0 (576 + off136 is1f) 8 false rfl (by decide),
+      ← ptsTo_pad1Pre_eq_bSlots c8 .ab0 (720 + off136 is1f) 8 rfl (by decide) (ds136_and_80 is1f)]
+    dsimp only [BBase.denote, BSemCtx.s0, BSemCtx.s1, BSemCtx.blk0, BSemCtx.pad1Pre,
+      BSemCtx.rateBytes, c8, mkCtx136]
+    ipm frame
+  ipm intro hsl8
+  have hsl8_eq :
+      bSlotsProp c8 (scratchSlotsList .ab0 (176 + off136 is1f) 25 ++
+        loopSlotsList (specL2 is1f).slots true ++
+        blkSlotsList .ab0 (576 + off136 is1f) 8 false ++
+        blkSlotsList .ab0 (720 + off136 is1f) 8 true) =
+      (((scratchChain (ab 0) (176 + off136 is1f) 25 ∗
+         loopSlotsProp (ab 0) c8.s0' c8.s1' (specL2 is1f).slots) ∗
+        ptsTo (ab 0 + BitVec.ofNat 64 (576 + off136 is1f)) .full (keccakLastBlock 136 (ds136 is1f) msg0)) ∗
+       ptsTo (ab 0 + BitVec.ofNat 64 (720 + off136 is1f)) .full (keccakLastBlock 136 (ds136 is1f) msg1)) := by
     rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
-      bSlotsProp_scratch_eq c6 .ab0 176 25, ← loopSlotsProp_eq_bSlots c6 _ true,
-      ← ptsTo_blk_eq_bSlots c6 .ab0 576 8 false rfl (by decide),
-      ← ptsTo_blk_eq_bSlots c6 .ab0 720 8 true rfl (by decide)]; rfl
-  iDestruct (Entails.of_eq hsl6_eq) with [hsl6] as [[[hstScr hslots] hpad0] hpad1]
-  iMod (ptsTo_to_uninit_exact (keccakLastBlock_length 136 (ds136 is1f) msg0)) with [hpad0] as hu576
-  iMod (ptsTo_to_uninit_exact (keccakLastBlock_length 136 (ds136 is1f) msg1)) with [hpad1] as hu720
-  have hrc6 : (b6RcPass is1f).denote c6 = .i64 (rcAddr pl) := by
-    cases is1f <;> (rcases_extra hex; rfl)
-  have hpass6 : (b6PassBVs is1f).map (BVal.denote c6) = l2PassArgs is1f (ab 0) extra := by
-    cases is1f <;> (rcases_extra hex; rfl)
-  dsimp only [b6Exp136]
-  rw [map_loopParamsBVal c6 true (b6RcPass is1f) (.const64 0#64) (rcAddr pl) 0#64 _ _ hrc6 rfl, hpass6]
-  iApply (wpBlock_keccak24_of_check (specL2 is1f) (specL2_chk is1f) c6.s0' c6.s1' _)
-  iSplitL []; · iExact hrc
-  iSplitL [hslots]; · iExact hslots
-  iIntros [_hrc hslots]
-  have hs0f : keccakF1600 c6.s0' = keccakAbsorb 17 (ds136 is1f) msg0 :=
+      bSlotsProp_scratch_eq c8 .ab0 (176 + off136 is1f) 25, ← loopSlotsProp_eq_bSlots c8 _ true,
+      ← ptsTo_blk_eq_bSlots c8 .ab0 (576 + off136 is1f) 8 false rfl (by decide),
+      ← ptsTo_blk_eq_bSlots c8 .ab0 (720 + off136 is1f) 8 true rfl (by decide)]; rfl
+  ipm have [[[hstScr, hslots], hpad0], hpad1] consuming hsl8 by Entails.of_eq hsl8_eq
+  -- 24-round Keccak-f[1600] loop (B10 → B11 → B12 → B13)
+  have hpass9 : ([BVal.pass 0, .pass 1, .pass 2]).map (BVal.denote c8) =
+      l2ExitPass (ab 0) out0 out1 outLen? := by
+    cases is1f <;> cases outLen? <;> simp at hol <;> rfl
+  dsimp only [b9Exp136]
+  rw [map_loopParamsBVal c8 true .rcBase (.const64 0#64) (rcAddr pl) 0#64 _ _ rfl rfl, hpass9]
+  ipm goal apply by wpBlockTerm_keccak24_of_check (specL2 is1f) (specL2_chk is1f) c8.s0' c8.s1' _
+  ipm goal split left []; · ipm goal exact hrc
+  ipm goal split left [hslots]; · ipm goal exact hslots
+  ipm intro [_, hslots]
+  have hs0f : keccakF1600 c8.s0' = keccakAbsorb 17 (ds136 is1f) msg0 :=
     (keccakAbsorb_eq_final (rateLanes := 17) (by decide) (ds136 is1f) msg0).symm
-  have hs1f : keccakF1600 c6.s1' = keccakAbsorb 17 (ds136 is1f) msg1 := by
-    dsimp only [c6, BSemCtx.s1', BSemCtx.blk1, BSemCtx.rateBytes, mkCtx136]
+  have hs1f : keccakF1600 c8.s1' = keccakAbsorb 17 (ds136 is1f) msg1 := by
+    dsimp only [c8, BSemCtx.s1', BSemCtx.blk1, BSemCtx.rateBytes, mkCtx136]
     rw [← hq_eq]; exact (keccakAbsorb_eq_final (rateLanes := 17) (by decide) (ds136 is1f) msg1).symm
-  rw [hs0f, hs1f]; iApply hcont; iFrame
+  rw [hs0f, hs1f]
+  ipm goal apply hyp hcont; ipm frame
 
-/-! ## 3. Shared Body Driver, `B8` Squeezes, & Exported AAPCS64 `AbiCallOk` Contracts -/
+/-! ## 3. `B13` Squeezes & Exported AAPCS64 `AbiCallOk` Contracts -/
 
-private theorem keccak136_body_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    {onExit : ProcessOutcome → Prop} {ab : AllocaId → BitVec 64}
-    (dqDesc dq0 dq1 : Dfrac) {desc p0 p1 : BitVec 64} {msg0 msg1 : List (BitVec 8)}
-    {post tailPost : List Val → SepProp} (is1f : Bool) (extraIn extraOut : List (BitVec 64))
-    (hex : extraOut.length = if is1f then 4 else 2)
-    (hin : if is1f then ∃ o0 l0 o1 l1, extraIn = [o0, l0, o1, l1] ∧ extraOut = [l1, o0, l0, o1]
-           else extraIn = extraOut)
-    (hlen_eq : msg0.length = msg1.length) (hlt32 : msg0.length < 2 ^ 32)
-    (hp0_bnd : p0.toNat + msg0.length ≤ 2 ^ 64) (hp1_bnd : p1.toNat + msg1.length ≤ 2 ^ 64)
-    (hab_bnd : (ab 0).toNat + 864 ≤ 2 ^ 64) :
-    let s0f := keccakAbsorb 17 (ds136 is1f) msg0
-    let s1f := keccakAbsorb 17 (ds136 is1f) msg1
-    ((CodeAtomLoaded loadBlock136Atom pl ∗ CodeAtomLoaded memcpyAtom pl ∗ RODataAtomLoaded keccakRcAtom pl ∗
-      slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗ ptsToUninit (ab 0) 864) ∗
-     ((slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+private theorem keccak2_136_06_v5_ok {pl : LinkPlacement} (onExit : ProcessOutcome → Prop)
+    (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64) (msg0 msg1 : List (BitVec 8)) :
+    ∀ ab desc out0 out1,
+      (RODataAtomLoaded keccakRcAtom pl ∗
+       ⌜msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
+         p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
+       slicePts desc dqDesc p0 p1 msg0 msg1 ∗
        ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-       loopSlotsProp (ab 0) s0f s1f (specL2 is1f).slots ∗ scratchChain (ab 0) 176 25 ∗
-       ptsToUninit (ab 0 + 576#64) 136 ∗ ptsToUninit (ab 0 + 712#64) 8 ∗
-       ptsToUninit (ab 0 + 720#64) 136 ∗ ptsToUninit (ab 0 + 856#64) 8) -∗
-      wp136 onExit pl is1f ab post 8
-        (evalLoopExitArgs s0f s1f (rcAddr pl)
-          (l2PassArgs is1f (ab 0) extraOut) (specL2 is1f).exitArgs) tailPost)) ⊢
-    wp136 onExit pl is1f ab post 0 (.i64 desc :: extraIn.map .i64) tailPost := by
-  dsimp only
-  have hpad0_bnd : (ab 0 + 576#64).toNat + 136 ≤ 2 ^ 64 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hpad1_bnd : (ab 0 + 720#64).toNat + 136 ≤ 2 ^ 64 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  iStart as [[#hlb #hmc #hrc hdesc hm0 hm1 h864] hcont]
-  iDestruct (Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length))
-    with [hdesc] as [hd0 hd1 hd2 hd3]
-  iDestruct (Entails.of_eq (split_uninit_864 (ab 0))) with [h864] as
-    [hu176 hu400 hupad0 hupad0_8 hupad1 hupad1_8]
-  iApply (uninit16s_elim_scratchChain (ab 0) 0 11 (by decide))
-  iSplitL [hu176]; · rw [BitVec.add_zero]; iExact hu176
-  iIntros hscr
-  iApply (b0_zero_136 (dqDesc := dqDesc) is1f extraIn extraOut hex hin hlt32)
-  iSplitL [hd1 hu400]; · iFrame
-  iIntros [hd1 hst]
+       ptsToUninit out0 32 ∗ ptsToUninit out1 32 ∗
+       allocaRes mlkemV5Keccak2_136_06_l1.allocas ab) ⊢
+      wpFnTerm arm64V4Arch .erased (envCtx136 pl false) { tlsBase := 0#64 }
+        mlkemV5Keccak2_136_06_l1 ab
+        (fun _ => |==> (allocaRes mlkemV5Keccak2_136_06_l1.allocas ab ∗
+          slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+          ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+          ptsTo out0 .full (sha3_256List msg0) ∗ ptsTo out1 .full (sha3_256List msg1)))
+        (fun _ => |==> (allocaRes mlkemV5Keccak2_136_06_l1.allocas ab ∗
+          slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+          ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+          ptsTo out0 .full (sha3_256List msg0) ∗ ptsTo out1 .full (sha3_256List msg1)))
+        (fun out _ => onExit out)
+        [.int .w64 desc, .int .w64 out0, .int .w64 out1] := by
+  intro ab desc out0 out1
+  change _ ⊢ wp136 onExit pl false ab _ _ 0 [.int .w64 desc, .int .w64 out0, .int .w64 out1]
+  have halloc_eq : allocaRes mlkemV5Keccak2_136_06_l1.allocas ab =
+      (⌜(ab 0).toNat + 864 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 864 ∗ emp) := rfl
+  ipm enter as [pers hrc, pure hp, hdesc, hm0, hm1, ho0, ho1, halloc]
+  rcases hp with ⟨hlen_eq, hlt32, hp0_bnd, hp1_bnd⟩
+  ipm have [pure hab_bnd, h864, hemp] consuming halloc by Entails.of_eq halloc_eq
+  have hpad0_bnd : (ab 0 + 576#64).toNat + 136 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have hpad1_bnd : (ab 0 + 720#64).toNat + 136 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  ipm have [hd0, hd1, hd2, hd3] consuming hdesc by
+    Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length)
+  ipm have [hu176, hu400, hupad0, hupad0_8, hupad1, hupad1_8] consuming h864 by
+    Entails.of_eq (split_uninit_864 (ab 0))
+  ipm goal apply by b0_zero_136_06 (dqDesc := dqDesc) hlt32
+  ipm goal split left [hd1, hu176, hu400]; · ipm frame
+  ipm intro [hd1, hscr, hst]
   by_cases hlt136 : msg0.length < 136 <;> (
     simp only [hlt136, ↓reduceIte]
     first
@@ -1916,103 +1546,71 @@ private theorem keccak136_body_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacemen
           packDualState (keccakAbsorbPrefix 17 msg0 (msg0.length / 136))
             (keccakAbsorbPrefix 17 msg1 (msg0.length / 136)) by
         rw [Nat.div_eq_of_lt hlt136, keccakAbsorbPrefix_zero, keccakAbsorbPrefix_zero]]
-    | (iDestruct (Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm)
-        with [hd0 hd1 hd2 hd3] as hdesc
-       iApply (keccak136_block_loop dqDesc dq0 dq1 is1f extraOut hex hlen_eq hlt32 hp0_bnd hp1_bnd (by omega))
-       iSplitL [hdesc hm0 hm1 hst hscr]; · iFrame
-       iIntros [hdesc hm0 hm1 hst hscr]
-       iDestruct (Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length))
-        with [hdesc] as [hd0 hd1 hd2 hd3])
-    iApply (b5_pad_136 hpl (dqDesc := dqDesc) (dq0 := dq0) is1f extraOut hex hlen_eq hlt32 hp0_bnd hpad0_bnd)
-    iSplitL [hd0 hd3 hm0 hupad0 hupad1]; · iFrame
-    iIntros [hd0 hd3 hm0 hpad0 hpad1]
-    iApply (keccak136_b6_to_b8 hpl dqDesc dq1 is1f extraOut hex hlen_eq hlt32 hp1_bnd hpad1_bnd)
-    iSplitL [hd2 hm1 hst hscr hpad0 hpad1]; · iFrame
-    iIntros [hd2 hm1 hslots hstScr hu576 hu720]
-    iDestruct (Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm)
-      with [hd0 hd1 hd2 hd3] as hdesc
-    iApply hcont; iFrame)
-
-private theorem hu176_bupd (ab0 : BitVec 64) :
-    scratchChain ab0 0 11 ⊢ |==> ptsToUninit ab0 176 := by
-  simpa [BitVec.add_zero] using scratchChain_bupd_uninit16 ab0 0 11 (by decide)
-
-private def keccak2_136_06CallSpec (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) : CallSpec :=
-  .fn3 (stackNeed := 1040)
-    (pre := fun desc out0 out1 =>
-      ⌜msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
-        p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
-      slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗ ptsToUninit out0 32 ∗ ptsToUninit out1 32)
-    (post := fun desc out0 out1 _ =>
-      slicePts desc dqDesc p0 p1 msg0 msg1 ∗
-      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-      ptsTo out0 .full (sha3_256List msg0) ∗ ptsTo out1 .full (sha3_256List msg1))
-
-private theorem keccak2_136_06_v2_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    (onExit : ProcessOutcome → Prop) (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    FnV2OkUpper onExit (cfg136 pl false) (KeccakNeonLoadedCtx pl) (ir136 false)
-      (keccak2_136_06CallSpec dqDesc dq0 dq1 p0 p1 msg0 msg1) := by
-  intro ab args hbounds hargs
-  rcases argsMatch_c3 hargs with ⟨desc, out0, out1, rfl⟩
-  have hab_bnd : (ab 0).toNat + 864 ≤ 2 ^ 64 := le_trans (hbounds 0 864 rfl) (by decide)
-  simp only [keccak2_136_06CallSpec, CallSpec.fn3, CallSpec.a64, VDec.V2.abiValsOfVals,
-    AtomSep.ABI.V2.AbiVal.as64, ir136, Bool.false_eq_true, ↓reduceIte,
-    VDec.IR.allocasUninit, mlkemKeccak2_136_06IR]
-  dsimp only [CallSpec.listGetD, List.map, VDec.V2.abiValOfVal]
-  iStart as [#hctx hpre halloc]; unfold KeccakNeonLoadedCtx
-  iDestruct hctx as [#hlb #_hsqz #_h06 #_h1f #_h72 #hmc #hrc]
-  iDestruct hpre as [%hp hdesc hm0 hm1 ho0 ho1]; iDestruct halloc as [h864 _hemp]
-  rcases hp with ⟨hlen_eq, hlt32, hp0_bnd, hp1_bnd⟩
-  iApply (keccak136_body_ok hpl dqDesc dq0 dq1 false [out0, out1] [out0, out1] rfl rfl hlen_eq hlt32 hp0_bnd hp1_bnd hab_bnd)
-  iSplitL [hdesc hm0 hm1 h864]; · iFrame
-  iIntros [hdesc hm0 hm1 hslots hstScr hu576 hupad0_8 hu720 hupad1_8]
-  let c8 := mkCtx136 0x06#8 (ab 0) (keccakAbsorb 17 0x06#8 msg0) (keccakAbsorb 17 0x06#8 msg1)
-    msg0 msg1 [out0, out1, rcAddr pl]
-  have hb8 : evalLoopExitArgs (keccakAbsorb 17 0x06#8 msg0) (keccakAbsorb 17 0x06#8 msg1)
-      (rcAddr pl) (l2PassArgs false (ab 0) [out0, out1]) spec06_L2.exitArgs =
-      b8In06.map (BVal.denote c8) := by
-    simp only [b8In06, l2PassArgs, Bool.false_eq_true, ↓reduceIte]
-    rw [map_loopExitBVal c8 (.pass 2) (rcAddr pl) _ _ rfl]
-    simp only [List.map, List.cons_append, List.nil_append, BVal.denote, BBase.denote, c8, mkCtx136,
-      List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-      BitVec.add_zero]
-  simp only [ds136, specL2, Bool.false_eq_true, ↓reduceIte]
-  rw [hb8]
-  iApply (wpBlock_ret_of_check c8 rfl (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide)
-    (show (0x06#8 : BitVec 8) &&& 0x80#8 = 0#8 by decide) (by rfl) (by rfl) chk06_b8)
-  iSplitL [hslots hstScr ho0 ho1]
-  · rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
-      ← loopSlotsProp_eq_bSlots c8 _ false, bSlotsProp_scratch_eq c8 .ab0 176 25,
-      ← ptsToUninit16s_eq_bSlots c8 (.pass 0) 0 2 (by decide),
-      ← ptsToUninit16s_eq_bSlots c8 (.pass 1) 0 2 (by decide)]
-    simp only [BBase.denote, c8, mkCtx136, List.getD_eq_getElem?_getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.add_zero]
-    iFrame
-  iIntros hsl8
-  have hsl8_eq :
-      bSlotsProp c8 (scratchSlotsList .ab0 0 11 ++ scratchSlotsList .ab0 176 25 ++
-        sqzSlotsList (.pass 0) 0 2 false ++ sqzSlotsList (.pass 1) 0 2 true) =
-      (((scratchChain (ab 0) 0 11 ∗ scratchChain (ab 0) 176 25) ∗
-        ptsTo out0 .full (sha3_256List msg0)) ∗ ptsTo out1 .full (sha3_256List msg1)) := by
-    rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
-      bSlotsProp_scratch_eq c8 .ab0 0 11, bSlotsProp_scratch_eq c8 .ab0 176 25,
-      bSlots_sqz_eq_extract c8 (.pass 0) 0 2 false (show 2 * 2 ≤ 17 by decide) (by decide),
-      bSlots_sqz_eq_extract c8 (.pass 1) 0 2 true (show 2 * 2 ≤ 17 by decide) (by decide)]
-    simp only [BBase.denote, c8, mkCtx136, Bool.false_eq_true, ↓reduceIte,
-      show 16 * 2 = 32 from rfl, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
-      List.getElem?_cons_succ, Option.getD_some, BitVec.add_zero]
-    rw [extract_sha3_256_eq msg0, extract_sha3_256_eq msg1]
-  iDestruct (Entails.of_eq hsl8_eq) with [hsl8] as [[[hscr11 hscr25] ho0] ho1]
-  iMod (hu176_bupd (ab 0)) with [hscr11] as hu176
-  iMod (scratchChain_bupd_uninit16 (ab 0) 176 25 (by decide)) with [hscr25] as hu400
-  iModIntro
-  iDestruct (Entails.of_eq (split_uninit_864 (ab 0)).symm)
-    with [hu176 hu400 hu576 hupad0_8 hu720 hupad1_8] as hu864
-  simp only [VDec.IR.allocasUninit]
-  iFrame
+    | (ipm have hdesc consuming [hd0, hd1, hd2, hd3] by
+          Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm
+       ipm goal apply by keccak136_block_loop dqDesc dq0 dq1 false none rfl hlen_eq hlt32 hp0_bnd hp1_bnd (by omega)
+       ipm goal split left [hdesc, hm0, hm1, hst, hscr]; · ipm frame
+       ipm intro [hdesc, hm0, hm1, hst, hscr]
+       ipm have [hd0, hd1, hd2, hd3] consuming hdesc by
+         Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length))
+    ipm goal apply by b7_pad_136_06 (dqDesc := dqDesc) (dq0 := dq0) hlen_eq hlt32 hp0_bnd hpad0_bnd
+    ipm goal split left [hd0, hd3, hm0, hupad0, hupad1]; · ipm frame
+    ipm intro [hd0, hd3, hm0, hpad0, hpad1]
+    ipm goal apply by keccak136_b8_to_b13 dqDesc dq1 false none rfl hlen_eq hlt32 hp1_bnd hpad1_bnd
+    ipm goal split left [hd2, hm1, hst, hscr, hpad0, hpad1]; · ipm frame
+    ipm intro [hd2, hm1, hslots, hstScr, hpad0, hpad1]
+    -- Reflective B13 (SHA3-256 32B squeeze + ret)
+    let c13 := mkCtx136 pl 0x06#8 (ab 0) (keccakAbsorb 17 0x06#8 msg0)
+      (keccakAbsorb 17 0x06#8 msg1) msg0 msg1 [out0, out1, ab 0 + 720#64]
+    have hb13 : evalLoopExitArgs (ab 0) (keccakAbsorb 17 0x06#8 msg0)
+        (keccakAbsorb 17 0x06#8 msg1) (rcAddr pl)
+        (l2ExitPass (ab 0) out0 out1 none) spec06_L2.exitArgs =
+        b13In06.map (BVal.denote c13) := by
+      simp only [b13In06, l2ExitPass]
+      rw [map_loopExitBVal c13 .rcBase (rcAddr pl) _ _ rfl]
+      simp only [List.map, BVal.denote, BBase.denote, c13, mkCtx136,
+        List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some, BitVec.add_zero]
+    simp only [ds136, specL2, off136, Bool.false_eq_true, ↓reduceIte, Nat.reduceAdd]
+    rw [hb13]
+    ipm goal apply by wpBlockTerm_ret_of_check c13 rfl rfl (show 1 ≤ 17 by decide)
+      (show 17 ≤ 25 by decide) (show (0x06#8 : BitVec 8) &&& 0x80#8 = 0#8 by decide)
+      (by rfl) (by rfl) chkB13_06
+    ipm goal split left [hslots, hstScr, ho0, ho1]
+    · rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
+        ← loopSlotsProp_eq_bSlots c13 _ false, bSlotsProp_scratch_eq c13 .ab0 176 25,
+        ← ptsToUninit16s_eq_bSlots c13 (.pass 0) 0 2 (by decide),
+        ← ptsToUninit16s_eq_bSlots c13 (.pass 1) 0 2 (by decide)]
+      simp only [BBase.denote, c13, mkCtx136, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.add_zero]
+      ipm frame
+    ipm intro hsl13
+    have hsl13_eq : bSlotsProp c13 (scratchSlotsList .ab0 0 11 ++ scratchSlotsList .ab0 176 25 ++
+          sqzSlotsList (.pass 0) 0 2 false ++ sqzSlotsList (.pass 1) 0 2 true) =
+        (((scratchChain (ab 0) 0 11 ∗ scratchChain (ab 0) 176 25) ∗
+          ptsTo out0 .full (sha3_256List msg0)) ∗ ptsTo out1 .full (sha3_256List msg1)) := by
+      rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_append,
+        bSlotsProp_scratch_eq c13 .ab0 0 11, bSlotsProp_scratch_eq c13 .ab0 176 25,
+        bSlots_sqz_eq_extract c13 (.pass 0) 0 2 false (show 2 * 2 ≤ 17 by decide) (by decide),
+        bSlots_sqz_eq_extract c13 (.pass 1) 0 2 true (show 2 * 2 ≤ 17 by decide) (by decide)]
+      simp only [BBase.denote, c13, mkCtx136, Bool.false_eq_true, ↓reduceIte,
+        show 16 * 2 = 32 from rfl, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.getD_some, BitVec.add_zero]
+      rw [extract_sha3_256_eq msg0, extract_sha3_256_eq msg1]
+    ipm have [[[hscr11, hscr25], ho0], ho1] consuming hsl13 by Entails.of_eq hsl13_eq
+    ipm update hu176 consuming hscr11 by by simpa [BitVec.add_zero] using scratchChain_bupd_uninit16 (ab 0) 0 11 (by decide)
+    ipm update hu400 consuming hscr25 by scratchChain_bupd_uninit16 (ab 0) 176 25 (by decide)
+    ipm update hu576 consuming hpad0 by ptsTo_to_uninit_exact _ _ (keccakLastBlock_length 136 0x06#8 msg0)
+    ipm update hu720 consuming hpad1 by ptsTo_to_uninit_exact _ _ (keccakLastBlock_length 136 0x06#8 msg1)
+    ipm have hu864 consuming [hu176, hu400, hu576, hupad0_8, hu720, hupad1_8] by
+      Entails.of_eq (split_uninit_864 (ab 0)).symm
+    ipm have hdesc consuming [hd0, hd1, hd2, hd3] by
+      Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm
+    ipm goal apply by AtomSep.bupd_intro
+    ipm goal split left [hu864, hemp]
+    · rw [halloc_eq]; ipm goal split left []; · ipm goal pure; exact hab_bnd
+      ipm frame
+    · ipm frame)
 
 /-- Dual-buffer `AbiCallOk` contract for `keccak2<136, 0x06>` (`SHA3-256`). -/
 theorem keccak2_136_06_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
@@ -2020,26 +1618,113 @@ theorem keccak2_136_06_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement p
     (msg0 msg1 : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr keccak2_136_06Atom.id) (KeccakNeonLoadedCtx pl)
       (keccak2_136_06Spec dqDesc dq0 dq1 p0 p1 msg0 msg1) := by
-  have hven := noLiveVen_of_offsets (atom := keccak2_136_06Atom) (m := mlkemKeccak2_136_06MachCFG)
-    (pl := pl) [0xac, 0x464, 0x4b4] (by
-      intro off hoff; simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
-      rcases hoff with rfl | rfl | rfl <;>
-        first | exact hpl.ven_k88_06_load | exact hpl.ven_k88_06_mc0 | exact hpl.ven_k88_06_mc1) (by decide +kernel)
-  have hfn := liftFn_sound_liveVen_noNonNull (onExit := onExit) (pl := pl) (ctx := KeccakNeonLoadedCtx pl)
-    keccak2_136_06Atom mlkemKeccak2_136_06MachCFG mlkemKeccak2_136_06Hints mlkemKeccak2_136_06IR
-    (keccak2_136_06CallSpec dqDesc dq0 dq1 p0 p1 msg0 msg1) 16
-    (by unfold KeccakNeonLoadedCtx; iStart as [_ _ hc _ _ _ _]; iExact hc)
-    hven mlkemKeccak2_136_06_decompiled
-    (keccak2_136_06_v2_ok hpl onExit dqDesc dq0 dq1 p0 p1 msg0 msg1)
-    (hstack := by dsimp [keccak2_136_06CallSpec, CallSpec.fn3, CallSig.c, mlkemKeccak2_136_06Hints])
-    (hchkShape := chkShape_06)
-  have hg3 : AtomSep.ABI.V2.RegLoc.gprs 3 = [.x 0, .x 1, .x 2] := by
-    simp [AtomSep.ABI.V2.RegLoc.gprs, List.finRange]
-  refine AtomSep.ABI.V2.abiCallOk_of_fnSpecAt_conseq (by rfl) ?_ ?_ hfn <;>
-    (intros; dsimp only [keccak2_136_06Spec, keccak2_136_06CallSpec, CallSpec.fn3,
-      CallSig.readArgs, CallSig.readRets, CallSig.c]
-     rw [hg3]; dsimp only [CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64,
-       List.map, AtomSep.ABI.V2.RegLoc.read, AtomSep.ABI.V2.readGpr8]; exact Entails.rfl)
+  have hven : emp ⊢ AtomLiveVeneersLoaded keccak2_136_06Atom mlkemV5Keccak2_136_06_hints pl :=
+    atomLiveVeneers_of_allowed keccak2_136_06Atom mlkemV5Keccak2_136_06_hints pl [0xac, 0x464, 0x4b4]
+      (by decide +kernel) (fun off hoff => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+        rcases hoff with rfl | rfl | rfl
+        · exact hpl.ven_k88_06_load
+        · exact hpl.ven_k88_06_mc0
+        · exact hpl.ven_k88_06_mc1)
+  have hLower := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit
+    keccak2_136_06Atom pl (KeccakNeonLoadedCtx pl)
+    mlkemV5Keccak2_136_06_ccTable mlkemV5Keccak2_136_06_cc mlkemV5Keccak2_136_06_hints
+    mlkemV5Keccak2_136_06_l1 (envCtx136 pl false) 16 (fun d => if d.sym == 1 then 16 else 0)
+    rfl (fun _ h => h) (by decide +kernel)
+    (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, hc, _, _, _, _]; ipm goal exact hc)
+    (by ipm enter as [pers _hc]; ipm goal apply by hven; ipm frame)
+    mlkemV5Keccak2_136_06_atom_ok
+    (by intro d _; split <;> omega)
+    (fun desc calleeCc sig spec hmem hcc hsig hCall => by
+      simp only [mlkemV5Keccak2_136_06_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl
+      · rcases hCall with ⟨_, _, dqDesc', dq0', dq1', p0', len0', p1', len1', off', s0', s1',
+            blk0', blk1', rfl⟩ | ⟨h12, _⟩ | ⟨h1f, _⟩
+        · simp only [mlkemV5Keccak2_136_06_ccTable,
+            GeneratedLean.VDec.MlKemV5Keccak2_136_06Decomp.mlkemV5Keccak2_136_06_ccEntries,
+            List.find?, Option.map] at hcc
+          cases hcc
+          refine ⟨rfl, ?_⟩
+          have hfl : sig.flavor = .sysv := by
+            simp only [ProofLib.Arm64.V4.callConvToCallSig?,
+              ProofLib.Arm64.V4.callConvToCallSigAux] at hsig
+            cases hsig; rfl
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget]
+          refine Entails.trans
+            (by unfold KeccakNeonLoadedCtx; ipm enter as [hlb, _, _, _, _, _, _]; ipm goal exact hlb)
+            (fnSpecAt_loadBlock136_v4 rfl rfl hsig hfl (by decide))
+        · cases h12
+        · cases h1f
+      · rcases hCall with ⟨h21, _⟩ | ⟨_, _, dq', dstBs', srcBs', rfl⟩ | ⟨h1f, _⟩
+        · cases h21
+        · simp only [mlkemV5Keccak2_136_06_ccTable,
+            GeneratedLean.VDec.MlKemV5Keccak2_136_06Decomp.mlkemV5Keccak2_136_06_ccEntries,
+            List.find?, Option.map] at hcc
+          cases hcc
+          refine ⟨rfl, ?_⟩
+          have hfl : sig.flavor = .sysv := by
+            simp only [ProofLib.Arm64.V4.callConvToCallSig?,
+              ProofLib.Arm64.V4.callConvToCallSigAux] at hsig
+            cases hsig; rfl
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget]
+          refine Entails.trans
+            (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, _, _, _, hmc, _]; ipm goal exact hmc)
+            (fnSpecAt_memcpy_v4 hpl.sym_memcpy rfl rfl hsig hfl)
+        · cases h1f)
+    (hSyms := fun desc hmem => by
+      simp only [mlkemV5Keccak2_136_06_hints, List.mem_singleton] at hmem; subst hmem
+      simp [envCtx136, AtomSep.ObjLink.LinkPlacement.resolveTarget]; rfl)
+  refine abiCallOk_absorb_ctx (P := RODataAtomLoaded keccakRcAtom pl)
+    (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, _, _, _, _, hrc]; ipm goal exact hrc) ?_
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp := {
+    cc := 0
+    pre := fun args =>
+      ⌜args.length = 3 ∧
+        (∃ x, args.getD 0 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 1 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 2 (.int .w64 0#64) = .int .w64 x) ∧
+        msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
+        p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
+      RODataAtomLoaded keccakRcAtom pl ∗
+      slicePts (args.getD 0 (.int .w64 0#64)).as64 dqDesc p0 p1 msg0 msg1 ∗
+      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+      ptsToUninit (args.getD 1 (.int .w64 0#64)).as64 32 ∗
+      ptsToUninit (args.getD 2 (.int .w64 0#64)).as64 32
+    post := fun args _ =>
+      slicePts (args.getD 0 (.int .w64 0#64)).as64 dqDesc p0 p1 msg0 msg1 ∗
+      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+      ptsTo (args.getD 1 (.int .w64 0#64)).as64 .full (sha3_256List msg0) ∗
+      ptsTo (args.getD 2 (.int .w64 0#64)).as64 .full (sha3_256List msg1)
+  }
+  refine ProofLib.Arm64.V4.Bridges.abiCallOk_of_abiLowerSoundTermNoTpidrWith_conseq
+    (v4Spec := v4Spec) (by dsimp [keccak2_136_06Spec, mlkemV5Keccak2_136_06_hints]; omega)
+    (fun rb => by
+      simp only [v4Spec, slicePts, keccak2_136_06Spec, readCallConvArgs, mlkemV5Keccak2_136_06_cc,
+        List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+      ipm enter as [pers hrc, [pure hp, hdesc, hm0, hm1, ho0, ho1]]
+      rcases hp with ⟨h1, h2, h3, h4⟩
+      ipm goal split left []
+      · ipm goal pure
+        exact ⟨rfl, ⟨rb.x0, rfl⟩, ⟨rb.x1, rfl⟩, ⟨rb.x2, rfl⟩, h1, h2, h3, h4⟩
+      · ipm frame)
+    (fun rb _ => by
+      simp only [v4Spec, slicePts, keccak2_136_06Spec, readCallConvArgs, mlkemV5Keccak2_136_06_cc,
+        List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+      exact Entails.rfl)
+    hLower (fun args ab _ => by
+      dsimp only [v4Spec]
+      ipm enter as [[pure hp, pers hrc, hdesc, hm0, hm1, ho0, ho1], halloc]
+      rcases hp with ⟨hlen, h0, h1, h2, hm_eq, hm_lt, hp0_b, hp1_b⟩
+      rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | _⟩⟩⟩ <;> simp at hlen
+      rcases h0 with ⟨desc, rfl⟩; rcases h1 with ⟨out0, rfl⟩; rcases h2 with ⟨out1, rfl⟩
+      dsimp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some, Val.as64]
+      ipm goal apply by keccak2_136_06_v5_ok onExit dqDesc dq0 dq1 p0 p1 msg0 msg1 ab desc out0 out1
+      ipm goal split left []; · ipm goal exact hrc
+      ipm goal split left []; · ipm goal pure; exact ⟨hm_eq, hm_lt, hp0_b, hp1_b⟩
+      ipm frame)
 
 /-- Single-buffer (`p0 = p1`) `AbiCallOk` contract for `keccak2<136, 0x06>` (`SHA3-256`). -/
 theorem keccak2_136_06_single_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
@@ -2049,102 +1734,186 @@ theorem keccak2_136_06_single_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlac
   single_of_dual_136_06 (keccak2_136_06_atom_ok hpl onExit dqDesc
     (KeccakNeonPermuteBase.dfracHalve dq) (KeccakNeonPermuteBase.dfracHalve dq) p p msg msg)
 
-private def keccak2_136_1fCallSpec (outLen : Nat) (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) : CallSpec where
-  sig := CallSig.c 5 1 1136
-  pre := fun args =>
-    let a i := (args.getD i (.gpr 0#64)).as64
-    ⌜(outLen = 32 ∨ outLen = 128) ∧ a 2 = BitVec.ofNat 64 outLen ∧ a 4 = BitVec.ofNat 64 outLen ∧
-      msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
-      p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
-    slicePts (a 0) dqDesc p0 p1 msg0 msg1 ∗
-    ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗ ptsToUninit (a 1) outLen ∗ ptsToUninit (a 3) outLen
-  post := fun args _ =>
-    let a i := (args.getD i (.gpr 0#64)).as64
-    slicePts (a 0) dqDesc p0 p1 msg0 msg1 ∗ ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
-    ptsTo (a 1) .full (shake256List outLen msg0) ∗ ptsTo (a 3) .full (shake256List outLen msg1)
-
-private theorem keccak2_136_1f_v2_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
-    (onExit : ProcessOutcome → Prop) (outLen : Nat) (dqDesc dq0 dq1 : Dfrac)
-    (p0 p1 : BitVec 64) (msg0 msg1 : List (BitVec 8)) :
-    FnV2OkUpper onExit (cfg136 pl true) (KeccakNeonLoadedCtx pl) (ir136 true)
-      (keccak2_136_1fCallSpec outLen dqDesc dq0 dq1 p0 p1 msg0 msg1) := by
-  intro ab args hbounds hargs
-  rcases argsMatch_c5 hargs with ⟨desc, out0, outLen0, out1, outLen1, rfl⟩
-  have hab_bnd : (ab 0).toNat + 864 ≤ 2 ^ 64 := le_trans (hbounds 0 864 rfl) (by decide)
-  simp only [keccak2_136_1fCallSpec, VDec.V2.abiValsOfVals, List.getD_eq_getElem?_getD,
-    AtomSep.ABI.V2.AbiVal.as64, ir136, ↓reduceIte, VDec.IR.allocasUninit, mlkemKeccak2_136_1fIR]
-  dsimp only [List.map, VDec.V2.abiValOfVal, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD_some]
-  iStart as [#hctx hpre halloc]; unfold KeccakNeonLoadedCtx
-  iDestruct hctx as [#hlb #hsqz #_h06 #_h1f #_h72 #hmc #hrc]
-  iDestruct hpre as [%hp hdesc hm0 hm1 ho0 ho1]; iDestruct halloc as [h864 _hemp]
+private theorem keccak2_136_1f_v5_ok {pl : LinkPlacement} (onExit : ProcessOutcome → Prop)
+    (outLen : Nat) (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64) (msg0 msg1 : List (BitVec 8)) :
+    ∀ ab desc out0 outLen0 out1 outLen1,
+      (RODataAtomLoaded keccakRcAtom pl ∗
+       ⌜(outLen = 32 ∨ outLen = 128) ∧
+         outLen0 = BitVec.ofNat 64 outLen ∧ outLen1 = BitVec.ofNat 64 outLen ∧
+         msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
+         p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
+       slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+       ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+       ptsToUninit out0 outLen ∗ ptsToUninit out1 outLen ∗
+       allocaRes mlkemV5Keccak2_136_1f_l1.allocas ab) ⊢
+      wpFnTerm arm64V4Arch .erased (envCtx136 pl true) { tlsBase := 0#64 }
+        mlkemV5Keccak2_136_1f_l1 ab
+        (fun _ => |==> (allocaRes mlkemV5Keccak2_136_1f_l1.allocas ab ∗
+          slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+          ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+          ptsTo out0 .full (shake256List outLen msg0) ∗
+          ptsTo out1 .full (shake256List outLen msg1)))
+        (fun _ => |==> (allocaRes mlkemV5Keccak2_136_1f_l1.allocas ab ∗
+          slicePts desc dqDesc p0 p1 msg0 msg1 ∗
+          ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+          ptsTo out0 .full (shake256List outLen msg0) ∗
+          ptsTo out1 .full (shake256List outLen msg1)))
+        (fun out _ => onExit out)
+        [.int .w64 desc, .int .w64 out0, .int .w64 outLen0, .int .w64 out1, .int .w64 outLen1] := by
+  intro ab desc out0 outLen0 out1 outLen1
+  change _ ⊢ wp136 onExit pl true ab _ _ 0
+    [.int .w64 desc, .int .w64 out0, .int .w64 outLen0, .int .w64 out1, .int .w64 outLen1]
+  have halloc_eq : allocaRes mlkemV5Keccak2_136_1f_l1.allocas ab =
+      (⌜(ab 0).toNat + 880 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 880 ∗ emp) := rfl
+  ipm enter as [pers hrc, pure hp, hdesc, hm0, hm1, ho0, ho1, halloc]
   rcases hp with ⟨hout, rfl, rfl, hlen_eq, hlt32, hp0_bnd, hp1_bnd⟩
-  iApply (keccak136_body_ok hpl dqDesc dq0 dq1 true
-    [out0, BitVec.ofNat 64 outLen, out1, BitVec.ofNat 64 outLen]
-    [BitVec.ofNat 64 outLen, out0, BitVec.ofNat 64 outLen, out1]
-    rfl ⟨_, _, _, _, rfl, rfl⟩ hlen_eq hlt32 hp0_bnd hp1_bnd hab_bnd)
-  iSplitL [hdesc hm0 hm1 h864]; · iFrame
-  iIntros [hdesc hm0 hm1 hslots hstScr hu576 hupad0_8 hu720 hupad1_8]
-  let c8 := mkCtx136 0x1f#8 (ab 0) (keccakAbsorb 17 0x1f#8 msg0) (keccakAbsorb 17 0x1f#8 msg1)
-    msg0 msg1 [BitVec.ofNat 64 outLen, out0, BitVec.ofNat 64 outLen, out1, rcAddr pl]
-  have hb8 : evalLoopExitArgs (keccakAbsorb 17 0x1f#8 msg0) (keccakAbsorb 17 0x1f#8 msg1)
-      (rcAddr pl)
-      (l2PassArgs true (ab 0) [BitVec.ofNat 64 outLen, out0, BitVec.ofNat 64 outLen, out1])
-      spec1f_L2.exitArgs = b8In1f.map (BVal.denote c8) := by
-    simp only [b8In1f, l2PassArgs, ↓reduceIte]
-    rw [map_loopExitBVal c8 (.pass 4) (rcAddr pl) _ _ rfl]
-    simp only [List.map, BVal.denote, c8, mkCtx136, List.getD_eq_getElem?_getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-  simp only [ds136, specL2, ↓reduceIte]
-  iApply (VDec.V2.wpBlock_step (by rfl))
-  rw [hb8, ← List.map_reverse, ← List.take_append_drop 39 mlkemKeccak2_136_1f_ir_8.ops]
-  iApply (wpOps_append _ _ _ _)
-  iApply (wpOps_prefix_of_check c8 rfl (show 1 ≤ 17 by decide) (show 17 ≤ 25 by decide)
-    (show (0x1f#8 : BitVec 8) &&& 0x80#8 = 0#8 by decide) chk1f_b8)
-  iSplitL [hslots hstScr]
-  · rw [bSlotsProp_append, ← loopSlotsProp_eq_bSlots c8 _ false, bSlotsProp_scratch_eq c8 .ab0 176 25]
-    dsimp only [BBase.denote, c8, mkCtx136]; iFrame
-  iIntros env' [%hcallArgs hsl8]
-  have hsl8_eq : bSlotsProp c8 (scratchSlotsList .ab0 0 11 ++ dualSlotsList .ab0 176 false) =
-      (scratchChain (ab 0) 0 11 ∗ ptsTo (ab 0 + 176#64) .full (packDualState c8.s0 c8.s1)) := by
-    rw [bSlotsProp_append, bSlotsProp_scratch_eq c8 .ab0 0 11, ← ptsTo_packDualState_eq_bSlots c8 .ab0 176 false]; rfl
-  iDestruct (Entails.of_eq hsl8_eq) with [hsl8] as [hscr11 hst]
-  dsimp only [mlkemKeccak2_136_1f_ir_8, List.drop]
-  iDestruct (fnSpecAt_squeeze2_136 (pl := pl) (onExit := onExit) (dqS := .full)
-    (s0 := c8.s0) (s1 := c8.s1) hout) with [#hsqz] as #hsqzFn
-  iApply (VDec.V2.wpOps_call (spec := squeeze2_136_CallSpec outLen .full c8.s0 c8.s1)
-    (hchk := by
-      simp only [cfg136, ↓reduceIte, CallCfg.ofFn, VDec.V2.CallCfg.checkCall, squeeze2_136_CallSpec]
-      decide))
-  rw [hcallArgs]
-  dsimp only [b8CallArgs1f, List.map, BVal.denote, BBase.denote, BSemCtx.pass64, c8, mkCtx136,
-    List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-    VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal]
-  iSplitL []
-  · have hsqzId :
-        Generated.Crypto.rINvXs0_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtBa_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtBa_6traits8Squeeze2B1s_E8squeeze2Kj88_ECsfhQiQHXAZCx_14libcrux_ml_kemAtomId =
-        squeeze2_136Atom.id := rfl
-    simp only [cfg136, ↓reduceIte, CallCfg.ofFn, VDec.V2.symAddrOfSigs, mlkemKeccak2_136_1fMachCFG,
-      LinkPlacement.targetBase, List.getElem?_cons_succ, List.getElem?_cons_zero, BitVec.add_zero, hsqzId]
-    iExact hsqzFn
-  iSplitL [hst ho0 ho1]
-  · simp only [squeeze2_136_CallSpec, List.getD_eq_getElem?_getD,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact ⟨trivial, trivial, trivial⟩
-    iFrame
-  simp only [squeeze2_136_CallSpec, List.getD_eq_getElem?_getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AtomSep.ABI.V2.AbiVal.as64]
-  iIntros _rv %_hval [hst ho0 ho1]
-  iApply (VDec.V2.wpOps_nil)
-  iMod (hu176_bupd (ab 0)) with [hscr11] as hu176
-  iMod (ptsTo_to_uninit_exact (packDualState_length c8.s0 c8.s1)) with [hst] as hu400
-  wp_ret_raw
-  rw [extract_shake256_eq hout msg0, extract_shake256_eq hout msg1]
-  iDestruct (Entails.of_eq (split_uninit_864 (ab 0)).symm)
-    with [hu176 hu400 hu576 hupad0_8 hu720 hupad1_8] as hu864
-  simp only [VDec.IR.allocasUninit]
-  iFrame
+  ipm have [pure hab_bnd, h880, hemp] consuming halloc by Entails.of_eq halloc_eq
+  have hpad0_bnd : (ab 0 + 592#64).toNat + 136 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have hpad1_bnd : (ab 0 + 736#64).toNat + 136 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  ipm have [hd0, hd1, hd2, hd3] consuming hdesc by
+    Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length)
+  ipm have [hu0_8, hu8_8, hu176, hu400, hupad0, hupad0_8, hupad1, hupad1_8] consuming h880 by
+    Entails.of_eq (split_uninit_880 (ab 0))
+  ipm goal apply by b0_zero_136_1f (dqDesc := dqDesc) hlt32
+  ipm goal split left [hd1, hu8_8, hu176, hu400]; · ipm frame
+  ipm intro [hd1, hol1, hscr, hst]
+  by_cases hlt136 : msg0.length < 136 <;> (
+    simp only [hlt136, ↓reduceIte]
+    first
+    | rw [show packDualState keccakZeroState keccakZeroState =
+          packDualState (keccakAbsorbPrefix 17 msg0 (msg0.length / 136))
+            (keccakAbsorbPrefix 17 msg1 (msg0.length / 136)) by
+        rw [Nat.div_eq_of_lt hlt136, keccakAbsorbPrefix_zero, keccakAbsorbPrefix_zero]]
+    | (ipm have hdesc consuming [hd0, hd1, hd2, hd3] by
+          Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm
+       ipm goal apply by keccak136_block_loop dqDesc dq0 dq1 true (some (BitVec.ofNat 64 outLen))
+         rfl hlen_eq hlt32 hp0_bnd hp1_bnd (by omega)
+       ipm goal split left [hdesc, hm0, hm1, hst, hscr]; · ipm frame
+       ipm intro [hdesc, hm0, hm1, hst, hscr]
+       ipm have [hd0, hd1, hd2, hd3] consuming hdesc by
+         Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length))
+    ipm goal apply by b7_pad_136_1f (dqDesc := dqDesc) (dq0 := dq0) hlen_eq hlt32 hp0_bnd hpad0_bnd
+    ipm goal split left [hd0, hd3, hm0, hupad0, hupad1]; · ipm frame
+    ipm intro [hd0, hd3, hm0, hpad0, hpad1]
+    ipm goal apply by keccak136_b8_to_b13 dqDesc dq1 true (some (BitVec.ofNat 64 outLen))
+      rfl hlen_eq hlt32 hp1_bnd hpad1_bnd
+    ipm goal split left [hd2, hm1, hst, hscr, hpad0, hpad1]; · ipm frame
+    ipm intro [hd2, hm1, hslots, hstScr, hpad0, hpad1]
+    -- B13: reflective prefix (ops 0..82) + squeeze2<136> call + 6x isaRaw 280 + ret
+    let s0f := keccakAbsorb 17 0x1f#8 msg0
+    let s1f := keccakAbsorb 17 0x1f#8 msg1
+    let c13 := mkCtx136 pl 0x1f#8 (ab 0) s0f s1f msg0 msg1 [out0, out1, BitVec.ofNat 64 outLen]
+    have hb13 : evalLoopExitArgs (ab 0) s0f s1f (rcAddr pl)
+        (l2ExitPass (ab 0) out0 out1 (some (BitVec.ofNat 64 outLen))) spec1f_L2.exitArgs =
+        b13In1f.map (BVal.denote c13) := by
+      simp only [b13In1f, l2ExitPass]
+      rw [map_loopExitBVal c13 .rcBase (rcAddr pl) _ _ rfl]
+      simp only [List.map, BVal.denote, c13, mkCtx136,
+        List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    simp only [ds136, specL2, off136, ↓reduceIte, Nat.reduceAdd]
+    rw [hb13]
+    ipm goal apply by ProofLib.Arm64.V4.wpBlockTerm_step_erased (blk := blk13_136 true) rfl (Entails.refl _)
+    rw [← List.map_reverse, ← List.take_append_drop 83 (blk13_136 true).ops]
+    ipm goal apply by wpOps_append_entails _ _ _ _
+    ipm goal apply by wpOps_prefix_of_check c13 rfl rfl (show 1 ≤ 17 by decide)
+      (show 17 ≤ 25 by decide) (show (0x1f#8 : BitVec 8) &&& 0x80#8 = 0#8 by decide) chkB13_1f
+    ipm goal split left [hslots, hstScr, hol1]
+    · rw [bSlotsProp_append, bSlotsProp_append, ← loopSlotsProp_eq_bSlots c13 _ false,
+        bSlotsProp_scratch_eq c13 .ab0 192 25]
+      dsimp only [bSlotsProp, KeccakNeonBlockSim.BSlot.denote, BBase.denote, c13, mkCtx136,
+        List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+      ipm frame
+    ipm intro env', [pure hargs13, hsl13]
+    have hsl13_eq : bSlotsProp c13 (scratchSlotsList .ab0 16 11 ++ dualSlotsList .ab0 192 false ++
+          [(.ab0, 8#64, .full64 2)]) =
+        ((scratchChain (ab 0) 16 11 ∗ ptsTo (ab 0 + 192#64) .full (packDualState s0f s1f)) ∗
+         (ptsTo (ab 0 + 8#64) .full (leBytes64 (BitVec.ofNat 64 outLen)) ∗ emp)) := by
+      rw [bSlotsProp_append, bSlotsProp_append, bSlotsProp_scratch_eq c13 .ab0 16 11,
+        ← ptsTo_packDualState_eq_bSlots c13 .ab0 192 false]
+      rfl
+    ipm have [[hscr11, hst], [hol1, _]] consuming hsl13 by Entails.of_eq hsl13_eq
+    have h13get : ∀ i < 12,
+        ProofLib.V4.envGet env' ([52, 48, 46, 44, 50, 42, 76, 75, 74, 73, 72, 63].getD i 0) =
+        (b13Args1f.map (BVal.denote c13)).getD i (.int .w64 0#64) := by
+      intro i hi
+      have h := congrArg (fun l => l.getD i (.int .w64 0#64)) hargs13
+      have hcases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨
+          i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 := by omega
+      rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact h
+    have hdrop83 : (blk13_136 true).ops.drop 83 =
+        [Op.call 3 3 [52, 48, 46, 44, 50, 42], Op.isaRaw 280 [77], Op.isaRaw 280 [77],
+         Op.isaRaw 280 [77], Op.isaRaw 280 [77], Op.isaRaw 280 [77], Op.isaRaw 280 [69]] := rfl
+    have hterm13 : (blk13_136 true).term = ProofLib.V4.Term.ret [6] := rfl
+    rw [hdrop83, hterm13]
+    -- op 83: Op.call 3 3 (squeeze2<136>)
+    have hcallArgs : envGetList env' [52, 48, 46, 44, 50, 42] =
+        [.int .w64 (ab 0 + 192#64), .int .w64 out0, .int .w64 (BitVec.ofNat 64 outLen),
+         .int .w64 out1, .int .w64 (BitVec.ofNat 64 outLen), .int .w64 (BitVec.ofNat 64 outLen)] := by
+      have h0 := h13get 0 (by decide); have h1 := h13get 1 (by decide)
+      have h2 := h13get 2 (by decide); have h3 := h13get 3 (by decide)
+      have h4 := h13get 4 (by decide); have h5 := h13get 5 (by decide)
+      simp only [envGetList, List.map, b13Args1f, BVal.denote, BBase.denote, c13, mkCtx136,
+        List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some] at h0 h1 h2 h3 h4 h5 ⊢
+      simp only [h0, h1, h2, h3, h4, h5]
+    ipm goal apply by
+      wpOps_call_wand (squeeze2_136V4Spec 3 outLen .full s0f s1f)
+        (Or.inr (Or.inr ⟨rfl, rfl, rfl, outLen, .full, s0f, s1f, hout, rfl⟩))
+    rw [hcallArgs]
+    ipm goal split left [hst, ho0, ho1]
+    · simp only [squeeze2_136V4Spec, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.getD_some, Val.as64]
+      ipm goal split left []; · ipm goal pure; exact ⟨trivial, trivial, trivial⟩
+      ipm frame
+    simp only [squeeze2_136V4Spec, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD_some, Val.as64]
+    ipm intro retVals, [pure hret, hst, ho0, ho1]
+    rcases hret with ⟨r, rfl⟩
+    simp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
+    -- ops 84..89: 6x Op.isaRaw 280 (preserveLow64)
+    have hraw6 := h13get 6 (by decide); have hraw7 := h13get 7 (by decide)
+    have hraw8 := h13get 8 (by decide); have hraw9 := h13get 9 (by decide)
+    have hraw10 := h13get 10 (by decide); have hraw11 := h13get 11 (by decide)
+    simp only [List.map, b13Args1f, BVal.denote, KeccakNeonBlockSim.B128.denote, c13, mkCtx136,
+      List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+      Option.getD_some] at hraw6 hraw7 hraw8 hraw9 hraw10 hraw11
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 20)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw6
+    ipm intro _v1, pure _
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 0)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw7
+    ipm intro _v2, pure _
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 7)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw8
+    ipm intro _v3, pure _
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 18)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw9
+    ipm intro _v4, pure _
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 9)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw10
+    ipm intro _v5, pure _
+    ipm goal apply by wpOps_isaRaw_280_wand (v := KeccakNeonDefs.dualLane s0f s1f 14)
+    ipm goal split left []; · ipm goal pure; simpa [envGetList, ProofLib.V4.envGet] using hraw11
+    ipm intro _v6, pure _
+    ipm goal apply by ProofLib.Arm64.V4.wpOps_nil_erased (Entails.refl _)
+    ipm goal apply by ProofLib.Arm64.V4.wpTerm_ret_erased (Entails.refl _)
+    ipm update hu8_8 consuming hol1 by ptsTo_to_uninit_exact _ _ (AtomSep.length_leBytes64 _)
+    ipm update hu176 consuming hscr11 by scratchChain_bupd_uninit16 (ab 0) 16 11 (by decide)
+    ipm update hu400 consuming hst by ptsTo_to_uninit_exact _ _ (packDualState_length s0f s1f)
+    ipm update hu592 consuming hpad0 by ptsTo_to_uninit_exact _ _ (keccakLastBlock_length 136 0x1f#8 msg0)
+    ipm update hu736 consuming hpad1 by ptsTo_to_uninit_exact _ _ (keccakLastBlock_length 136 0x1f#8 msg1)
+    ipm have hu880 consuming [hu0_8, hu8_8, hu176, hu400, hu592, hupad0_8, hu736, hupad1_8] by
+      Entails.of_eq (split_uninit_880 (ab 0)).symm
+    ipm have hdesc consuming [hd0, hd1, hd2, hd3] by
+      Entails.of_eq (ptsTo_keccakSlicePairBytes desc dqDesc p0 msg0.length p1 msg1.length).symm
+    rw [extract_shake256_eq hout msg0, extract_shake256_eq hout msg1]
+    ipm goal apply by AtomSep.bupd_intro
+    ipm goal split left [hu880, hemp]
+    · rw [halloc_eq]; ipm goal split left []; · ipm goal pure; exact hab_bnd
+      ipm frame
+    · ipm frame)
 
 /-- Dual-buffer `AbiCallOk` contract for `keccak2<136, 0x1f>` (`SHAKE-256`). -/
 theorem keccak2_136_1f_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)
@@ -2152,26 +1921,139 @@ theorem keccak2_136_1f_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement p
     (p0 p1 : BitVec 64) (msg0 msg1 : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr keccak2_136_1fAtom.id) (KeccakNeonLoadedCtx pl)
       (keccak2_136_1fSpec outLen dqDesc dq0 dq1 p0 p1 msg0 msg1) := by
-  have hven := noLiveVen_of_offsets (atom := keccak2_136_1fAtom) (m := mlkemKeccak2_136_1fMachCFG)
-    (pl := pl) [0xb4, 0x46c, 0x4bc, 0x91c] (by
-      intro off hoff; simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
-      rcases hoff with rfl | rfl | rfl | rfl <;>
-        first | exact hpl.ven_k88_1f_load | exact hpl.ven_k88_1f_mc0 | exact hpl.ven_k88_1f_mc1 | exact hpl.ven_k88_1f_sqz) (by decide +kernel)
-  have hfn := liftFn_sound_liveVen_noNonNull (onExit := onExit) (pl := pl) (ctx := KeccakNeonLoadedCtx pl)
-    keccak2_136_1fAtom mlkemKeccak2_136_1fMachCFG mlkemKeccak2_136_1fHints mlkemKeccak2_136_1fIR
-    (keccak2_136_1fCallSpec outLen dqDesc dq0 dq1 p0 p1 msg0 msg1) 96
-    (by unfold KeccakNeonLoadedCtx; iStart as [_ _ _ hc _ _ _]; iExact hc)
-    hven mlkemKeccak2_136_1f_decompiled
-    (keccak2_136_1f_v2_ok hpl onExit outLen dqDesc dq0 dq1 p0 p1 msg0 msg1)
-    (hstack := by dsimp [keccak2_136_1fCallSpec, CallSig.c, mlkemKeccak2_136_1fHints])
-    (hchkShape := chkShape_1f)
-  have hg5 : AtomSep.ABI.V2.RegLoc.gprs 5 = [.x 0, .x 1, .x 2, .x 3, .x 4] := by
-    simp [AtomSep.ABI.V2.RegLoc.gprs, List.finRange]
-  refine AtomSep.ABI.V2.abiCallOk_of_fnSpecAt_conseq (by rfl) ?_ ?_ hfn <;>
-    (intros; dsimp only [keccak2_136_1fSpec, keccak2_136_1fCallSpec, CallSig.readArgs, CallSig.readRets, CallSig.c]
-     rw [hg5]; dsimp only [List.map, AtomSep.ABI.V2.RegLoc.read, AtomSep.ABI.V2.readGpr8,
-       List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-       Option.getD_some, AtomSep.ABI.V2.AbiVal.as64]; exact Entails.rfl)
+  have hven : emp ⊢ AtomLiveVeneersLoaded keccak2_136_1fAtom mlkemV5Keccak2_136_1f_hints pl :=
+    atomLiveVeneers_of_allowed keccak2_136_1fAtom mlkemV5Keccak2_136_1f_hints pl
+      [0xb4, 0x46c, 0x4bc, 0x91c] (by decide +kernel) (fun off hoff => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+        rcases hoff with rfl | rfl | rfl | rfl
+        · exact hpl.ven_k88_1f_load
+        · exact hpl.ven_k88_1f_mc0
+        · exact hpl.ven_k88_1f_mc1
+        · exact hpl.ven_k88_1f_sqz)
+  have hLower := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit
+    keccak2_136_1fAtom pl (KeccakNeonLoadedCtx pl)
+    mlkemV5Keccak2_136_1f_ccTable mlkemV5Keccak2_136_1f_cc mlkemV5Keccak2_136_1f_hints
+    mlkemV5Keccak2_136_1f_l1 (envCtx136 pl true) 96
+    (fun d => if d.sym == 1 then 16 else if d.sym == 3 then 96 else 0)
+    rfl (fun _ h => h) (by decide +kernel)
+    (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, _, hc, _, _, _]; ipm goal exact hc)
+    (by ipm enter as [pers _hc]; ipm goal apply by hven; ipm frame)
+    mlkemV5Keccak2_136_1f_atom_ok
+    (by intro d _; split <;> (try split) <;> omega)
+    (fun desc calleeCc sig spec hmem hcc hsig hCall => by
+      simp only [mlkemV5Keccak2_136_1f_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl | rfl
+      · rcases hCall with ⟨_, _, dqDesc', dq0', dq1', p0', len0', p1', len1', off', s0', s1',
+            blk0', blk1', rfl⟩ | ⟨h12, _⟩ | ⟨_, h13, _⟩
+        · simp only [mlkemV5Keccak2_136_1f_ccTable,
+            GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp.mlkemV5Keccak2_136_1f_ccEntries,
+            List.find?, Option.map] at hcc
+          cases hcc
+          refine ⟨rfl, ?_⟩
+          have hfl : sig.flavor = .sysv := by
+            simp only [ProofLib.Arm64.V4.callConvToCallSig?,
+              ProofLib.Arm64.V4.callConvToCallSigAux] at hsig
+            cases hsig; rfl
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget]
+          refine Entails.trans
+            (by unfold KeccakNeonLoadedCtx; ipm enter as [hlb, _, _, _, _, _, _]; ipm goal exact hlb)
+            (fnSpecAt_loadBlock136_v4 rfl rfl hsig hfl (by decide))
+        · cases h12
+        · cases h13
+      · rcases hCall with ⟨h21, _⟩ | ⟨_, _, dq', dstBs', srcBs', rfl⟩ | ⟨_, h23, _⟩
+        · cases h21
+        · simp only [mlkemV5Keccak2_136_1f_ccTable,
+            GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp.mlkemV5Keccak2_136_1f_ccEntries,
+            List.find?, Option.map] at hcc
+          cases hcc
+          refine ⟨rfl, ?_⟩
+          have hfl : sig.flavor = .sysv := by
+            simp only [ProofLib.Arm64.V4.callConvToCallSig?,
+              ProofLib.Arm64.V4.callConvToCallSigAux] at hsig
+            cases hsig; rfl
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget]
+          refine Entails.trans
+            (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, _, _, _, hmc, _]; ipm goal exact hmc)
+            (fnSpecAt_memcpy_v4 hpl.sym_memcpy rfl rfl hsig hfl)
+        · cases h23
+      · rcases hCall with ⟨h31, _⟩ | ⟨h32, _⟩ | ⟨_, _, _, outLen', dqS', s0', s1', hout', rfl⟩
+        · cases h31
+        · cases h32
+        · simp only [mlkemV5Keccak2_136_1f_ccTable,
+            GeneratedLean.VDec.MlKemV5Keccak2_136_1fDecomp.mlkemV5Keccak2_136_1f_ccEntries,
+            List.find?, Option.map] at hcc
+          cases hcc
+          refine ⟨rfl, ?_⟩
+          have hfl : sig.flavor = .sysv := by
+            simp only [ProofLib.Arm64.V4.callConvToCallSig?,
+              ProofLib.Arm64.V4.callConvToCallSigAux] at hsig
+            cases hsig; rfl
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget]
+          refine Entails.trans
+            (by unfold KeccakNeonLoadedCtx; ipm enter as [_, hsqz, _, _, _, _, _]; ipm goal exact hsqz)
+            (fnSpecAt_squeeze2_136_v4 rfl rfl hsig hfl (by decide) hout'))
+    (hSyms := fun desc hmem => by
+      simp only [mlkemV5Keccak2_136_1f_hints, List.mem_singleton] at hmem; subst hmem
+      simp [envCtx136, AtomSep.ObjLink.LinkPlacement.resolveTarget]; rfl)
+  refine abiCallOk_absorb_ctx (P := RODataAtomLoaded keccakRcAtom pl)
+    (by unfold KeccakNeonLoadedCtx; ipm enter as [_, _, _, _, _, _, hrc]; ipm goal exact hrc) ?_
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp := {
+    cc := 0
+    pre := fun args =>
+      ⌜args.length = 5 ∧
+        (∃ x, args.getD 0 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 1 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 2 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 3 (.int .w64 0#64) = .int .w64 x) ∧
+        (∃ x, args.getD 4 (.int .w64 0#64) = .int .w64 x) ∧
+        (outLen = 32 ∨ outLen = 128) ∧
+        (args.getD 2 (.int .w64 0#64)).as64 = BitVec.ofNat 64 outLen ∧
+        (args.getD 4 (.int .w64 0#64)).as64 = BitVec.ofNat 64 outLen ∧
+        msg0.length = msg1.length ∧ msg0.length < 2 ^ 32 ∧
+        p0.toNat + msg0.length ≤ 2 ^ 64 ∧ p1.toNat + msg1.length ≤ 2 ^ 64⌝ ∗
+      RODataAtomLoaded keccakRcAtom pl ∗
+      slicePts (args.getD 0 (.int .w64 0#64)).as64 dqDesc p0 p1 msg0 msg1 ∗
+      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+      ptsToUninit (args.getD 1 (.int .w64 0#64)).as64 outLen ∗
+      ptsToUninit (args.getD 3 (.int .w64 0#64)).as64 outLen
+    post := fun args _ =>
+      slicePts (args.getD 0 (.int .w64 0#64)).as64 dqDesc p0 p1 msg0 msg1 ∗
+      ptsTo p0 dq0 msg0 ∗ ptsTo p1 dq1 msg1 ∗
+      ptsTo (args.getD 1 (.int .w64 0#64)).as64 .full (shake256List outLen msg0) ∗
+      ptsTo (args.getD 3 (.int .w64 0#64)).as64 .full (shake256List outLen msg1)
+  }
+  refine ProofLib.Arm64.V4.Bridges.abiCallOk_of_abiLowerSoundTermNoTpidrWith_conseq
+    (v4Spec := v4Spec) (by dsimp [keccak2_136_1fSpec, mlkemV5Keccak2_136_1f_hints]; omega)
+    (fun rb => by
+      simp only [v4Spec, slicePts, keccak2_136_1fSpec, readCallConvArgs, mlkemV5Keccak2_136_1f_cc,
+        List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+      ipm enter as [pers hrc, [pure hp, hdesc, hm0, hm1, ho0, ho1]]
+      rcases hp with ⟨h0, h1, h2, h3, h4, h5, h6⟩
+      ipm goal split left []
+      · ipm goal pure
+        exact ⟨rfl, ⟨rb.x0, rfl⟩, ⟨rb.x1, rfl⟩, ⟨rb.x2, rfl⟩, ⟨rb.x3, rfl⟩, ⟨rb.x4, rfl⟩,
+          h0, h1, h2, h3, h4, h5, h6⟩
+      · ipm frame)
+    (fun rb _ => by
+      simp only [v4Spec, slicePts, keccak2_136_1fSpec, readCallConvArgs, mlkemV5Keccak2_136_1f_cc,
+        List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+      exact Entails.rfl)
+    hLower (fun args ab _ => by
+      dsimp only [v4Spec]
+      ipm enter as [[pure hp, pers hrc, hdesc, hm0, hm1, ho0, ho1], halloc]
+      rcases hp with ⟨hlen, h0, h1, h2, h3, h4, hout, hl0, hl1, hm_eq, hm_lt, hp0_b, hp1_b⟩
+      rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, _ | ⟨v4, _ | _⟩⟩⟩⟩⟩ <;> simp at hlen
+      rcases h0 with ⟨desc, rfl⟩; rcases h1 with ⟨out0, rfl⟩; rcases h2 with ⟨outLen0, rfl⟩
+      rcases h3 with ⟨out1, rfl⟩; rcases h4 with ⟨outLen1, rfl⟩
+      dsimp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+        Option.getD_some, Val.as64] at hl0 hl1 ⊢
+      ipm goal apply by keccak2_136_1f_v5_ok onExit outLen dqDesc dq0 dq1 p0 p1 msg0 msg1
+        ab desc out0 outLen0 out1 outLen1
+      ipm goal split left []; · ipm goal exact hrc
+      ipm goal split left []; · ipm goal pure; exact ⟨hout, hl0, hl1, hm_eq, hm_lt, hp0_b, hp1_b⟩
+      ipm frame)
 
 /-- Single-buffer (`p0 = p1`) `AbiCallOk` contract for `keccak2<136, 0x1f>` (`SHAKE-256`). -/
 theorem keccak2_136_1f_single_atom_ok {pl : LinkPlacement} (hpl : KeccakNeonPlacement pl)

@@ -13,7 +13,7 @@ public import LibsignalBinary.Specifications.CryptoGames.FSAEAD.HybridWith
 public import Computational.Proofs.CryptoGames.FSAEAD.Lazy
 public import Computational.Proofs.CryptoGames.FSAEAD.HybridWithProofDefs
 public import Computational.Proofs.CryptoGames.FSAEAD.HybridProofDefs
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Lazy Sampling of the Hybrid Slot

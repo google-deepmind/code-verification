@@ -218,20 +218,24 @@ theorem eval_and_capOkBytesExpr_checkShort_some {Γ : List (Ty (e2eSig ℓ))}
                         (adapterPureOp (.finEq S.N_no_opk)
                           (.pair (.snd (.snd .v3)) (.snd (.snd .v0))))))))))))
 
+private theorem e2ePureOp_eval_finEq {ℓ n : ℕ} (p : Fin n × Fin n) :
+    E2EPureOp.eval ℓ (.finEq n) p = (p.1 == p.2) := rfl
+
 theorem eval_sidEqExpr {Γ : List (Ty (e2eSig ℓ))}
     (s₁ s₂ : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) (ρ : Env Γ) :
     (sidEqExpr s₁ s₂).eval ρ = (sidOfV (ℓ := ℓ) (s₁.eval ρ) == sidOfV (ℓ := ℓ) (s₂.eval ρ)) := by
   rcases h₁ : s₁.eval ρ with ⟨u₁, i₁⟩ | (⟨u₁, i₁⟩ | (⟨k₁, j₁, o₁⟩ | ⟨k₁, j₁, l₁⟩)) <;>
     rcases h₂ : s₂.eval ρ with ⟨u₂, i₂⟩ | (⟨u₂, i₂⟩ | (⟨k₂, j₂, o₂⟩ | ⟨k₂, j₂, l₂⟩)) <;>
-    (simp [sidEqExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-      h₁, h₂, eval_adapterPureOp, E2EPureOp.eval, sidOfV, BEq.beq]; try rfl)
+    simp [sidEqExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+      h₁, h₂, eval_adapterPureOp, e2ePureOp_eval_finEq, sidOfV, BEq.beq]
 
 theorem eval_initRegIdExpr {Γ : List (Ty (e2eSig ℓ))}
     (s : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) (ρ : Env Γ) :
     (initRegIdExpr s).eval ρ = bhInitRegId (sidOfV (ℓ := ℓ) (s.eval ρ)) := by
   rcases h : s.eval ρ with ⟨u, i⟩ | (⟨u, i⟩ | (⟨k, j, o⟩ | ⟨k, j, l⟩)) <;>
-    simp [initRegIdExpr, Expr.eval, Expr.v0, h, eval_adapterPureOp,
-      E2EPureOp.eval, sidOfV, bhInitRegId, CryptoVerification.E2E.bhDrvSessionInitPrin?]
+    (simp only [initRegIdExpr, Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get, h,
+      eval_adapterPureOp, sidOfV, bhInitRegId, CryptoVerification.E2E.bhDrvSessionInitPrin?];
+     dsimp only [E2EPureOp.eval])
 
 @[expose] def stepBaseMirrorExpr {Γ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ decT encT) Γ (drvMirrorTy S ℓ))
@@ -392,8 +396,10 @@ private theorem eval_opkOkPredExpr {Γ : List (Ty (e2eSig ℓ))}
   rcases oe with ⟨⟨u', j', o⟩, pk⟩
   rcases opkPair with ⟨opkId, opkPk⟩
   rcases bFound with ⟨⟨u_resp, j_resp⟩, _⟩
-  simp [opkOkPredExpr, Expr.eval, eval_adapterPureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, BEq.beq, Bool.and_assoc]
+  simp only [opkOkPredExpr, Expr.eval, eval_adapterPureOp,
+    Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ]
+  dsimp only [E2EPureOp.eval]
+  simp [BEq.beq, Bool.and_assoc]
   rfl
 
 /-- List-backed `startDR` promotion guard expression on `(drv, sid)`. -/
@@ -468,7 +474,7 @@ theorem eval_guardPromoteExpr {Γ : List (Ty (e2eSig ℓ))}
   rw [List.take_of_length_le hSendsMap, list_find?_map]
   rw [show List.find? _ d.sends =
         d.sends.find? (fun x => x.1 == sidOfV (ℓ := ℓ) (sid.eval ρ)) by
-      apply List.find?_congr
+      apply List.find?_congr rfl
       intro ⟨s, b, h⟩ _
       rw [eval_sidEqExpr]
       dsimp only [sendEntryToV, Expr.eval, env_get_zero, env_get_succ, Expr.v0, Expr.v1]
@@ -477,9 +483,10 @@ theorem eval_guardPromoteExpr {Γ : List (Ty (e2eSig ℓ))}
   | none => rfl
   | some sbh =>
     rcases sbh with ⟨sFound, bnd, hdr⟩
-    simp only [Option.map, sendEntryToV, Expr.eval, eval_adapterPureOp, E2EPureOp.eval,
+    simp only [Option.map, sendEntryToV, Expr.eval, eval_adapterPureOp,
       bundleV, hdrV, env_get_zero, env_get_succ,
       List.take_of_length_le hBundles]
+    dsimp only [E2EPureOp.eval]
     have hFindBnd :
         (d.bundles.find? fun be =>
           be.2.1 == bnd.spkB && (be.2.2 == bnd.pqspkB &&
@@ -489,7 +496,7 @@ theorem eval_guardPromoteExpr {Γ : List (Ty (e2eSig ℓ))}
           x.2.1 == bnd.spkB && x.2.2 == bnd.pqspkB &&
           hdr.spkId == UInt32.ofNat x.1.2.val &&
           hdr.pqspkId == UInt32.ofNat x.1.2.val) := by
-      apply List.find?_congr
+      apply List.find?_congr rfl
       intro ⟨⟨u, j⟩, ⟨spkB, pqspkB⟩⟩ _
       simp only [Bool.and_assoc]
     rw [hFindBnd]
@@ -1212,15 +1219,15 @@ private theorem isQueryBoundP_cliAdapterHandle_eval_ij_cr
   rcases sq with ⟨p, c⟩ | p
   · unfold cliAdapterHandle
     refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))))
-    unfold cliAdapterIjArm cliQuery; cases p <;>
-    · repeat' first
-        | with_reducible exact qb0_ret P_tgt
-        | with_reducible apply qb0_ite P_tgt
-        | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-        | with_reducible apply qb0_bind_ret P_tgt
-        | refine qb0_bind P_tgt (qb0_query P_tgt (by
-            simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, bhClassifyTarget, bhClassifyTargetOnly,
-              Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Env.get, hpFalse, Bool.false_eq_true, not_false_eq_true])) (fun _ => ?_)
+    unfold cliAdapterIjArm cliQuery
+    repeat' first
+      | with_reducible exact qb0_ret P_tgt
+      | with_reducible apply qb0_ite P_tgt
+      | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+      | with_reducible apply qb0_bind_ret P_tgt
+      | refine qb0_bind P_tgt (qb0_query P_tgt (by
+          simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, bhClassifyTarget, bhClassifyTargetOnly,
+            Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Env.get, hpFalse, Bool.false_eq_true, not_false_eq_true])) (fun _ => ?_)
   · unfold cliAdapterHandle
     refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl ?_))))
     unfold adapterCrArm
@@ -1573,7 +1580,6 @@ private theorem fixedSpk_send_wire_props (C : Crypto) (K : MlKem) (idA idB : Ide
       rw [mut_exec_bind, mut_exec_get] at henc; dsimp only at henc
       cases hpan : P0.spqr.sendPanics o0.pqrState r
       · simp only [hpan, Bool.false_eq_true, ↓reduceIte] at henc
-        try rw [mut_exec_bind, mut_exec_pure] at henc
         rcases hsp : P0.spqr.send o0.pqrState r with _ | ⟨newPq, pqKey, pqMsg⟩
         · rw [hsp] at henc; cases henc
         · rw [hsp] at henc; dsimp only at henc; rw [mut_exec_bind] at henc
@@ -1594,7 +1600,7 @@ private theorem fixedSpk_send_wire_props (C : Crypto) (K : MlKem) (idA idB : Ide
               o0.senderRatchetKey.publicKey o0.senderChainKey.index o0.previousCounter _ o0.localIdentityKey o0.remoteIdentityKey
               pqMsg hct (Computational.Proofs.E2E.Dsl.SmReachInvParty.spqrV1Send_pqMsg_length_le_96 C.F K o0.pqrState r hsp) haddr,
               fun rest hcons => versionByte_ne_wireWhisper o0.sessionVersion (List.cons.inj hcons).1⟩
-      · simp only [hpan, ↓reduceIte] at henc; try rw [mut_exec_bind] at henc; cases henc
+      · simp only [hpan, ↓reduceIte] at henc; rw [mut_exec_bind] at henc; cases henc
 
 private def DrvNoWhisperTrans {S : SignalPqxdh.Setup} {ℓ : ℕ} (σ : BHE2EDrvState S ℓ) : Prop :=
   ∀ d ∈ σ.insts, ∀ gs ∈ d.gs, ∀ rec_ ∈ gs.trans, ∀ rest, rec_.ct ≠ wireWhisper :: rest
@@ -1626,7 +1632,7 @@ private theorem drvNoWhisperTrans_compositionLocalStart {S : SignalPqxdh.Setup} 
 private theorem epMgmt_trans_eq {ℓ : ℕ} {gs s1 : CryptoGames.SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
     {Δ qep : ℕ} {P : Party} {bad : Bool} (hep : gs.epMgmt Δ qep P bad = some s1) : s1.trans = gs.trans := by
   unfold CryptoGames.SM.GameState.epMgmt at hep
-  split_ifs at hep <;> first | contradiction | (injection hep with h; subst h; simp [CryptoGames.SM.GameState.leak])
+  split_ifs at hep <;> cases hep <;> simp [CryptoGames.SM.GameState.leak]
 
 private theorem noWhisper_oracleImplR (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (ℓ Δ qep : ℕ)
     (s : BitVec 256) (cfg : CryptoGames.SM.ConfigR (GhostState Bytes) (Plain ℓ) Bytes)
@@ -1828,7 +1834,8 @@ private theorem bhE2EStepLocalSm_ij_wrapWhisperWire_eq {S : SignalPqxdh.Setup} {
   cases y with
   | nil => rfl
   | cons b bs =>
-    simp only [E2EPureOp.eval, bhShallowWrapWhisper, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [E2EPureOp.eval, bhShallowWrapWhisper]
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨m, hm⟩ : ∃ m, 32 * (2 * (ℓ / 32) + 26) = m + 1 := ⟨32 * (2 * (ℓ / 32) + 26) - 1, by omega⟩
     rw [hm, List.take_succ_cons]
     exact bhE2EStepLocalSm_ij_wireWhisper_irrel C K qep decT encT hNoWhisp i P _ (b :: bs)
@@ -2390,7 +2397,7 @@ abbrev CoinLogM : Type → Type := WriterT (List (BitVec 512)) ProbComp
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) CoinLogM) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) CoinLogM) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -2490,13 +2497,13 @@ private theorem forgetCoinS1_oracleImplRM_smSchemeCoinLogged {Key St Msg C : Typ
     cases gs.win; swap; · simp [StateT.run_pure]
     simp only [Bool.false_eq_true, ↓reduceIte]; rcases gs.inTransit p.other c with _ | r; · simp [StateT.run_pure]
     dsimp only; simp only [StateT.run_bind, StateT.run_lift, StateT.run_monadLift, monadLift_self, forgetCoinW_bind, forgetCoinW_liftM, hrecv, pure_bind, bind_assoc]
-    congr 1; funext rc; rcases sch.receive (gs.st p) c rc with _ | ⟨st', t', i', m'⟩ <;> (try dsimp only) <;> (try split_ifs) <;> simp [StateT.run_pure, StateT.run_map, StateT.run_set]
+    congr 1; funext rc; rcases sch.receive (gs.st p) c rc with _ | ⟨st', t', i', m'⟩ <;> dsimp only <;> split_ifs <;> simp [StateT.run_pure, StateT.run_map, StateT.run_set]
   · change forgetCoinS1 (CryptoVerification.E2E.injectRM (smSchemeCoinLogged sch) Δ qep cfg (p, c)) = CryptoGames.SM.injectR sch Δ qep cfg (p, c)
     ext gs; unfold CryptoVerification.E2E.injectRM CryptoGames.SM.injectR
     simp only [forgetCoinS1_run, StateT.run_bind, StateT.run_get, pure_bind]
     cases (gs.win || (gs.inTransit p.other c).isSome || !(gs.safeInj Δ) || !(cfg.injOK c)); swap; · simp [StateT.run_pure]
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_monadLift, monadLift_self, forgetCoinW_bind, forgetCoinW_liftM, hrecv, pure_bind, bind_assoc]
-    congr 1; funext rc; rcases sch.receive (gs.st p) c rc with _ | ⟨st', t', i', m'⟩ <;> (try dsimp only) <;> (try split_ifs) <;> simp [StateT.run_pure, StateT.run_map, StateT.run_set]
+    congr 1; funext rc; rcases sch.receive (gs.st p) c rc with _ | ⟨st', t', i', m'⟩ <;> dsimp only <;> (try split_ifs) <;> simp [StateT.run_pure, StateT.run_map, StateT.run_set]
   · exact forgetCoinS1_liftStateT (CryptoGames.SM.corrR cfg p)
 
 private theorem forgetCoinW_bhE2EStepLocalSmCoinLogged {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -2596,7 +2603,7 @@ private theorem run_bhE2EStepLocalSmCoinLogged_ij {S : SignalPqxdh.Setup} {ℓ :
     cases (gs0.win || (gs0.inTransit p0.other c0).isSome || !(gs0.safeInj Δ) || !(cfg.injOK c0)); swap; · simp [StateT.run_pure]
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, StateT.run_monadLift, monadLift_self,
       WriterT.run_bind, hrecv, run_liftM_prob, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind, List.nil_append]
-    congr 1; funext rc; rcases sch.receive (gs0.st p0) c0 rc with _ | ⟨st', t', i', m'⟩ <;> (try dsimp only) <;> (try split_ifs) <;>
+    congr 1; funext rc; rcases sch.receive (gs0.st p0) c0 rc with _ | ⟨st', t', i', m'⟩ <;> dsimp only <;> (try split_ifs) <;>
       simp [StateT.run_pure, StateT.run_map, StateT.run_set, List.empty_eq]
   unfold bhE2EStepLocalSmCoinLogged bhE2EStepLocalSm
   cases (!bhE2EDrvInstClean σ i); swap; · simp
@@ -2649,7 +2656,7 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
 
 private def cliE2EDrvImplWithLogState :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (DrvLogState S ℓ) ProbComp) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (StateT (DrvLogState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -2697,7 +2704,7 @@ private theorem simulateQ_nested_run {ι κ σ₁ σ₂ α : Type} {G : OracleSp
     (inner : QueryImpl T (StateT σ₂ ProbComp)) (outer : QueryImpl G (StateT σ₁ (OracleComp T)))
     (oa : OracleComp G α) (s₁ : σ₁) (s₂ : σ₂) :
     (simulateQ inner ((simulateQ outer oa).run s₁)).run s₂ =
-      ((simulateQ (fun q => StateT.mk fun s => simulateQ inner ((outer q).run s)) oa).run s₁).run s₂ := by
+      ((simulateQ (QueryImpl.mk fun q => StateT.mk fun s => simulateQ inner ((outer q).run s)) oa).run s₁).run s₂ := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
   | pure a => simp only [simulateQ_pure, StateT.run_pure]
   | query_bind q mx ih =>
@@ -2706,11 +2713,11 @@ private theorem simulateQ_nested_run {ι κ σ₁ σ₂ α : Type} {G : OracleSp
 
 private def cliAdapterStepImplWithLogState :
     QueryImpl (unifSpec + bhGameSpec S ℓ (BitVec 512)) (StateT (CliAdapterState S) (StateT (DrvLogState S ℓ) ProbComp)) :=
-  fun q => StateT.mk fun σ_ad => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT) ((bhShallowAdapterImpl S ℓ (BitVec 512) q).run σ_ad)
+  QueryImpl.mk fun q => StateT.mk fun σ_ad => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT) ((bhShallowAdapterImpl S ℓ (BitVec 512) q).run σ_ad)
 
 private def cliHonestStepImplWith :
     QueryImpl (unifSpec + bhGameSpec S ℓ (BitVec 512)) (StateT (cliAdapterStateTy S ℓ).denote (StateT (DrvLogState S ℓ) ProbComp)) :=
-  fun q => StateT.mk fun s => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT)
+  QueryImpl.mk fun q => StateT.mk fun s => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT)
     ((handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ) (cliAdapterHandle decT encT S ℓ) q).run s)
 
 private theorem partyEnc_eq_partyToBool (p : Party) : CryptoGames.SM.partyEnc p = partyToBool p := by cases p <;> rfl
@@ -3582,9 +3589,7 @@ private theorem isQueryBoundP_cliAdapterHandleTbl_eval_ij_cr {S : SignalPqxdh.Se
     unfold adapterCrArm
     repeat' first
       | with_reducible exact qb0_ret P_tgt
-      | with_reducible apply qb0_ite P_tgt
       | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
-      | with_reducible apply qb0_bind_ret P_tgt
       | refine qb0_bind P_tgt (qb0_query P_tgt (by
           simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, e2eBhAdapterCodec, e2eAdapterCodec,
             bhCtlUnStart, bhClassifyTarget, bhClassifyTargetOnly, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
@@ -3593,7 +3598,7 @@ private theorem isQueryBoundP_cliAdapterHandleTbl_eval_ij_cr {S : SignalPqxdh.Se
   | some c =>
     unfold cliAdapterHandleTbl
     refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))))
-    unfold cliAdapterIjArmTbl cliQuery; cases p <;>
+    unfold cliAdapterIjArmTbl cliQuery
     repeat' first
       | with_reducible exact qb0_ret P_tgt
       | with_reducible apply qb0_ite P_tgt
@@ -3785,7 +3790,9 @@ private theorem eval_pack8BytesE {ℓ : ℕ} {Pt : Type} {decT : PublicKey → O
   · intro i hi acc; rw [List.mem_range] at hi
     have hget : (bs.drop i).take 1 = [bs[i]'(by omega)] := by rw [List.take_one_drop_eq_of_lt_length (by omega)]; rfl
     have h2 : (adapterPureOp (decT := decT) (encT := encT) (.bytesTakeK 8 1) (Γ := Ty.nat :: Ty.nat :: B 8 :: Γ) (adapterPureOp (.bytesDrop 8) (.pair .v0 .v2))).eval (.cons i (.cons acc (.cons bs ρ))) = [bs[i]'(by omega)] := by
-      rw [eval_adapterPureOp, eval_adapterPureOp]; simpa [E2EPureOp.eval, Expr.eval, Expr.v0, Expr.v2, _root_.ReductionDsl.Env.get] using hget
+      rw [eval_adapterPureOp, eval_adapterPureOp]
+      dsimp only [E2EPureOp.eval, Expr.eval, Expr.v0, Expr.v2, _root_.ReductionDsl.Env.get]
+      exact hget
     change (byte1ToNatE _).eval _ + 256 * acc = _; rw [eval_byte1ToNatE _ _ _ h2]; simp only [Nat.one_mul, pow_one, hget, packBytesLE, Nat.mul_zero, Nat.add_zero]
 
 private theorem eval_pack32PbytesE {ℓ : ℕ} {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -3947,6 +3954,17 @@ private theorem opksTblOfList_eq_any {S : SignalPqxdh.Setup} (l : List ((Fin S.N
         Bool.eq_false_iff.mpr fun hT => by simp only [Bool.and_eq_true, beq_iff_eq] at hT; rcases hT with ⟨⟨⟨⟨rfl, rfl⟩, _⟩, ho⟩, _⟩; exact hk ⟨rfl, rfl, ho.symm⟩
       simp only [hk, ↓reduceIte, hHeadFalse, Bool.false_or]; exact ih hNodup.2
 
+private theorem e2ePureOp_eval_finVal {ℓ n : ℕ} (k : Fin n) :
+    E2EPureOp.eval ℓ (.finVal n) k = k.val := rfl
+private theorem e2ePureOp_eval_pu32OfNat {ℓ : ℕ} (n : ℕ) :
+    E2EPureOp.eval ℓ .pu32OfNat n = UInt32.ofNat n := rfl
+private theorem e2ePureOp_eval_pu32ToNat {ℓ : ℕ} (k : UInt32) :
+    E2EPureOp.eval ℓ .pu32ToNat k = k.toNat := rfl
+private theorem e2ePureOp_eval_pu32Eq {ℓ : ℕ} (p : UInt32 × UInt32) :
+    E2EPureOp.eval ℓ .pu32Eq p = (p.1 == p.2) := rfl
+private theorem e2ePureOp_eval_pbytesLen {ℓ : ℕ} {w : ℕ+} (x : SignalPqxdh.Bytes) :
+    E2EPureOp.eval ℓ (.pbytesLen w) x = x.length := rfl
+
 private theorem eval_stepBaseMirrorTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ decT encT) Γ (drvMirrorTblTy S ℓ))
@@ -3966,30 +3984,36 @@ private theorem eval_stepBaseMirrorTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     all_goals try rfl
     rcases b with ⟨ikB, idSig, spkB, spkSig, opkB?, pqspk, pqspkB, pqspkSig⟩; have ⟨hSpk, hPq⟩ := hBndLen u j _ rfl rfl
     dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, CryptoVerification.E2E.Costed.bundleOfV, drvMirrorTblToV] at hSpk hPq ⊢
-    try simp only [_root_.ReductionDsl.Env.get]
     congr 1; congr 1; funext i0 i1 i2 i3 i4 i5; rw [eval_tset6E]
-    simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval]
+    simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp,
+      e2ePureOp_eval_pu32ToNat, e2ePureOp_eval_pu32OfNat, e2ePureOp_eval_finVal]
     rw [eval_pack1568Key4E _ _ pqspkB (by simp [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]) hPq,
       eval_pack32PbytesE _ _ spkB (by simp [Expr.eval, Expr.v0, Expr.v1, _root_.ReductionDsl.Env.get]) hSpk]
     simp only [Expr.eval, _root_.ReductionDsl.Env.get, bundlesTblOfList, List.foldr_cons]
   · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
     all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]; try simp only [_root_.ReductionDsl.Env.get]
+    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
     congr 1; congr 1; congr 1; funext i0 i1 i2; rw [eval_tset3E]
-    simp [Expr.eval, Expr.v0, Expr.v3, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, opksTblOfList]
+    simp only [Expr.eval, Expr.v0, Expr.v3, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+    dsimp only [E2EPureOp.eval]
+    simp [opksTblOfList]
     by_cases hcond : i0 = u.val ∧ i1 = j.val ∧ i2 = o.val <;> simp only [hcond, ↓reduceIte]
   · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
     all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]; try simp only [_root_.ReductionDsl.Env.get]
+    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
     congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
-    simp [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, sendsOpkTblOfList,
+    simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+    dsimp only [E2EPureOp.eval]
+    simp [sendsOpkTblOfList,
       Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
     by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
   · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
     all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]; try simp only [_root_.ReductionDsl.Env.get]
+    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
     congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
-    simp [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, sendsNoOpkTblOfList,
+    simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+    dsimp only [E2EPureOp.eval]
+    simp [sendsNoOpkTblOfList,
       Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
     by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
   · rcases rest with _ | (_ | (_ | (_ | (_ | (_ | (_ | _)))))) <;> rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
@@ -4012,8 +4036,8 @@ private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
       (.caseSum .v0 (.tget (.tget (.snd (.snd (.snd (.snd (.fst .v2))))) (adapterPureOp (.finVal S.N_id) (.fst .v0))) (adapterPureOp (.finVal S.N_send_no_opk) (.snd .v0))) .none)
   have hSendsEq : sendsLookupE.eval ρ0 = (d.sends.find? (fun (s, _, _) => s == sidOfV (ℓ := ℓ) sv)).map (fun (_, bnd, hdr) => (bundleV (ℓ := ℓ) bnd, hdrV (ℓ := ℓ) hdr)) := by
     rcases sv with ⟨u, i⟩ | (⟨u, i⟩ | (⟨k, j, o⟩ | ⟨k, j, l⟩))
-    · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, Expr.v1, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, drvMirrorTblToV, sidOfV]; exact sendsOpkTblOfList_eq_find? d.sends u i
-    · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, drvMirrorTblToV, sidOfV]; exact sendsNoOpkTblOfList_eq_find? d.sends u i
+    · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, Expr.v1, _root_.ReductionDsl.Env.get, eval_adapterPureOp, drvMirrorTblToV, sidOfV]; dsimp only [E2EPureOp.eval]; exact sendsOpkTblOfList_eq_find? d.sends u i
+    · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp, drvMirrorTblToV, sidOfV]; dsimp only [E2EPureOp.eval]; exact sendsNoOpkTblOfList_eq_find? d.sends u i
     · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get, sidOfV]; symm; rw [Option.map_eq_none_iff, List.find?_eq_none]; rintro ⟨s, _, _⟩ hmem; have hInit := hSendsInit _ hmem; cases s <;> simp at hInit ⊢
     · simp only [sendsLookupE, ρ0, Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get, sidOfV]; symm; rw [Option.map_eq_none_iff, List.find?_eq_none]; rintro ⟨s, _, _⟩ hmem; have hInit := hSendsInit _ hmem; cases s <;> simp at hInit ⊢
   dsimp only [bhShallowStepMirrorGuard]; rw [Expr.eval, hSendsEq]
@@ -4024,9 +4048,11 @@ private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
     by_cases hPre : hdr.spkId = hdr.pqspkId ∧ bnd.spkB.length = 32 ∧ bnd.pqspkB.length = 1568
     · obtain ⟨hHdrId, hSpk, hPq⟩ := hPre
       have hPreTrue : (hdr.spkId == hdr.pqspkId && (decide (bnd.spkB.length = 32) && decide (bnd.pqspkB.length = 1568))) = true := by simp [hHdrId, hSpk, hPq]
-      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, bundleV, hdrV, PNat.val_ofNat, hPreTrue, ↓reduceIte]
+      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp,
+        e2ePureOp_eval_pu32Eq, e2ePureOp_eval_pbytesLen, bundleV, hdrV, PNat.val_ofNat, hPreTrue, ↓reduceIte]
       rw [eval_pack1568Key4E _ _ bnd.pqspkB (by simp [Expr.eval, Expr.v0, Expr.v1, Expr.v2, ρ0, _root_.ReductionDsl.Env.get, bundleV]) hPq]
-      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, bundleV, hdrV, drvMirrorTblToV]
+      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, bundleV, hdrV, drvMirrorTblToV]
+      dsimp only [E2EPureOp.eval]
       rw [eval_pack32PbytesE _ _ bnd.spkB (by simp [Expr.eval, Expr.v0, Expr.v1, Expr.v2, ρ0, _root_.ReductionDsl.Env.get, bundleV]) hSpk]
       rw [bundlesTblOfList_eq_find? d.bundles hBundlesSz bnd hdr hSpk hPq hHdrId]
       cases d.bundles.find? (fun ((_, j), (spkB, pqspkB)) => spkB == bnd.spkB && pqspkB == bnd.pqspkB && hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val) with
@@ -4036,7 +4062,7 @@ private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
         have hPrins := prinsTblOfList_eq_any d.prins hPrinsNodup u_resp bnd.ikB
         cases hopk : bnd.opkB? with
         | none =>
-          simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, bundleV, hdrV, drvMirrorTblToV, hopk]
+          simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, bundleV, hdrV, drvMirrorTblToV, hopk]
           conv_rhs => simp only [← hPrins, show bhBaseOpkOk d u_resp j_resp bnd = true by simp [bhBaseOpkOk, hopk]]
           cases prinsTblOfList d.prins u_resp.val with
           | none => simp
@@ -4046,7 +4072,7 @@ private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
             · simp [h1]
         | some opkPair =>
           rcases opkPair with ⟨opkId, opkPk⟩; have hOpks := opksTblOfList_eq_any d.opks hOpksNodup u_resp j_resp opkId opkPk
-          simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, bundleV, hdrV, drvMirrorTblToV, hopk]
+          simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, ρ0, _root_.ReductionDsl.Env.get, eval_adapterPureOp, bundleV, hdrV, drvMirrorTblToV, hopk]
           conv_rhs => simp only [← hPrins, show bhBaseOpkOk d u_resp j_resp bnd = match opksTblOfList d.opks u_resp.val j_resp.val opkId.toNat with | none => false | some pk => pk == opkPk by simp [bhBaseOpkOk, hopk, ← hOpks]]
           cases prinsTblOfList d.prins u_resp.val with
           | none => simp
@@ -4063,7 +4089,9 @@ private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt
       have hBndNone : d.bundles.find? (fun ((_, j), (spkB, pqspkB)) => spkB == bnd.spkB && pqspkB == bnd.pqspkB && hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val) = none :=
         List.find?_eq_none.mpr fun ⟨⟨_, j⟩, spkB, pqspkB⟩ hmem hT => by
           obtain ⟨heSpk, hePq⟩ := hBundlesSz _ hmem; simp only [Bool.and_eq_true, beq_iff_eq] at hT; rcases hT with ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩; exact hPre ⟨h1.trans h2.symm, heSpk, hePq⟩
-      rw [hBndNone]; simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp, E2EPureOp.eval, bundleV, hdrV, PNat.val_ofNat, hPreFalse, Bool.false_eq_true, ↓reduceIte, Option.map]
+      rw [hBndNone]
+      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, _root_.ReductionDsl.Env.get, eval_adapterPureOp,
+        e2ePureOp_eval_pu32Eq, e2ePureOp_eval_pbytesLen, bundleV, hdrV, PNat.val_ofNat, hPreFalse, Bool.false_eq_true, ↓reduceIte, Option.map]
 
 end TblAdapterCouplingHelpers
 attribute [local simp] env_get_zero env_get_succ
@@ -4124,7 +4152,7 @@ private def cliHonestTblStepImplWith {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : T
     (P : SignalPqxdh.Primitives) (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (C : Crypto) (K : MlKem) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhGameSpec S ℓ (BitVec 512)) (StateT (cliAdapterTblStateTy S ℓ).denote (StateT (DrvLogState S ℓ) ProbComp)) :=
-  fun q => StateT.mk fun s => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT)
+  QueryImpl.mk fun q => StateT.mk fun s => simulateQ (cliE2EDrvImplWithLogState P ki C K qep decT encT)
     ((handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ) (cliAdapterHandleTbl decT encT S ℓ) q).run s)
 
 private theorem probComp_map_congr_support {α β : Type} (oa : ProbComp α) {f g : α → β} (h : ∀ a ∈ support oa, f a = g a) :
@@ -4172,7 +4200,13 @@ private theorem smArm_ret_bob {dTbl : (drvMirrorTblTy S ℓ).denote} {dLst : (dr
       ((Comp.ret (I := e2eBhAdapterIface S ℓ) (.pair r1 (cliBobUpdateStateTblExpr σ1 idx1 inst1 mReg1))).eval (.cons optRr ρ1))
       ((Comp.ret (I := e2eBhAdapterIface S ℓ) (.pair r2 (cliBobUpdateStateExpr σ2 idx2 inst2 mReg2))).eval (.cons optRr ρ2)) := by
   refine smArm_ret_pair P ki C K qep decT encT hr ?_ ?_
-  all_goals rcases optRr with _ | (_ | _) <;> dsimp only [cliBobUpdateStateTblExpr, cliBobUpdateStateExpr, Expr.eval, Expr.v0] <;> simp only [env_get_zero_rfl, env_get_succ_rfl, hσ, hidx, hinst, hmReg, hd, replaceDrv] <;> rfl
+  · rcases optRr with _ | (_ | _) <;>
+      dsimp only [cliBobUpdateStateTblExpr, cliBobUpdateStateExpr, Expr.eval, Expr.v0] <;>
+      simp only [env_get_zero_rfl, env_get_succ_rfl, hσ, hidx, hinst, hmReg, replaceDrv]
+    rfl
+  · rcases optRr with _ | (_ | _) <;>
+      dsimp only [cliBobUpdateStateTblExpr, cliBobUpdateStateExpr, Expr.eval, Expr.v0] <;>
+      simp only [env_get_zero_rfl, env_get_succ_rfl, hd]
 
 private theorem smArm_ret_alice {dTbl : (drvMirrorTblTy S ℓ).denote} {dLst : (drvMirrorTy S ℓ).denote} {Γ1 Γ2 : List (Ty (e2eSig ℓ))}
     {r1 : Expr (e2eAdapterOps ℓ decT encT) (.opt recvResultT :: Γ1) (e2eBhAdapterCodec S ℓ).R}
@@ -4187,7 +4221,13 @@ private theorem smArm_ret_alice {dTbl : (drvMirrorTblTy S ℓ).denote} {dLst : (
       ((Comp.ret (I := e2eBhAdapterIface S ℓ) (.pair r1 (cliAliceUpdateStateTblExpr σ1 idx1))).eval (.cons optRr ρ1))
       ((Comp.ret (I := e2eBhAdapterIface S ℓ) (.pair r2 (cliAliceUpdateStateExpr σ2 idx2))).eval (.cons optRr ρ2)) := by
   refine smArm_ret_pair P ki C K qep decT encT hr ?_ ?_
-  all_goals rcases optRr with _ | (_ | _) <;> dsimp only [cliAliceUpdateStateTblExpr, cliAliceUpdateStateExpr, Expr.eval, Expr.v0] <;> simp only [env_get_zero_rfl, env_get_succ_rfl, hσ, hidx, hd, replaceDrv] <;> rfl
+  · rcases optRr with _ | (_ | _) <;>
+      dsimp only [cliAliceUpdateStateTblExpr, cliAliceUpdateStateExpr, Expr.eval, Expr.v0] <;>
+      simp only [env_get_zero_rfl, env_get_succ_rfl, hσ, hidx, replaceDrv]
+    rfl
+  · rcases optRr with _ | (_ | _) <;>
+      dsimp only [cliAliceUpdateStateTblExpr, cliAliceUpdateStateExpr, Expr.eval, Expr.v0] <;>
+      simp only [env_get_zero_rfl, env_get_succ_rfl, hd]
 
 private theorem smArm_ite {dTbl : (drvMirrorTblTy S ℓ).denote} {dLst : (drvMirrorTy S ℓ).denote} {Γ1 Γ2 : List (Ty (e2eSig ℓ))}
     {b1 : Expr (e2eAdapterOps ℓ decT encT) Γ1 .bool} {b2 : Expr (e2eAdapterOps ℓ decT encT) Γ2 .bool}
@@ -4347,9 +4387,13 @@ private theorem step_eq_ctl_tbl (hKi : KiFreshKeys S ki) {s_lst : (cliAdapterSta
     | none => dsimp only [Comp.eval, Expr.eval, env_get_zero_rfl, env_get_succ_rfl, Expr.v3]; simp only [pure_bind, simulateQ_pure, StateT.run_pure, map_pure]; dsimp only [s_tbl, replaceDrv]; rw [hBaseEq]
     | some idx =>
       dsimp only [Comp.eval, Expr.eval, env_get_zero_rfl, env_get_succ_rfl, Expr.v0, Expr.v1, Expr.v4, Expr.v5]; rw [hGrdTbl idx, hGrdLst idx]
-      cases (bhShallowStepMirrorGuard (.inr (σ_e2e.toModelDriverBase, sid))).2 <;>
-      · dsimp only [Option.map, Comp.eval, Expr.eval, env_get_zero_rfl, env_get_succ_rfl, Expr.v0, Expr.v1, Expr.v5]
-        simp only [pure_bind, simulateQ_pure, StateT.run_pure, map_pure]; dsimp only [s_tbl, replaceDrv]; dsimp only at hBaseEq; rw [hBaseEq]; try rfl
+      cases (bhShallowStepMirrorGuard (.inr (σ_e2e.toModelDriverBase, sid))).2 with
+      | none =>
+        dsimp only [Option.map, Comp.eval, Expr.eval, env_get_zero_rfl, env_get_succ_rfl, Expr.v0, Expr.v1, Expr.v5]
+        simp only [pure_bind, simulateQ_pure, StateT.run_pure, map_pure]; dsimp only [s_tbl, replaceDrv]; dsimp only at hBaseEq; rw [hBaseEq]
+      | some _ =>
+        dsimp only [Option.map, Comp.eval, Expr.eval, env_get_zero_rfl, env_get_succ_rfl, Expr.v0, Expr.v1, Expr.v5]
+        simp only [pure_bind, simulateQ_pure, StateT.run_pure, map_pure]; dsimp only [s_tbl, replaceDrv]; dsimp only at hBaseEq; rw [hBaseEq]; rfl
   · simp only [mem_support_bind_iff]; rintro out ⟨⟨optIdx, σ'⟩, hout, hout2⟩
     obtain ⟨hBaseEq, hMir'⟩ := compositionLocalStart_base_mirror hKi C K (some σ_e2e.b) rfl hInv.mirror_ki sid hout
     have hInv' : TblListCouplingInv s_lst σ' := ⟨hBaseEq ▸ hMir', hBaseEq ▸ hInv.bundles_sz, hBaseEq ▸ hInv.drv_eq⟩

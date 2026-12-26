@@ -49,7 +49,7 @@ variable {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
 theorem isQueryBoundP_false (oa : OracleComp spec α) (n : ℕ) :
     IsQueryBoundP oa (fun _ => False) n := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => trivial
+  | pure a => exact isQueryBoundP_pure _ a n
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl not_false, fun u => by simp [ih u]⟩
@@ -58,7 +58,7 @@ theorem isQueryBoundP_congr {oa : OracleComp spec α} {p q : ι → Prop}
     [DecidablePred p] [DecidablePred q] (hpq : ∀ x, p x ↔ q x) {n : ℕ}
     (h : IsQueryBoundP oa p n) : IsQueryBoundP oa q n := by
   induction oa using OracleComp.inductionOn generalizing n with
-  | pure _ => trivial
+  | pure a => exact isQueryBoundP_pure q a n
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h ⊢
     exact ⟨h.1.imp (mt (hpq t).mpr) id, fun u => by simpa [hpq t] using ih u (h.2 u)⟩
@@ -336,7 +336,8 @@ theorem sim_queries_proof (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
       · exact qb_liftQ_query (fun h => absurd h (hQu_QInr n)) s
       · exact absurd rfl hnp
   rw [StateT.run'_eq, ← Nat.add_zero q]
-  exact isQueryBoundP_bind ((isQueryBoundP_map_iff _ _ _).mpr hsim) fun _ _ => trivial
+  exact isQueryBoundP_bind ((isQueryBoundP_map_iff _ _ _).mpr hsim) fun _ _ =>
+    isQueryBoundP_pure _ _ 0
 
 end Queries
 

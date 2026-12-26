@@ -1,0 +1,236 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64.Effects.Hoare
+public import ProofLib.Core.Effects.ProcessCore
+
+/-!
+# Whole-Binary Adequacy Bridges (`ProofLib.Effects.Process`)
+
+- **Layer / Role**: Untrusted verification infrastructure (`ProofLib:Effects`, `Role::Proof`).
+- **Purpose**: AArch64 specializations of `ProofLib.Effects.ProcessCore` bridging `ExecAtEff`
+  proofs in each orthogonal channel mode directly to trusted whole-binary statements in
+  `Arm64.Trusted.Process`:
+  - `elf_adequacy_ct_unbounded`: single-run CT-trace `ProcessRunsTo` adequacy
+  - `elf_adequacy_ct_memBound`: joint single-run CT-trace + `memAccessBytes` `ProcessRunsTo` adequacy
+  - `elf_adequacy_memBound` / `elfRunsTo_memBound_of_exec` / `elfRunsTo_memExact_of_exec`:
+    `ElfRunsTo` with `memAccessBytes tr ≤ B` or `memAccessBytes tr = B`
+  - `elf_adequacy_sysc` / `elfSyscallEquiv_of_exec`: `ElfSyscallEquiv`
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace AtomSep.Effects
+
+open Arm64 Arm64.Process AtomSep
+
+/-- Canonical AArch64 `EffProcessArch` instance over `arm64Machine` and `AtomSep.SepProp`. -/
+@[expose, reducible] noncomputable def arm64EffProcessArch : EffProcessArch arm64Machine SepProp where
+  toEffHoareArch := arm64EffHoareArch
+  VaGranularity := VaGranularity
+  defaultGranularity := .gib64
+  vaLimit := USER_VA_LIMIT
+  fullStateWorldAt := fullStateWorldAt
+  fullStateWorld := fullStateWorld
+  fullStateWorldAt_default := fullStateWorldAt_gib64
+  loadState_adequacy_eff_budget_at := fun g B {_ _ _ _ _ _} htop hrlim hload hexec =>
+    elf_loadState_adequacy_eff_budget_at g B htop hrlim hload hexec
+  loadState_adequacy_eff_unbounded_at := fun g {_ _ _ _ _ _} htop hrlim hload hexec =>
+    elf_loadState_adequacy_eff_unbounded_at g htop hrlim hload hexec
+
+/-! ## 1. Mode-Specialized Adequacy Wrappers -/
+
+/-- Adequacy specialized for CT + finite memory-access budget `B`: automatically discards
+    `effectsOwn []` and `syscallTraceOwn []` into persistent `ctModeCtx`. -/
+theorem elf_adequacy_ct_memBound_at (g : VaGranularity) (B : Nat) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorldAt g s0 ∗
+        (ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ memBoundCap B ∗ memCredits B)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_ct_memBound_atG arm64EffProcessArch g B htop hrlim hload hexec
+
+/-- Adequacy specialized for CT + finite memory-access budget `B` (default `.gib64`). -/
+theorem elf_adequacy_ct_memBound (B : Nat) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorld s0 ∗
+        (ctModeCtx ∗ ctTraceOwn [] ∗ ditOwn .full false ∗ memBoundCap B ∗ memCredits B)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_ct_memBoundG arm64EffProcessArch B htop hrlim hload hexec
+
+/-- Adequacy specialized for CT-only proofs (unbounded memory credits). -/
+theorem elf_adequacy_ct_unbounded_at (g : VaGranularity) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorldAt g s0 ∗ (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_ct_unbounded_atG arm64EffProcessArch g htop hrlim hload hexec
+
+/-- Adequacy specialized for CT-only proofs (default `.gib64`). -/
+theorem elf_adequacy_ct_unbounded {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorld s0 ∗ (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_ct_unboundedG arm64EffProcessArch htop hrlim hload hexec
+
+/-- Adequacy specialized for memory-access-bound-only proofs (zero `ditOwn`, zero CT/raw/syscall
+    churn). -/
+theorem elf_adequacy_memBound_at (g : VaGranularity) (B : Nat) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorldAt g s0 ∗ (memOnlyCtx ∗ memBoundCap B ∗ memCredits B)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_memBound_atG arm64EffProcessArch g B htop hrlim hload hexec
+
+/-- Adequacy specialized for memory-access-bound-only proofs (default `.gib64`). -/
+theorem elf_adequacy_memBound (B : Nat) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorld s0 ∗ (memOnlyCtx ∗ memBoundCap B ∗ memCredits B)) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_memBoundG arm64EffProcessArch B htop hrlim hload hexec
+
+/-- Adequacy specialized for syscall-equivalence proofs (zero `ditOwn`, raw/CT discarded,
+    memory credits unbounded). -/
+theorem elf_adequacy_sysc_at (g : VaGranularity) {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorldAt g s0 ∗ (syscOnlyCtx ∗ syscallTraceOwn [])) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_sysc_atG arm64EffProcessArch g htop hrlim hload hexec
+
+/-- Adequacy specialized for syscall-equivalence proofs (default `.gib64`). -/
+theorem elf_adequacy_sysc {img : ElfImage}
+    {inputs : ProcessInputs} {s0 : State}
+    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : inputs.init.rlimits = {})
+    (hload : img.loadState inputs = .ok s0)
+    (hexec :
+      (fullStateWorld s0 ∗ (syscOnlyCtx ∗ syscallTraceOwn [])) ⊢
+      ExecAtEff (fun out tr => onExit out ∧ tracePost out tr) img.entry) :
+    ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+  elf_adequacy_syscG arm64EffProcessArch htop hrlim hload hexec
+
+/-! ## 2. Direct Whole-Binary Statement Bridges (`ElfRunsTo`, `ElfSyscallEquiv`) -/
+
+/-- Direct bridge from a memory-bound `ExecAtEff` proof to `ElfRunsTo` with
+    `memAccessBytes tr ≤ B inputs`. -/
+theorem elfRunsTo_memBound_of_exec
+    {elfBytes : List (BitVec 8)} {valid : ProcessInputs → Prop}
+    {post : ProcessInputs → ProcessOutcome → Prop}
+    {B : ProcessInputs → Nat} {img : ElfImage}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (htop : ∀ inputs, valid inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : ∀ inputs, valid inputs → inputs.init.rlimits = {})
+    (hload_ex : ∀ inputs, valid inputs → ∃ s0, img.loadState inputs = .ok s0)
+    (hexec : ∀ inputs s0, valid inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ (memOnlyCtx ∗ memBoundCap (B inputs) ∗ memCredits (B inputs))) ⊢
+        ExecAtEff (fun out tr => post inputs out ∧ memAccessBytes tr ≤ B inputs) img.entry) :
+    ElfRunsTo elfBytes valid post (fun _ _ => False) Program.pureMem
+      (fun inputs _ tr => memAccessBytes tr ≤ B inputs) :=
+  elfRunsTo_memBound_of_execG arm64EffProcessArch rfl hparse htop hrlim hload_ex hexec
+
+/-- Direct bridge from an exact memory-access `ExecAtEff` proof to `ElfRunsTo` with
+    `memAccessBytes tr = B inputs`. -/
+theorem elfRunsTo_memExact_of_exec
+    {elfBytes : List (BitVec 8)} {valid : ProcessInputs → Prop}
+    {post : ProcessInputs → ProcessOutcome → Prop}
+    {B : ProcessInputs → Nat} {img : ElfImage}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (htop : ∀ inputs, valid inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : ∀ inputs, valid inputs → inputs.init.rlimits = {})
+    (hload_ex : ∀ inputs, valid inputs → ∃ s0, img.loadState inputs = .ok s0)
+    (hexec : ∀ inputs s0, valid inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ (memOnlyCtx ∗ memBoundCap (B inputs) ∗ memCredits (B inputs))) ⊢
+        ExecAtEff (fun out tr => post inputs out ∧ memAccessBytes tr = B inputs) img.entry) :
+    ElfRunsTo elfBytes valid post (fun _ _ => False) Program.pureMem
+      (fun inputs _ tr => memAccessBytes tr = B inputs) :=
+  elfRunsTo_memExact_of_execG arm64EffProcessArch rfl hparse htop hrlim hload_ex hexec
+
+/-- Direct bridge from two `syscOnlyCtx` `ExecAtEff` proofs to `ElfSyscallEquiv`. -/
+theorem elfSyscallEquiv_of_exec
+    {elf₁ elf₂ : List (BitVec 8)} {valid : ProcessInputs → Prop}
+    {img₁ img₂ : ElfImage}
+    {outPost : ProcessInputs → ProcessOutcome → Prop}
+    {syscOf : ProcessInputs → List SyscallEvent}
+    (hparse₁ : ElfImage.parse elf₁ = .ok img₁)
+    (hparse₂ : ElfImage.parse elf₂ = .ok img₂)
+    (htop : ∀ inputs, valid inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
+    (hrlim : ∀ inputs, valid inputs → inputs.init.rlimits = {})
+    (hload₁ : ∀ inputs, valid inputs → ∃ s0, img₁.loadState inputs = .ok s0)
+    (hload₂ : ∀ inputs, valid inputs → ∃ s0, img₂.loadState inputs = .ok s0)
+    (hexec₁ : ∀ inputs s0, valid inputs → img₁.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ (syscOnlyCtx ∗ syscallTraceOwn [])) ⊢
+        ExecAtEff (fun out tr => outPost inputs out ∧ syscallTrace tr = syscOf inputs) img₁.entry)
+    (hexec₂ : ∀ inputs s0, valid inputs → img₂.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ (syscOnlyCtx ∗ syscallTraceOwn [])) ⊢
+        ExecAtEff (fun out tr => outPost inputs out ∧ syscallTrace tr = syscOf inputs) img₂.entry)
+    (hobs_eq : ∀ inputs out₁ out₂, valid inputs → outPost inputs out₁ → outPost inputs out₂ →
+      out₁.exitCode = out₂.exitCode ∧
+      out₁.signal = out₂.signal ∧
+      out₁.stdout = out₂.stdout ∧
+      out₁.stderr = out₂.stderr ∧
+      out₁.fs.entries = out₂.fs.entries) :
+    ElfSyscallEquiv elf₁ elf₂ valid :=
+  elfSyscallEquivFor_of_execG arm64EffProcessArch rfl hparse₁ hparse₂ htop hrlim hload₁ hload₂
+    hexec₁ hexec₂ hobs_eq
+
+end AtomSep.Effects
+
+end

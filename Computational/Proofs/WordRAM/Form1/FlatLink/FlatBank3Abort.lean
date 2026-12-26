@@ -26,7 +26,7 @@ import Computational.Proofs.WordRAM.Link.NativeRelocCap
 import Computational.Proofs.WordRAM.Link.TransducerLink1
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Computational.Proofs.WordRAM.Session.MapsCongr
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Flat Bank-`0..3` Catch-C Abort + Per-Kind + Split-Time 2-Stage Linker (`FlatBank3Abort`)
@@ -547,14 +547,18 @@ private theorem fb3aRunRAMHandleLoop_eq_onAnsAt {ι_in : Type} {G_in : OracleSpe
   | query_bind t mx ih =>
       intro qRem rem snap hTot hKind hFit hHon
       rcases t with u | gq
-      · simp only [simulateQ_query_bind, restrictAnsAt, OracleQuery.input_query, OracleQuery.cont_query] at hTot hKind hFit ⊢
+      · have hResInl : restrictAnsAt (spec := G_in) ans0 (.inl u) =
+            liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt G_in ans0) (.inl u)) := rfl
+        simp only [simulateQ_query_bind, hResInl, OracleQuery.input_query, OracleQuery.cont_query] at hTot hKind hFit ⊢
         rw [fb3aRunRAMHandleLoop_query_inl, simulateQ_bind, simulateQ_spec_query]
         change (liftM (OracleSpec.query (spec := unifSpec + specHonest (WBH ℓ Pt S) (fb3aHonestW w S ℓ Pt)) (.inl u)) : OracleComp _ _) >>= _ = _
         refine OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ih v
           (aflIsQueryBoundP_of_eq (((isQueryBoundP_query_bind_iff _ _ _ _).1 hTot).2 v) (by simp [liftPred]))
           (fun k => aflIsQueryBoundP_of_eq (((isQueryBoundP_query_bind_iff _ _ _ _).1 (hKind k)).2 v) (by simp [liftPred]))
           (((allQ_query_bind_iff _ (.inl u : ℕ ⊕ G_in.Domain) _).1 hFit).2 v) hHon
-      · simp only [simulateQ_query_bind, restrictAnsAt, OracleQuery.input_query, OracleQuery.cont_query] at hTot hKind hFit ⊢
+      · have hResInr : restrictAnsAt (spec := G_in) ans0 (.inr gq) =
+            Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt G_in ans0) (.inr gq)) := rfl
+        simp only [simulateQ_query_bind, hResInr, OracleQuery.input_query, OracleQuery.cont_query] at hTot hKind hFit ⊢
         have hTot'0 : IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt G_in ans0) (.inr gq)) : OracleComp _ _) >>= fun a => SimAns G_in ans0 (mx a.1))
             (fun t => liftPred (fun _ => true) t = true) qRem := by simpa [bind_map_left] using hTot
         have hKind'0 : ∀ k, IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt G_in ans0) (.inr gq)) : OracleComp _ _) >>= fun a => SimAns G_in ans0 (mx a.1))
@@ -621,24 +625,25 @@ private theorem fb3aEqOnAnsPred_simMPrimAdv_of_restrictHonest {w : ℕ} {S : Set
     fun q a => ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) q a ∧ BhAnsWordWFSat w S ℓ q a
   have hFit := mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr
   let TgtSpec := unifSpec + specAnsPred (BhGA S ℓ) bhPred
-  let evalHonestMPrim : QueryImpl (unifSpec + specHonest (WBH ℓ Pt S) (fb3aHonestW w S ℓ Pt)) (OracleComp TgtSpec)
-    | .inl u => (OracleSpec.query (spec := TgtSpec) (.inl u) : OracleComp TgtSpec _)
-    | .inr (.inl (.inl p)) => let c := primImpl MP.P p
-        liftM ((fun x : Subtype (MonadAttach.CanReturn c) => (⟨x.1, hFit (.inl p) x.1 x.2⟩ : { a // fb3aHonestW w S ℓ Pt (.inl (.inl p)) a })) <$> MonadAttach.attach c)
-    | .inr (.inl (.inr p)) => let c := SessionPrim.sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam p
-        liftM ((fun x : Subtype (MonadAttach.CanReturn c) => (⟨x.1, hFit (.inr p) x.1 x.2⟩ : { a // fb3aHonestW w S ℓ Pt (.inl (.inr p)) a })) <$> MonadAttach.attach c)
-    | .inr (.inr bq) => (OracleSpec.query (spec := TgtSpec) (.inr bq) : OracleComp TgtSpec _)
+  let evalHonestMPrim : QueryImpl (unifSpec + specHonest (WBH ℓ Pt S) (fb3aHonestW w S ℓ Pt)) (OracleComp TgtSpec) :=
+    QueryImpl.mk fun
+      | .inl u => (OracleSpec.query (spec := TgtSpec) (.inl u) : OracleComp TgtSpec _)
+      | .inr (.inl (.inl p)) => let c := primImpl MP.P p
+          liftM ((fun x : Subtype (MonadAttach.CanReturn c) => (⟨x.1, hFit (.inl p) x.1 x.2⟩ : { a // fb3aHonestW w S ℓ Pt (.inl (.inl p)) a })) <$> MonadAttach.attach c)
+      | .inr (.inl (.inr p)) => let c := SessionPrim.sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam p
+          liftM ((fun x : Subtype (MonadAttach.CanReturn c) => (⟨x.1, hFit (.inr p) x.1 x.2⟩ : { a // fb3aHonestW w S ℓ Pt (.inl (.inr p)) a })) <$> MonadAttach.attach c)
+      | .inr (.inr bq) => (OracleSpec.query (spec := TgtSpec) (.inr bq) : OracleComp TgtSpec _)
   have hCompEq : evalHonestMPrim ∘ₛ restrictHonest (fb3aHonestW w S ℓ Pt) =
     restrictAnsPred (spec := BhGA S ℓ) bhPred ∘ₛ simMPrimAdv ℓ Pt MP (BhGA S ℓ) := by
-    funext t; rcases t with u | ((p | p) | bq)
+    apply QueryImpl.ext; intro t; rcases t with u | ((p | p) | bq)
     · simp [QueryImpl.compose, restrictHonest, simMPrimAdv, restrictAnsPred, evalHonestMPrim, TgtSpec]
-    · simp only [QueryImpl.compose, restrictHonest, simMPrimAdv]
+    · simp only [QueryImpl.compose, QueryImpl.mk_apply, restrictHonest, simMPrimAdv]
       rw [simulateQ_map, simulateQ_spec_query]
-      dsimp only [evalHonestMPrim]; rw [aflSimulateQ_restrictAnsPred_liftM_probComp, aflMap_liftM_probComp, Functor.map_map]
+      dsimp only [evalHonestMPrim, QueryImpl.mk_apply]; rw [aflSimulateQ_restrictAnsPred_liftM_probComp, aflMap_liftM_probComp, Functor.map_map]
       exact congrArg liftM WeaklyLawfulMonadAttach.map_attach
-    · simp only [QueryImpl.compose, restrictHonest, simMPrimAdv]
+    · simp only [QueryImpl.compose, QueryImpl.mk_apply, restrictHonest, simMPrimAdv]
       rw [simulateQ_map, simulateQ_spec_query]
-      dsimp only [evalHonestMPrim]; rw [aflSimulateQ_restrictAnsPred_liftM_probComp, aflMap_liftM_probComp, Functor.map_map]
+      dsimp only [evalHonestMPrim, QueryImpl.mk_apply]; rw [aflSimulateQ_restrictAnsPred_liftM_probComp, aflMap_liftM_probComp, Functor.map_map]
       exact congrArg liftM WeaklyLawfulMonadAttach.map_attach
     · simp [QueryImpl.compose, restrictHonest, simMPrimAdv, restrictAnsPred, evalHonestMPrim, TgtSpec]; rfl
   unfold eqOnAnsPred

@@ -13,6 +13,7 @@ public import LibsignalBinary.Proofs.Cli.MainBridge1 -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.AddressParamDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 
 /-! # CLI Party Addresses, VFS Loadability, & `DirValidRead` Helpers (`Cli.MainBridge2`) -/
 
@@ -33,7 +34,7 @@ open CryptoVerification.SignalSession (
   Cmd Address PublicBundle PqParty stdioPaths bundleDir fileCapBytes
   addressFile identityKeyPairFile registrationIdFile coinsFile
   identityFile sessionFile signedPreKeyFile oneTimePreKeyFile oneTimeKyberPreKeyFile lastResortKyberPreKeyFile baseKeysFile
-  partyAddress le32 kyberRecordBytes baseKeysBytes publicBundleOf filesFold dirsFold LoadablePath partyDirs
+  partyAddress le32 kyberRecordBytes baseKeysBytes publicBundleOf filesFold dirsFold FsTreeWf LoadablePath partyDirs
 )
 open LibsignalBinary.Proofs.SignalSession.Cli.Parity (FilesVisibleRaw LoadableFile)
 open LibsignalBinary.Proofs.SignalSession.SessionCap.PqReachInv (ReachPqInvCli)
@@ -63,7 +64,7 @@ open LibsignalBinary.Proofs.Cli.Spec (BundleFilesFlatRaw)
 open LibsignalBinary.Proofs.Cli.MainBridge1 (
   ext_decimalBytes_eq cStringOfBytes_append cStringOfBytes_decimalBytes cStringOfBytes_pathBytes cStringOfBytes_static
   ValidComp normalizePath_single normalizePath_pair validRelFilePath_single validRelFilePath_pair
-  ancestorWalkErrno_single ancestorWalkErrno_pair validComp_toString_u32 validComp_baseKeys_u32 validComp_storeDirs
+  StdFsTree validComp_toString_u32 validComp_baseKeys_u32 validComp_storeDirs
   pqRootFileNames pqTopDirNames FlatTwoTierFiles revLookup flatTwoTierFiles_append IsFileQueryPath
   flat_mem_isFileQueryPath filesFold_entries_of_flat dirsFold_partyDirs_entries storeCommitDirNames ValidStoreKey
 )
@@ -307,47 +308,55 @@ theorem loadableFiles_encodeDirFor {W : PEParams} {aA aB : Address} {st : PqPart
 theorem dirValidRead_root_of_flat {i : ProcessInputs} {extraDirs : List String} (hdirs : i.dirs = partyDirs ++ extraDirs) (hextra : ∀ d ∈ extraDirs, d = bundleDir)
     (hflat : FlatTwoTierFiles i.files) {nameBytes : List (BitVec 8)} {rStr : String} (hlen : nameBytes.length ≤ 32) (hnul : 0#8 ∉ nameBytes)
     (hstr : cStringOfBytes nameBytes = rStr) (hcomp : ValidComp rStr) (hr_mem : rStr ∈ pqRootFileNames) (ch : DirChanges)
-    (hch : ∀ v, dirLookup ch nameBytes = some v → v.length ≤ FILE_CAP) : DirValidRead (initFsState i).entries [] ch nameBytes := by
+    (hch : ∀ v, dirLookup ch nameBytes = some v → v.length ≤ FILE_CAP) : DirValidRead (initFsState i).tree [] ch nameBytes := by
   unfold DirValidRead; cases hlk : dirLookup ch nameBytes with
   | some v => exact hch v hlk
   | none =>
     dsimp only; rw [show dirEffectivePath [] nameBytes = nameBytes from rfl]
+    have hstd0 : StdFsTree (initFsState i).tree := StdFsTree.initFsState i
     have hnorm : normalizePath (cStringOfBytes nameBytes) = [rStr] := by rw [hstr]; exact normalizePath_single hcomp
     have hfq : IsFileQueryPath [rStr] := ⟨by simp, fun d hd he => by
         rw [List.singleton_inj] at he; simp only [pqRootFileNames, List.mem_cons, List.not_mem_nil, or_false] at hr_mem
         rcases hr_mem with rfl | rfl | rfl | rfl <;> subst he <;> revert hd <;> decide, fun _ he => by simp at he⟩
     obtain ⟨_, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra
-    obtain ⟨_, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {})
+    obtain ⟨_, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
     have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
-    refine ⟨by simp; omega, by omega, hnul, by rw [hstr]; exact validRelFilePath_single hcomp,
-      by rw [hnorm, he_init]; refine hf_ndir [rStr] (fun d hd he => hfq.2.1 d hd he) ?_; rw [hdirs, hnfq_base [rStr] hfq]; simp,
-      by rw [hstr]; exact ancestorWalkErrno_single _ hcomp⟩
+    have hnd : (initFsState i).tree.entries [rStr] ≠ some .dir := by
+      change (initFsState i).entries [rStr] ≠ some .dir; rw [he_init]
+      refine hf_ndir [rStr] (fun d hd he => hfq.2.1 d hd he) ?_; rw [hdirs, hnfq_base [rStr] hfq]; simp
+    refine ⟨by simp; omega, by omega, hnul, by rw [hstr]; exact validRelFilePath_single hcomp, ?_⟩
+    exact hstd0.validRead_of_resolve (by rw [hnorm]; exact hnd)
+      (by rw [hnorm, hstr]; exact hstd0.resolveAtPath_single hcomp hnd)
 
 theorem dirValidRead_sec_of_flat {i : ProcessInputs} {extraDirs : List String} (hdirs : i.dirs = partyDirs ++ extraDirs) (hextra : ∀ d ∈ extraDirs, d = bundleDir)
     (hflat : FlatTwoTierFiles i.files) {dirBytes nameBytes : List (BitVec 8)} {dirStr : String} (hdir_ne : dirBytes.isEmpty = false) (hdir_len : dirBytes.length ≤ 32)
     (hdir_nul : 0#8 ∉ dirBytes) (hdir_str : cStringOfBytes dirBytes = dirStr) (hdir_comp : ValidComp dirStr) (hdir_mem : dirStr ∈ storeCommitDirNames)
     (hk : ValidStoreKey nameBytes) (ch : DirChanges) (hch : ∀ v, dirLookup ch nameBytes = some v → v.length ≤ FILE_CAP) :
-    DirValidRead (initFsState i).entries dirBytes ch nameBytes := by
+    DirValidRead (initFsState i).tree dirBytes ch nameBytes := by
   unfold DirValidRead; cases hlk : dirLookup ch nameBytes with
   | some v => exact hch v hlk
   | none =>
     dsimp only; obtain ⟨hk1, hk250, hk_nul, hk_comp⟩ := hk
+    have hstd0 : StdFsTree (initFsState i).tree := StdFsTree.initFsState i
     have heff : dirEffectivePath dirBytes nameBytes = pathBytes dirBytes nameBytes := by simp [dirEffectivePath, hdir_ne]
     have heff_str : cStringOfBytes (dirEffectivePath dirBytes nameBytes) = dirStr ++ "/" ++ cStringOfBytes nameBytes := by rw [heff, cStringOfBytes_pathBytes, hdir_str]
     have hnorm : normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes)) = [dirStr, cStringOfBytes nameBytes] := by rw [heff_str]; exact normalizePath_pair hdir_comp hk_comp
     have hfq : IsFileQueryPath [dirStr, cStringOfBytes nameBytes] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with hs _; exact (by decide : ∀ x ∈ storeCommitDirNames, x ≠ "public") dirStr hdir_mem hs⟩
     obtain ⟨hd_base, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra
-    obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {})
+    obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
     have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
-    have hdir_entry : (initFsState i).entries [dirStr] = some .dir := by
-      rw [he_init]
+    have hdir_entry : (initFsState i).tree.entries [dirStr] = some .dir := by
+      change (initFsState i).entries [dirStr] = some .dir; rw [he_init]
       have hm : ∀ x ∈ storeCommitDirNames, x ∈ ["identities", "sessions", "signed-pre-keys", "one-time-pre-keys", "one-time-kyber-pre-keys", "last-resort-kyber-pre-keys", "public"] ∧ x ∈ pqTopDirNames := by decide
       exact hf_dirs dirStr (hm dirStr hdir_mem).2 (hdirs ▸ hd_base dirStr (hm dirStr hdir_mem).1)
-    refine ⟨by omega, by rw [heff]; unfold pathBytes; simp; omega, ?_, by rw [heff_str]; exact validRelFilePath_pair hdir_comp hk_comp,
-      by rw [hnorm, he_init]; refine hf_ndir _ (fun d hd he => hfq.2.1 d hd he) ?_; rw [hdirs, hnfq_base _ hfq]; simp,
-      by rw [heff_str]; exact ancestorWalkErrno_pair { entries := (initFsState i).entries } hdir_comp hk_comp hdir_entry⟩
-    rw [heff]; unfold pathBytes; simp only [List.mem_append, List.mem_singleton]
-    rintro ((h1 | h2) | h3) <;> [exact hdir_nul h1; (revert h2; decide); exact hk_nul h3]
+    have hnd : (initFsState i).tree.entries [dirStr, cStringOfBytes nameBytes] ≠ some .dir := by
+      change (initFsState i).entries _ ≠ some .dir; rw [he_init]
+      refine hf_ndir _ (fun d hd he => hfq.2.1 d hd he) ?_; rw [hdirs, hnfq_base _ hfq]; simp
+    refine ⟨by omega, by rw [heff]; unfold pathBytes; simp; omega, ?_, by rw [heff_str]; exact validRelFilePath_pair hdir_comp hk_comp, ?_⟩
+    · rw [heff]; unfold pathBytes; simp only [List.mem_append, List.mem_singleton]
+      rintro ((h1 | h2) | h3) <;> [exact hdir_nul h1; (revert h2; decide); exact hk_nul h3]
+    · exact hstd0.validRead_of_resolve (by rw [hnorm]; exact hnd)
+        (by rw [hnorm, heff_str]; exact hstd0.resolveAtPath_pair hdir_comp hk_comp hdir_entry hnd)
 
 /-! ## 4. `revLookup` Decomposition & `ReachablePqxdhSessionFor` Wrappers -/
 

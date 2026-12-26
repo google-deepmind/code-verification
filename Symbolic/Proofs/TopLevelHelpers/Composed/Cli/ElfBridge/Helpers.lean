@@ -13,7 +13,6 @@ public import LibsignalBinary.UntrustedSpecs.Cli.SpecDefs
 public import LibsignalBinary.UntrustedSpecs.SignalSession.FilesExtParityDefs
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
 public import Symbolic.Proofs.LegacyFromInit.ElfBinding
-import LibsignalBinary.UntrustedSpecs.Cli.Spec
 import LibsignalBinary.UntrustedSpecs.SignalSession.FilesExtParity
 import Symbolic.Proofs.Refinement.Composed.Cli.PksmParseEquiv
 import Symbolic.Proofs.Refinement.Composed.Cli.SDet.FilesOfAlg
@@ -22,8 +21,8 @@ import Symbolic.Proofs.Refinement.Composed.Cli.SDet.FilesOfAlg
 # Parser, Bundle, and `OutcomeOrExcusedAbort` Helpers for the ELF Refinement Bridge
 
 Connects the pure byte-level pre-key and flat-bundle parsers of `LibsignalBinary.UntrustedSpecs.Cli`
-to the symbolic refinement specifications and provides `InputsEquiv` transport lemmas for
-`OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf)`.
+to the symbolic refinement specifications and provides `IsFsTwin` / `OutcomeOrExcusedAbort`
+transport lemmas for `cliRun elf`.
 -/
 
 set_option autoImplicit false
@@ -53,12 +52,11 @@ open DY.Libsignal.Composed.Refinement.Cli (
   bundleU32 parseBundleFiles parseEcKey parseKyberKey pqRecvMatchingFieldsModel preKeyOfBody?
 )
 open LibsignalBinary.UntrustedSpecs.Cli (
-  SessMatchesPm cliReachesSampleNttStuck_iff_of_inputsEquivRaw cliRun_eq_of_inputsEquivRaw
-  normDjbKey normKyberKey ofLe32 parseBundleDir pqRecvMatchingPmModel pqSessionOf readU32LE splitId
-  splitSigned
+  IsFsTwin SessMatchesPm normDjbKey normKyberKey ofLe32 parseBundleDir pqRecvMatchingPmModel
+  pqSessionOf readU32LE splitId splitSigned
 )
 open LibsignalBinary.UntrustedSpecs.SignalSession (
-  FilesVisibleRaw LoadableFile loadState_error_of_not_loadable_files
+  FilesVisibleRaw LoadableFile initFsState_entries_eq_of_inputsEquiv_of_visible
 )
 open Symbolic.Proofs.Refinement.Composed.Cli (
   decodePreKey_eq_map_decodeProto pksmParse_parsePreKey_cases protoToPreKeyMsg
@@ -299,19 +297,62 @@ theorem filesVisibleRaw_pqRecvInputs (P : PEParams) (st : PqParty) (c : HwBytes)
     (rc : BitVec 256) : FilesVisibleRaw (pqRecvInputs P st c rc).files :=
   filesVisibleRaw_of_reg (regularFileList_pqRecvInputs P st c rc)
 
-private theorem loadableFiles_of_outcomeOrExcusedAbort {elf : ElfImage} {j : Inputs}
-    {Pred : Outcome → Prop}
-    (hup : OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) j Pred) :
-    ∀ f ∈ j.files, LoadableFile f := by
-  have hok : ∃ s0, elf.loadState (cliProcessInputs j) = .ok s0 := by
-    rcases hup with ⟨_, hr, _⟩ | ⟨_, s0, _, hok, _⟩
-    · unfold cliRun at hr; split_ifs at hr with hex
-      obtain ⟨_, s0, hok, _⟩ := hex; exact ⟨s0, hok⟩
-    · exact ⟨s0, hok⟩
-  obtain ⟨s0, hok⟩ := hok
-  by_contra hbad
-  obtain ⟨_, herr⟩ := loadState_error_of_not_loadable_files (elf := elf) hbad
-  rw [herr] at hok; cases hok
+/-- Any `i` satisfying `InputsEquiv i inp` and `FilesVisible i.files` (with loadable `inp.dirs` and
+`FilesVisibleRaw inp.files`) is an `IsFsTwin` of `inp` (with identical initial `FsState.entries`,
+hence `FsReadEquiv`). -/
+theorem isFsTwin_of_inputsEquiv {i inp : Inputs}
+    (heq : InputsEquiv i inp) (hvis : FilesVisible i.files)
+    (hvis₀ : FilesVisibleRaw inp.files)
+    (hdirs : ∀ d ∈ inp.dirs, Arm64.hasLeadingSlash d = false ∧ Arm64.hasDotDot d = false) :
+    IsFsTwin inp i := by
+  refine ⟨⟨?_, ?_⟩, heq.1, heq.2.2.1, ?_⟩
+  · rw [heq.2.1, List.any_eq_false]
+    intro d hd
+    have h := hdirs d hd
+    simp [h.1, h.2]
+  · rw [List.any_eq_false]
+    rintro ⟨p, bs⟩ hf
+    have h := hvis (p, bs) hf
+    simp [h.2.2.1, h.2.2.2.1, h.2.2.2.2]
+  · have hent := initFsState_entries_eq_of_inputsEquiv_of_visible heq
+      (filesVisibleRaw_of_filesVisible hvis) hvis₀
+    have hfiles : ∀ p : String,
+        (Arm64.Process.initFsState (cliProcessInputs inp)).files p =
+        (Arm64.Process.initFsState (cliProcessInputs i)).files p := fun p => by
+      simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry]
+      split
+      · rfl
+      · exact (congrFun hent (Arm64.normalizePath p)).symm
+    exact ⟨fun p _ _ => hfiles p, fun k => Or.inl (hfiles _)⟩
+
+theorem loadableDirs_partyDirs :
+    ∀ d ∈ CryptoVerification.SignalSession.partyDirs,
+      Arm64.hasLeadingSlash d = false ∧ Arm64.hasDotDot d = false := by
+  decide
+
+theorem loadableDirs_partyDirs_bundle :
+    ∀ d ∈ CryptoVerification.SignalSession.partyDirs ++ [bundleDir],
+      Arm64.hasLeadingSlash d = false ∧ Arm64.hasDotDot d = false := by
+  decide
+
+theorem isFsTwin_pqInitInputs {P : PEParams} {st : PqParty} {b : PreKeyBundleFields}
+    {t : List.Vector (BitVec 8) initiateTapeLen} {i : Inputs}
+    (heq : InputsEquiv i (pqInitInputs P st b t)) (hvis : FilesVisible i.files) :
+    IsFsTwin (pqInitInputs P st b t) i :=
+  isFsTwin_of_inputsEquiv heq hvis (filesVisibleRaw_pqInitInputs P st b t)
+    loadableDirs_partyDirs_bundle
+
+theorem isFsTwin_pqSendInputs {P : PEParams} {st : PqParty} {m : HwBytes}
+    {r : List.Vector (BitVec 8) 64} {i : Inputs}
+    (heq : InputsEquiv i (pqSendInputs P st m r)) (hvis : FilesVisible i.files) :
+    IsFsTwin (pqSendInputs P st m r) i :=
+  isFsTwin_of_inputsEquiv heq hvis (filesVisibleRaw_pqSendInputs P st m r) loadableDirs_partyDirs
+
+theorem isFsTwin_pqRecvInputs {P : PEParams} {st : PqParty} {c : HwBytes}
+    {rc : BitVec 256} {i : Inputs}
+    (heq : InputsEquiv i (pqRecvInputs P st c rc)) (hvis : FilesVisible i.files) :
+    IsFsTwin (pqRecvInputs P st c rc) i :=
+  isFsTwin_of_inputsEquiv heq hvis (filesVisibleRaw_pqRecvInputs P st c rc) loadableDirs_partyDirs
 
 theorem exited_of_outcomeOrExcusedAbort_self {elf : ElfImage} {i : Inputs}
     {Pred : Outcome → Prop} {o : Outcome} (hr : cliRun elf i = some o)
@@ -321,16 +362,6 @@ theorem exited_of_outcomeOrExcusedAbort_self {elf : ElfImage} {i : Inputs}
   · cases hr.symm.trans hr'; exact hp
   · cases hr.symm.trans hnone
 
-theorem exited_of_outcomeOrExcusedAbort {elf : ElfImage} {i i₀ : Inputs}
-    {Pred : Outcome → Prop} {o : Outcome} (hr : cliRun elf i = some o)
-    (hup : OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i₀ Pred)
-    (heq : InputsEquiv i i₀) (hvis : FilesVisible i.files)
-    (hvis₀ : FilesVisibleRaw i₀.files) : Pred o :=
-  exited_of_outcomeOrExcusedAbort_self
-    ((cliRun_eq_of_inputsEquivRaw elf heq (filesVisibleRaw_of_filesVisible hvis) hvis₀
-      (loadableFiles_of_filesVisible hvis) (loadableFiles_of_outcomeOrExcusedAbort hup)).symm.trans
-      hr) hup
-
 theorem progress_of_outcomeOrExcusedAbort_self {elf : ElfImage} {i : Inputs}
     {Pred : Outcome → Prop}
     (hup : OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i Pred) :
@@ -338,20 +369,5 @@ theorem progress_of_outcomeOrExcusedAbort_self {elf : ElfImage} {i : Inputs}
   rcases hup with ⟨_, hr, _⟩ | ⟨_, hstuck⟩
   · exact .inl (by rw [hr]; exact Option.some_ne_none _)
   · exact .inr hstuck
-
-theorem progress_of_outcomeOrExcusedAbort {elf : ElfImage} {i i₀ : Inputs}
-    {Pred : Outcome → Prop}
-    (hup : OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i₀ Pred)
-    (heq : InputsEquiv i i₀) (hvis : FilesVisible i.files)
-    (hvis₀ : FilesVisibleRaw i₀.files) :
-    cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i := by
-  have hl₀ := loadableFiles_of_outcomeOrExcusedAbort hup
-  have hv := filesVisibleRaw_of_filesVisible hvis
-  have hl := loadableFiles_of_filesVisible hvis
-  rcases hup with ⟨_, hr₀, _⟩ | ⟨_, hstuck₀⟩
-  · exact .inl (by
-      rw [cliRun_eq_of_inputsEquivRaw elf heq hv hvis₀ hl hl₀, hr₀]
-      exact Option.some_ne_none _)
-  · exact .inr ((cliReachesSampleNttStuck_iff_of_inputsEquivRaw elf heq hv hvis₀ hl hl₀).mpr hstuck₀)
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ElfBridge.Helpers

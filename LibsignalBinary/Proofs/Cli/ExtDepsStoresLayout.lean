@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -36,8 +36,10 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout
 
 open Arm64
+open AsmCore (S_IRUSR)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec ValidRelFilePath cStringOfBytes
+  fsResolveTargetIno? fsTreePathHasMode
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_elim sepConj_assoc sepConj_mono sepConj_mono_right
   pure_intro pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
@@ -424,7 +426,7 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
 @[expose] def dirEffectivePath (dirBytes nameBytes : List (BitVec 8)) : List (BitVec 8) :=
   if dirBytes.isEmpty then nameBytes else pathBytes dirBytes nameBytes
 
-@[expose] def DirValidRead (entries : FsPath → Option FsEntry)
+@[expose] def DirValidRead (tree : FsTree)
     (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) : Prop :=
@@ -432,12 +434,20 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
   | some v => v.length ≤ FILE_CAP
   | none =>
     let eff := dirEffectivePath dirBytes nameBytes
+    let norm := normalizePath (cStringOfBytes eff)
     dirBytes.length + 1 + nameBytes.length ≤ 8192 ∧
     eff.length < 4096 ∧
     0#8 ∉ eff ∧
     ValidRelFilePath (cStringOfBytes eff) ∧
-    entries (normalizePath (cStringOfBytes eff)) ≠ some .dir ∧
-    ancestorWalkErrno? { entries := entries } (cStringOfBytes eff) = none
+    match tree.entries norm with
+    | none =>
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes eff) (followLast := true)) = some none
+    | some (.file _) =>
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes eff) (followLast := true)) = some (tree.lookupName norm) ∧
+      fsTreePathHasMode tree norm S_IRUSR = true
+    | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False
 
 @[expose] def dirGetOpt (entries : FsPath → Option FsEntry)
     (dirBytes : List (BitVec 8))
@@ -449,7 +459,7 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
     match entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) with
     | none => some []
     | some (.file content) => if content.length ≤ FILE_CAP then some content else none
-    | some .dir => none
+    | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => none
 
 @[expose] def hasChunk37 : List (BitVec 8) → List (BitVec 8) → Bool
   | [], _ => false

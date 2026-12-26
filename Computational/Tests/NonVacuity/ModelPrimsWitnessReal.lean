@@ -2438,7 +2438,7 @@ theorem session_hypotheses_satisfiable_real (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) :
     dhReal_commutes, libX25519Rel_cReal, decTReal_encTReal, encTReal_inj,
     encTReal_ne_dummyKey, dhReal_zero, dhReal_kerUniform,
     show 2 * (1 + 1) + 25002 < 2 ^ 32 by decide,
-    dhReal_base_fiber_prob_le, fun _ _ => trivial⟩
+    dhReal_base_fiber_prob_le, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 /-- Instantiates `SessionSecure (Pt := Pt25519) ℓ` at `cReal` (`X = x25519Ref`,
 `pubKey = x25519PubFromSecretRef`) and `δ = (1 : ℝ≥0∞) / 2 ^ 250`. -/
@@ -2466,7 +2466,7 @@ theorem sessionSecure_real_instantiable (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
     decTReal_encTReal encTReal_ne_dummyKey dhReal_zero dhReal_kerUniform
     1 1 (by decide) ((1 : ℝ≥0∞) / 2 ^ 250) dhReal_base_fiber_prob_le
     (pure ()) (fun _ => bhIdKeyOf []) (fun _ => bhIdKeyOf []) (fun _ => 0)
-    (fun _ => sessionNoopAdv ℓ) (fun _ _ => trivial)⟩
+    (fun _ => sessionNoopAdv ℓ) (fun _ _ => OracleComp.isQueryBoundP_pure _ _ _)⟩
 
 /-- Joint satisfiability of all hypotheses of `LibsignalCliPqSecure` and the real-primitive
 equations `W.C.X = x25519Ref`, `W.C.pubKey = x25519PubFromSecretRef`,
@@ -2605,7 +2605,11 @@ theorem libsignalCliPqSecure_real_instantiable
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
   have hA0 : CliGameAdversaryPerInstanceBounded A0 b1 1 (fun _ => 1) :=
-    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial, fun _ _ => trivial⟩
+    ⟨⟨OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _⟩,
+      OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   rcases hMain (pqModelRun XReal WReal) XReal WReal (cliSpecPq_pqModelRun XReal WReal)
       bhEncaps1Total_WReal cReal_D_E modelPrims_XReal_cwfδ 0 modelPrims_XReal_kemCorrectWith_zero
       dhReal encPtReal encTReal decTReal 1 hℓ
@@ -2933,7 +2937,11 @@ theorem cliPqxdhElfSecure_real_9eq_instantiable
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
   have hA0 : CliGameAdversaryPerInstanceBounded A0 b1 1 (fun _ => 1) :=
-    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial, fun _ _ => trivial⟩
+    ⟨⟨OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _⟩,
+      OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   have hKemValid : ∀ seed, (XReal.kemKeyGen seed).1.length = SignalPqxdh.kyberPkLen ∧
       (XReal.kemKeyGen seed).2.length = 3168 :=
     modelPrims_XReal_cryptoAssumptions.kemKeyGen_len
@@ -3011,7 +3019,11 @@ theorem cliPqxdhElfSecure_kyber1024_instantiable
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
   have hA0 : CliGameAdversaryPerInstanceBounded A0 b1 1 (fun _ => 1) :=
-    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial, fun _ _ => trivial⟩
+    ⟨⟨OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _, OracleComp.isQueryBoundP_pure _ _ _,
+      OracleComp.isQueryBoundP_pure _ _ _⟩,
+      OracleComp.isQueryBoundP_pure _ _ _, fun _ _ => OracleComp.isQueryBoundP_pure _ _ _⟩
   rcases hMain hKemColl ε hGap 1 hℓ
       b1 1 (fun _ => 1) (fun _ _ => show 2 * (1 + 1) + 25002 < 2 ^ 32 by decide) A0 hA0
     with ⟨hK, _, hBound1, hBound2⟩

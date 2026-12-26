@@ -685,201 +685,203 @@ private theorem mkPhaseCerts (X : WrapCtx) : X.PhaseCerts := by
   · subst hRev; exact (X.revDh_step snap s hI hR hM).1
   · exact (hNoRevAll m snap s gq hm hI hR hgq hM hRev).1
 
-/-- Assemble `HndlKindChainWithin` from `X.PhaseCerts`. -/
-private theorem mkChain (X : WrapCtx) (C : X.PhaseCerts) :
-    HndlKindChainWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w X.nIO X.qTot (X.cnt 0) (X.cnt 1)
-      X.S_R (ramTime X.c_min X.qTot X.nIO + X.qTot * (X.nIO + 1)) X.c_min
-      (21800 * X.c_min + 32 * (X.qTot * (X.nIO + 1))) X.R_wrap := by
-  let twoOps := compTwoOpsInst X.ℓ X.Pt X.w X.hWin
-  let E := compFullEMF X.ℓ X.Pt X.w (extraTblOfTwoOps twoOps)
-  let sc := compKindSampCode X.S X.ℓ X.Pt X.MP_args X.w (hwPos X.hWin)
-  let Δ_step := hndlKindStepSlack X.S X.b_ki X.w
-  let T_R_wrap := ramTime X.c_min X.qTot X.nIO + X.qTot * (X.nIO + 1)
-  let W_R_exec := 21800 * X.c_min + 32 * (X.qTot * (X.nIO + 1))
-  have hDeltaLeIO := (hndlKindStepSlack_bounds X.S X.ℓ X.qep X.b X.qStart X.n X.w X.hWin.1).2.2
-  have hcc64 : (e2eTargetGameCodecSat X.S X.ℓ X.Pt X.w).codecCost ≤ 64 := by
-    simp only [e2eTargetGameCodecSat, CryptoVerification.E2E.e2eTargetGameCodec]; decide
-  obtain ⟨⟨hBK_u, hcW_u, hc0_u⟩, hover_u⟩ := X.res.over_unif
-  have hTimeCd := Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds.haltedPureKindRedCd_time_le_modelRAMTime_sessionIO
-    X.S X.ℓ X.Pt X.MP_args 35 X.qep X.w X.n_h (hwPos X.hWin) X.b X.qStart X.qs
-    (e2eTargetGameCodecSat X.S X.ℓ X.Pt X.w) rfl rfl hcc64
-    E (Computational.Proofs.WordRAM.Compile.ExtAssembleC.concreteExtCodeC sc X.qcs.qc)
-    X.res.rc [X.res.f0, X.res.f1] hover_u hBK_u hcW_u hc0_u
-  dsimp only at hTimeCd
-  rw [← haltedPureKindRedSat_eq_cd X.S X.ℓ X.MP_args X.qep X.w X.hWin X.b X.qStart X.qDR X.qInst] at hTimeCd
-  obtain ⟨hB_k, hXF_k, hf0_k, hf1_k, hXF_sc, hXa_sc, hXb_sc, hk_sum, hk0⟩ := X.res.kind_params
-  obtain ⟨hKB_base, _⟩ := Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit.ramKindBudget_wide_sessionIO
-    X.S X.ℓ X.MP X.res.B_orig X.res.cXF X.qep X.w X.n_h X.hWin.1 X.hWin X.b X.qStart X.qs E
-    (Computational.Proofs.WordRAM.Compile.ExtAssembleC.concreteExtCodeC sc X.qcs.qc)
-    X.res.rc X.res.f0 X.res.f1 hB_k hXF_k hf0_k hf1_k hXF_sc hXa_sc hXb_sc hk_sum hk0
-  obtain ⟨hUnCostU, hUnCostK⟩ :=
-    Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain.redsHalted_kindRed_unlifted_costs_le
-      (Pt := X.Pt) X.S X.ℓ X.MP.P X.MP.sP.C X.MP.sP.K X.qep X.MP.sP.decT X.MP.sP.encT X.b X.qStart X.qs
-  obtain ⟨hcI, hcF, hcS0, hcS1, hwI, hwF, hwS0, hwS1⟩ := X.res.cw_caps_le
+/-- Opaque-parameterized core of `mkChain` so `omega`/`ring`/loop induction never unfold
+`R_wrapBase`, `R_base`, `res`, or `redsHalted` inside kernel `isDefEq`. -/
+private theorem mkChain_core (X : WrapCtx)
+    (R_wrapBase R_wrap : OracleRAMTransducer)
+    (σT : Type) (InvN : ℕ → RAMSnapshot numRegs → σT → Prop) (Reach : ℕ → σT → Prop)
+    (proj : RAMSnapshot R_wrapBase.r → RAMSnapshot numRegs)
+    (qTot k0 k1 nIO c_minU c_minK tInitB tStepB tFinB f0 f1 Δ_step
+      cInit cFin wInit wFin cInitUn cFinUn cHdl cHdl1 : ℕ)
+    (cStepK wStepK : Fin 2 → ℕ)
+    (hTInit : R_wrapBase.tInit = tInitB)
+    (hTStep : R_wrapBase.tStep = tStepB + Δ_step)
+    (hTFin : R_wrapBase.tFin = tFinB)
+    (hRWrapZ : qTot = 0 → R_wrap = { R_wrapBase with tStep := 0 })
+    (hRWrapNZ : qTot ≠ 0 → R_wrap = R_wrapBase)
+    (hDeltaLeIO : Δ_step ≤ nIO + 1)
+    (hk0Le : k0 ≤ qTot) (hk1Le : k1 ≤ qTot)
+    (hBaseTot : tInitB + qTot * tStepB + tFinB ≤ ramTime c_minU qTot nIO)
+    (hBaseKBTot : tInitB + (k0 * (f0 + ramKindIO X.w nIO) + k1 * (f1 + ramKindIO X.w nIO)) +
+      tFinB ≤ ramTime c_minK qTot nIO)
+    (hUnCostU : cInitUn + qTot * cHdl + cFinUn ≤ c_minU)
+    (hUnCostK : (cInitUn + cFinUn) + k0 * cHdl + k1 * cHdl1 ≤ c_minK)
+    (hcI : cInit ≤ cInitUn) (hcF : cFin ≤ cFinUn)
+    (hcS0 : cStepK 0 ≤ cHdl) (hcS1 : cStepK 1 ≤ min cHdl cHdl1)
+    (hwI : wInit ≤ 21800 * cInitUn) (hwF : wFin ≤ 21800 * cFinUn)
+    (hwS0 : wStepK 0 ≤ 21800 * cHdl + 16 * (nIO + 1))
+    (hwS1 : wStepK 1 ≤ 21800 * min cHdl cHdl1 + 16 * (nIO + 1))
+    (hStepFuelEq : ∀ gq, stepFuel X.w R_wrapBase.tStep R_wrapBase.tStepK (bhGame X.S X.ℓ) gq =
+      stepFuel X.w tStepB [f0, f1] (bhGame X.S X.ℓ) gq + Δ_step)
+    (hStepFuelB : ∀ gq, (BitCodec.encode gq).length ≤ nIO →
+      stepFuel X.w tStepB [f0, f1] (bhGame X.S X.ℓ) gq ≤
+        (if bhQueryKind gq = 1 then f1 else f0) + ramKindIO X.w nIO)
+    (hWrapInit : X.PhaseQuad R_wrapBase.initP R_wrapBase.tInit cInit wInit
+      (fun _ s₀ => ∃ s, InvN qTot (proj s₀) s ∧ Reach qTot s)
+      (RAMSnapshot.empty R_wrapBase.r) (BitCodec.encode ()))
+    (hWrapFin : ∀ m (snap : RAMSnapshot R_wrapBase.r) s (b_out : Bool),
+      m ≤ qTot → InvN m (proj snap) s → Reach m s → X.memOK snap.touched →
+      X.PhaseQuad R_wrapBase.finishP R_wrapBase.tFin cFin wFin (fun _ _ => True)
+        snap (BitCodec.encode b_out))
+    (hWrapStep : ∀ m (snap : RAMSnapshot R_wrapBase.r) s (gq : (BhGA X.S X.ℓ).Domain),
+      m < qTot → InvN (m + 1) (proj snap) s → Reach (m + 1) s →
+      (BitCodec.encode gq).length ≤ nIO → X.memOK snap.touched →
+      X.PhaseQuad R_wrapBase.handleP
+        (stepFuel X.w R_wrapBase.tStep R_wrapBase.tStepK (bhGame X.S X.ℓ) gq)
+        (cStepK (bhQueryKind gq)) (wStepK (bhQueryKind gq))
+        (fun outBits snap' => outBits ≠ [] →
+          (∃ ans : (BhGA X.S X.ℓ).Range gq,
+            BitCodec.encode (⟨gq, ans⟩ : Σ q : (BhGA X.S X.ℓ).Domain, (BhGA X.S X.ℓ).Range q) =
+              BitCodec.encode gq ++ outBits) ∧
+          outBits.length ≤ hndlBhAnsBudget X.S X.ℓ X.b X.qStart gq ∧
+          BhAnsWordWFSat X.w X.S X.ℓ gq ((bhGame X.S X.ℓ).decR gq outBits) ∧
+          ∃ s', InvN m (proj snap') s' ∧ Reach m s')
+        snap (BitCodec.encode gq)) :
+    HndlKindChainWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w nIO qTot k0 k1
+      X.S_R (ramTime (min c_minU c_minK) qTot nIO + qTot * (nIO + 1)) (min c_minU c_minK)
+      (21800 * min c_minU c_minK + 32 * (qTot * (nIO + 1))) R_wrap := by
+  let c_min := min c_minU c_minK
+  let T_R_wrap := ramTime c_min qTot nIO + qTot * (nIO + 1)
+  let W_R_exec := 21800 * c_min + 32 * (qTot * (nIO + 1))
   have hLoopGen : ∀ (RemOK : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Prop),
-      (∀ m k0 k1 Tr cr Wr, RemOK m k0 k1 Tr cr Wr → X.R_wrapBase.tFin ≤ Tr ∧ X.res.cFin ≤ cr ∧ X.res.wFin ≤ Wr) →
-      (∀ m k0 k1 Tr cr Wr (gq : (BhGA X.S X.ℓ).Domain),
-        RemOK (m + 1) k0 k1 Tr cr Wr → (BitCodec.encode gq).length ≤ X.nIO →
-        (if bhQueryKind gq = 1 then 0 < k1 else 0 < k0) →
-        let tH := stepFuel X.w X.R_wrapBase.tStep X.R_wrapBase.tStepK (bhGame X.S X.ℓ) gq
+      (∀ m a0 a1 Tr cr Wr, RemOK m a0 a1 Tr cr Wr → R_wrapBase.tFin ≤ Tr ∧ cFin ≤ cr ∧ wFin ≤ Wr) →
+      (∀ m a0 a1 Tr cr Wr (gq : (BhGA X.S X.ℓ).Domain),
+        RemOK (m + 1) a0 a1 Tr cr Wr → (BitCodec.encode gq).length ≤ nIO →
+        (if bhQueryKind gq = 1 then 0 < a1 else 0 < a0) →
+        let tH := stepFuel X.w R_wrapBase.tStep R_wrapBase.tStepK (bhGame X.S X.ℓ) gq
         let ki := bhQueryKind gq
-        tH ≤ Tr ∧ X.res.cStepK ki ≤ cr ∧ X.res.wStepK ki ≤ Wr ∧
-          RemOK m (if ki = 1 then k0 else k0 - 1) (if ki = 1 then k1 - 1 else k1)
-            (Tr - tH) (cr - X.res.cStepK ki) (Wr - X.res.wStepK ki)) →
-      ∀ m k0 k1 Tr cr Wr (snap : RAMSnapshot X.R_wrapBase.r) (s : X.Rk.σ.denote),
-        m ≤ X.qTot → RemOK m k0 k1 Tr cr Wr → X.memOK snap.touched → X.res.InvN m (proj8 snap) s → X.res.Reach m s →
-        HndlKindLoopWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w X.nIO X.S_R X.R_wrapBase m k0 k1 Tr cr Wr snap := by
+        tH ≤ Tr ∧ cStepK ki ≤ cr ∧ wStepK ki ≤ Wr ∧
+          RemOK m (if ki = 1 then a0 else a0 - 1) (if ki = 1 then a1 - 1 else a1)
+            (Tr - tH) (cr - cStepK ki) (Wr - wStepK ki)) →
+      ∀ m a0 a1 Tr cr Wr (snap : RAMSnapshot R_wrapBase.r) (s : σT),
+        m ≤ qTot → RemOK m a0 a1 Tr cr Wr → X.memOK snap.touched → InvN m (proj snap) s → Reach m s →
+        HndlKindLoopWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w nIO X.S_R R_wrapBase m a0 a1 Tr cr Wr snap := by
     intro RemOK hFinB hStepB m
     induction m with
     | zero =>
-        intro k0 k1 Tr cr Wr snap s hle hRem hm hI hR b_out
-        obtain ⟨hSF, hCF, hCntF, hWF⟩ := C.wrapFin 0 snap s b_out hle hI hR hm
-        obtain ⟨hT, hC, hW'⟩ := hFinB 0 k0 k1 Tr cr Wr hRem
-        exact ⟨X.R_wrapBase.tFin, X.res.cFin, X.res.wFin, le_rfl, hT, hC, hW', hSF, hCF, hCntF, hWF⟩
+        intro a0 a1 Tr cr Wr snap s hle hRem hm hI hR b_out
+        obtain ⟨hSF, hCF, hCntF, hWF⟩ := hWrapFin 0 snap s b_out hle hI hR hm
+        obtain ⟨hT, hC, hW'⟩ := hFinB 0 a0 a1 Tr cr Wr hRem
+        exact ⟨R_wrapBase.tFin, cFin, wFin, le_rfl, hT, hC, hW', hSF, hCF, hCntF, hWF⟩
     | succ m ih =>
-        intro k0 k1 Tr cr Wr snap s hle hRem hm hI hR
+        intro a0 a1 Tr cr Wr snap s hle hRem hm hI hR
         refine ⟨fun b_out => ?_, fun gq hlen hkpos => ?_⟩
-        · obtain ⟨hSF, hCF, hCntF, hWF⟩ := C.wrapFin (m + 1) snap s b_out hle hI hR hm
-          obtain ⟨hT, hC, hW'⟩ := hFinB (m + 1) k0 k1 Tr cr Wr hRem
-          exact ⟨X.R_wrapBase.tFin, X.res.cFin, X.res.wFin, le_rfl, hT, hC, hW', hSF, hCF, hCntF, hWF⟩
-        · obtain ⟨hSH, hCH, hCntH, hWH⟩ := C.wrapStep m snap s gq (by omega) hI hR hlen hm
-          obtain ⟨hT, hC, hW', hRem'⟩ := hStepB m k0 k1 Tr cr Wr gq hRem hlen hkpos
-          refine ⟨_, X.res.cStepK (bhQueryKind gq), X.res.wStepK (bhQueryKind gq), le_rfl, hT, hC, hW',
+        · obtain ⟨hSF, hCF, hCntF, hWF⟩ := hWrapFin (m + 1) snap s b_out hle hI hR hm
+          obtain ⟨hT, hC, hW'⟩ := hFinB (m + 1) a0 a1 Tr cr Wr hRem
+          exact ⟨R_wrapBase.tFin, cFin, wFin, le_rfl, hT, hC, hW', hSF, hCF, hCntF, hWF⟩
+        · obtain ⟨hSH, hCH, hCntH, hWH⟩ := hWrapStep m snap s gq (by omega) hI hR hlen hm
+          obtain ⟨hT, hC, hW', hRem'⟩ := hStepB m a0 a1 Tr cr Wr gq hRem hlen hkpos
+          refine ⟨_, cStepK (bhQueryKind gq), wStepK (bhQueryKind gq), le_rfl, hT, hC, hW',
             ramPhaseHaltsStepAt_mono le_rfl le_rfl (fun _ h => h) ?_ (ramPhaseHaltsStepAt_with_memOK hSH),
             hCH, hCntH, hWH⟩
           intro outBits snap' ⟨hm', hp⟩ hne'
           obtain ⟨hAns, hBud, hWF, s', hI', hR'⟩ := hp hne'
           exact ⟨hAns, hBud, hWF, ih _ _ _ _ _ snap' s' (by omega) hRem' hm' hI' hR'⟩
-  have hBaseTot : X.R_base.tInit + X.qTot * X.R_base.tStep + X.R_base.tFin ≤
-      ramTime (CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) X.qTot X.nIO := by
-    have h0 := hTimeCd.2; rwa [zeroStepAtZero_total] at h0
-  have hBaseKBTot : X.R_base.tInit +
-      (X.cnt 0 * (X.res.f0 + ramKindIO X.w X.nIO) + X.cnt 1 * (X.res.f1 + ramKindIO X.w X.nIO)) +
-      X.R_base.tFin ≤ ramTime (bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) X.qTot X.nIO := by
-    have hsum := hKB_base.2; rwa [Fin.sum_univ_two] at hsum
-  have hInitM := ramPhaseHaltsStepAt_with_memOK C.wrapInit.1
-  have hWrapBaseIF : X.R_wrapBase.tInit = X.R_base.tInit ∧ X.R_wrapBase.tFin = X.R_base.tFin := ⟨rfl, rfl⟩
-  rcases Nat.eq_zero_or_pos X.qTot with hq0 | hqPos
-  · have hWrapZ : X.R_wrap = { X.R_wrapBase with tStep := 0 } := by
-      dsimp only [R_wrap, hndlKindWrapTransducer, zeroStepAtZero]
-      change (if X.qTot = 0 then { X.R_wrapBase with tStep := 0 } else X.R_wrapBase) = _
-      simp only [hq0, ↓reduceIte]
-    have hZBud : X.R_wrapBase.tInit + X.R_wrapBase.tFin ≤ T_R_wrap ∧
-        X.res.cInit + X.res.cFin ≤ X.c_min ∧ X.res.wInit + X.res.wFin ≤ W_R_exec := by
-      rw [hWrapBaseIF.1, hWrapBaseIF.2]
-      dsimp only [T_R_wrap, W_R_exec, c_min, modelStepCostMin]
-      rcases Nat.le_total (CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ)
-          (bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) with hle | hle
+  have hInitM := ramPhaseHaltsStepAt_with_memOK hWrapInit.1
+  rcases Nat.eq_zero_or_pos qTot with hq0 | hqPos
+  · have hZBud : R_wrapBase.tInit + R_wrapBase.tFin ≤ T_R_wrap ∧
+        cInit + cFin ≤ c_min ∧ wInit + wFin ≤ W_R_exec := by
+      rw [hTInit, hTFin]
+      dsimp only [T_R_wrap, W_R_exec, c_min]
+      rcases Nat.le_total c_minU c_minK with hle | hle
       · rw [min_eq_left hle]
-        dsimp only [qTot, qDR, qInst, cnt, nIO, n_h] at hBaseTot hcI hcF hwI hwF hUnCostU ⊢
-        exact ⟨by clear * - hBaseTot; omega, by clear * - hcI hcF hUnCostU; omega, by clear * - hwI hwF hUnCostU; omega⟩
+        exact ⟨by omega, by omega, by omega⟩
       · rw [min_eq_right hle]
-        dsimp only [qTot, qDR, qInst, cnt, nIO, n_h] at hBaseKBTot hcI hcF hwI hwF hUnCostK ⊢
-        exact ⟨by clear * - hBaseKBTot; omega, by clear * - hcI hcF hUnCostK; omega, by clear * - hwI hwF hUnCostK; omega⟩
+        exact ⟨by omega, by omega, by omega⟩
     obtain ⟨hZT, hZC, hZW⟩ := hZBud
-    rw [hWrapZ]; unfold HndlKindChainWithin; rw [hq0]
-    dsimp only [T_R_wrap, W_R_exec] at hZT hZW
+    rw [hRWrapZ hq0]; unfold HndlKindChainWithin; rw [hq0]
+    dsimp only [T_R_wrap, W_R_exec, c_min] at hZT hZC hZW
     rw [hq0] at hZT hZW
-    refine ⟨X.R_wrapBase.tInit, X.res.cInit, X.res.wInit, le_rfl,
-      by clear * - hZT; omega, by clear * - hZC; omega, by clear * - hZW; omega,
+    refine ⟨R_wrapBase.tInit, cInit, wInit, le_rfl,
+      by omega, by omega, by omega,
       ramPhaseHaltsStepAt_mono le_rfl le_rfl (fun _ h => h) ?_ hInitM,
-      C.wrapInit.2.1, C.wrapInit.2.2.1, C.wrapInit.2.2.2⟩
+      hWrapInit.2.1, hWrapInit.2.2.1, hWrapInit.2.2.2⟩
     rintro _ snap₀ ⟨hm₀, s₀, hI₀, hR₀⟩ b_out; rw [hq0] at hI₀ hR₀
-    obtain ⟨hSF, hCF, hCntF, hWF⟩ := C.wrapFin 0 snap₀ s₀ b_out (by omega) hI₀ hR₀ hm₀
-    exact ⟨X.R_wrapBase.tFin, X.res.cFin, X.res.wFin, le_rfl,
-      by clear * - hZT; omega, by clear * - hZC; omega, by clear * - hZW; omega, hSF, hCF, hCntF, hWF⟩
-  · have hWrapEq : X.R_wrap = X.R_wrapBase := by
-      have hne : X.qTot ≠ 0 := Nat.ne_of_gt hqPos
-      dsimp only [R_wrap, hndlKindWrapTransducer, zeroStepAtZero]
-      change (if X.qTot = 0 then { X.R_wrapBase with tStep := 0 } else X.R_wrapBase) = X.R_wrapBase
-      simp only [hne, ↓reduceIte]
-    rw [hWrapEq]
-    rcases Nat.le_total (CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ)
-        (bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) with hle | hle
-    · have hcmin_eq : X.c_min = CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ :=
-        min_eq_left hle
-      let cS := X.Re.kindRed.handle.cost
-      let wS := 21800 * X.Re.kindRed.handle.cost + 16 * (X.nIO + 1)
-      have hWrapTime : X.R_wrapBase.tInit + X.qTot * X.R_wrapBase.tStep + X.R_wrapBase.tFin ≤ T_R_wrap := by
-        change X.R_base.tInit + X.qTot * (X.R_base.tStep + Δ_step) + X.R_base.tFin ≤ _
-        have hMul : X.qTot * (X.R_base.tStep + Δ_step) = X.qTot * X.R_base.tStep + X.qTot * Δ_step := by ring
-        have hQDelta : X.qTot * Δ_step ≤ X.qTot * (X.nIO + 1) := Nat.mul_le_mul_left X.qTot hDeltaLeIO
-        dsimp only [T_R_wrap]; rw [hcmin_eq]; clear * - hBaseTot hMul hQDelta; omega
-      have hcSum : X.res.cInit + X.qTot * cS + X.res.cFin ≤ X.c_min := by
-        rw [hcmin_eq]; dsimp only [cS, Re, qTot, qDR, qInst] at *
-        clear * - hcI hcF hUnCostU; omega
-      have hwSum : X.res.wInit + X.qTot * wS + X.res.wFin ≤ W_R_exec := by
-        have hmul : X.qTot * wS = 21800 * (X.qTot * X.Re.kindRed.handle.cost) + 16 * (X.qTot * (X.nIO + 1)) := by
+    obtain ⟨hSF, hCF, hCntF, hWF⟩ := hWrapFin 0 snap₀ s₀ b_out (by omega) hI₀ hR₀ hm₀
+    exact ⟨R_wrapBase.tFin, cFin, wFin, le_rfl,
+      by omega, by omega, by omega, hSF, hCF, hCntF, hWF⟩
+  · rw [hRWrapNZ (Nat.ne_of_gt hqPos)]
+    rcases Nat.le_total c_minU c_minK with hle | hle
+    · have hcmin_eq : c_min = c_minU := min_eq_left hle
+      let cS := cHdl
+      let wS := 21800 * cHdl + 16 * (nIO + 1)
+      have hWrapTime : R_wrapBase.tInit + qTot * R_wrapBase.tStep + R_wrapBase.tFin ≤ T_R_wrap := by
+        rw [hTInit, hTStep, hTFin]
+        have hMul : qTot * (tStepB + Δ_step) = qTot * tStepB + qTot * Δ_step := by ring
+        have hQDelta : qTot * Δ_step ≤ qTot * (nIO + 1) := Nat.mul_le_mul_left qTot hDeltaLeIO
+        dsimp only [T_R_wrap]; rw [hcmin_eq]; omega
+      dsimp only [T_R_wrap, c_min] at hWrapTime
+      have hcSum : cInit + qTot * cS + cFin ≤ c_min := by
+        rw [hcmin_eq]; dsimp only [cS]; omega
+      dsimp only [c_min] at hcSum
+      have hwSum : wInit + qTot * wS + wFin ≤ W_R_exec := by
+        have hmul : qTot * wS = 21800 * (qTot * cHdl) + 16 * (qTot * (nIO + 1)) := by
           dsimp only [wS]; ring
-        dsimp only [W_R_exec]; rw [hcmin_eq]; dsimp only [Re, qTot, qDR, qInst] at hmul hUnCostU ⊢
-        clear * - hwI hwF hmul hUnCostU; omega
-      refine ⟨X.R_wrapBase.tInit, X.res.cInit, X.res.wInit, le_rfl,
-        by clear * - hWrapTime; omega, by clear * - hcSum; omega, by clear * - hwSum; omega,
+        dsimp only [W_R_exec]; rw [hcmin_eq]; omega
+      dsimp only [W_R_exec, c_min] at hwSum
+      refine ⟨R_wrapBase.tInit, cInit, wInit, le_rfl,
+        by omega, by omega, by omega,
         ramPhaseHaltsStepAt_mono le_rfl le_rfl (fun _ h => h) ?_ hInitM,
-        C.wrapInit.2.1, C.wrapInit.2.2.1, C.wrapInit.2.2.2⟩
+        hWrapInit.2.1, hWrapInit.2.2.1, hWrapInit.2.2.2⟩
       rintro _ snap₀ ⟨hm₀, s₀, hI₀, hR₀⟩
       refine hLoopGen (fun m _ _ Tr cr Wr =>
-          X.R_wrapBase.tFin + m * X.R_wrapBase.tStep ≤ Tr ∧ X.res.cFin + m * cS ≤ cr ∧ X.res.wFin + m * wS ≤ Wr)
+          R_wrapBase.tFin + m * R_wrapBase.tStep ≤ Tr ∧ cFin + m * cS ≤ cr ∧ wFin + m * wS ≤ Wr)
         (fun _ _ _ _ _ _ ⟨h1, h2, h3⟩ => ⟨by omega, by omega, by omega⟩)
         (fun m _ _ Tr cr Wr gq ⟨hT, hC, hW'⟩ _ _ => by
-          have htLe : stepFuel X.w X.R_wrapBase.tStep X.R_wrapBase.tStepK (bhGame X.S X.ℓ) gq ≤ X.R_wrapBase.tStep :=
-            Nat.min_le_left _ _
-          have hkiC : X.res.cStepK (bhQueryKind gq) ≤ cS := by
+          have htLe : stepFuel X.w R_wrapBase.tStep R_wrapBase.tStepK (bhGame X.S X.ℓ) gq ≤ R_wrapBase.tStep := by
+            unfold stepFuel; cases R_wrapBase.tStepK with
+            | nil => exact le_rfl
+            | cons _ _ => exact Nat.min_le_left _ _
+          have hkiC : cStepK (bhQueryKind gq) ≤ cS := by
             rcases hki : bhQueryKind gq with ⟨_ | ⟨_ | _⟩, _⟩
             · exact hcS0
             · exact hcS1.trans (Nat.min_le_left _ _)
             · omega
-          have hkiW : X.res.wStepK (bhQueryKind gq) ≤ wS := by
+          have hkiW : wStepK (bhQueryKind gq) ≤ wS := by
             rcases hki : bhQueryKind gq with ⟨_ | ⟨_ | _⟩, _⟩
             · exact hwS0
             · exact hwS1.trans (Nat.add_le_add_right (Nat.mul_le_mul_left 21800 (Nat.min_le_left _ _)) _)
             · omega
           rw [Nat.succ_mul] at hT hC hW'; exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩)
-        X.qTot (X.cnt 0) (X.cnt 1) _ _ _ snap₀ s₀ le_rfl
-        ⟨by clear * - hWrapTime; omega, by clear * - hcSum; omega, by clear * - hwSum; omega⟩ hm₀ hI₀ hR₀
-    · have hcmin_eq : X.c_min = bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ := min_eq_right hle
-      have hWrapKB : X.R_wrapBase.tInit + X.cnt 0 * (X.res.f0 + ramKindIO X.w X.nIO) +
-          X.cnt 1 * (X.res.f1 + ramKindIO X.w X.nIO) + X.qTot * Δ_step + X.R_wrapBase.tFin ≤ T_R_wrap := by
-        rw [hWrapBaseIF.1, hWrapBaseIF.2]
-        have hQDelta : X.qTot * Δ_step ≤ X.qTot * (X.nIO + 1) := Nat.mul_le_mul_left X.qTot hDeltaLeIO
-        dsimp only [T_R_wrap]; rw [hcmin_eq]; clear * - hBaseKBTot hQDelta; omega
-      have hcSum : X.res.cInit + X.cnt 0 * X.res.cStepK 0 + X.cnt 1 * X.res.cStepK 1 + X.res.cFin ≤ X.c_min := by
-        have h0 := Nat.mul_le_mul_left (X.cnt 0) hcS0
-        have h1 := Nat.mul_le_mul_left (X.cnt 1) (hcS1.trans (Nat.min_le_right _ _))
-        rw [hcmin_eq]; dsimp only [cnt, qDR, qInst] at h0 h1 hUnCostK ⊢
-        clear * - hcI hcF h0 h1 hUnCostK; omega
-      have hwSum : X.res.wInit + X.cnt 0 * X.res.wStepK 0 + X.cnt 1 * X.res.wStepK 1 + X.res.wFin ≤ W_R_exec := by
-        have h0 := Nat.mul_le_mul_left (X.cnt 0) hwS0
-        have h1 := Nat.mul_le_mul_left (X.cnt 1)
+        qTot k0 k1 _ _ _ snap₀ s₀ le_rfl
+        ⟨by omega, by omega, by omega⟩ hm₀ hI₀ hR₀
+    · have hcmin_eq : c_min = c_minK := min_eq_right hle
+      have hWrapKB : R_wrapBase.tInit + k0 * (f0 + ramKindIO X.w nIO) +
+          k1 * (f1 + ramKindIO X.w nIO) + qTot * Δ_step + R_wrapBase.tFin ≤ T_R_wrap := by
+        rw [hTInit, hTFin]
+        have hQDelta : qTot * Δ_step ≤ qTot * (nIO + 1) := Nat.mul_le_mul_left qTot hDeltaLeIO
+        dsimp only [T_R_wrap]; rw [hcmin_eq]; omega
+      dsimp only [T_R_wrap, c_min] at hWrapKB
+      have hcSum : cInit + k0 * cStepK 0 + k1 * cStepK 1 + cFin ≤ c_min := by
+        have h0 := Nat.mul_le_mul_left k0 hcS0
+        have h1 := Nat.mul_le_mul_left k1 (hcS1.trans (Nat.min_le_right _ _))
+        rw [hcmin_eq]; omega
+      dsimp only [c_min] at hcSum
+      have hwSum : wInit + k0 * wStepK 0 + k1 * wStepK 1 + wFin ≤ W_R_exec := by
+        have h0 := Nat.mul_le_mul_left k0 hwS0
+        have h1 := Nat.mul_le_mul_left k1
           (hwS1.trans (Nat.add_le_add_right (Nat.mul_le_mul_left 21800 (Nat.min_le_right _ _)) _))
-        have hio0 : X.cnt 0 * (X.nIO + 1) ≤ X.qTot * (X.nIO + 1) :=
-          Nat.mul_le_mul_right _ (by dsimp only [cnt, bhKindCounts, qTot, qDR]; clear * -; omega)
-        have hio1 : X.cnt 1 * (X.nIO + 1) ≤ X.qTot * (X.nIO + 1) :=
-          Nat.mul_le_mul_right _ (by dsimp only [cnt, bhKindCounts, qTot, qDR]; clear * -; omega)
-        have hmul0 : X.cnt 0 * (21800 * X.Re.kindRed.handle.cost + 16 * (X.nIO + 1)) =
-            21800 * (X.cnt 0 * X.Re.kindRed.handle.cost) + 16 * (X.cnt 0 * (X.nIO + 1)) := by ring
-        have hmul1 : X.cnt 1 * (21800 * (2 * _root_.ReductionDsl.bits (onlineClampedBudget X.b).q_total + 1610) +
-            16 * (X.nIO + 1)) =
-            21800 * (X.cnt 1 * (2 * _root_.ReductionDsl.bits (onlineClampedBudget X.b).q_total + 1610)) +
-              16 * (X.cnt 1 * (X.nIO + 1)) := by ring
-        dsimp only [W_R_exec]; rw [hcmin_eq]
-        dsimp only [Re, cnt, qTot, qDR, qInst, nIO, n_h] at hwI hwF h0 h1 hio0 hio1 hmul0 hmul1 hUnCostK ⊢
-        clear * - hwI hwF h0 h1 hio0 hio1 hmul0 hmul1 hUnCostK; omega
-      refine ⟨X.R_wrapBase.tInit, X.res.cInit, X.res.wInit, le_rfl,
-        by clear * - hWrapKB; omega, by clear * - hcSum; omega, by clear * - hwSum; omega,
+        have hio0 : k0 * (nIO + 1) ≤ qTot * (nIO + 1) := Nat.mul_le_mul_right _ hk0Le
+        have hio1 : k1 * (nIO + 1) ≤ qTot * (nIO + 1) := Nat.mul_le_mul_right _ hk1Le
+        have hmul0 : k0 * (21800 * cHdl + 16 * (nIO + 1)) =
+            21800 * (k0 * cHdl) + 16 * (k0 * (nIO + 1)) := by ring
+        have hmul1 : k1 * (21800 * cHdl1 + 16 * (nIO + 1)) =
+            21800 * (k1 * cHdl1) + 16 * (k1 * (nIO + 1)) := by ring
+        dsimp only [W_R_exec]; rw [hcmin_eq]; omega
+      dsimp only [W_R_exec, c_min] at hwSum
+      refine ⟨R_wrapBase.tInit, cInit, wInit, le_rfl,
+        by omega, by omega, by omega,
         ramPhaseHaltsStepAt_mono le_rfl le_rfl (fun _ h => h) ?_ hInitM,
-        C.wrapInit.2.1, C.wrapInit.2.2.1, C.wrapInit.2.2.2⟩
+        hWrapInit.2.1, hWrapInit.2.2.1, hWrapInit.2.2.2⟩
       rintro _ snap₀ ⟨hm₀, s₀, hI₀, hR₀⟩
-      refine hLoopGen (fun m k0 k1 Tr cr Wr =>
-          k0 * (X.res.f0 + ramKindIO X.w X.nIO) + k1 * (X.res.f1 + ramKindIO X.w X.nIO) + m * Δ_step + X.R_wrapBase.tFin ≤ Tr ∧
-          k0 * X.res.cStepK 0 + k1 * X.res.cStepK 1 + X.res.cFin ≤ cr ∧
-          k0 * X.res.wStepK 0 + k1 * X.res.wStepK 1 + X.res.wFin ≤ Wr)
+      refine hLoopGen (fun m a0 a1 Tr cr Wr =>
+          a0 * (f0 + ramKindIO X.w nIO) + a1 * (f1 + ramKindIO X.w nIO) + m * Δ_step + R_wrapBase.tFin ≤ Tr ∧
+          a0 * cStepK 0 + a1 * cStepK 1 + cFin ≤ cr ∧
+          a0 * wStepK 0 + a1 * wStepK 1 + wFin ≤ Wr)
         (fun _ _ _ _ _ _ ⟨h1, h2, h3⟩ => ⟨by omega, by omega, by omega⟩)
-        (fun m k0 k1 Tr cr Wr gq ⟨hT, hC, hW'⟩ hlen hkpos => by
-          have htB := stepFuel_bhGame_two_le_loc X.w X.R_base.tStep X.res.f0 X.res.f1 X.nIO gq hlen
-          have htEq : stepFuel X.w X.R_wrapBase.tStep X.R_wrapBase.tStepK (bhGame X.S X.ℓ) gq =
-              stepFuel X.w X.R_base.tStep [X.res.f0, X.res.f1] (bhGame X.S X.ℓ) gq + Δ_step :=
-            stepFuel_hndlWrap_eq X.w X.R_base Δ_step gq
+        (fun m a0 a1 Tr cr Wr gq ⟨hT, hC, hW'⟩ hlen hkpos => by
+          have htB := hStepFuelB gq hlen
+          have htEq := hStepFuelEq gq
           have hmD : (m + 1) * Δ_step = m * Δ_step + Δ_step := Nat.succ_mul m Δ_step
           rcases hki : bhQueryKind gq with ⟨_ | ⟨_ | _⟩, hklt⟩
           · have hne : (0 : Fin 2) ≠ 1 := by decide
@@ -888,28 +890,153 @@ private theorem mkChain (X : WrapCtx) (C : X.PhaseCerts) :
             rw [hki0] at hkpos htB
             rw [show (⟨0, hklt⟩ : Fin 2) = 0 from rfl]
             simp only [hne, ↓reduceIte] at hkpos htB ⊢
-            have hm0 := Nat.add_mul (k0 - 1) 1 (X.res.f0 + ramKindIO X.w X.nIO)
-            have hmc := Nat.add_mul (k0 - 1) 1 (X.res.cStepK 0)
-            have hmw := Nat.add_mul (k0 - 1) 1 (X.res.wStepK 0)
-            rw [show k0 - 1 + 1 = k0 by omega, one_mul] at hm0 hmc hmw
-            exact ⟨by rw [htEq]; clear * - hT htB hmD hm0; omega, by clear * - hC hmc; omega,
-              by clear * - hW' hmw; omega, by rw [htEq]; clear * - hT htB hmD hm0; omega,
-              by clear * - hC hmc; omega, by clear * - hW' hmw; omega⟩
+            have hm0 := Nat.add_mul (a0 - 1) 1 (f0 + ramKindIO X.w nIO)
+            have hmc := Nat.add_mul (a0 - 1) 1 (cStepK 0)
+            have hmw := Nat.add_mul (a0 - 1) 1 (wStepK 0)
+            rw [show a0 - 1 + 1 = a0 by omega, one_mul] at hm0 hmc hmw
+            exact ⟨by rw [htEq]; omega, by omega, by omega, by rw [htEq]; omega, by omega, by omega⟩
           · have hki1 : bhQueryKind gq = 1 := hki
             dsimp only at hkpos htB ⊢
             rw [hki1] at hkpos htB
             rw [show (⟨0 + 1, hklt⟩ : Fin 2) = 1 from rfl]
             simp only [↓reduceIte] at hkpos htB ⊢
-            have hm1 := Nat.add_mul (k1 - 1) 1 (X.res.f1 + ramKindIO X.w X.nIO)
-            have hmc := Nat.add_mul (k1 - 1) 1 (X.res.cStepK 1)
-            have hmw := Nat.add_mul (k1 - 1) 1 (X.res.wStepK 1)
-            rw [show k1 - 1 + 1 = k1 by omega, one_mul] at hm1 hmc hmw
-            exact ⟨by rw [htEq]; clear * - hT htB hmD hm1; omega, by clear * - hC hmc; omega,
-              by clear * - hW' hmw; omega, by rw [htEq]; clear * - hT htB hmD hm1; omega,
-              by clear * - hC hmc; omega, by clear * - hW' hmw; omega⟩
+            have hm1 := Nat.add_mul (a1 - 1) 1 (f1 + ramKindIO X.w nIO)
+            have hmc := Nat.add_mul (a1 - 1) 1 (cStepK 1)
+            have hmw := Nat.add_mul (a1 - 1) 1 (wStepK 1)
+            rw [show a1 - 1 + 1 = a1 by omega, one_mul] at hm1 hmc hmw
+            exact ⟨by rw [htEq]; omega, by omega, by omega, by rw [htEq]; omega, by omega, by omega⟩
           · omega)
-        X.qTot (X.cnt 0) (X.cnt 1) _ _ _ snap₀ s₀ le_rfl
-        ⟨by clear * - hWrapKB; omega, by clear * - hcSum; omega, by clear * - hwSum; omega⟩ hm₀ hI₀ hR₀
+        qTot k0 k1 _ _ _ snap₀ s₀ le_rfl
+        ⟨by omega, by omega, by omega⟩ hm₀ hI₀ hR₀
+
+/-- Opaque-`res` wrapper around `mkChain_core` that rewrites `hTimeCd`, `hf0_k`, and `hKB_base`
+explicitly with `hRkEq`/`hBaseEq` (matching `HaltedCompPureKit.haltedKindWideTransducer_bundle_core`)
+so neither `leanchecker` nor `con-ron` ever unfolds `kindRedSat`/`haltedPureKindRedSat` or
+`compileRedB` during `isDefEq`. -/
+private theorem mkChain_of_res (X : WrapCtx)
+    (res : Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit.HaltedKindRedCodeResidualWide
+      X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs
+      (compTwoOpsInst X.ℓ X.Pt X.w X.hWin) X.qcs)
+    (hWrapInit : X.PhaseQuad
+      (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).initP
+      (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).tInit
+      res.cInit res.wInit
+      (fun _ s₀ => ∃ s, res.InvN X.qTot (proj8 s₀) s ∧ res.Reach X.qTot s)
+      (RAMSnapshot.empty (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).r)
+      (BitCodec.encode ()))
+    (hWrapFin : ∀ m
+      (snap : RAMSnapshot (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).r)
+      s (b_out : Bool),
+      m ≤ X.qTot → res.InvN m (proj8 snap) s → res.Reach m s → X.memOK snap.touched →
+      X.PhaseQuad
+        (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).finishP
+        (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).tFin
+        res.cFin res.wFin (fun _ _ => True) snap (BitCodec.encode b_out))
+    (hWrapStep : ∀ m
+      (snap : RAMSnapshot (hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res).r)
+      s (gq : (BhGA X.S X.ℓ).Domain),
+      m < X.qTot → res.InvN (m + 1) (proj8 snap) s → res.Reach (m + 1) s →
+      (BitCodec.encode gq).length ≤ X.nIO → X.memOK snap.touched →
+      let R_wb := hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res
+      X.PhaseQuad R_wb.handleP
+        (stepFuel X.w R_wb.tStep R_wb.tStepK (bhGame X.S X.ℓ) gq)
+        (res.cStepK (bhQueryKind gq)) (res.wStepK (bhQueryKind gq))
+        (fun outBits snap' => outBits ≠ [] →
+          (∃ ans : (BhGA X.S X.ℓ).Range gq,
+            BitCodec.encode (⟨gq, ans⟩ : Σ q : (BhGA X.S X.ℓ).Domain, (BhGA X.S X.ℓ).Range q) =
+              BitCodec.encode gq ++ outBits) ∧
+          outBits.length ≤ hndlBhAnsBudget X.S X.ℓ X.b X.qStart gq ∧
+          BhAnsWordWFSat X.w X.S X.ℓ gq ((bhGame X.S X.ℓ).decR gq outBits) ∧
+          ∃ s', res.InvN m (proj8 snap') s' ∧ res.Reach m s')
+        snap (BitCodec.encode gq)) :
+    HndlKindChainWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w X.nIO X.qTot (X.cnt 0) (X.cnt 1)
+      X.S_R (ramTime X.c_min X.qTot X.nIO + X.qTot * (X.nIO + 1)) X.c_min
+      (21800 * X.c_min + 32 * (X.qTot * (X.nIO + 1)))
+      (hndlKindWrapTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res) := by
+  let twoOps := compTwoOpsInst X.ℓ X.Pt X.w X.hWin
+  let E := compFullEMF X.ℓ X.Pt X.w (extraTblOfTwoOps twoOps)
+  let EC := Computational.Proofs.WordRAM.Compile.ExtAssembleC.concreteExtCodeC
+    (O := _root_.ReductionDsl.atomicPureOps X.ℓ X.Pt)
+    (compKindSampCode X.S X.ℓ X.Pt X.MP_args X.w (hwPos X.hWin)) X.qcs.qc
+  let R_base := haltedKindWideBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs twoOps X.qcs res
+  let R_wrapBase := hndlKindWrapBaseTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res
+  let R_wrap := hndlKindWrapTransducer X.S X.ℓ X.MP X.qep X.w X.n_h X.hWin X.b X.qStart X.qs X.hLaw X.hPtWidth res
+  let Δ_step := hndlKindStepSlack X.S X.b_ki X.w
+  have hRkEq : Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain.kindRedSat
+      X.S X.ℓ X.MP X.qep X.w X.hWin X.b X.qStart X.qs =
+      haltedPureKindRedSat X.S X.ℓ X.MP_args X.qep X.w X.hWin X.b X.qStart X.qDR X.qInst := rfl
+  have hBaseEq : R_base =
+      Computational.Proofs.WordRAM.Form1.KindFuel.withKindFuels
+        (Computational.Proofs.WordRAM.Compile.CompileSim.compileRedB 35 X.w E EC
+          (haltedPureKindRedSat X.S X.ℓ X.MP_args X.qep X.w X.hWin X.b X.qStart X.qDR X.qInst) res.rc)
+        [res.f0, res.f1] := rfl
+  have hDeltaLeIO := (hndlKindStepSlack_bounds X.S X.ℓ X.qep X.b X.qStart X.n X.w X.hWin.1).2.2
+  have hcc64 : (e2eTargetGameCodecSat X.S X.ℓ X.Pt X.w).codecCost ≤ 64 := by
+    simp only [e2eTargetGameCodecSat, CryptoVerification.E2E.e2eTargetGameCodec]; decide
+  obtain ⟨⟨hBK_u, hcW_u, hc0_u⟩, hover_u⟩ := res.over_unif
+  have hTimeCd := Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds.haltedPureKindRedCd_time_le_modelRAMTime_sessionIO
+    X.S X.ℓ X.Pt X.MP_args 35 X.qep X.w X.n_h (hwPos X.hWin) X.b X.qStart X.qs
+    (e2eTargetGameCodecSat X.S X.ℓ X.Pt X.w) rfl rfl hcc64
+    E EC res.rc [res.f0, res.f1] hover_u hBK_u hcW_u hc0_u
+  dsimp only [E, EC] at hTimeCd
+  rw [← haltedPureKindRedSat_eq_cd X.S X.ℓ X.MP_args X.qep X.w X.hWin X.b X.qStart X.qDR X.qInst,
+      ← hBaseEq] at hTimeCd
+  obtain ⟨hB_k, hXF_k, hf0_k, hf1_k, hXF_sc, hXa_sc, hXb_sc, hk_sum, hk0⟩ := res.kind_params
+  dsimp only at hf0_k; rw [hRkEq] at hf0_k
+  obtain ⟨hKB_base, _⟩ := Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit.ramKindBudget_wide_sessionIO
+    X.S X.ℓ X.MP res.B_orig res.cXF X.qep X.w X.n_h X.hWin.1 X.hWin X.b X.qStart X.qs E EC
+    res.rc res.f0 res.f1 hB_k hXF_k hf0_k hf1_k hXF_sc hXa_sc hXb_sc hk_sum hk0
+  dsimp only [E, EC] at hKB_base; rw [← hBaseEq] at hKB_base
+  obtain ⟨hUnCostU, hUnCostK⟩ :=
+    Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain.redsHalted_kindRed_unlifted_costs_le
+      (Pt := X.Pt) X.S X.ℓ X.MP.P X.MP.sP.C X.MP.sP.K X.qep X.MP.sP.decT X.MP.sP.encT X.b X.qStart X.qs
+  obtain ⟨hcI, hcF, hcS0, hcS1, hwI, hwF, hwS0, hwS1⟩ := res.cw_caps_le
+  have hBaseTot : R_base.tInit + X.qTot * R_base.tStep + R_base.tFin ≤
+      ramTime (CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) X.qTot X.nIO := by
+    have h0 := hTimeCd.2; rwa [zeroStepAtZero_total] at h0
+  have hBaseKBTot : R_base.tInit +
+      (X.cnt 0 * (res.f0 + ramKindIO X.w X.nIO) + X.cnt 1 * (res.f1 + ramKindIO X.w X.nIO)) +
+      R_base.tFin ≤ ramTime (bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ) X.qTot X.nIO := by
+    have hsum := hKB_base.2; rwa [Fin.sum_univ_two] at hsum
+  have hBaseStepK : R_base.tStepK = [res.f0, res.f1] := by
+    rw [hBaseEq]; rfl
+  exact mkChain_core X R_wrapBase R_wrap X.Rk.σ.denote res.InvN res.Reach proj8
+    X.qTot (X.cnt 0) (X.cnt 1) X.nIO
+    (CryptoVerification.E2E.bhE2ECostBudgetMin X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ)
+    (bhE2ECostBudgetByKindN X.S X.b X.qStart X.qDR X.qInst X.qep X.ℓ)
+    R_base.tInit R_base.tStep R_base.tFin res.f0 res.f1 Δ_step
+    res.cInit res.cFin res.wInit res.wFin
+    X.Re.kindRed.init.cost X.Re.kindRed.finish.cost X.Re.kindRed.handle.cost
+    (2 * _root_.ReductionDsl.bits (onlineClampedBudget X.b).q_total + 1610)
+    res.cStepK res.wStepK
+    rfl rfl rfl
+    (fun hq0 => by
+      dsimp only [R_wrap, hndlKindWrapTransducer, zeroStepAtZero]
+      change (if X.qTot = 0 then { R_wrapBase with tStep := 0 } else R_wrapBase) = _
+      simp only [hq0, ↓reduceIte])
+    (fun hne => by
+      dsimp only [R_wrap, hndlKindWrapTransducer, zeroStepAtZero]
+      change (if X.qTot = 0 then { R_wrapBase with tStep := 0 } else R_wrapBase) = R_wrapBase
+      simp only [hne, ↓reduceIte])
+    hDeltaLeIO
+    (by dsimp only [cnt, bhKindCounts, qTot, qDR]; clear * -; omega)
+    (by dsimp only [cnt, bhKindCounts, qTot, qDR]; clear * -; omega)
+    hBaseTot hBaseKBTot hUnCostU hUnCostK
+    hcI hcF hcS0 hcS1 hwI hwF hwS0 hwS1
+    (fun gq => by
+      have h := stepFuel_hndlWrap_eq X.w R_base Δ_step gq
+      dsimp only at h
+      rw [hBaseStepK] at h
+      exact h)
+    (fun gq hlen => stepFuel_bhGame_two_le_loc X.w R_base.tStep res.f0 res.f1 X.nIO gq hlen)
+    hWrapInit hWrapFin hWrapStep
+
+/-- Assemble `HndlKindChainWithin` from `X.PhaseCerts`. -/
+private theorem mkChain (X : WrapCtx) (C : X.PhaseCerts) :
+    HndlKindChainWithin (Pt := X.Pt) X.S X.ℓ X.b X.b_ki X.qStart X.w X.nIO X.qTot (X.cnt 0) (X.cnt 1)
+      X.S_R (ramTime X.c_min X.qTot X.nIO + X.qTot * (X.nIO + 1)) X.c_min
+      (21800 * X.c_min + 32 * (X.qTot * (X.nIO + 1))) X.R_wrap :=
+  mkChain_of_res X X.res C.wrapInit C.wrapFin C.wrapStep
 
 /-- Inductive loop invariant for `HndlKindObsLoop` (split out to keep heartbeat usage small). -/
 private theorem mkObsLoop (X : WrapCtx) (C : X.PhaseCerts) (P : X.PhaseOKCerts) :
@@ -1026,6 +1153,21 @@ private theorem mkObs (X : WrapCtx) (C : X.PhaseCerts) (P : X.PhaseOKCerts) :
     exact X.mkObsLoop C P X.qTot (X.cnt 0) (X.cnt 1) _ v.2 le_rfl hM₀
       ((congrArg (fun x => X.res.InvN X.qTot x v.2) (proj8_unproj8 _ snapB)).mpr hI₀) (hRinit v hv)
 
+private theorem reSampC_caseSum_v1_inr_bind_ret
+    {S₀ : _root_.ReductionDsl.Sig} {O : _root_.ReductionDsl.Ops S₀}
+    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I : _root_.ReductionDsl.Iface S₀ T₀}
+    {a b d e r : _root_.ReductionDsl.Ty S₀}
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn I)
+    (cL : _root_.ReductionDsl.Comp O I [a, r, .sum a b] (.prod (.sum d e) r))
+    (cR : _root_.ReductionDsl.Comp O I [b, r, .sum a b] (.prod e r))
+    (s : r.denote) (vb : b.denote) :
+    (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC f
+      (.caseSum .v1 cL (.bind cR (.ret (.pair (.inr (.fst .v0)) (.snd .v0)))))).eval
+        (.cons s (.cons (Sum.inr vb) .nil)) =
+    (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC f cR).eval
+        (.cons vb (.cons s (.cons (Sum.inr vb) .nil))) >>=
+      fun (v : (e.prod r).denote) => pure ((Sum.inr v.1 : (d.sum e).denote), v.2) := rfl
+
 private theorem handleSat_eq (X : WrapCtx) (m : ℕ) (s : X.Rk.σ.denote) (gq : (BhGA X.S X.ℓ).Domain)
     (hR : X.res.Reach (m + 1) s) :
     X.R_rs.handle.eval (.cons s (.cons ((e2eTargetGameCodecSat X.S X.ℓ X.Pt X.w).qenc gq) .nil)) =
@@ -1043,12 +1185,21 @@ private theorem handleSat_eq (X : WrapCtx) (m : ℕ) (s : X.Rk.σ.denote) (gq : 
       have hi1 : s.1.2.2.2.1.length ≤ min i (2 ^ (X.w - 2)) := by
         rw [Nat.min_eq_right (Nat.le_of_not_le hi)]
         exact (le_trans hR'.1.2.1.2.2.2.1.1 (Nat.min_le_left _ _)).trans hwInst
+      let σT := (Computational.Proofs.E2E.Dsl.HaltedDrSessionSim.drvTy X.S X.ℓ X.Pt).prod
+        (Computational.Proofs.E2E.Dsl.HaltedDrSessionSim.sessHTy X.ℓ X.Pt).list
+      let cR := Computational.Proofs.E2E.Dsl.HaltedDrSessionSim.haltedStepLocalSmGenC
+        (haltedDrStepOps (Pt := X.Pt) X.ℓ X.MP.P X.MP.sP.C X.MP.sP.K X.MP.sP.decT X.MP.sP.encT)
+        (e2eKeyIndTargetIface X.S X.ℓ X.Pt) rfl
+        (onlineClampedBudget X.b) X.qStart X.qInst X.qep
+        (Γ := [_root_.ReductionDsl.Ty.prod .nat (_root_.ReductionDsl.smQT (ℓ := X.ℓ) (Pt := X.Pt)),
+          σT, (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).Q])
+        .v1 (.fst .v0) (.snd .v0)
       have hSm1 := reSampC_haltedStepLocalSmGenC_eval_of_ge_loc
         (haltedDrStepOps (Pt := X.Pt) X.ℓ X.MP.P X.MP.sP.C X.MP.sP.K X.MP.sP.decT X.MP.sP.encT)
         (e2eKeyIndTargetIface X.S X.ℓ X.Pt) rfl (atomicSampFn X.ℓ X.Pt X.w (hwPos X.hWin))
         (onlineClampedBudget X.b) X.qStart X.qInst X.qep .v1 (.fst .v0) (.snd .v0)
         (.cons (min i (2 ^ (X.w - 2)), smQenc sq)
-          (.cons s (.cons ((CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).qenc
+          (.cons (s : σT.denote) (.cons ((CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).qenc
             (.inr (min i (2 ^ (X.w - 2)), sq))) .nil)))
         (by dsimp only [_root_.ReductionDsl.Expr.eval, _root_.ReductionDsl.Expr.v0,
           _root_.ReductionDsl.Expr.v1, Env.get]; exact hi1)
@@ -1057,12 +1208,31 @@ private theorem handleSat_eq (X : WrapCtx) (m : ℕ) (s : X.Rk.σ.denote) (gq : 
         (e2eKeyIndTargetIface X.S X.ℓ X.Pt) rfl (atomicSampFn X.ℓ X.Pt X.w (hwPos X.hWin))
         (onlineClampedBudget X.b) X.qStart X.qInst X.qep .v1 (.fst .v0) (.snd .v0)
         (.cons (i, smQenc sq)
-          (.cons s (.cons ((CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).qenc (.inr (i, sq))) .nil)))
+          (.cons (s : σT.denote) (.cons ((CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).qenc
+            (.inr (i, sq))) .nil)))
         (by dsimp only [_root_.ReductionDsl.Expr.eval, _root_.ReductionDsl.Expr.v0,
           _root_.ReductionDsl.Expr.v1, Env.get]; exact hi1.trans (Nat.min_le_left _ _))
-      exact congrArg (fun m => m >>= fun v =>
-        pure ((.inr v.1 : (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).R.denote), v.2))
-        (hSm1.trans hSm2.symm)
+      have hHdl : ∃ cL : _root_.ReductionDsl.Comp
+          (_root_.ReductionDsl.atomicE2EOps X.ℓ X.MP.P X.MP.sP.C X.MP.sP.K X.MP.sP.decT X.MP.sP.encT)
+          (e2eKeyIndTargetIface X.S X.ℓ X.Pt)
+          [(_root_.ReductionDsl.keyIndQT X.S).sum (_root_.ReductionDsl.sidT X.S), σT,
+            (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).Q]
+          ((CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).R.prod σT),
+          (X.Re.kindRed.handle :
+            _root_.ReductionDsl.Comp _ _ [σT, (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).Q]
+              (.prod (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).R σT)) =
+          .caseSum .v1 cL (.bind cR (.ret (.pair (.inr (.fst .v0)) (.snd .v0)))) := ⟨_, rfl⟩
+      rcases hHdl with ⟨cL, hHdl⟩
+      let f := atomicSampFn X.ℓ X.Pt X.w (hwPos X.hWin)
+      have hL := (congrArg (fun c => (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC f c).eval
+        (.cons (s : σT.denote) (.cons (Sum.inr (min i (2 ^ (X.w - 2)), smQenc sq)) .nil))) hHdl).trans
+        (reSampC_caseSum_v1_inr_bind_ret f cL cR s (min i (2 ^ (X.w - 2)), smQenc sq))
+      have hR'' := (congrArg (fun c => (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC f c).eval
+        (.cons (s : σT.denote) (.cons (Sum.inr (i, smQenc sq)) .nil))) hHdl).trans
+        (reSampC_caseSum_v1_inr_bind_ret f cL cR s (i, smQenc sq))
+      exact hL.trans ((congrArg
+        (fun x => x >>= fun v => pure ((Sum.inr v.1 : (CryptoVerification.E2E.e2eTargetGameCodec X.S X.ℓ X.Pt).R.denote), v.2))
+        (hSm1.trans hSm2.symm)).trans hR''.symm)
 
 private theorem eval_sim_of_comp_eq {S₀ : _root_.ReductionDsl.Sig} {O : _root_.ReductionDsl.Ops S₀}
     {ι₀ : Type} {T₀ : OracleSpec ι₀} {I : _root_.ReductionDsl.Iface S₀ T₀}

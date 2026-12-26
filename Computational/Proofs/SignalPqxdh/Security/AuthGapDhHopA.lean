@@ -156,7 +156,7 @@ abbrev ProvFnType :=
 
 /-- `pqxdhAuthImpl true true S P` parameterized by `provFn`. -/
 @[expose] def pqxdhAuthWithProvImpl (S : Setup) (P : Primitives) (provFn : ProvFnType) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .sendOPK u i bundle m0 m1 => do
     if bundle.opkB?.isNone then return .noneResp
@@ -169,7 +169,8 @@ abbrev ProvFnType :=
 @[simp]
 theorem pqxdhAuthWithProvImpl_checkBundleProvenance (S : Setup) (P : Primitives) :
     pqxdhAuthWithProvImpl S P (checkBundleProvenance P) = pqxdhAuthImpl true true S P := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   cases q <;> rfl
 
 @[expose] def mapAuthSessions {S : Setup} (f : AuthInitiatorEntry S → AuthInitiatorEntry S)
@@ -203,7 +204,6 @@ theorem runAuthSendWithProv_commutes_mapAuthSessions (S : Setup) (P : Primitives
   rw [h1, h2] at hp
   repeat (first
     | apply CommutesRel.pure
-    | (rw [pure_bind, pure_bind])
     | (apply CommutesRel.liftM_bind; intro _)
     | (apply CommutesRel.set_bind; simp [mapAuthSessions, mapEntry, ← hp])
     | apply CommutesRel.ite
@@ -243,7 +243,6 @@ theorem pqxdhAuthWithProvImpl_commutes_mapAuthSessions (S : Setup) (P : Primitiv
     dsimp only [mapAuthSessions]
     repeat (first
       | apply CommutesRel.pure
-      | (rw [pure_bind, pure_bind])
       | (apply CommutesRel.liftM_bind; intro _)
       | (apply CommutesRel.set_bind; rfl)
       | apply CommutesRel.ite
@@ -427,7 +426,7 @@ theorem simulateQ_evalRootKdfOrRoPrim (useRo : Bool) (P : Primitives)
 
 /-- Simplified `Auth` oracle for `SigEufCma` and `KemShCr` reductions, omitting win/event logs and caching `(P.pow8 pk, pk)` on `.registerKey`. -/
 @[expose] def pqxdhAuthSimImpl (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .sendOPK u i bundle m0 m1 => do
     if bundle.opkB?.isNone then return .noneResp
@@ -580,7 +579,6 @@ theorem runAuthSendSim_commutes_projAuthSim (S : Setup) (P : Primitives)
   rw [koskBundleOk_map_cache]
   repeat (first
     | apply CommutesRel.pure
-    | (rw [pure_bind, pure_bind])
     | (apply CommutesRel.liftM_bind; intro _)
     | (apply CommutesRel.set_bind; (cases findHonestPrincipal P st.principals bundle.ikB <;> rfl))
     | apply CommutesRel.ite

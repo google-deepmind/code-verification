@@ -961,7 +961,7 @@ on `bug10RecvInp` and exits with code `1` (MAC rejection), strictly differing fr
 theorem bug10_recv_exec :
     let fs0 := initFsState (cliProcessInputs bug10RecvInp)
     let cmd := Cmd.recv (partyAddress .A)
-    cliExecPre (cliRunDom bug10Hops) (cliRunEval bug10Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug10Hops) (cliRunEval bug10Hops) cmd fs0.tree
       (keyToBytes32 synRc) (wirePrekey :: synCleanMsg.bytes) ∧
     cliExecEval (cliRunEval bug10Hops) cmd fs0
       (keyToBytes32 synRc) (wirePrekey :: synCleanMsg.bytes) ≠
@@ -1315,7 +1315,7 @@ theorem bug10_recv_exec :
       u11, u12, u13, u14, fun hfind rs1 ck mt hdh => u15 hfind rs1 ck mt (hdh_congr rs1 ck hdh)⟩
   -- Prove `handshakeDecPrekeyDom` & `handshakeDecPrekeyEval = .err`
   have hdom_pk : handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K bug10ProtocolOps
-      cliStoresSpqrOps fs0.entries pm rName rDev lName lDev [] [] [] [] [] [] []
+      cliStoresSpqrOps fs0.tree pm rName rDev lName lDev [] [] [] [] [] [] []
       (keyToBytes32 synRc) := by
     obtain ⟨hser, _, _, h9, hsm_lt, hct_lt, hpq_lt, hkp_lt⟩ := pksmParse_bounds hparse
     have hcap_val : stdinCapBytes = 1048576 := rfl
@@ -1350,13 +1350,13 @@ theorem bug10_recv_exec :
         (cmd := cmd) (extra := []) (coins := keyToBytes32 synRc)
         (stdin := wirePrekey :: synCleanMsg.bytes)
         (by intro _ h; cases h) (by intro _ h; cases h) (by rw [← hfs0_eq]; exact hg) hne,
-      (fun _ _ hls => by rw [hload] at hls; cases hls),
+      (fun _ _ hls => by rw [show fs0.tree.entries = fs0.entries from rfl, hload] at hls; cases hls),
       ?_, Or.inr ?_, ?_⟩
     · intro curr hcurr
       have hc_none : curr = none := by
         rcases hcurr with ⟨_, rfl⟩ | ⟨_, hls⟩
         · rfl
-        · rw [hload] at hls; cases hls
+        · rw [show fs0.tree.entries = fs0.entries from rfl, hload] at hls; cases hls
       subst hc_none
       refine ⟨hlaws.promoteMatchingBounded_nil none hlaws.archiveCurrBounded_none,
         fun matched prev' curr' hpm' => ?_,
@@ -1370,7 +1370,7 @@ theorem bug10_recv_exec :
             hlaws.promotePrev_nil_none]; decide,
           fun bs hbs => by rw [show bug10ProtocolOps.promotePrev = cliProtocolOps.promotePrev
             from rfl, hlaws.promotePrev_nil_none] at hbs; cases hbs⟩⟩
-      · rw [hproc] at hpr; injection hpr with h'
+      · rw [show fs0.tree.entries = fs0.entries from rfl, hproc] at hpr; injection hpr with h'
         rcases Prod.mk.inj h' with ⟨rfl, h2⟩
         rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
         exact ⟨hready_bug10, (fun pt sd'' hev => by rw [htry_err] at hev; cases hev), Or.inl rfl⟩
@@ -1382,16 +1382,16 @@ theorem bug10_recv_exec :
       rw [hkp_id] at hget
       have hget_eq := hstores.2.2.2.2.2.2 1#32
       simp only [List.lookup, beq_self_eq_true] at hget_eq
-      rw [hget_eq] at hget; injection hget with hrec; subst hrec
+      rw [show fs0.tree.entries = fs0.entries from rfl, hget_eq] at hget; injection hget with hrec; subst hrec
       unfold kemKeyPairOpt CryptoVerification.E2E.kyberKey at hdec
       simp [synKyberPkVec.toList_length, synKyberSkVec.toList_length] at hdec
       rw [← hdec.2]
       exact synKyberSk_decaps_terminates
     · intro ourIk ourIdSk ourSpkKp kp kpkRec kpkPub kpkSec ourOpkKp
         hget_id ⟨spkRec, hget_spk, hdec_spk⟩ hkp _ _ hopk
-      rw [hstores.2.1, show realPEParams.C = realCrypto from rfl] at hget_id
+      rw [show fs0.tree.entries = fs0.entries from rfl, hstores.2.1, show realPEParams.C = realCrypto from rfl] at hget_id
       injection hget_id with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
-      rw [hpm_spk, show synCleanMsg.spkId = 1#32 from rfl, hspk_get] at hget_spk
+      rw [show fs0.tree.entries = fs0.entries from rfl, hpm_spk, show synCleanMsg.spkId = 1#32 from rfl, hspk_get] at hget_spk
       injection hget_spk with hrec; subst hrec
       rw [hspk_dec] at hdec_spk; injection hdec_spk with hspk_eq; subst hspk_eq
       rw [hpm_kpk] at hkp; injection hkp with hkp_eq; subst hkp_eq
@@ -1422,9 +1422,9 @@ theorem bug10_recv_exec :
       (cmdEffInput cmd (wirePrekey :: synCleanMsg.bytes)) (keyToBytes32 synRc) = .err :=
     cliRunEval_recvPrekey_err bug10Hops fs0.entries rName rDev lName lDev synCleanMsg.bytes
       (keyToBytes32 synRc) pm hstores.1 hparse (hdec_eval_eq.symm ▸ hev_pk)
-  have hrun_dom : cliRunDom bug10Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom bug10Hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: synCleanMsg.bytes)) (keyToBytes32 synRc) :=
-    cliRunDom_recvPrekey_of bug10Hops fs0.entries rName rDev lName lDev synCleanMsg.bytes
+    cliRunDom_recvPrekey_of bug10Hops fs0.tree rName rDev lName lDev synCleanMsg.bytes
       (keyToBytes32 synRc) pm (hdvr.1 [] nofun) hstores.1 hparse (hdec_dom_eq.symm ▸ hdom_pk)
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run
     (rd := cliRunDom bug10Hops) (re := cliRunEval bug10Hops)

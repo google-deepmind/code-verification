@@ -89,7 +89,8 @@ abbrev specAnsLe {ι : Type} (spec : OracleSpec ι)
 def restrictAnsAt {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     (ansBudget : spec.Domain → ℕ) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsAt spec ansBudget))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsAt spec ansBudget)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt spec ansBudget) (.inl u) :
       OracleComp (unifSpec + specAnsAt spec ansBudget) (unifSpec.Range u))
   | .inr q => Subtype.val <$> (query (spec := unifSpec + specAnsAt spec ansBudget) (.inr q) :
@@ -392,7 +393,8 @@ def linkOverhead (q n : ℕ) : ℕ := 1024 * ((q + 1) * (n + 1))
 
 /-- Identity reassociation routing `unifSpec + (W₁ + W₂)` into `(unifSpec + W₁) + W₂`. -/
 def routeUnifAssoc {ι₁ ι₂ : Type} (W₁ : OracleSpec ι₁) (W₂ : OracleSpec ι₂) :
-    QueryImpl (unifSpec + (W₁ + W₂)) (OracleComp ((unifSpec + W₁) + W₂))
+    QueryImpl (unifSpec + (W₁ + W₂)) (OracleComp ((unifSpec + W₁) + W₂)) where
+  toFun
   | .inl u => (query (spec := (unifSpec + W₁) + W₂) (.inl (.inl u)) :
       OracleComp ((unifSpec + W₁) + W₂) (unifSpec.Range u))
   | .inr (.inl q) => (query (spec := (unifSpec + W₁) + W₂) (.inl (.inr q)) :

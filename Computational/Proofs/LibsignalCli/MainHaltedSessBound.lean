@@ -103,8 +103,8 @@ private theorem injectRM_smSchemeTrackState_eq {τ Key St Msg Coins RCoins C : T
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr
   rw [liftStateT_run_state]
   unfold injectRM injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -126,7 +126,7 @@ private theorem transmitRSessionTracked_kemFailCoreTracker_eq
     transmitRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
         sm Δ qep cfg =
       transmitRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m, r⟩; funext s ⟨tr, hw⟩
+  apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s ⟨tr, hw⟩
   unfold transmitRSessionTracked transmitRTrackHalted kemFailCoreTracker
   dsimp only
   change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -153,7 +153,7 @@ private theorem challRSessionTracked_kemFailCoreTracker_eq
     challRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
         sm Δ qep cfg =
       challRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
+  apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
   unfold challRSessionTracked challRTrackHalted kemFailCoreTracker
   dsimp only
   change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -181,7 +181,7 @@ private theorem deliverRSessionTracked_kemFailCoreTracker_eq
     (cfg : ConfigR St Msg C) :
     deliverRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K) sm cfg =
       deliverRTrackHalted F K sm cfg := by
-  funext ⟨Q, w⟩
+  apply QueryImpl.ext; rintro ⟨Q, w⟩
   unfold deliverRSessionTracked deliverRTrackHalted kemFailCoreTracker
   simp only [deliverRM_smSchemeTrackState_eq]
   funext s ⟨tr, hw⟩

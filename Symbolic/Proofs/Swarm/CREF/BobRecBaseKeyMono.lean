@@ -118,7 +118,7 @@ theorem bobDoneBaseKeys_eq_of_nonSessionPQExt {tr tr' : ExecTrace} (hle : tr ≤
   unfold bobDoneBaseKeys
   rw [show tr'.length = tr.length + (tr'.length - tr.length) by omega, List.range_add,
     List.filterMap_append, List.filterMap_map,
-    List.filterMap_congr fun i hi => by rw [hpre i hi]]
+    List.filterMap_congr rfl fun i hi => by rw [hpre i hi]]
   convert List.append_nil _ using 2
   refine List.filterMap_eq_nil_iff.mpr fun k hk => ?_
   have hklt := List.mem_range.mp hk

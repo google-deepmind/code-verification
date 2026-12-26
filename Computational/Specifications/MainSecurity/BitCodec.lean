@@ -203,7 +203,7 @@ def capDec (ps : Fin k → ι → Bool) (i : ι) (b : Fin k → ℕ) : Fin k →
 /-- Budget-capped forwarding of `T` queries. -/
 def capImpl (ps : Fin k → ι → Bool) (d : (i : ι) → T i) :
     QueryImpl T (StateT (Fin k → ℕ) (OracleComp T)) :=
-  fun i => fun b =>
+  QueryImpl.mk fun i => fun b =>
     if ∃ j, ps j i = true ∧ b j = 0 then pure (d i, b)
     else (fun u => (u, capDec ps i b)) <$> (liftM (T.query i) : OracleComp T (T i))
 

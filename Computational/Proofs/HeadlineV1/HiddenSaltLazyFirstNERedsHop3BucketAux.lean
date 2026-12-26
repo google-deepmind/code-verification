@@ -257,7 +257,8 @@ private theorem commitE_epochBound_and_win
   intro ⟨ans, es₁⟩ hmem s₁ hEq
   dsimp only at hEq; subst hEq
   unfold commitE at hmem
-  simp only [hCom, StateT.run_bind] at hmem
+  simp only [hCom, run_liftH_bind', StateT.run_pure, pure_bind,
+    support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem
   rcases hmem with ⟨rfl, _⟩
   refine ⟨⟨fun Q => ?_, fun Q => ?_, fun r hr => ?_⟩, rfl⟩
   · simp only [GameState.accept, GameState.delete]

@@ -171,9 +171,12 @@ theorem dfIdxPredU32E_eval {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTyp
   simp only [dfIdxPredU32E, eval_eLet]; set n : ℕ := idxE.eval ρ
   change (if decide (n < 1) = true then _ else _) = BitVec.ofNat 32 (n - 1)
   by_cases h : n < 1
-  · rw [show n = 0 by omega]; simp [eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval]
+  · rw [show n = 0 by omega]
+    simp only [Nat.lt_one_iff, decide_true, ↓reduceIte, eval_sOpPure, Expr.eval]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte, eval_sOpPure,
-      _root_.ReductionDsl.AtomicPureOp.eval, Expr.eval, Expr.v0, Env.get]
+      Expr.eval, Expr.v0, Env.get]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
     conv_lhs => rw [show n = (n - 1) + 1 by omega]
     rw [BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
 

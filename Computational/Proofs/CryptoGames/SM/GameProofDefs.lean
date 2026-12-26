@@ -75,7 +75,7 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
 
 /-- **DEV-SM4 (formalization): rejected ciphertexts change nothing.** In `deliver` (and `injectImpl`), a rejected `receive` leaves party states, epoch counters, and in-transit records unchanged (matching DEV-FS5; see also DEV-SM5). -/
 @[expose] def deliverImpl : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win then return none
     match s.inTransit P.other c with
@@ -96,7 +96,7 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
 
 /-- Fig. 2 `inject-P(c)`: processes trivial accepted ciphertexts and sets `win` on non-trivial forgeries when `cfg.injectFull` holds. -/
 @[expose] def injectImpl : QueryImpl ((Party × C) →ₒ Option (RecvResult Msg)) GameM :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) then return none
     match sm.receive (s.st P) c with
@@ -112,7 +112,7 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
         return some .rejected
 
 /-- Fig. 2 `corr-P`: refused while a challenge or any uncompromised record from `P.other` (DEV-SM6) is in transit. -/
-@[expose] def corrImpl : QueryImpl (Party →ₒ Option St) GameM := fun P => do
+@[expose] def corrImpl : QueryImpl (Party →ₒ Option St) GameM := QueryImpl.mk fun P => do
   let s ← get
   if s.win || !(s.corrAllowed P) then return none
   set (s.afterCorr P)

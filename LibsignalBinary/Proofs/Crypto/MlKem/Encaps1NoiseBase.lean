@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase

@@ -26,12 +26,47 @@ namespace LibsignalBinary.UntrustedSpecs.SignalSession
 
 open Arm64
 open CryptoVerification.SignalSession (
-  NoFiles SameFiles dirsFold filesFold stdioPaths
+  FsTreeWf NoFiles SameFiles dirsFold filesFold stdioPaths
 )
 
-theorem SameFiles.setEntry {a b : FsState} (h : SameFiles a b) (p : FsPath) (e : Option FsEntry) :
+theorem FsTreeWf.base : FsTreeWf ({} : FsState).tree :=
+  CryptoVerification.SignalSession.FsTreeWf.base
+
+theorem FsTreeWf.setEntry {t : FsTree} (ht : FsTreeWf t) (p : FsPath) (e : Option FsEntry) :
+    FsTreeWf (t.setEntry p e) :=
+  CryptoVerification.SignalSession.FsTreeWf.setEntry ht p e
+
+theorem FsTreeWf.entries_setEntry {t : FsTree} (ht : FsTreeWf t) (p q : FsPath)
+    (e : Option FsEntry) :
+    (t.setEntry p e).entries q = if q = p then e else t.entries q :=
+  CryptoVerification.SignalSession.FsTreeWf.entries_setEntry ht p q e
+
+theorem FsTreeWf.state_entries_setEntry {a : FsState} (ha : FsTreeWf a.tree) (p q : FsPath)
+    (e : Option FsEntry) :
+    (a.setEntry p e).entries q = if q = p then e else a.entries q :=
+  CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry ha p q e
+
+theorem FsTreeWf.foldl_dir {a : FsState} (ha : FsTreeWf a.tree) (l : List FsPath) :
+    FsTreeWf (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a).tree :=
+  CryptoVerification.SignalSession.FsTreeWf.foldl_dir ha l
+
+theorem FsTreeWf.dirsFold {a : FsState} (ha : FsTreeWf a.tree) (dirs : List String) :
+    FsTreeWf (dirsFold dirs a).tree :=
+  CryptoVerification.SignalSession.FsTreeWf.dirsFold ha dirs
+
+theorem FsTreeWf.filesFold {a : FsState} (ha : FsTreeWf a.tree)
+    (files : List (String × List (BitVec 8))) :
+    FsTreeWf (filesFold files a).tree :=
+  CryptoVerification.SignalSession.FsTreeWf.filesFold ha files
+
+theorem FsTreeWf.initFsState (i : Process.ProcessInputs) :
+    FsTreeWf (Process.initFsState i).tree :=
+  CryptoVerification.SignalSession.FsTreeWf.initFsState i
+
+theorem SameFiles.setEntry {a b : FsState} (ha : FsTreeWf a.tree) (hb : FsTreeWf b.tree)
+    (h : SameFiles a b) (p : FsPath) (e : Option FsEntry) :
     SameFiles (a.setEntry p e) (b.setEntry p e) :=
-  CryptoVerification.SignalSession.SameFiles.setEntry h p e
+  CryptoVerification.SignalSession.SameFiles.setEntry ha hb h p e
 
 theorem NoFiles.base : NoFiles ({} : FsState) :=
   CryptoVerification.SignalSession.NoFiles.base
@@ -42,8 +77,9 @@ theorem initFsState_entries (i : Process.ProcessInputs) (q : FsPath)
     (Process.initFsState i).entries q = (filesFold i.files (dirsFold i.dirs {})).entries q :=
   CryptoVerification.SignalSession.initFsState_entries i q hq
 
-theorem SameFiles.filesFold_same {a b : FsState} (h : SameFiles a b)
-    (l : List (String × List (BitVec 8))) : SameFiles (filesFold l a) (filesFold l b) :=
-  CryptoVerification.SignalSession.SameFiles.filesFold_same h l
+theorem SameFiles.filesFold_same {a b : FsState} (ha : FsTreeWf a.tree) (hb : FsTreeWf b.tree)
+    (h : SameFiles a b) (l : List (String × List (BitVec 8))) :
+    SameFiles (filesFold l a) (filesFold l b) :=
+  CryptoVerification.SignalSession.SameFiles.filesFold_same ha hb h l
 
 end LibsignalBinary.UntrustedSpecs.SignalSession

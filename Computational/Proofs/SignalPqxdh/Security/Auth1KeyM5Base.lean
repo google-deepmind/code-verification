@@ -609,7 +609,7 @@ abbrev AuthM5RecvScheduleRes (S : Setup) :=
 @[expose] def pqxdhAuthM5Impl1Key (stage : AuthM5Stage) (checkAuth : Bool)
     (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5State S) ProbComp) :=
-  fun q => StateT.mk (authM5Step stage checkAuth S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5Step stage checkAuth S P q)
 
 /-- Finalization check for M5 experiments. -/
 @[expose] def finalizeAuthM5 (S : Setup) (P : Primitives) (checkAuth : Bool)

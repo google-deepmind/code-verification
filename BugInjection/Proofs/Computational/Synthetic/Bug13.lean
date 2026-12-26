@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.Mallocng
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Top
@@ -106,7 +106,7 @@ open LibsignalBinary.Proofs.Cli.HrmSpecs (
   CliHrmContracts cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
-  CliAbortPre CliAbortRunEnv cliAbortRunEnv_with_fsEntries
+  CliAbortPre CliAbortRunEnv cliAbortRunEnv_with_fsTree
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliShaHwStorageInv)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
@@ -528,7 +528,7 @@ private theorem bug13_deps (inp : CryptoVerification.SignalSession.Inputs)
           (CliAbortRunEnv _) sr smp rp lp sp ip np dsm dr dl df dt ent sm saOpt
           rn rd ln ld c1 c2 c3 tp' pa sa hplStart.cliAll.hrm bug13FullPlacement.ndef_memcpy
           hhrm_ctx (mainCtx_to_loaded bug13_cliTryDecrypt_loaded_ok) hm_ctx hproto hs
-          (cliAbortRunEnv_with_fsEntries _) rfl rfl (Nat.le_max_right _ _)
+          (cliAbortRunEnv_with_fsTree _) rfl rfl (Nat.le_max_right _ _)
           (Nat.le_max_right _ _) hstk_rt }
   exact ⟨hproto, hleaf, hrm⟩
 

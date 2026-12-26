@@ -231,7 +231,8 @@ private theorem findHonestCFuel_eval_pure (hP : CryptoWellFormedPrimitivesδ P) 
     ∃ r?, (findHonestCFuel (S := S) (I := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ I₀)
       (Hooks ℓ P C K decT encT I₀) nFuel psE ikE).eval ρ = pure r? ∧ ((ikE.eval ρ).length ≠ 32 → r? = none) := by
   simp only [findHonestCFuel, letV, bindV, findMV, Hooks, mkStepAPqxdhHooks, Comp.eval, Expr.eval,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval, env_get_zero, env_get_succ, pure_bind]
+    eval_e2eCryptoOp, eval_e2ePureOp, env_get_zero, env_get_succ, pure_bind]
+  dsimp only [E2EPureOp.eval]
   refine ⟨((psE.eval ρ).take (min nFuel S.N_id)).find? fun e => (P.pow8 (ikE.eval ρ)).take 32 == (P.pow8 e.2.2.1).take 32,
     findML_pure _ _, fun hne => List.find?_eq_none.mpr fun e he =>
       (pow8_beq_false_of_ne32 hP hne (hInv e (List.mem_of_mem_take he))).1 ▸ Bool.false_ne_true⟩
@@ -245,7 +246,8 @@ private theorem isAdvRegC_eval_pure (hP : CryptoWellFormedPrimitivesδ P) (nFuel
     ∃ r : Bool, (isAdvRegC (I := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ I₀)
       (Hooks ℓ P C K decT encT I₀) nFuel asE pkE).eval ρ = pure r ∧ ((pkE.eval ρ).length ≠ 32 → r = false) := by
   simp only [isAdvRegC, letV, bindV, anyMV, Hooks, mkStepAPqxdhHooks, Comp.eval, Expr.eval,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval, env_get_zero, env_get_succ, pure_bind]
+    eval_e2eCryptoOp, eval_e2ePureOp, env_get_zero, env_get_succ, pure_bind]
+  dsimp only [E2EPureOp.eval]
   exact anyML_pow8_eval_pure hP (fun a => a.2) false _ _ fun a ha => hInv a (List.mem_of_mem_take ha)
 
 set_option linter.unusedSimpArgs false in
@@ -257,7 +259,8 @@ private theorem isGameSpkCFuel_eval_pure (hP : CryptoWellFormedPrimitivesδ P) (
     ∃ r : Bool, (isGameSpkCFuel (S := S) (I := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ I₀)
       (Hooks ℓ P C K decT encT I₀) nFuel bsE pkE).eval ρ = pure r ∧ ((pkE.eval ρ).length ≠ 32 → r = false) := by
   simp only [isGameSpkCFuel, letV, bindV, anyMV, Hooks, mkStepAPqxdhHooks, Comp.eval, Expr.eval,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval, env_get_zero, env_get_succ, pure_bind, beSpkPk]
+    eval_e2eCryptoOp, eval_e2ePureOp, env_get_zero, env_get_succ, pure_bind, beSpkPk]
+  dsimp only [E2EPureOp.eval]
   exact anyML_pow8_eval_pure hP (fun b => b.2.2.1) true _ _ fun b hb => hInv b (List.mem_of_mem_take hb)
 
 set_option linter.unusedSimpArgs false in
@@ -269,7 +272,8 @@ private theorem isGameOpkCFuel_eval_pure (hP : CryptoWellFormedPrimitivesδ P) (
     ∃ r : Bool, (isGameOpkCFuel (S := S) (I := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ I₀)
       (Hooks ℓ P C K decT encT I₀) nFuel osE pkE).eval ρ = pure r ∧ ((pkE.eval ρ).length ≠ 32 → r = false) := by
   simp only [isGameOpkCFuel, letV, bindV, anyMV, Hooks, mkStepAPqxdhHooks, Comp.eval, Expr.eval,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval, env_get_zero, env_get_succ, pure_bind, oePk]
+    eval_e2eCryptoOp, eval_e2ePureOp, env_get_zero, env_get_succ, pure_bind, oePk]
+  dsimp only [E2EPureOp.eval]
   exact anyML_pow8_eval_pure hP (fun o => o.2.2.1) true _ _ fun o ho => hInv o (List.mem_of_mem_take ho)
 
 set_option linter.unusedSimpArgs false in

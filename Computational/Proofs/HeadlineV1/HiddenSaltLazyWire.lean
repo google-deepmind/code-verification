@@ -71,7 +71,8 @@ open Classical in
     (decT : PublicKey → Option Pt) (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) :
     QueryImpl (unifSpec + SM.spec (GhostState (List (BitVec 8))) (Plain ℓ) (BitVec 512)
       (List (BitVec 8)))
-      (KemFailSimM (List (BitVec 8)) Pt P.C.F ℓ)
+      (KemFailSimM (List (BitVec 8)) Pt P.C.F ℓ) where
+  toFun
   | .inr (.inl (.inl (.inr (Q, w)))) => do
     let ⟨sC, ⟨g, fl⟩, tr⟩ ← get
     let r := simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, (g, false))

@@ -101,7 +101,8 @@ theorem atomicTyDescBits_dfFullT (ℓ : ℕ) (Pt : Type) :
     (lam : Pt) (qep B T Kc Bsk : ℕ) :
     QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)
       (StateT (LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt))
-        (AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)))
+        (AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))) where
+  toFun
   | .inl n => StateT.lift
     (query (spec := unifSpec + specDF (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (.inl n))

@@ -413,7 +413,7 @@ private theorem mem_support_embedGdhSigDdh {α : Type}
     (oa : OracleComp _root_.SignalPqxdh.Security.FgGapDh.GdhSimSpec α) (y : α) :
     y ∈ support (embedGdhSigDdh oa) ↔ y ∈ support oa := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => rfl
+  | pure _ => simp only [embedGdhSigDdh_pure, support_pure, iff_self]
   | query_bind q _ ih =>
     rcases q with pq | dq <;> (
       change y ∈ support (liftM (OracleSpec.query

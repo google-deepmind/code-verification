@@ -157,9 +157,7 @@ private theorem chainsWFm_advance_set
     rw [← hR2, ← hRadv]; simp only [ch_mid, set_set_eq]
   rw [hrcs]
   refine ⟨?_, fun rc hrc => ?_⟩
-  · change ((r1.receiverChains.set ci { ch with chainKey := some ck_next, messageKeys := mks' }).map
-      ReceiverChain.senderRatchetKey).Nodup
-    rw [map_set_of_eq ReceiverChain.senderRatchetKey r1.receiverChains ci
+  · rw [map_set_of_eq ReceiverChain.senderRatchetKey r1.receiverChains ci
       { ch with chainKey := some ck_next, messageKeys := mks' } ⟨ch, hch, rfl⟩]
     exact hwf.1
   rcases mem_set_or r1.receiverChains ci _ rc hrc with rfl | hold
@@ -278,7 +276,7 @@ theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob)
       (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
        | none => [] | some entry => [entry.msg]) := fun {E _} T e => by
     have hpre : List.filterMap (fun k => (T.append e).getMessageSentAt k) (newIndices Trace.nil T) = f T :=
-      List.filterMap_congr fun k hk => by
+      List.filterMap_congr rfl fun k hk => by
         have hlt : k < T.length := by simp [newIndices, DY.Trace.length_eq_1] at hk; omega
         simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt T e hlt]
     dsimp only [f]

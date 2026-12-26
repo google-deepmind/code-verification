@@ -13,7 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd  -- proof-set
 public import Computational.Proofs.WordRAM.Compile.PqMFTightAuthCodec  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthElimClosed  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndSigKHProgRefine
@@ -2059,7 +2059,7 @@ theorem keyIndAdvLink_of_canonKernelSimH {S : Setup} {b : QueryBudget} {w nAns c
     KeyIndAdvLink S (pqxdhKeyInd1KeyKindCostedSims S).eval b w R A := by
   let Js := reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw)
   let GoodS : Primitives → ImplClass (PrimBaseSpec + sigAndDdhSpec) := fun _ _ chal s =>
-    CoinUnif (fun m => Js.fwdU m) chal ∧
+    CoinUnif (QueryImpl.mk fun m => Js.fwdU m) chal ∧
       ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge Js) (keyIndSigDdhAnsPred w nAns) Inv ∧ Inv s
   refine Link.keyIndAdvLink_of_armRunEq GoodS GoodS ?_ ?_ ?_ ?_ ?_
   · intro P hP pk ⟨sk0, hsk0⟩

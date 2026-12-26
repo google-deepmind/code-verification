@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-import ProofLib.IPM
+public import ProofLib.Arm64
+import ProofLib.Arm64.IPM
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesFromPbBase -- proof-setup: allow-public-import
@@ -70,14 +70,14 @@ theorem pack_cloned_byteVec {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       ClonedVecBuf m dstPtr bs) ⊢
       SpqrByteVecOwn m.Block hdrPtr .full bs := by
   unfold ClonedVecBuf
-  iStart as [h0 [h1 [h2 [%hp hbuf]]]]
+  ipm enter as [h0, [h1, [h2, [pure hp, hbuf]]]]
   rcases hp with ⟨hptr, hbnd, h63⟩
   have hpack := pack_byteVec_hdr m hdrPtr bs bs.length dstPtr h24 (Nat.le_refl _) h63 hptr hbnd
   by_cases h0z : bs.length = 0
   · simp only [h0z, ↓reduceIte] at hpack ⊢
-    iApply (hpack); iFrame!
+    ipm goal apply by hpack; ipm frame!
   · simp only [h0z, ↓reduceIte, Nat.sub_self, ptsToUninit_zero, emp_sepConj] at hpack ⊢
-    iApply (hpack); iFrame!
+    ipm goal apply by hpack; ipm frame!
 
 theorem reclaim_clonedVecBuf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (dstPtr : BitVec 64) (bs : List (BitVec 8)) :

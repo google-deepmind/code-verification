@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-import
@@ -56,7 +56,7 @@ export LibsignalBinary.Proofs.Cli.RatchetDecrypt (ratchet_decrypt_signal_of_try_
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiCallOk Dfrac SepPersistent SepProp fsEntries sepExists_intro)
+open AtomSep (AbiCallOk Dfrac SepPersistent SepProp fsTreeOwn sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (ShaCompress SignalMessage)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
@@ -100,7 +100,7 @@ include hpool in
 `ratchet_decrypt_signal_of_try_ok` and `ratchet_try_decrypt_with_state_ok`. -/
 theorem ratchet_decrypt_signal_ok
     (sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr : BitVec 64)
-    (dqSm dqR dqL dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (dqSm dqR dqL dqFs dqTape : Dfrac) (tree : FsTree)
     (sm : SignalMessage) (smAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8)) (physAvail slotsAvail : Nat)
@@ -108,8 +108,8 @@ theorem ratchet_decrypt_signal_ok
     (hctx : ctx ⊢ CliHrmLoadedCtx pl) (htryCtx : ctx ⊢ CliTryDecryptCodeCtx pl) (hm : ctx ⊢ m.Ctx)
     (hproto : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (hs : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
-    (habort : ∀ curEntries, abortEnv ∗ fsEntries .full curEntries ⊢ abortPre := by
-      intro curEntries; exact sepExists_intro (fun c => abortEnv ∗ fsEntries .full c) curEntries)
+    (habort : ∀ curTree : FsTree, abortEnv ∗ fsTreeOwn .full curTree ⊢ abortPre := by
+      intro curTree; exact sepExists_intro (fun c => abortEnv ∗ fsTreeOwn .full c) curTree)
     (hdom : hops.decSignalDom = ratchetDecSignalDom F K pops sops := by rfl)
     (heval : hops.decSignalEval = ratchetDecSignalEval F K pops sops := by rfl)
     (hphys : ratchetPhys pops sops sm.serialized.length ≤ hops.hrmPhys sm.serialized.length := by omega)
@@ -132,11 +132,11 @@ theorem ratchet_decrypt_signal_ok
     AbiCallOk onExit (pl.symAddr ratchetDecryptSignalSym) ctx
       (ratchetDecryptSignalSpec m hops abortEnv
         sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr
-        dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev
+        dqSm dqR dqL dqFs dqTape tree sm smAddrs rName rDev lName lDev
         chIdOwn chIdPeers chSess tape physAvail slotsAvail) :=
   ratchet_decrypt_signal_of_try_ok m hpool F K pops sops hops abortEnv
     sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr
-    dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev
+    dqSm dqR dqL dqFs dqTape tree sm smAddrs rName rDev lName lDev
     chIdOwn chIdPeers chSess tape physAvail slotsAvail
     hpl (cliHrmLoadedCtx_to_ratchetDecrypt hctx) hm hproto hs habort htry
     hdom heval hphys hslots hstack
@@ -148,8 +148,8 @@ theorem cliRatchetContracts_ok
     (hctx : ctx ⊢ CliHrmLoadedCtx pl) (htryCtx : ctx ⊢ CliTryDecryptCodeCtx pl) (hm : ctx ⊢ m.Ctx)
     (hproto : CliExtProtocol onExit pl ctx m F K pops abortPre)
     (hs : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
-    (habort : ∀ curEntries, abortEnv ∗ fsEntries .full curEntries ⊢ abortPre := by
-      intro curEntries; exact sepExists_intro (fun c => abortEnv ∗ fsEntries .full c) curEntries)
+    (habort : ∀ curTree : FsTree, abortEnv ∗ fsTreeOwn .full curTree ⊢ abortPre := by
+      intro curTree; exact sepExists_intro (fun c => abortEnv ∗ fsTreeOwn .full c) curTree)
     (henc_dom : hops.encDom = ratchetEncFullDom F K pops sops := by rfl)
     (hdec_dom : hops.decSignalDom = ratchetDecSignalDom F K pops sops := by rfl)
     (henc_eval : hops.encEval = ratchetEncEval F K pops sops := by rfl)

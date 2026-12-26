@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhF -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhIk -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Case B (`DH2`) State Erasure, Invariant, and Terminal Win
@@ -35,9 +35,10 @@ open Proofs.SignalPqxdh.Security.FgGapDh
 
 @[expose] def pqxdhKeyIndFgPreImplIk (targetIdx targetPrinIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
-  | .initPrin u => pqxdhKeyIndFgPreImpl true targetPrinIdx (noSpkIdx S) optVsk none S P (.initPrin u)
-  | q => pqxdhKeyIndFgPreImpl false targetIdx (noSpkIdx S) optUsk none S P q
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
+    | .initPrin u => pqxdhKeyIndFgPreImpl true targetPrinIdx (noSpkIdx S) optVsk none S P (.initPrin u)
+    | q => pqxdhKeyIndFgPreImpl false targetIdx (noSpkIdx S) optUsk none S P q
 
 /-- Simulator view of a `KeyInd` state in Case B. -/
 @[expose] def eraseStateFgIk {S : Setup} (sIdx kIdx : ℕ) (st : KeyIndState S) : KeyIndState S :=

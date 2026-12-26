@@ -208,7 +208,7 @@ private theorem processTerminatedOutcome_unique {sf : State} {out₁ out₂ : Pr
     rcases h₂ with ⟨code₂, hst₂, rfl⟩ | ⟨sig₂, hst₂, rfl⟩ <;>
     rw [hst₁] at hst₂ <;> cases hst₂ <;> rfl
 
-private theorem processTerminatedOutcome_not_running {sf : State} {out : ProcessOutcome}
+theorem processTerminatedOutcome_not_running {sf : State} {out : ProcessOutcome}
     (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
     (intro hr; change sf.status = _ at hst; rw [hr] at hst; cases hst)
@@ -318,6 +318,21 @@ theorem exists_terminatedOutcome_of_agrees {ρ : Nat → BitVec 64}
       rw [hst] at hs; injection hs with hs; subst hs
       exact ⟨rfl, rfl⟩
   | _ => rw [hst] at hterm; cases hterm
+
+/-- Concrete terminal state predicate certifying that `sf` terminated with an outcome matching `o`. -/
+@[expose] def CliTerminatesWith (o : Outcome) (sf : State) : Prop :=
+  ∃ out : ProcessOutcome, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o out
+
+/-- Lift any `StepReaches Program.pureMem (CliTerminatesWith o) s0` derivation (including
+branching/forked executions whose leaves terminate at distinct concrete states with the same
+observable `Outcome`) to `cliRunElf elf addrs inp = some o`. -/
+theorem cliRunElf_of_stepReaches_cliTerminatesWith
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {s0 : State} {o : Outcome}
+    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
+    (hreach : StepReaches Program.pureMem (CliTerminatesWith o) s0) :
+    cliRunElf elf addrs inp = some o :=
+  cliRunElf_eq_some ⟨s0, hload,
+    processRunsTo_of_stepReaches_terminated (stepReaches_mono (fun _ h => Or.inl h) hreach)⟩
 
 /-- Lift a `StepReaches` derivation reaching `psFinal` (with terminated status and
 `OutcomeMatchesProcess o`) to `cliRun elf inp = some o`. -/

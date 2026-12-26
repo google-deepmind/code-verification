@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Armv8.Defs
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Armv8.Pure.OpsEquiv -- proof-setup: allow-public-import
-import ProofLib
+import ProofLib.Arm64
 
 /-!
 # Single-Block & Multi-Block ARMv8 Hardware SHA-512 Equivalence (`Armv8.Pure.BlockEquiv`)

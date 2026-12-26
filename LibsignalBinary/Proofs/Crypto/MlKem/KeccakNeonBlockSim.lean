@@ -9,22 +9,25 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.ABI.V2
-public import ProofLib.VDec.V2
+public import ProofLib.Arm64
+public import ProofLib.Core.V4.Core.IR
+public import ProofLib.Core.V4.WP.Refinement
+public import ProofLib.Arm64.V4.Arm64V4Arch
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad -- proof-setup: allow-public-import
-import ProofLib.IPM
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64WpSteps
+import ProofLib.Arm64.IPM
 
 /-!
-# Reflective Straight-Line Block Simulator for NEON Keccak (`KeccakNeonBlockSim`)
+# Reflective Straight-Line V5 Block Simulator for NEON Keccak (`KeccakNeonBlockSim`)
 
-Computational-reflection symbolic executor for straight-line `LowIR` blocks across
-`keccak2<136, 0x06>`, `keccak2<136, 0x1f>`, and `keccak2<72, 0x06>` (lane loads/stores,
-final-block padding + rate XOR, `ld2` deinterleaving, and output squeezing), discharging
-50–180 op blocks via `decide +kernel` (`LibsignalBinary`).
+Computational-reflection symbolic executor for straight-line V5 `V4Fn` blocks (and `.br` chains)
+across `keccak2<136, 0x06>`, `keccak2<136, 0x1f>`, and `keccak2<72, 0x06>` (zeroing, lane
+loads/stores, final-block padding + rate XOR, `ld2` deinterleaving, and output squeezing),
+discharging 40–220 op blocks via `decide +kernel` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -36,14 +39,15 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonBlockSim
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp Entails emp ptsTo ptsToUninit ptsTo_append ptsToUninit_add subPState
+  Dfrac SepProp Entails emp ptsTo ptsToUninit ptsTo_append ptsToUninit_add
   sepConj_assoc sepConj_comm sepConj_emp
 )
-open VDec.IR (AllocaId BasicBlock Op PureOp Val envGet envGetList evalPureOp)
-open VDec.V2 (
-  CallCfg wpBlock wpBlock_step wpOps wpOps_pure wpOps_load wpOps_loadD
-  wpOps_loadQ wpOps_loadPairQ wpOps_loadVecN wpOps_store_full wpOps_storeQ_full
-  wpOps_storeQ_uninit wpOps_storePairQ_full wpOps_storePairQ_split_uninit wpTerm
+open ProofLib.V4 (
+  BlockId AllocaId VarId RawId CorePureOp Op Term V4Block V4Fn Val
+  envGet envGetList evalCorePureOp evalCmpPred evalOvfPred wpOps wpTerm wpBlockTerm
+)
+open ProofLib.Arm64.V4 (
+  Arm64EnvCtx Arm64CallCfg arm64V4Arch arm64RawTable SimdRawKey arm64RawSimdEval evalSimdThreeSameVal
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakZeroState keccakExtractRate unpackLane64
@@ -62,23 +66,13 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad (
   padPreLast padPreLast_length padPreLast_or_eq_keccakLastBlock word128OfBytesLE_padPreLast_take
   ptsTo_split_drop dualLane_keccakXorBlock_ge xor_zip1_dualLane_comm xor_zip2_dualLane
   xor_ld1_dualLane_comm ld2_2d_s0_eq_zip1 ld2_2d_s1_eq_zip2 zip_dualLanes_eq uninit16_elim_scratch
+  leBytes128_zero_eq leBytes64_zero_eq
 )
 
-/-! ## 1. Generic `ptsToUninit` Chunks, `wpOps_append`, & Rate-Parametric Tail Merge -/
+/-! ## 1. Generic `ptsToUninit` Chunks & Rate-Parametric Tail Merge -/
 
 theorem ipm_cut (P : SepProp) {Q : SepProp} : (P ∗ (P -∗ Q)) ⊢ Q := by
-  iStart as [hp hq]; iApply hq; iExact hp
-
-theorem wpOps_append {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} (ops1 ops2 : List Op) (env : List Val)
-    (K : List Val → SepProp) :
-    wpOps onExit cfg ab ops1 env (fun env' => wpOps onExit cfg ab ops2 env' K) ⊢
-    wpOps onExit cfg ab (ops1 ++ ops2) env K := by
-  induction ops1 generalizing env with
-  | nil =>
-    cases ops2 <;> exact VDec.V2.wpModalG_idem (L := VDec.V2.arm64V2Arch.logic) _
-  | cons _ _ ih =>
-    simp only [List.cons_append]; exact VDec.V2.wpOp_mono (fun env' => ih env')
+  ipm enter as [hp, hq]; ipm goal apply hyp hq; ipm goal exact hp
 
 /-- Contiguous list of `ptsToUninit` chunks starting at `base + off`. -/
 @[expose] def uninitChunks (base : BitVec 64) (off : Nat) : List Nat → SepProp
@@ -137,7 +131,7 @@ private theorem pad_merge_tail8_rate {rateLanes : Nat} (hr1 : 1 ≤ rateLanes)
       ← padPreLast_or_eq_keccakLastBlock (rateBytes := rateBytes) (by omega) hds msg]
   exact (List.drop_append_of_le_length (by rw [List.length_take, hpre_len]; omega)).symm
 
-/-! ## 2. Symbolic Value, Memory-Slot, & Block-Step Model -/
+/-! ## 2. Symbolic Value, Memory-Slot, & V5 `Op` Stepper -/
 
 /-- Named base pointer for symbolic memory addresses. -/
 inductive BBase where
@@ -157,6 +151,7 @@ instance : LawfulBEq BBase where
 
 /-- Symbolic 128-bit NEON vector expression in non-permute Keccak blocks. -/
 inductive B128 where
+  | zero
   | lane (i : Nat)
   | xored (i : Nat)
   | blk (is1 : Bool) (off : Nat)
@@ -166,10 +161,10 @@ inductive B128 where
   | sqz (is1 : Bool) (pair : Nat)
 
 @[expose] def B128.beq : B128 → B128 → Bool
+  | .zero, .zero | .blk0Tail, .blk0Tail | .ld1Tail, .ld1Tail => true
   | .lane i, .lane j | .xored i, .xored j => i == j
   | .blk b1 o1, .blk b2 o2 | .zip b1 o1, .zip b2 o2 | .sqz b1 o1, .sqz b2 o2 =>
     b1 == b2 && o1 == o2
-  | .blk0Tail, .blk0Tail | .ld1Tail, .ld1Tail => true
   | _, _ => false
 
 instance : BEq B128 := ⟨B128.beq⟩
@@ -178,17 +173,28 @@ instance : LawfulBEq B128 where
   eq_of_beq {a b} h := by cases a <;> cases b <;> simp [BEq.beq, B128.beq] at h ⊢ <;> exact h
   rfl {a} := by cases a <;> simp [BEq.beq, B128.beq]
 
-/-- Symbolic `LowIR` SSA value. -/
+/-- Symbolic V5 SSA value. -/
 inductive BVal where
   | ptr (base : BBase) (off : BitVec 64)
   | const64 (v : BitVec 64)
   | const32 (v : BitVec 32)
+  | const8 (v : BitVec 8)
+  | rcBase
   | pass (idx : Nat)
   | passAdd (idx : Nat) (c : BitVec 64)
   | passSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
-  | flagsSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
-  | pad1Byte
-  | pad1ByteOr80
+  | cmpEqSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
+  | cmpNeSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
+  | cmpSltSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
+  | cmpUgeSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
+  | ovfSub (idx : Nat) (c : BitVec 64) (qIdx : Nat)
+  | pad1Byte8
+  | pad1Byte64
+  | pad1Byte32
+  | pad1ByteOr80_32
+  | pad1ByteOr80_64
+  | pad1ByteOr80_8
+  | blk0Tail64
   | blk1Tail64
   | v128 (e : B128)
 
@@ -196,11 +202,19 @@ inductive BVal where
   | .ptr b1 o1, .ptr b2 o2 => b1 == b2 && o1 == o2
   | .const64 v1, .const64 v2 => v1 == v2
   | .const32 v1, .const32 v2 => v1 == v2
+  | .const8 v1, .const8 v2 => v1 == v2
+  | .rcBase, .rcBase => true
   | .pass i1, .pass i2 => i1 == i2
   | .passAdd i1 c1, .passAdd i2 c2 => i1 == i2 && c1 == c2
   | .passSub i1 c1 q1, .passSub i2 c2 q2
-  | .flagsSub i1 c1 q1, .flagsSub i2 c2 q2 => i1 == i2 && c1 == c2 && q1 == q2
-  | .pad1Byte, .pad1Byte | .pad1ByteOr80, .pad1ByteOr80 | .blk1Tail64, .blk1Tail64 => true
+  | .cmpEqSub i1 c1 q1, .cmpEqSub i2 c2 q2
+  | .cmpNeSub i1 c1 q1, .cmpNeSub i2 c2 q2
+  | .cmpSltSub i1 c1 q1, .cmpSltSub i2 c2 q2
+  | .cmpUgeSub i1 c1 q1, .cmpUgeSub i2 c2 q2
+  | .ovfSub i1 c1 q1, .ovfSub i2 c2 q2 => i1 == i2 && c1 == c2 && q1 == q2
+  | .pad1Byte8, .pad1Byte8 | .pad1Byte64, .pad1Byte64 | .pad1Byte32, .pad1Byte32
+  | .pad1ByteOr80_32, .pad1ByteOr80_32 | .pad1ByteOr80_64, .pad1ByteOr80_64
+  | .pad1ByteOr80_8, .pad1ByteOr80_8 | .blk0Tail64, .blk0Tail64 | .blk1Tail64, .blk1Tail64 => true
   | .v128 e1, .v128 e2 => e1 == e2
   | _, _ => false
 
@@ -220,13 +234,18 @@ inductive BSlot where
   | q128 (e : B128)
   | scr
   | u16
+  | u8
+  | z8
   | d64 (is1 : Bool)
+  | ro64 (idx : Nat)
+  | full64 (idx : Nat)
   | pad1PreTail
 
 @[expose] def BSlot.beq : BSlot → BSlot → Bool
   | .q128 e1, .q128 e2 => e1 == e2
-  | .scr, .scr | .u16, .u16 | .pad1PreTail, .pad1PreTail => true
+  | .scr, .scr | .u16, .u16 | .u8, .u8 | .z8, .z8 | .pad1PreTail, .pad1PreTail => true
   | .d64 b1, .d64 b2 => b1 == b2
+  | .ro64 i1, .ro64 i2 | .full64 i1, .full64 i2 => i1 == i2
   | _, _ => false
 
 instance : BEq BSlot := ⟨BSlot.beq⟩
@@ -245,6 +264,8 @@ structure BSemCtx where
   rateLanes : Nat
   ds : BitVec 8
   ab0 : BitVec 64
+  rcBase : BitVec 64
+  dqDesc : Dfrac
   s0 : KeccakState
   s1 : KeccakState
   msg0 : List (BitVec 8)
@@ -267,40 +288,60 @@ structure BSemCtx where
   | .pass i => c.pass64.getD i 0#64
 
 @[expose] def B128.denote (c : BSemCtx) : B128 → BitVec 128
+  | .zero => 0#128
   | .lane i => dualLane c.s0 c.s1 i
   | .xored i => dualLane c.s0' c.s1' i
   | .blk false off => word128OfBytesLE c.blk0 off
   | .blk true off => word128OfBytesLE c.blk1 off
   | .zip isHi off =>
-    VDec.IR.evalSimdPermuteVal true 3#2 (if isHi then 7#3 else 3#3)
+    AtomSep.evalSimdPermuteVal true 3#2 (if isHi then 7#3 else 3#3)
       (word128OfBytesLE c.blk0 off) (word128OfBytesLE c.blk1 off)
   | .blk0Tail => (word64OfBytesLE c.blk0 c.lastOff).zeroExtend 128
   | .ld1Tail =>
     Arm64.setSimdLane ((word64OfBytesLE c.blk0 c.lastOff).zeroExtend 128) 64 1
       ((word64OfBytesLE c.blk1 c.lastOff).zeroExtend 128)
   | .sqz is1 p =>
-    VDec.IR.evalSimdPermuteVal true 3#2 (if is1 then 7#3 else 3#3)
+    AtomSep.evalSimdPermuteVal true 3#2 (if is1 then 7#3 else 3#3)
       (dualLane c.s0 c.s1 (2 * p)) (dualLane c.s0 c.s1 (2 * p + 1))
 
 @[expose] def BVal.denote (c : BSemCtx) : BVal → Val
-  | .ptr b off => .i64 (b.denote c + off)
-  | .const64 v => .i64 v
-  | .const32 v => .i32 v
-  | .pass i => .i64 (c.pass64.getD i 0#64)
-  | .passAdd i k => .i64 (c.pass64.getD i 0#64 + k)
-  | .passSub i k q => .i64 ((c.pass64.getD i 0#64 + k) - c.pass64.getD q 0#64)
-  | .flagsSub i k q => .flags (subPState (c.pass64.getD i 0#64 + k) (c.pass64.getD q 0#64))
-  | .pad1Byte => .i32 ((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 32)
-  | .pad1ByteOr80 => .i32 (((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 32) ||| 0x80#32)
-  | .blk1Tail64 => .i64 (word64OfBytesLE c.blk1 c.lastOff)
+  | .ptr b off => .int .w64 (b.denote c + off)
+  | .const64 v => .int .w64 v
+  | .const32 v => .int .w32 v
+  | .const8 v => .int .w8 v
+  | .rcBase => .int .w64 c.rcBase
+  | .pass i => .int .w64 (c.pass64.getD i 0#64)
+  | .passAdd i k => .int .w64 (c.pass64.getD i 0#64 + k)
+  | .passSub i k q => .int .w64 ((c.pass64.getD i 0#64 + k) - c.pass64.getD q 0#64)
+  | .cmpEqSub i k q => .bool ((c.pass64.getD i 0#64 + k) == c.pass64.getD q 0#64)
+  | .cmpNeSub i k q => .bool ((c.pass64.getD i 0#64 + k) != c.pass64.getD q 0#64)
+  | .cmpSltSub i k q =>
+    .bool (evalCmpPred .slt .w64 ((c.pass64.getD i 0#64 + k) - c.pass64.getD q 0#64) 0#64)
+  | .cmpUgeSub i k q =>
+    .bool (evalCmpPred .uge .w64 (c.pass64.getD i 0#64 + k) (c.pass64.getD q 0#64))
+  | .ovfSub i k q =>
+    .bool (evalOvfPred .subS .w64 (c.pass64.getD i 0#64 + k) (c.pass64.getD q 0#64))
+  | .pad1Byte8 => .int .w8 (c.pad1Pre.getD (c.rateBytes - 1) 0#8)
+  | .pad1Byte64 => .int .w64 ((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 64)
+  | .pad1Byte32 => .int .w32 ((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 32)
+  | .pad1ByteOr80_32 => .int .w32 (((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 32) ||| 0x80#32)
+  | .pad1ByteOr80_64 =>
+    .int .w64 ((((c.pad1Pre.getD (c.rateBytes - 1) 0#8).zeroExtend 32) ||| 0x80#32).zeroExtend 64)
+  | .pad1ByteOr80_8 => .int .w8 (c.pad1Pre.getD (c.rateBytes - 1) 0#8 ||| 0x80#8)
+  | .blk0Tail64 => .int .w64 (word64OfBytesLE c.blk0 c.lastOff)
+  | .blk1Tail64 => .int .w64 (word64OfBytesLE c.blk1 c.lastOff)
   | .v128 e => .v128 (e.denote c)
 
 @[expose] def BSlot.denote (c : BSemCtx) (addr : BitVec 64) : BSlot → SepProp
   | .q128 e => ptsTo addr .full (leBytes128 (e.denote c))
   | .scr => scratchSlot128 addr
   | .u16 => ptsToUninit addr 16
+  | .u8 => ptsToUninit addr 8
+  | .z8 => ptsTo addr .full (List.replicate 8 0#8)
   | .d64 false => ptsTo addr .full (leBytes64 (word64OfBytesLE c.blk0 c.lastOff))
   | .d64 true => ptsTo addr .full (leBytes64 (word64OfBytesLE c.blk1 c.lastOff))
+  | .ro64 i => ptsTo addr c.dqDesc (leBytes64 (c.pass64.getD i 0#64))
+  | .full64 i => ptsTo addr .full (leBytes64 (c.pass64.getD i 0#64))
   | .pad1PreTail =>
     ptsTo addr .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
     ptsTo (addr + 7#64) .full [c.pad1Pre.getD (c.rateBytes - 1) 0#8]
@@ -346,75 +387,143 @@ private theorem map_bEnvGet_eq (c : BSemCtx) (env : List BVal) (idxs : List Nat)
 @[expose] def combineXor (rateLanes : Nat) (isZero : Bool := false) : B128 → B128 → Option B128
   | .lane i, b => combineXorLane rateLanes isZero i b
   | a, .lane i => combineXorLane rateLanes isZero i a
+  | .zero, b => if isZero then combineXorLane rateLanes true 0 b else none
+  | a, .zero => if isZero then combineXorLane rateLanes true 0 a else none
   | _, _ => none
 
 @[expose] def isZero64 : BVal → Bool | .const64 v => v == 0#64 | _ => false
 
 @[expose] def isI64Val : BVal → Bool
-  | .ptr _ _ | .const64 _ | .pass _ | .passAdd _ _ | .passSub _ _ _ | .blk1Tail64 => true
+  | .ptr _ _ | .const64 _ | .rcBase | .pass _ | .passAdd _ _ | .passSub _ _ _
+  | .pad1Byte64 | .pad1ByteOr80_64 | .blk0Tail64 | .blk1Tail64 => true
   | _ => false
 
-@[expose] def simBlockPure (rateLanes : Nat) (isZero : Bool) (op : PureOp) (args : List BVal) :
-    Option BVal :=
+@[expose] def simBlockPure (op : CorePureOp) (args : List BVal) : Option BVal :=
   match op with
   | .allocaAddr slot n =>
     if slot == 0 && args.isEmpty then some (.ptr .ab0 (BitVec.ofInt 64 n)) else none
-  | .const64 v => if args.isEmpty then some (.const64 v) else none
-  | .const32 v => if args.isEmpty then some (.const32 v) else none
-  | .add64 =>
+  | .symAddr s n =>
+    if s == 0 && n == 0 && args.isEmpty then some .rcBase else none
+  | .const .w64 v => if args.isEmpty then some (.const64 v) else none
+  | .const .w32 v => if args.isEmpty then some (.const32 v) else none
+  | .const .w8 v => if args.isEmpty then some (.const8 v) else none
+  | .const128 v => if v == 0#128 && args.isEmpty then some (.v128 .zero) else none
+  | .bin .add .w64 =>
     match args with
-    | [.ptr b off, .const64 k] => some (.ptr b (off + k))
-    | [.pass i, .const64 k] => some (if k == 0#64 then .pass i else .passAdd i k)
+    | [.ptr b off, .const64 k] | [.const64 k, .ptr b off] => some (.ptr b (off + k))
+    | [.const64 a, .const64 b] => some (.const64 (a + b))
+    | [.pass i, .const64 k] | [.const64 k, .pass i] =>
+      some (if k == 0#64 then .pass i else .passAdd i k)
+    | [.passAdd i a, .const64 k] | [.const64 k, .passAdd i a] => some (.passAdd i (a + k))
     | _ => none
-  | .or64 =>
+  | .bin .sub .w64 =>
+    match args with
+    | [.ptr b off, .const64 k] => some (.ptr b (off - k))
+    | [.const64 a, .const64 b] => some (.const64 (a - b))
+    | [.passAdd i k, .pass q] => some (.passSub i k q)
+    | [.pass i, .pass q] => some (.passSub i 0#64 q)
+    | _ => none
+  | .bin .or .w64 =>
     match args with
     | [a, b] =>
       if isZero64 a && isI64Val b then some b
       else if isZero64 b && isI64Val a then some a else none
     | _ => none
-  | .sub64 => match args with | [.passAdd i k, .pass q] => some (.passSub i k q) | _ => none
-  | .subFlags64 => match args with | [.passAdd i k, .pass q] => some (.flagsSub i k q) | _ => none
-  | .or32 =>
+  | .bin .or .w32 =>
     match args with
-    | [.pad1Byte, .const32 k] | [.const32 k, .pad1Byte] =>
-      if k == 0x80#32 then some .pad1ByteOr80 else none
+    | [.pad1Byte32, .const32 k] | [.const32 k, .pad1Byte32] =>
+      if k == 0x80#32 then some .pad1ByteOr80_32 else none
+    | [.const32 a, .const32 b] => some (.const32 (a ||| b))
     | _ => none
-  | .simdPermute q size opc =>
-    if q && size == 3#2 && (opc == 3#3 || opc == 7#3) then
-      let isHi := opc == 7#3
-      match args with
-      | [.v128 (.blk false off1), .v128 (.blk true off2)] =>
-        if off1 == off2 then some (.v128 (.zip isHi off1)) else none
-      | [.v128 (.lane i), .v128 (.lane j)] =>
-        if i % 2 == 0 && j == i + 1 then some (.v128 (.sqz isHi (i / 2))) else none
-      | _ => none
-    else none
-  | .simdDeinterleave q size selem sIdx =>
-    if q && size == 3#2 && selem == 2 && (sIdx == 0 || sIdx == 1) then
-      match args with
-      | [.v128 (.lane i), .v128 (.lane j)] =>
-        if i % 2 == 0 && j == i + 1 then some (.v128 (.sqz (sIdx == 1) (i / 2))) else none
-      | _ => none
-    else none
-  | .simdSetLane elemBytes idx =>
-    if elemBytes == 8 && idx == 1 then
-      match args with | [.v128 .blk0Tail, .blk1Tail64] => some (.v128 .ld1Tail) | _ => none
-    else none
-  | .simdThreeSame q u size opc =>
-    if q && u && size == 0#2 && opc == 3#5 then
-      match args with | [.v128 a, .v128 b] => (combineXor rateLanes isZero a b).map .v128 | _ => none
-    else none
+  | .zext .w8 .w64 =>
+    match args with
+    | [.pad1Byte8] => some .pad1Byte64
+    | [.const8 v] => some (.const64 (v.zeroExtend 64))
+    | _ => none
+  | .trunc .w64 .w32 =>
+    match args with
+    | [.pad1Byte64] => some .pad1Byte32
+    | [.const64 v] => some (.const32 (v.truncate 32))
+    | _ => none
+  | .zext .w32 .w64 =>
+    match args with
+    | [.pad1ByteOr80_32] => some .pad1ByteOr80_64
+    | [.const32 v] => some (.const64 (v.zeroExtend 64))
+    | _ => none
+  | .trunc .w64 .w8 =>
+    match args with
+    | [.pad1ByteOr80_64] => some .pad1ByteOr80_8
+    | [.const64 v] => some (.const8 (v.truncate 8))
+    | _ => none
+  | .cmp .eq .w64 =>
+    match args with
+    | [.passSub i k q, .const64 z] | [.const64 z, .passSub i k q] =>
+      if z == 0#64 then some (.cmpEqSub i k q) else none
+    | [.passAdd i k, .pass q] | [.pass q, .passAdd i k] => some (.cmpEqSub i k q)
+    | _ => none
+  | .cmp .ne .w64 =>
+    match args with
+    | [.passSub i k q, .const64 z] | [.const64 z, .passSub i k q] =>
+      if z == 0#64 then some (.cmpNeSub i k q) else none
+    | [.passAdd i k, .pass q] | [.pass q, .passAdd i k] => some (.cmpNeSub i k q)
+    | _ => none
+  | .cmp .slt .w64 =>
+    match args with
+    | [.passSub i k q, .const64 z] => if z == 0#64 then some (.cmpSltSub i k q) else none
+    | _ => none
+  | .cmp .uge .w64 =>
+    match args with
+    | [.passAdd i k, .pass q] => some (.cmpUgeSub i k q)
+    | _ => none
+  | .ovf .subS .w64 =>
+    match args with
+    | [.passAdd i k, .pass q] => some (.ovfSub i k q)
+    | _ => none
+  | .boolNot =>
+    match args with
+    | [.cmpEqSub i k q] => some (.cmpNeSub i k q)
+    | [.cmpNeSub i k q] => some (.cmpEqSub i k q)
+    | _ => none
   | _ => none
 
+@[expose] def simBlockRaw (rateLanes : Nat) (isZero : Bool) (r : RawId) (args : List BVal) :
+    Option BVal :=
+  if r == 0x103 then
+    match args with | [.blk0Tail64] => some (.v128 .blk0Tail) | _ => none
+  else if r == 0x383 then
+    match args with | [.v128 a, .v128 b] => (combineXor rateLanes isZero a b).map .v128 | _ => none
+  else if r == 0x83b || r == 0x83f then
+    let isHi := r == 0x83f
+    match args with
+    | [.v128 (.blk false off1), .v128 (.blk true off2)] =>
+      if off1 == off2 then some (.v128 (.zip isHi off1)) else none
+    | [.v128 (.lane i), .v128 (.lane j)] =>
+      if i % 2 == 0 && j == i + 1 then some (.v128 (.sqz isHi (i / 2))) else none
+    | _ => none
+  else if r == 0xa31 then
+    match args with | [.v128 .blk0Tail, .blk1Tail64] => some (.v128 .ld1Tail) | _ => none
+  else if r == 0xb70 || r == 0xb71 then
+    let isHi := r == 0xb71
+    match args with
+    | [.v128 (.lane i), .v128 (.lane j)] =>
+      if i % 2 == 0 && j == i + 1 then some (.v128 (.sqz isHi (i / 2))) else none
+    | _ => none
+  else none
+
 private theorem isZero64_eq (c : BSemCtx) {v : BVal} (hv : isZero64 v = true) :
-    v.denote c = .i64 0#64 := by
+    v.denote c = .int .w64 0#64 := by
   cases v with | const64 _ => simp only [isZero64, beq_iff_eq] at hv; subst hv; rfl | _ => cases hv
 
 private theorem isI64Val_eq (c : BSemCtx) {v : BVal} (hv : isI64Val v = true) :
-    ∃ x : BitVec 64, v.denote c = .i64 x := by
+    ∃ x : BitVec 64, v.denote c = .int .w64 x := by
   cases v with
-  | ptr _ _ | const64 _ | pass _ | passAdd _ _ | passSub _ _ _ | blk1Tail64 => exact ⟨_, rfl⟩
+  | ptr _ _ | const64 _ | rcBase | pass _ | passAdd _ _ | passSub _ _ _
+  | pad1Byte64 | pad1ByteOr80_64 | blk0Tail64 | blk1Tail64 => exact ⟨_, rfl⟩
   | _ => cases hv
+
+private theorem bv64_sub_zero_iff (a b : BitVec 64) : (a - b = 0#64) ↔ (a = b) :=
+  ⟨fun hs => by have := congrArg (· + b) hs; simpa [BitVec.sub_add_cancel] using this,
+   fun h => by subst h; simp⟩
 
 private theorem dualLane_eq_of_isZero (c : BSemCtx) {isZero : Bool}
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
@@ -427,8 +536,7 @@ private theorem dualLane_eq_of_isZero (c : BSemCtx) {isZero : Bool}
 private theorem combineXorLane_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {isZero : Bool}
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
     (i : Nat) {b res : B128} (h : combineXorLane c.rateLanes isZero i b = some res) :
-    VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 ((B128.lane i).denote c) (b.denote c) 0#128 =
-      res.denote c := by
+    (B128.lane i).denote c ^^^ b.denote c = res.denote c := by
   cases b with
   | zip isHi off =>
     dsimp only [combineXorLane] at h
@@ -440,8 +548,7 @@ private theorem combineXorLane_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {is
         exact xor_zip1_dualLane_comm hr c.s0 c.s1 c.blk0 c.blk1 off i (by omega) hc.1.1
       · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
         exact xor_zip2_dualLane hr c.s0 c.s1 c.blk0 c.blk1 off i (by omega) hc.1.1
-    · cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] at h <;>
-        (split at h; swap; · cases h)
+    · cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] at h <;> (split at h; swap; · cases h)
       · rename_i hc; cases h
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
         dsimp only [B128.denote, BSemCtx.s0', BSemCtx.s1']
@@ -468,106 +575,273 @@ private theorem combineXorLane_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {is
 private theorem combineXor_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {isZero : Bool}
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
     {a b res : B128} (h : combineXor c.rateLanes isZero a b = some res) :
-    VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 (a.denote c) (b.denote c) 0#128 = res.denote c := by
-  have hcomm : ∀ x y : BitVec 128,
-      VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 x y 0#128 =
-      VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 y x 0#128 := fun _ _ => BitVec.xor_comm _ _
+    a.denote c ^^^ b.denote c = res.denote c := by
   cases a with
   | lane i => exact combineXorLane_sound c hr hz i h
-  | _ => cases b with | lane i => rw [hcomm]; exact combineXorLane_sound c hr hz i h | _ => cases h
+  | zero =>
+    cases b with
+    | lane i => rw [BitVec.xor_comm]; exact combineXorLane_sound c hr hz i h
+    | zero => simp [combineXor, combineXorLane] at h
+    | _ =>
+      dsimp only [combineXor] at h; split at h; swap; · cases h
+      rename_i hiz; rcases hz hiz with ⟨hs0, hs1⟩
+      have hz0 : (B128.zero).denote c = (B128.lane 0).denote c := by simp [B128.denote, hs0, hs1]
+      rw [hz0]; exact combineXorLane_sound c hr (isZero := true) (fun _ => ⟨hs0, hs1⟩) 0 h
+  | _ =>
+    cases b with
+    | lane i => rw [BitVec.xor_comm]; exact combineXorLane_sound c hr hz i h
+    | zero =>
+      dsimp only [combineXor] at h; split at h; swap; · cases h
+      rename_i hiz; rcases hz hiz with ⟨hs0, hs1⟩
+      have hz0 : (B128.zero).denote c = (B128.lane 0).denote c := by simp [B128.denote, hs0, hs1]
+      rw [BitVec.xor_comm, hz0]; exact combineXorLane_sound c hr (isZero := true) (fun _ => ⟨hs0, hs1⟩) 0 h
+    | _ => cases h
 
-private theorem simBlockPure_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {isZero : Bool}
-    (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
-    (symAddr : Nat → BitVec 64) (ab : AllocaId → BitVec 64) (hab0 : ab 0 = c.ab0)
-    (op : PureOp) (args : List BVal) (res : BVal)
-    (hsim : simBlockPure c.rateLanes isZero op args = some res) :
-    evalPureOp symAddr ab op (args.map (BVal.denote c)) = res.denote c := by
+private theorem simBlockPure_sound (c : BSemCtx)
+    (symAddr : ProofLib.V4.SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (hab0 : ab 0 = c.ab0) (hrc0 : symAddr 0 = c.rcBase)
+    {op : CorePureOp} {args : List BVal} {res : BVal}
+    (hsim : simBlockPure op args = some res) :
+    evalCorePureOp symAddr ab tls op (args.map (BVal.denote c)) = res.denote c := by
   cases op with
   | allocaAddr slot n =>
     dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
     rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
     rcases hc with ⟨rfl, rfl⟩; cases hsim
-    simp [evalPureOp, BVal.denote, BBase.denote, hab0]
-  | const64 v | const32 v =>
+    simp [evalCorePureOp, BVal.denote, BBase.denote, hab0]
+  | symAddr s n =>
     dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
-    rename_i hc; simp only [List.isEmpty_iff] at hc; subst hc; cases hsim; rfl
-  | add64 =>
+    rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+    rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩; cases hsim
+    simp [evalCorePureOp, BVal.denote, hrc0]
+  | const w v =>
+    cases w <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    all_goals (split at hsim; swap; · cases hsim)
+    all_goals (rename_i hc; simp only [List.isEmpty_iff] at hc; subst hc; cases hsim; rfl)
+  | const128 v =>
+    dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
+    rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hc
+    rcases hc with ⟨rfl, rfl⟩; cases hsim; rfl
+  | bin bop w =>
+    cases bop <;> cases w <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    · match args, hsim with
+      | [.ptr b off, .const64 k], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+          BVal.denote, BitVec.add_assoc]
+      | [.const64 k, .ptr b off], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+          BVal.denote, BitVec.add_comm k, BitVec.add_assoc]
+      | [.const64 a, .const64 b], h' => cases h'; rfl
+      | [.pass i, .const64 k], h' =>
+        cases h'; split
+        · rename_i hk; rw [eq_of_beq hk]; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt,
+            ProofLib.V4.Val.asInt, BVal.denote]
+        · rfl
+      | [.const64 k, .pass i], h' =>
+        cases h'; split
+        · rename_i hk; rw [eq_of_beq hk]; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt,
+            ProofLib.V4.Val.asInt, BVal.denote]
+        · simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+            BVal.denote, BitVec.add_comm]
+      | [.passAdd i a, .const64 k], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+          BVal.denote, BitVec.add_assoc]
+      | [.const64 k, .passAdd i a], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+          BVal.denote, BitVec.add_comm k, BitVec.add_assoc]
+    · match args, hsim with
+      | [.ptr b off, .const64 k], h' =>
+        cases h'
+        simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt,
+          ProofLib.V4.Val.asInt, BVal.denote, BitVec.sub_eq_add_neg, BitVec.add_assoc]
+      | [.const64 a, .const64 b], h' => cases h'; rfl
+      | [.passAdd i k, .pass q], h' => cases h'; rfl
+      | [.pass i, .pass q], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote]
+    · match args, hsim with
+      | [.pad1Byte32, .const32 k], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hk; rw [eq_of_beq hk]; cases h'; rfl
+      | [.const32 k, .pad1Byte32], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hk; rw [eq_of_beq hk]; cases h'
+        simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+          BVal.denote, BitVec.or_comm]
+      | [.const32 a, .const32 b], h' => cases h'; rfl
+    · match args, hsim with
+      | [a, b], h' =>
+        dsimp only at h'; split at h'
+        · rename_i h1; simp only [Bool.and_eq_true] at h1; cases h'
+          rcases isI64Val_eq c h1.2 with ⟨x, hx⟩
+          simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+            isZero64_eq c h1.1, hx]
+        · split at h'; swap; · cases h'
+          rename_i h2; simp only [Bool.and_eq_true] at h2; cases h'
+          rcases isI64Val_eq c h2.2 with ⟨x, hx⟩
+          simp [evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt,
+            isZero64_eq c h2.1, hx]
+  | zext w1 w2 =>
+    cases w1 <;> cases w2 <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    · match args, hsim with
+      | [.pad1Byte8], h' => cases h'; rfl
+      | [.const8 v], h' => cases h'; rfl
+    · match args, hsim with
+      | [.pad1ByteOr80_32], h' => cases h'; rfl
+      | [.const32 v], h' => cases h'; rfl
+  | trunc w1 w2 =>
+    cases w1 <;> cases w2 <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    · match args, hsim with
+      | [.pad1ByteOr80_64], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote,
+          show BitVec.setWidth ProofLib.V4.W.w8.bits 128#64 = 128#8 from rfl]
+      | [.const64 v], h' => cases h'; rfl
+    · match args, hsim with
+      | [.pad1Byte64], h' =>
+        cases h'; simp [evalCorePureOp, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote]
+      | [.const64 v], h' => cases h'; rfl
+  | cmp p w =>
+    cases p <;> cases w <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    · match args, hsim with
+      | [.passSub i k q, .const64 z], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hz; rw [eq_of_beq hz]; cases h'
+        simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote, bv64_sub_zero_iff]
+      | [.const64 z, .passSub i k q], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hz; rw [eq_of_beq hz]; cases h'
+        simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote,
+          eq_comm (a := 0#64), bv64_sub_zero_iff]
+      | [.passAdd i k, .pass q], h' => cases h'; rfl
+      | [.pass q, .passAdd i k], h' =>
+        cases h'; simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote, eq_comm]
+    · match args, hsim with
+      | [.passSub i k q, .const64 z], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hz; rw [eq_of_beq hz]; cases h'
+        simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote, bne, bv64_sub_zero_iff]
+      | [.const64 z, .passSub i k q], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hz; rw [eq_of_beq hz]; cases h'
+        simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote, bne,
+          eq_comm (a := 0#64), bv64_sub_zero_iff]
+      | [.passAdd i k, .pass q], h' => cases h'; rfl
+      | [.pass q, .passAdd i k], h' =>
+        cases h'; simp [evalCorePureOp, evalCmpPred, ProofLib.V4.argAt, ProofLib.V4.Val.asInt, BVal.denote, bne, eq_comm]
+    · match args, hsim with | [.passAdd i k, .pass q], h' => cases h'; rfl
+    · match args, hsim with
+      | [.passSub i k q, .const64 z], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hz; rw [eq_of_beq hz]; cases h'; rfl
+  | ovf p w =>
+    cases p <;> cases w <;> simp only [simBlockPure] at hsim <;> try cases hsim
+    match args, hsim with | [.passAdd i k, .pass q], h' => cases h'; rfl
+  | boolNot =>
     dsimp only [simBlockPure] at hsim
     match args, hsim with
-    | [.ptr b off, .const64 k], h' =>
-      cases h'; simp [evalPureOp, BVal.denote, BitVec.add_assoc]
-    | [.pass i, .const64 k], h' =>
-      cases h'; split
-      · rename_i hk; rw [eq_of_beq hk]; simp [evalPureOp, BVal.denote]
-      · rfl
-  | or64 =>
-    dsimp only [simBlockPure] at hsim
+    | [.cmpEqSub i k q], h' => cases h'; rfl
+    | [.cmpNeSub i k q], h' => cases h'; simp [evalCorePureOp, ProofLib.V4.argAt, BVal.denote, bne]
+  | _ => cases hsim
+
+private theorem simBlockRaw_sound (c : BSemCtx) (hr : c.rateLanes ≤ 25) {isZero : Bool}
+    (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
+    {r : Nat} {args : List BVal} {res : BVal}
+    (hsim : simBlockRaw c.rateLanes isZero r args = some res) :
+    0x100 ≤ r ∧ r ≠ 0x118 ∧
+    (∃ eff timing retTys, arm64RawTable r = some (eff, timing, retTys)) ∧
+    arm64RawSimdEval r (args.map (BVal.denote c)) = some [res.denote c] := by
+  unfold simBlockRaw at hsim
+  split_ifs at hsim with h1 h2 h3 h4 h5
+  · rw [eq_of_beq h1]
     match args, hsim with
-    | [a, b], h' =>
-      dsimp only at h'; split at h'
-      · rename_i h1; simp only [Bool.and_eq_true] at h1; cases h'
-        rcases isI64Val_eq c h1.2 with ⟨x, hx⟩
-        simp only [List.map, evalPureOp, isZero64_eq c h1.1, hx, Val.as64, BitVec.zero_or]
-      · split at h'; swap; · cases h'
-        rename_i h2; simp only [Bool.and_eq_true] at h2; cases h'
-        rcases isI64Val_eq c h2.2 with ⟨x, hx⟩
-        simp only [List.map, evalPureOp, isZero64_eq c h2.1, hx, Val.as64, BitVec.or_zero]
-  | sub64 | subFlags64 =>
-    dsimp only [simBlockPure] at hsim
-    match args, hsim with | [.passAdd _ _, .pass _], h' => cases h'; rfl
-  | or32 =>
-    dsimp only [simBlockPure] at hsim
-    match args, hsim with
-    | [.pad1Byte, .const32 k], h' | [.const32 k, .pad1Byte], h' =>
-      dsimp only at h'; split at h'; swap; · cases h'
-      rename_i hk; rw [eq_of_beq hk]; cases h'
-      first | rfl | (simp only [List.map, evalPureOp, BVal.denote, Val.as32, Val.i32.injEq]; exact BitVec.or_comm _ _)
-  | simdPermute q size opc =>
-    dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
-    rename_i hc; simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
-    rcases hc with ⟨⟨rfl, rfl⟩, hopc⟩
-    match args, hsim with
-    | [.v128 (.blk false off1), .v128 (.blk true off2)], h' =>
-      dsimp only at h'; split at h'; swap; · cases h'
-      rename_i hoff; have hoff' := eq_of_beq hoff; subst hoff'; cases h'
-      rcases hopc with rfl | rfl <;> simp [evalPureOp, BVal.denote, B128.denote]
-    | [.v128 (.lane i), .v128 (.lane j)], h' =>
-      dsimp only at h'; split at h'; swap; · cases h'
-      rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
-      have h2 : 2 * (i / 2) = i := by omega
-      rcases hopc with rfl | rfl <;> simp [evalPureOp, BVal.denote, B128.denote, h2, hp.2]
-  | simdDeinterleave q size selem sIdx =>
-    dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
-    rename_i hc; simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
-    rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, hsIdx⟩
-    match args, hsim with
-    | [.v128 (.lane i), .v128 (.lane j)], h' =>
-      dsimp only at h'; split at h'; swap; · cases h'
-      rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
-      have h2 : 2 * (i / 2) = i := by omega
-      rcases hsIdx with rfl | rfl
-      · simp only [List.map, evalPureOp, BVal.denote, B128.denote, Val.as128, h2, hp.2,
-          show (0 == 1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
-        exact congrArg Val.v128 (ld2_2d_s0_eq_zip1 _ _)
-      · simp only [List.map, evalPureOp, BVal.denote, B128.denote, Val.as128, h2, hp.2,
-          beq_self_eq_true, ↓reduceIte]
-        exact congrArg Val.v128 (ld2_2d_s1_eq_zip2 _ _)
-  | simdSetLane elemBytes idx =>
-    dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
-    rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc; rcases hc with ⟨rfl, rfl⟩
-    match args, hsim with | [.v128 .blk0Tail, .blk1Tail64], h' => cases h'; rfl
-  | simdThreeSame q u size opc =>
-    dsimp only [simBlockPure] at hsim; split at hsim; swap; · cases hsim
-    rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    rcases hc with ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩
+    | [.blk0Tail64], h' =>
+      cases h'; refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+      have hk : (SimdRawKey.scalarToV128 .w64).toRawId = 0x103 := rfl
+      simp only [List.map, BVal.denote, B128.denote]
+      rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]
+  · rw [eq_of_beq h2]
     match args, hsim with
     | [.v128 a, .v128 b], h' =>
       cases hcx : combineXor c.rateLanes isZero a b with
       | none => simp [hcx] at h'
       | some eRes =>
         simp only [hcx, Option.map_some, Option.some.injEq] at h'; subst h'
-        exact congrArg Val.v128 (combineXor_sound c hr hz hcx)
-  | _ => cases hsim
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote]
+        have hk : (SimdRawKey.threeSame true true 0#2 3#5).toRawId = 0x383 := rfl
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]
+        have hv : ProofLib.Arm64.V4.simdThreeSameValid true true 0#2 3#5 = true := by decide
+        have hnr : ProofLib.Arm64.V4.simdThreeSameReadsRd true 0#2 3#5 = false := by decide
+        simp only [hv, hnr, ↓reduceIte, Bool.false_eq_true, evalSimdThreeSameVal, combineXor_sound c hr hz hcx]
+        simp
+  · rcases Bool.or_eq_true_iff.mp h3 with hr0 | hr1
+    · rw [eq_of_beq hr0] at hsim ⊢
+      have hk : (SimdRawKey.permute true 3#2 3#3).toRawId = 0x83b := rfl
+      have hv : ProofLib.Arm64.V4.simdPermuteValid true 3#2 3#3 = true := by decide
+      match args, hsim with
+      | [.v128 (.blk false off1), .v128 (.blk true off2)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hoff; have := eq_of_beq hoff; subst this; cases h'
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, show (0x83b == 0x83f) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]; simp only [hv, ↓reduceIte]
+      | [.v128 (.lane i), .v128 (.lane j)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
+        have h2i : 2 * (i / 2) = i := by omega
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, h2i, hp.2, show (0x83b == 0x83f) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]; simp only [hv, ↓reduceIte]
+    · rw [eq_of_beq hr1] at hsim ⊢
+      have hk : (SimdRawKey.permute true 3#2 7#3).toRawId = 0x83f := rfl
+      have hv : ProofLib.Arm64.V4.simdPermuteValid true 3#2 7#3 = true := by decide
+      match args, hsim with
+      | [.v128 (.blk false off1), .v128 (.blk true off2)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hoff; have := eq_of_beq hoff; subst this; cases h'
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, beq_self_eq_true, ↓reduceIte]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]; simp only [hv, ↓reduceIte]
+      | [.v128 (.lane i), .v128 (.lane j)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
+        have h2i : 2 * (i / 2) = i := by omega
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, h2i, hp.2, beq_self_eq_true, ↓reduceIte]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]; simp only [hv, ↓reduceIte]
+  · rw [eq_of_beq h4]
+    match args, hsim with
+    | [.v128 .blk0Tail, .blk1Tail64], h' =>
+      cases h'; refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+      have hk : (SimdRawKey.simdLaneInsert .w64 1#4).toRawId = 0xa31 := rfl
+      simp only [List.map, BVal.denote, B128.denote]
+      rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]; rfl
+  · rcases Bool.or_eq_true_iff.mp h5 with hr0 | hr1
+    · rw [eq_of_beq hr0] at hsim ⊢
+      have hk : (SimdRawKey.simdDeinterleave true 3#2 0#2 0#2).toRawId = 0xb70 := rfl
+      have hv : ProofLib.Arm64.V4.simdMultiStructValid true 3#2 0#2 0#2 = true := by decide
+      match args, hsim with
+      | [.v128 (.lane i), .v128 (.lane j)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
+        have h2i : 2 * (i / 2) = i := by omega
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, h2i, hp.2]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]
+        simp only [hv, ↓reduceIte, show (0#2 : BitVec 2).toNat = 0 from rfl, ld2_2d_s0_eq_zip1]; rfl
+    · rw [eq_of_beq hr1] at hsim ⊢
+      have hk : (SimdRawKey.simdDeinterleave true 3#2 0#2 1#2).toRawId = 0xb71 := rfl
+      have hv : ProofLib.Arm64.V4.simdMultiStructValid true 3#2 0#2 1#2 = true := by decide
+      match args, hsim with
+      | [.v128 (.lane i), .v128 (.lane j)], h' =>
+        dsimp only at h'; split at h'; swap; · cases h'
+        rename_i hp; simp only [Bool.and_eq_true, beq_iff_eq] at hp; cases h'
+        have h2i : 2 * (i / 2) = i := by omega
+        refine ⟨by decide, by decide, ⟨.pureDet, .ditSafe, [.v128], by decide⟩, ?_⟩
+        simp only [List.map, BVal.denote, B128.denote, h2i, hp.2]
+        rw [← hk, arm64RawSimdEval, SimdRawKey.ofRawId?_toRawId]
+        simp only [hv, ↓reduceIte, show (1#2 : BitVec 2).toNat = 1 from rfl, ld2_2d_s1_eq_zip2]; rfl
 
 /-- Pull a matching `(base, off)` slot out of `slots`. -/
 @[expose] def bSlotPull (base : BBase) (off : BitVec 64) :
@@ -598,82 +872,9 @@ private theorem bSlotsProp_pull (c : BSemCtx) {base : BBase} {off : BitVec 64}
         rcases hpull with ⟨rfl, rfl⟩; simp only [bSlotsProp, ih htl]
         rw [← sepConj_assoc, sepConj_comm (s0.denote c (b.denote c + k)), sepConj_assoc]
 
-@[expose] def BSlot.isInit16 : BSlot → Bool | .q128 _ | .scr => true | _ => false
 @[expose] def BSlot.isWritable16 : BSlot → Bool | .q128 _ | .scr | .u16 => true | _ => false
 
-private theorem bSlot_init16_to_scr (c : BSemCtx) (addr : BitVec 64) {s : BSlot}
-    (h : s.isInit16 = true) : s.denote c addr ⊢ scratchSlot128 addr := by
-  cases s with | q128 _ => exact ptsTo_to_scratchSlot128 addr _ | scr => exact Entails.rfl | _ => cases h
-
-private theorem wpOps_storeQ_bslot {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} (c : BSemCtx) {aIdx vIdx : Nat} {ops : List Op} {env : List Val}
-    {K : List Val → SepProp} {s : BSlot} (hs : s.isWritable16 = true) :
-    (s.denote c (envGet env aIdx).as64 ∗
-      (ptsTo (envGet env aIdx).as64 .full (leBytes128 (envGet env vIdx).as128) -∗
-        wpOps onExit cfg ab ops env K)) ⊢
-    wpOps onExit cfg ab (.storeQ aIdx vIdx :: ops) env K := by
-  cases s with
-  | q128 e => exact wpOps_storeQ_full (AtomSep.Pure.leBytes128_length (e.denote c))
-  | scr =>
-    dsimp only [BSlot.denote]; unfold scratchSlot128
-    iStart as [hscr hk]; iDestruct hscr as ⟨v, hp⟩
-    iApply (wpOps_storeQ_full (AtomSep.Pure.leBytes128_length v)); iSplitL [hp]; · iExact hp
-    iExact hk
-  | u16 => exact wpOps_storeQ_uninit
-  | _ => cases hs
-
-private theorem wpOps_storePairQ_bslot {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} (c : BSemCtx) {aIdx v1Idx v2Idx : Nat} {ops : List Op}
-    {env : List Val} {K : List Val → SepProp} {s1 s2 : BSlot}
-    (hs : ((s1.isInit16 && s2.isInit16) || (s1 == .u16 && s2 == .u16)) = true) :
-    (s1.denote c (envGet env aIdx).as64 ∗
-     s2.denote c ((envGet env aIdx).as64 + 16#64) ∗
-      (ptsTo (envGet env aIdx).as64 .full (leBytes128 (envGet env v1Idx).as128) ∗
-       ptsTo ((envGet env aIdx).as64 + 16#64) .full (leBytes128 (envGet env v2Idx).as128) -∗
-        wpOps onExit cfg ab ops env K)) ⊢
-    wpOps onExit cfg ab (.storePairQ aIdx v1Idx v2Idx :: ops) env K := by
-  rcases Bool.or_eq_true_iff.mp hs with hinit | hu
-  · simp only [Bool.and_eq_true] at hinit
-    iStart as [h1 h2 hk]
-    iDestruct (bSlot_init16_to_scr c _ hinit.1) with [h1] as h1
-    iDestruct (bSlot_init16_to_scr c _ hinit.2) with [h2] as h2
-    unfold scratchSlot128
-    iDestruct h1 as ⟨v1, h1⟩; iDestruct h2 as ⟨v2, h2⟩
-    iApply (wpOps_storePairQ_full (AtomSep.Pure.leBytes128_length v1) (AtomSep.Pure.leBytes128_length v2))
-    iSplitL [h1]; · iExact h1
-    iSplitL [h2]; · iExact h2
-    iExact hk
-  · simp only [Bool.and_eq_true, beq_iff_eq] at hu
-    rcases hu with ⟨rfl, rfl⟩; exact wpOps_storePairQ_split_uninit
-
-private theorem decodeVecN_true2_leBytes128 (v1 v2 : BitVec 128) :
-    (VDec.IR.decodeVecN true 2 (leBytes128 v1 ++ leBytes128 v2)).reverse = [.v128 v2, .v128 v1] := by
-  simp [VDec.IR.decodeVecN, VDec.IR.decodeVecNAux]
-
-/-- Pull a pair of adjacent `.q128` slots at `(b, off)` and `(b, off + 16)`. -/
-@[expose] def pullQ128Pair (b : BBase) (off : BitVec 64)
-    (slots : List (BBase × BitVec 64 × BSlot)) : Option (B128 × B128) :=
-  match bSlotPull b off slots with
-  | some (.q128 e1, rem1) =>
-    match bSlotPull b (off + 16#64) rem1 with
-    | some (.q128 e2, _) => some (e1, e2)
-    | _ => none
-  | _ => none
-
-private theorem pullQ128Pair_spec (c : BSemCtx) {b : BBase} {off : BitVec 64}
-    {slots : List (BBase × BitVec 64 × BSlot)} {e1 e2 : B128}
-    (hp : pullQ128Pair b off slots = some (e1, e2)) :
-    ∃ rem2, bSlotsProp c slots =
-      ((ptsTo (b.denote c + off) .full (leBytes128 (e1.denote c)) ∗
-        ptsTo ((b.denote c + off) + 16#64) .full (leBytes128 (e2.denote c))) ∗
-       bSlotsProp c rem2) := by
-  unfold pullQ128Pair at hp
-  split at hp; swap; · cases hp
-  rename_i e1' rem1 hp1; split at hp; swap; · cases hp
-  rename_i e2' rem2 hp2; cases hp
-  exact ⟨rem2, by rw [bSlotsProp_pull c hp1, bSlotsProp_pull c hp2, BitVec.add_assoc, ← sepConj_assoc]; rfl⟩
-
-/-- Symbolic stepper for a straight-line list of `LowIR` ops in NEON Keccak blocks. -/
+/-- Symbolic stepper for a straight-line list of V5 `Op`s in NEON Keccak blocks. -/
 @[expose] def simBlockOps (rateLanes : Nat) (isZero : Bool) :
     List Op → List BVal → List (BBase × BitVec 64 × BSlot) →
       Option (List BVal × List (BBase × BitVec 64 × BSlot))
@@ -681,24 +882,21 @@ private theorem pullQ128Pair_spec (c : BSemCtx) {b : BBase} {off : BitVec 64}
   | op :: rest, env, slots =>
     match op with
     | .pure pOp argIdxs =>
-      match simBlockPure rateLanes isZero pOp (argIdxs.map (bEnvGet env)) with
+      match simBlockPure pOp (argIdxs.map (bEnvGet env)) with
       | some v => simBlockOps rateLanes isZero rest (v :: env) slots
       | none => none
-    | .loadQ addrIdx =>
+    | .isaRaw r argIdxs =>
+      match simBlockRaw rateLanes isZero r (argIdxs.map (bEnvGet env)) with
+      | some v => simBlockOps rateLanes isZero rest (v :: env) slots
+      | none => none
+    | .load .w128 addrIdx =>
       match bEnvGet env addrIdx with
       | .ptr b off =>
         match bSlotPull b off slots with
         | some (.q128 e, _) => simBlockOps rateLanes isZero rest (.v128 e :: env) slots
         | _ => none
       | _ => none
-    | .loadPairQ addrIdx | .loadVecN true 2 addrIdx =>
-      match bEnvGet env addrIdx with
-      | .ptr b off =>
-        match pullQ128Pair b off slots with
-        | some (e1, e2) => simBlockOps rateLanes isZero rest (.v128 e2 :: .v128 e1 :: env) slots
-        | none => none
-      | _ => none
-    | .storeQ addrIdx valIdx =>
+    | .store .w128 addrIdx valIdx =>
       match bEnvGet env addrIdx, bEnvGet env valIdx with
       | .ptr b off, .v128 eNew =>
         match bSlotPull b off slots with
@@ -706,43 +904,38 @@ private theorem pullQ128Pair_spec (c : BSemCtx) {b : BBase} {off : BitVec 64}
           if s.isWritable16 then simBlockOps rateLanes isZero rest env ((b, off, .q128 eNew) :: rem) else none
         | none => none
       | _, _ => none
-    | .storePairQ addrIdx v1Idx v2Idx =>
-      match bEnvGet env addrIdx, bEnvGet env v1Idx, bEnvGet env v2Idx with
-      | .ptr b off, .v128 e1, .v128 e2 =>
-        match bSlotPull b off slots with
-        | some (s1, rem1) =>
-          match bSlotPull b (off + 16#64) rem1 with
-          | some (s2, rem2) =>
-            if (s1.isInit16 && s2.isInit16) || (s1 == .u16 && s2 == .u16) then
-              simBlockOps rateLanes isZero rest env ((b, off, .q128 e1) :: (b, off + 16#64, .q128 e2) :: rem2)
-            else none
-          | none => none
-        | none => none
-      | _, _, _ => none
-    | .loadD addrIdx =>
+    | .load .w64 addrIdx =>
       match bEnvGet env addrIdx with
       | .ptr b off =>
         match bSlotPull b off slots with
-        | some (.d64 false, _) => simBlockOps rateLanes isZero rest (.v128 .blk0Tail :: env) slots
-        | _ => none
-      | _ => none
-    | .load .X64 false true addrIdx =>
-      match bEnvGet env addrIdx with
-      | .ptr b off =>
-        match bSlotPull b off slots with
+        | some (.d64 false, _) => simBlockOps rateLanes isZero rest (.blk0Tail64 :: env) slots
         | some (.d64 true, _) => simBlockOps rateLanes isZero rest (.blk1Tail64 :: env) slots
+        | some (.ro64 i, _) | some (.full64 i, _) => simBlockOps rateLanes isZero rest (.pass i :: env) slots
         | _ => none
       | _ => none
-    | .load .B8 false false addrIdx =>
+    | .store .w64 addrIdx valIdx =>
+      match bEnvGet env addrIdx, bEnvGet env valIdx with
+      | .ptr b off, .const64 v =>
+        if v == 0#64 then
+          match bSlotPull b off slots with
+          | some (.u8, rem) => simBlockOps rateLanes isZero rest env ((b, off, .z8) :: rem)
+          | _ => none
+        else none
+      | .ptr b off, .pass i =>
+        match bSlotPull b off slots with
+        | some (.u8, rem) => simBlockOps rateLanes isZero rest env ((b, off, .full64 i) :: rem)
+        | _ => none
+      | _, _ => none
+    | .load .w8 addrIdx =>
       match bEnvGet env addrIdx with
       | .ptr b off =>
         match bSlotPull b (off - 7#64) slots with
-        | some (.pad1PreTail, _) => simBlockOps rateLanes isZero rest (.pad1Byte :: env) slots
+        | some (.pad1PreTail, _) => simBlockOps rateLanes isZero rest (.pad1Byte8 :: env) slots
         | _ => none
       | _ => none
-    | .store .B8 addrIdx valIdx =>
+    | .store .w8 addrIdx valIdx =>
       match bEnvGet env addrIdx, bEnvGet env valIdx with
-      | .ptr b off, .pad1ByteOr80 =>
+      | .ptr b off, .pad1ByteOr80_8 =>
         match bSlotPull b (off - 7#64) slots with
         | some (.pad1PreTail, rem) =>
           simBlockOps rateLanes isZero rest env ((b, off - 7#64, .d64 true) :: rem)
@@ -750,21 +943,11 @@ private theorem pullQ128Pair_spec (c : BSemCtx) {b : BBase} {off : BitVec 64}
       | _, _ => none
     | _ => none
 
-private theorem wpOps_slot_step {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} {op : Op} {rest : List Op} {env env1 : List Val}
-    {K : List Val → SepProp} {S S' A A' R Post : SepProp}
-    (hsp : S = (A ∗ R)) (hsp' : S' = (A' ∗ R))
-    (hop : (A ∗ (A' -∗ wpOps onExit cfg ab rest env1 K)) ⊢ wpOps onExit cfg ab (op :: rest) env K)
-    (hih : (S' ∗ Post) ⊢ wpOps onExit cfg ab rest env1 K) :
-    (S ∗ Post) ⊢ wpOps onExit cfg ab (op :: rest) env K := by
-  iStart as [hsl hk]; iDestruct (Entails.of_eq hsp) with [hsl] as [ha hr]
-  iApply (hop); iSplitL [ha]; · iExact ha
-  iIntros ha'; iDestruct (Entails.of_eq hsp'.symm) with [ha' hr] as hsl'
-  iApply (hih); iFrame
-
-/-- Master soundness theorem for `simBlockOps`. -/
-theorem wpOps_of_simBlockOps {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+/-- Master soundness theorem for V5 `simBlockOps`. -/
+theorem wpOps_of_simBlockOps
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
     {isZero : Bool} (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
     {ops : List Op} {env env' : List BVal}
@@ -772,265 +955,208 @@ theorem wpOps_of_simBlockOps {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
     (hsim : simBlockOps c.rateLanes isZero ops env slots = some (env', slots')) :
     (bSlotsProp c slots ∗
      (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c)))) ⊢
-    wpOps onExit cfg ab ops (env.map (BVal.denote c)) K := by
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops (env.map (BVal.denote c)) K := by
   induction ops generalizing env slots with
   | nil =>
     simp only [simBlockOps, Option.some.injEq, Prod.mk.injEq] at hsim; rcases hsim with ⟨rfl, rfl⟩
-    iStart as [hsl hk]; iApply (VDec.V2.wpOps_nil); iApply hk; iExact hsl
+    refine ProofLib.Arm64.V4.wpOps_nil_erased ?_
+    ipm enter as [hsl, hk]; ipm goal apply hyp hk; ipm goal exact hsl
   | cons op rest ih =>
     match op, hsim with
     | .pure pOp argIdxs, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases hp : simBlockPure c.rateLanes isZero pOp (argIdxs.map (bEnvGet env)) with
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i v hp
+      have heval := simBlockPure_sound c envCtx.symAddr ab cfg.tlsBase hab0 hrc0 hp
+      rw [map_bEnvGet_eq] at heval
+      exact ProofLib.Arm64.V4.wpOps_cons_pure_val_erased heval (ih hsim)
+    | .isaRaw r argIdxs, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i v hr
+      obtain ⟨hge, hne, ⟨eff, timing, retTys, htbl⟩, hev⟩ := simBlockRaw_sound c hr2 hz hr
+      rw [map_bEnvGet_eq] at hev
+      exact ProofLib.Arm64.V5.wpOps_isaRaw_arm64_simd_eval1 hge hne htbl rfl hev (ih hsim)
+    | .load .w128 addrIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i b off ha; split at hsim <;> try cases hsim
+      rename_i e rem hp
+      have hsp := bSlotsProp_pull c hp; dsimp only [BSlot.denote] at hsp
+      refine Entails.trans (by rw [hsp]; sep_perm)
+        (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (w := .w128)
+          (addr := b.denote c + off) (dq := .full) (bs := leBytes128 (e.denote c))
+          (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+          (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes128_length _)
+          (ProofLib.V4.Tactics.val_decodeLE_w128 _)
+          (Entails.trans (by rw [hsp]; sep_perm) (ih hsim)))
+    | .store .w128 addrIdx valIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i b off eNew ha hv; split at hsim <;> try cases hsim
+      rename_i s rem hp; split at hsim; swap; · cases hsim
+      rename_i hw
+      have hsp := bSlotsProp_pull c hp
+      cases s with
+      | q128 eOld =>
+        dsimp only [BSlot.denote] at hsp
+        refine Entails.trans (by rw [hsp]; sep_perm)
+          (ProofLib.Arm64.V4.wpOps_cons_store_full_erased (w := .w128)
+            (addr := b.denote c + off) (oldBs := leBytes128 (eOld.denote c))
+            (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+            (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes128_length _) ?_)
+        rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]; rw [ProofLib.V4.Tactics.val_encodeLE_w128]
+        exact Entails.trans (by dsimp only [bSlotsProp, BSlot.denote]; sep_perm) (ih hsim)
+      | scr =>
+        dsimp only [BSlot.denote, scratchSlot128] at hsp
+        ipm enter as [hsl, hk]; ipm have [exists vOld, hpt, hrem] consuming hsl by Entails.of_eq hsp
+        ipm exit; refine Entails.trans (by sep_perm)
+          (ProofLib.Arm64.V4.wpOps_cons_store_full_erased (w := .w128)
+            (addr := b.denote c + off) (oldBs := leBytes128 vOld)
+            (P := □ emp ∗ bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+            (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes128_length _) ?_)
+        rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]; rw [ProofLib.V4.Tactics.val_encodeLE_w128]
+        ipm enter as [[_, hrem, hk], hpt]
+        ipm goal apply by ih hsim; dsimp only [bSlotsProp, BSlot.denote]; ipm frame
+      | u16 =>
+        dsimp only [BSlot.denote] at hsp
+        refine Entails.trans (by rw [hsp]; sep_perm)
+          (ProofLib.Arm64.V4.wpOps_cons_store_uninit_erased (w := .w128)
+            (addr := b.denote c + off)
+            (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+            (by rw [denote_bEnvGet, ha]; rfl) ?_)
+        rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]; rw [ProofLib.V4.Tactics.val_encodeLE_w128]
+        exact Entails.trans (by dsimp only [bSlotsProp, BSlot.denote]; sep_perm) (ih hsim)
+      | _ => cases hw
+    | .load .w64 addrIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i b off ha
+      cases hpull : bSlotPull b off slots with
+      | none => simp [hpull] at hsim
+      | some p =>
+        rcases p with ⟨s, rem⟩; simp only [hpull] at hsim
+        have hsp := bSlotsProp_pull c hpull
+        cases s with
+        | d64 is1 =>
+          cases is1 <;> (
+            dsimp only [BSlot.denote] at hsp
+            refine Entails.trans (by rw [hsp]; sep_perm)
+              (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (w := .w64)
+                (addr := b.denote c + off) (dq := .full)
+                (bs := leBytes64 (word64OfBytesLE _ c.lastOff))
+                (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+                (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes64_length _)
+                (ProofLib.V4.Tactics.val_decodeLE_w64 _)
+                (Entails.trans (by rw [hsp]; sep_perm) (ih hsim))))
+        | ro64 i =>
+          dsimp only [BSlot.denote] at hsp
+          refine Entails.trans (by rw [hsp]; sep_perm)
+            (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (w := .w64)
+              (addr := b.denote c + off) (dq := c.dqDesc) (bs := leBytes64 (c.pass64.getD i 0#64))
+              (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+              (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes64_length _)
+              (ProofLib.V4.Tactics.val_decodeLE_w64 _)
+              (Entails.trans (by rw [hsp]; sep_perm) (ih hsim)))
+        | full64 i =>
+          dsimp only [BSlot.denote] at hsp
+          refine Entails.trans (by rw [hsp]; sep_perm)
+            (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (w := .w64)
+              (addr := b.denote c + off) (dq := .full) (bs := leBytes64 (c.pass64.getD i 0#64))
+              (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+              (by rw [denote_bEnvGet, ha]; rfl) (AtomSep.Pure.leBytes64_length _)
+              (ProofLib.V4.Tactics.val_decodeLE_w64 _)
+              (Entails.trans (by rw [hsp]; sep_perm) (ih hsim)))
+        | _ => cases hsim
+    | .store .w64 addrIdx valIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      · rename_i b off v ha hv; split at hsim; swap; · cases hsim
+        rename_i hv0; rw [eq_of_beq hv0] at hv
+        cases hp : bSlotPull b off slots with
+        | none => simp [hp] at hsim
+        | some p =>
+          rcases p with ⟨s, rem⟩; cases s with
+          | u8 =>
+            simp only [hp] at hsim
+            have hsp := bSlotsProp_pull c hp; dsimp only [BSlot.denote] at hsp
+            refine Entails.trans (by rw [hsp]; sep_perm)
+              (ProofLib.Arm64.V4.wpOps_cons_store_uninit_erased (w := .w64)
+                (addr := b.denote c + off)
+                (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+                (by rw [denote_bEnvGet, ha]; rfl) ?_)
+            rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]
+            rw [ProofLib.V4.Tactics.val_encodeLE_w64, leBytes64_zero_eq]
+            exact Entails.trans (by dsimp only [bSlotsProp, BSlot.denote]; sep_perm) (ih hsim)
+          | _ => simp [hp] at hsim
+      · rename_i b off i ha hv
+        cases hp : bSlotPull b off slots with
+        | none => simp [hp] at hsim
+        | some p =>
+          rcases p with ⟨s, rem⟩; cases s with
+          | u8 =>
+            simp only [hp] at hsim
+            have hsp := bSlotsProp_pull c hp; dsimp only [BSlot.denote] at hsp
+            refine Entails.trans (by rw [hsp]; sep_perm)
+              (ProofLib.Arm64.V4.wpOps_cons_store_uninit_erased (w := .w64)
+                (addr := b.denote c + off)
+                (P := bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+                (by rw [denote_bEnvGet, ha]; rfl) ?_)
+            rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]; rw [ProofLib.V4.Tactics.val_encodeLE_w64]
+            exact Entails.trans (by dsimp only [bSlotsProp, BSlot.denote]; sep_perm) (ih hsim)
+          | _ => simp [hp] at hsim
+    | .load .w8 addrIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i b off ha
+      cases hp : bSlotPull b (off - 7#64) slots with
       | none => simp [hp] at hsim
-      | some v =>
-        simp only [hp] at hsim
-        have heval := simBlockPure_sound c hr2 hz (VDec.V2.arm64V2Arch.symAddr cfg) ab hab0 pOp _ v hp
-        rw [map_bEnvGet_eq] at heval
-        iStart as [hsl hk]; iApply (wpOps_pure); rw [heval]; iApply (ih hsim); iFrame
-    | .loadQ addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hpull : bSlotPull b off slots with
-        | none => simp [hpull] at hsim
-        | some p =>
-          rcases p with ⟨s, rem⟩; cases s with
-          | q128 e =>
-            simp only [hpull] at hsim
-            have hsp := bSlotsProp_pull c hpull
-            refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-            have h := wpOps_loadQ (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-              (addrIdx := addrIdx) (rest := rest) (env := env.map (BVal.denote c)) (K := K)
-              (AtomSep.Pure.leBytes128_length (e.denote c))
-            simpa [BSlot.denote, denote_bEnvGet, ha, BVal.denote, Val.as64,
-              AtomSep.Pure.word128OfBytesLE_leBytes128] using h
-          | _ => simp [hpull] at hsim
-      | _ => simp [ha] at hsim
-    | .loadPairQ addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hp : pullQ128Pair b off slots with
-        | none => simp [hp] at hsim
-        | some p =>
-          rcases p with ⟨e1, e2⟩; simp only [hp] at hsim
-          rcases pullQ128Pair_spec c hp with ⟨rem2, hsp⟩
-          refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-          have h := wpOps_loadPairQ (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-            (addrIdx := addrIdx) (rest := rest) (env := env.map (BVal.denote c)) (K := K)
-            (bs1 := leBytes128 (e1.denote c)) (bs2 := leBytes128 (e2.denote c))
-            (AtomSep.Pure.leBytes128_length _) (AtomSep.Pure.leBytes128_length _)
-          rw [sepConj_assoc]
-          simpa [denote_bEnvGet, ha, BVal.denote, Val.as64,
-            AtomSep.Pure.word128OfBytesLE_leBytes128] using h
-      | _ => simp [ha] at hsim
-    | .loadVecN true 2 addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hp : pullQ128Pair b off slots with
-        | none => simp [hp] at hsim
-        | some p =>
-          rcases p with ⟨e1, e2⟩; simp only [hp] at hsim
-          rcases pullQ128Pair_spec c hp with ⟨rem2, hsp0⟩
-          have hsp : bSlotsProp c slots =
-              (ptsTo (b.denote c + off) .full (leBytes128 (e1.denote c) ++ leBytes128 (e2.denote c)) ∗
-               bSlotsProp c rem2) := by
-            rw [hsp0, show (b.denote c + off) + 16#64 =
-                (b.denote c + off) + BitVec.ofNat 64 (leBytes128 (e1.denote c)).length by
-                rw [AtomSep.Pure.leBytes128_length],
-              ← ptsTo_append (by simp [AtomSep.Pure.leBytes128_length])]
-          refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-          have h := wpOps_loadVecN (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-            (q := true) (n := 2) (addrIdx := addrIdx) (rest := rest)
-            (env := env.map (BVal.denote c)) (K := K)
-            (bs := leBytes128 (e1.denote c) ++ leBytes128 (e2.denote c))
-            (by simp [AtomSep.Pure.leBytes128_length])
-          simpa [denote_bEnvGet, ha, BVal.denote, Val.as64, decodeVecN_true2_leBytes128] using h
-      | _ => simp [ha] at hsim
-    | .storeQ addrIdx valIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        cases hv : bEnvGet env valIdx with
-        | v128 eNew =>
-          simp only [ha, hv] at hsim
-          cases hpull : bSlotPull b off slots with
-          | none => simp [hpull] at hsim
-          | some p =>
-            rcases p with ⟨s, rem⟩; simp only [hpull] at hsim
-            cases hw : s.isWritable16 with
-            | false => simp [hw] at hsim
-            | true =>
-              simp only [hw, ↓reduceIte] at hsim
-              refine wpOps_slot_step (bSlotsProp_pull c hpull) rfl ?_ (ih hsim)
-              have h := wpOps_storeQ_bslot (onExit := onExit) (cfg := cfg) (ab := ab) c
-                (aIdx := addrIdx) (vIdx := valIdx) (ops := rest)
-                (env := env.map (BVal.denote c)) (K := K) hw
-              simpa [BSlot.denote, denote_bEnvGet, ha, hv, BVal.denote, Val.as64, Val.as128] using h
-        | _ => simp [ha, hv] at hsim
-      | _ => simp [ha] at hsim
-    | .storePairQ addrIdx v1Idx v2Idx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        cases hv1 : bEnvGet env v1Idx with
-        | v128 e1 =>
-          cases hv2 : bEnvGet env v2Idx with
-          | v128 e2 =>
-            simp only [ha, hv1, hv2] at hsim
-            cases hp1 : bSlotPull b off slots with
-            | none => simp [hp1] at hsim
-            | some p1 =>
-              rcases p1 with ⟨s1, rem1⟩; simp only [hp1] at hsim
-              cases hp2 : bSlotPull b (off + 16#64) rem1 with
-              | none => simp [hp2] at hsim
-              | some p2 =>
-                rcases p2 with ⟨s2, rem2⟩; simp only [hp2] at hsim
-                cases hw : ((s1.isInit16 && s2.isInit16) || (s1 == .u16 && s2 == .u16)) with
-                | false => simp [hw] at hsim
-                | true =>
-                  simp only [hw, ↓reduceIte] at hsim
-                  have hsp : bSlotsProp c slots =
-                      ((s1.denote c (b.denote c + off) ∗
-                        s2.denote c (b.denote c + (off + 16#64))) ∗ bSlotsProp c rem2) := by
-                    rw [bSlotsProp_pull c hp1, bSlotsProp_pull c hp2, ← sepConj_assoc]
-                  have hsp' : bSlotsProp c
-                        ((b, off, .q128 e1) :: (b, off + 16#64, .q128 e2) :: rem2) =
-                      ((ptsTo (b.denote c + off) .full (leBytes128 (e1.denote c)) ∗
-                        ptsTo (b.denote c + (off + 16#64)) .full (leBytes128 (e2.denote c))) ∗
-                       bSlotsProp c rem2) := by
-                    dsimp only [bSlotsProp, BSlot.denote]; rw [← sepConj_assoc]
-                  refine wpOps_slot_step hsp hsp' ?_ (ih hsim)
-                  have h := wpOps_storePairQ_bslot (onExit := onExit) (cfg := cfg) (ab := ab) c
-                    (aIdx := addrIdx) (v1Idx := v1Idx) (v2Idx := v2Idx) (ops := rest)
-                    (env := env.map (BVal.denote c)) (K := K) hw
-                  rw [sepConj_assoc]
-                  simpa [denote_bEnvGet, ha, hv1, hv2, BVal.denote, Val.as64, Val.as128,
-                    BitVec.add_assoc] using h
-          | _ => simp [ha, hv1, hv2] at hsim
-        | _ => simp [ha, hv1] at hsim
-      | _ => simp [ha] at hsim
-    | .loadD addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hpull : bSlotPull b off slots with
-        | none => simp [hpull] at hsim
-        | some p =>
-          rcases p with ⟨s, rem⟩; cases s with
-          | d64 is1 =>
-            cases is1 with
-            | true => simp [hpull] at hsim
-            | false =>
-              simp only [hpull] at hsim
-              have hsp := bSlotsProp_pull c hpull
-              refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-              have h := wpOps_loadD (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-                (addrIdx := addrIdx) (rest := rest) (env := env.map (BVal.denote c)) (K := K)
-                (bs := leBytes64 (word64OfBytesLE c.blk0 c.lastOff)) (AtomSep.Pure.leBytes64_length _)
-              simpa [BSlot.denote, denote_bEnvGet, ha, BVal.denote, B128.denote, Val.as64,
-                AtomSep.Pure.word64OfBytesLE_leBytes64] using h
-          | _ => simp [hpull] at hsim
-      | _ => simp [ha] at hsim
-    | .load .X64 false true addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hpull : bSlotPull b off slots with
-        | none => simp [hpull] at hsim
-        | some p =>
-          rcases p with ⟨s, rem⟩; cases s with
-          | d64 is1 =>
-            cases is1 with
-            | false => simp [hpull] at hsim
-            | true =>
-              simp only [hpull] at hsim
-              have hsp := bSlotsProp_pull c hpull
-              refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-              have h := wpOps_load (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-                (w := .X64) (signed := false) (out64 := true) (addrIdx := addrIdx)
-                (rest := rest) (env := env.map (BVal.denote c)) (K := K)
-                (bs := leBytes64 (word64OfBytesLE c.blk1 c.lastOff)) (AtomSep.Pure.leBytes64_length _)
-              simpa [BSlot.denote, denote_bEnvGet, ha, BVal.denote, Val.as64,
-                VDec.IR.decodeLoadVal, AtomSep.Pure.word64OfBytesLE_leBytes64] using h
-          | _ => simp [hpull] at hsim
-      | _ => simp [ha] at hsim
-    | .load .B8 false false addrIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        simp only [ha] at hsim
-        cases hpull : bSlotPull b (off - 7#64) slots with
-        | none => simp [hpull] at hsim
-        | some p =>
-          rcases p with ⟨s, rem⟩; cases s with
-          | pad1PreTail =>
-            simp only [hpull] at hsim
-            have hoff : b.denote c + (off - 7#64) + 7#64 = b.denote c + off := by
-              rw [BitVec.add_assoc, BitVec.sub_add_cancel]
-            have hsp : bSlotsProp c slots =
-                (ptsTo (b.denote c + off) .full [c.pad1Pre.getD (c.rateBytes - 1) 0#8] ∗
-                 (ptsTo (b.denote c + (off - 7#64)) .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
-                  bSlotsProp c rem)) := by
-              rw [bSlotsProp_pull c hpull]; dsimp only [BSlot.denote]; rw [hoff, sepConj_assoc]
-              rw [← sepConj_assoc, sepConj_comm (ptsTo (b.denote c + (off - 7#64)) _ _), sepConj_assoc]
-            refine wpOps_slot_step hsp hsp ?_ (ih hsim)
-            have h := wpOps_load (onExit := onExit) (cfg := cfg) (allocaBase := ab) (dq := .full)
-              (w := .B8) (signed := false) (out64 := false) (addrIdx := addrIdx)
-              (rest := rest) (env := env.map (BVal.denote c)) (K := K)
-              (bs := [c.pad1Pre.getD (c.rateBytes - 1) 0#8]) rfl
-            simpa [denote_bEnvGet, ha, BVal.denote, Val.as64, VDec.IR.decodeLoadVal] using h
-          | _ => simp [hpull] at hsim
-      | _ => simp [ha] at hsim
-    | .store .B8 addrIdx valIdx, hsim =>
-      dsimp only [simBlockOps] at hsim
-      cases ha : bEnvGet env addrIdx with
-      | ptr b off =>
-        cases hv : bEnvGet env valIdx with
-        | pad1ByteOr80 =>
-          simp only [ha, hv] at hsim
-          cases hpull : bSlotPull b (off - 7#64) slots with
-          | none => simp [hpull] at hsim
-          | some p =>
-            rcases p with ⟨s, rem⟩; cases s with
-            | pad1PreTail =>
-              simp only [hpull] at hsim
-              have hoff : b.denote c + (off - 7#64) + 7#64 = b.denote c + off := by
-                rw [BitVec.add_assoc, BitVec.sub_add_cancel]
-              have hsp := bSlotsProp_pull c hpull; dsimp only [BSlot.denote] at hsp; rw [hoff] at hsp
-              have hmerge :
-                  (ptsTo (b.denote c + (off - 7#64)) .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
-                   ptsTo (b.denote c + off) .full (VDec.IR.encodeStoreVal .B8 (BVal.pad1ByteOr80.denote c))) =
-                  ptsTo (b.denote c + (off - 7#64)) .full (leBytes64 (word64OfBytesLE c.blk1 c.lastOff)) := by
-                rw [show VDec.IR.encodeStoreVal .B8 (BVal.pad1ByteOr80.denote c) =
-                    [c.pad1Pre.getD (c.rateBytes - 1) 0#8 ||| 0x80#8] by
-                  simp [VDec.IR.encodeStoreVal, BVal.denote], ← hoff]
-                exact pad_merge_tail8_rate hr1 hr2 (b.denote c + (off - 7#64)) hds c.msg1
-              iStart as [hsl hk]; iDestruct (Entails.of_eq hsp) with [hsl] as [[h7 h1] hrem]
-              iApply (wpOps_store_full (oldBs := [c.pad1Pre.getD (c.rateBytes - 1) 0#8]) rfl)
-              rw [denote_bEnvGet, ha]; dsimp only [BVal.denote, Val.as64]
-              iSplitL [h1]; · iExact h1
-              iIntros h1; rw [denote_bEnvGet, hv]
-              iDestruct (Entails.of_eq hmerge) with [h7 h1] as hd64
-              iApply (ih hsim); dsimp only [bSlotsProp, BSlot.denote]; iFrame
-            | _ => simp [hpull] at hsim
-        | _ => simp [ha, hv] at hsim
-      | _ => simp [ha] at hsim
+      | some p =>
+        rcases p with ⟨s, rem⟩; cases s with
+        | pad1PreTail =>
+          simp only [hp] at hsim
+          have hoff : b.denote c + (off - 7#64) + 7#64 = b.denote c + off := by
+            rw [BitVec.add_assoc, BitVec.sub_add_cancel]
+          have hsp := bSlotsProp_pull c hp; dsimp only [BSlot.denote] at hsp; rw [hoff] at hsp
+          refine Entails.trans (by rw [hsp]; sep_perm)
+            (ProofLib.Arm64.V4.wpOps_cons_load_val_erased (w := .w8)
+              (addr := b.denote c + off) (dq := .full) (bs := [c.pad1Pre.getD (c.rateBytes - 1) 0#8])
+              (P := ptsTo (b.denote c + (off - 7#64)) .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
+                bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+              (by rw [denote_bEnvGet, ha]; rfl) rfl
+              (ProofLib.V4.Tactics.val_decodeLE_w8 _)
+              (Entails.trans (by rw [hsp]; sep_perm) (ih hsim)))
+        | _ => simp [hp] at hsim
+    | .store .w8 addrIdx valIdx, hsim =>
+      dsimp only [simBlockOps] at hsim; split at hsim <;> try cases hsim
+      rename_i b off ha hv
+      cases hp : bSlotPull b (off - 7#64) slots with
+      | none => simp [hp] at hsim
+      | some p =>
+        rcases p with ⟨s, rem⟩; cases s with
+        | pad1PreTail =>
+          simp only [hp] at hsim
+          have hoff : b.denote c + (off - 7#64) + 7#64 = b.denote c + off := by
+            rw [BitVec.add_assoc, BitVec.sub_add_cancel]
+          have hsp := bSlotsProp_pull c hp; dsimp only [BSlot.denote] at hsp; rw [hoff] at hsp
+          have hmerge :
+              (ptsTo (b.denote c + (off - 7#64)) .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
+               ptsTo (b.denote c + off) .full [c.pad1Pre.getD (c.rateBytes - 1) 0#8 ||| 0x80#8]) =
+              ptsTo (b.denote c + (off - 7#64)) .full (leBytes64 (word64OfBytesLE c.blk1 c.lastOff)) := by
+            rw [← hoff]; exact pad_merge_tail8_rate hr1 hr2 (b.denote c + (off - 7#64)) hds c.msg1
+          refine Entails.trans (by rw [hsp]; sep_perm)
+            (ProofLib.Arm64.V4.wpOps_cons_store_full_erased (w := .w8)
+              (addr := b.denote c + off) (oldBs := [c.pad1Pre.getD (c.rateBytes - 1) 0#8])
+              (P := ptsTo (b.denote c + (off - 7#64)) .full ((c.pad1Pre.take (c.rateBytes - 1)).drop c.lastOff) ∗
+                bSlotsProp c rem ∗ (bSlotsProp c slots' -∗ K (env'.map (BVal.denote c))))
+              (by rw [denote_bEnvGet, ha]; rfl) rfl ?_)
+          rw [denote_bEnvGet, hv]; dsimp only [BVal.denote]; rw [ProofLib.V4.Tactics.val_encodeLE_w8]
+          exact Entails.trans (by dsimp only [bSlotsProp, BSlot.denote]; rw [← hmerge]; sep_perm) (ih hsim)
+        | _ => simp [hp] at hsim
 
-/-! ## 3. Permutation, Equivalence, & End-to-End Block Checkers -/
+/-! ## 3. Permutation, Equivalence, & End-to-End V5 Block / Chain Checkers -/
 
 @[expose] def b128Equiv (rateLanes : Nat) (isZero : Bool) (a b : B128) : Bool :=
   a == b || match a, b with
+  | .zero, .lane _ | .lane _, .zero => isZero
   | .lane i, .lane j => i == j || isZero
   | .lane i, .xored j => (i == j || isZero) && rateLanes ≤ j && j < 25
   | .xored i, .lane j => (i == j || isZero) && rateLanes ≤ i && i < 25
+  | .zero, .xored j => isZero && rateLanes ≤ j && j < 25
+  | .xored i, .zero => isZero && rateLanes ≤ i && i < 25
   | _, _ => false
 
 private theorem dualLane_eq_xored (c : BSemCtx) {isZero : Bool}
@@ -1049,6 +1175,8 @@ theorem b128Equiv_sound (c : BSemCtx) {isZero : Bool}
   rcases Bool.or_eq_true_iff.mp h with heq | hm
   · rw [eq_of_beq heq]
   · match a, b, hm with
+    | .zero, .lane _, hm' => rcases hz hm' with ⟨hs0, hs1⟩; simp [B128.denote, hs0, hs1]
+    | .lane _, .zero, hm' => rcases hz hm' with ⟨hs0, hs1⟩; simp [B128.denote, hs0, hs1]
     | .lane i, .lane j, hm' => exact dualLane_eq_of_isZero c hz i j hm'
     | .lane _, .xored _, hm' => exact dualLane_eq_xored c hz hm'
     | .xored i, .lane j, hm' =>
@@ -1056,6 +1184,18 @@ theorem b128Equiv_sound (c : BSemCtx) {isZero : Bool}
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hm' ⊢
         exact ⟨⟨hm'.1.1.imp Eq.symm id, hm'.1.2⟩, hm'.2⟩
       exact (dualLane_eq_xored c hz hm'').symm
+    | .zero, .xored j, hm' =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hm'
+      rcases hz hm'.1.1 with ⟨hs0, hs1⟩
+      dsimp only [B128.denote, BSemCtx.s0', BSemCtx.s1']
+      rw [hs0, hs1, ← dualLane_keccakXorBlock_ge keccakZeroState keccakZeroState c.blk0 c.blk1 hm'.1.2 hm'.2]
+      exact (dualLane_zero j).symm
+    | .xored i, .zero, hm' =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hm'
+      rcases hz hm'.1.1 with ⟨hs0, hs1⟩
+      dsimp only [B128.denote, BSemCtx.s0', BSemCtx.s1']
+      rw [hs0, hs1, ← dualLane_keccakXorBlock_ge keccakZeroState keccakZeroState c.blk0 c.blk1 hm'.1.2 hm'.2]
+      exact dualLane_zero i
 
 @[expose] def bValEquiv (rateLanes : Nat) (isZero : Bool) (a b : BVal) : Bool :=
   a == b || match a, b with | .v128 x, .v128 y => b128Equiv rateLanes isZero x y | _, _ => false
@@ -1083,6 +1223,10 @@ private theorem bSlotMatches_sound (c : BSemCtx) (addr : BitVec 64) {isZero : Bo
   · exact ptsTo_to_scratchSlot128 addr _
   · exact Entails.rfl
   · exact Entails.rfl
+  · exact Entails.rfl
+  · exact Entails.rfl
+  · rw [eq_of_beq h]; exact Entails.rfl
+  · rw [eq_of_beq h]; exact Entails.rfl
   · rw [eq_of_beq h]; exact Entails.rfl
   · exact Entails.rfl
 
@@ -1141,9 +1285,11 @@ theorem checkEnvArgs_sound (c : BSemCtx) {isZero : Bool}
     checkSlotsMatch rateLanes isZero slots' finalSlots &&
     argChecks.all fun (idxs, exp) => checkEnvArgs rateLanes isZero env' idxs exp
 
-private theorem wpOps_of_check_gen {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} {K : List Val → SepProp}
-    (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+private theorem wpOps_of_check_gen
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {K : List Val → SepProp}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
     {ops : List Op} {initEnv : List BVal}
     {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)}
@@ -1154,65 +1300,223 @@ private theorem wpOps_of_check_gen {onExit : ProcessOutcome → Prop} {cfg : Cal
      (∀ₛ env' : List Val,
        ⌜∀ p ∈ argChecks, envGetList env' p.1 = p.2.map (BVal.denote c)⌝ ∗
        bSlotsProp c finalSlots -∗ K env')) ⊢
-    wpOps onExit cfg ab ops (initEnv.map (BVal.denote c)) K := by
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops (initEnv.map (BVal.denote c)) K := by
   unfold checkKeccakBlockOps at hchk
   cases hsim : simBlockOps c.rateLanes isZero ops initEnv initSlots with
   | none => simp [hsim] at hchk
   | some p =>
     rcases p with ⟨env', slots'⟩
     simp only [hsim, Bool.and_eq_true, List.all_eq_true] at hchk
-    iStart as [hsl hcont]
-    iApply (wpOps_of_simBlockOps c hab0 hr1 hr2 hds hz hsim); iSplitL [hsl]; · iExact hsl
-    iIntros hsl'; iDestruct (bSlotsProp_of_checkSlotsMatch c hz hchk.1) with [hsl'] as hspec
-    iApply hcont; iSplitL []
-    · iPureIntro; intro q hq; exact checkEnvArgs_sound c hz (hchk.2 q hq)
-    · iExact hspec
+    ipm enter as [hsl, hcont]
+    ipm goal apply by wpOps_of_simBlockOps c hab0 hrc0 hr1 hr2 hds hz hsim
+    ipm goal split left [hsl]; · ipm goal exact hsl
+    ipm intro hsl'
+    ipm have hspec consuming hsl' by bSlotsProp_of_checkSlotsMatch c hz hchk.1
+    ipm have hcont' from hyp hcont with [val (env'.map (BVal.denote c))]
+    ipm goal apply hyp hcont'; ipm goal split left []
+    · ipm goal pure; intro q hq; exact checkEnvArgs_sound c hz (hchk.2 q hq)
+    · ipm goal exact hspec
 
-theorem wpOps_jump_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ir : VDec.IR.IRFn} {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
-    (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+theorem wpOps_br_of_check
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {curBid : BlockId}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
-    {ops : List Op} {tgt : Nat} {argIdxs : List Nat} {initEnv expArgs : List BVal}
+    {ops : List Op} {tgt : BlockId} {argIdxs : List Nat} {initEnv expArgs : List BVal}
     {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)} {isZero : Bool}
     (hchk : checkKeccakBlockOps c.rateLanes ops initEnv initSlots finalSlots [(argIdxs, expArgs)] isZero = true)
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState := by intro h; cases h) :
     (bSlotsProp c initSlots ∗
      (bSlotsProp c finalSlots -∗
-       wpBlock onExit cfg ir ab post tgt (expArgs.map (BVal.denote c)) tailPost)) ⊢
-    wpOps onExit cfg ab ops (initEnv.map (BVal.denote c))
-      (fun env => wpTerm onExit cfg (fun bid args => wpBlock onExit cfg ir ab post bid args tailPost)
-        post (.jump tgt argIdxs) env ir.allocas ab tailPost) := by
-  iStart as [hsl hcont]
-  iApply (wpOps_of_check_gen c hab0 hr1 hr2 hds hchk hz); iSplitL [hsl]; · iExact hsl
-  iIntros env' [%hall hspec]; wp_jump
-  rw [hall (argIdxs, expArgs) (by simp)]; iApply hcont; iExact hspec
+       wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit tgt (expArgs.map (BVal.denote c)))) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops (initEnv.map (BVal.denote c))
+      (fun env => wpTerm arm64V4Arch .erased envCtx curBid
+        (wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
+        post tailPost (.br tgt argIdxs) env) := by
+  ipm enter as [hsl, hcont]
+  ipm goal apply by wpOps_of_check_gen c hab0 hrc0 hr1 hr2 hds hchk hz
+  ipm goal split left [hsl]; · ipm goal exact hsl
+  ipm intro env', [pure hall, hspec]
+  ipm exit; refine ProofLib.Arm64.V4.wpTerm_br_erased ?_
+  rw [hall (argIdxs, expArgs) (by simp)]
+  ipm enter as [_, hcont, hspec]; ipm goal apply hyp hcont; ipm goal exact hspec
 
-theorem wpBlock_ret_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ir : VDec.IR.IRFn} {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
-    (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+@[expose] def checkBValList (rateLanes : Nat) (isZero : Bool) (actual expected : List BVal) : Bool :=
+  actual.length == expected.length &&
+  (actual.zip expected).all fun (a, e) => bValEquiv rateLanes isZero a e
+
+private theorem checkBValList_sound (c : BSemCtx) {isZero : Bool}
+    (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
+    {actual expected : List BVal} (h : checkBValList c.rateLanes isZero actual expected = true) :
+    actual.map (BVal.denote c) = expected.map (BVal.denote c) := by
+  simp only [checkBValList, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+  rcases h with ⟨hlen, hall⟩
+  induction actual generalizing expected with
+  | nil => cases expected <;> [rfl; simp at hlen]
+  | cons a arest ih =>
+    cases expected with
+    | nil => simp at hlen
+    | cons e erest =>
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+      simp only [List.zip_cons_cons, List.mem_cons, forall_eq_or_imp] at hall
+      simp only [List.map_cons, bValEquiv_sound c hz hall.1, ih hlen hall.2]
+
+/-- Follow a `.br`-chain of straight-line blocks in `fn` up to `tgtBid`, verifying slots and exit args. -/
+@[expose] def simBlockBrChain (rateLanes : Nat) (isZero : Bool) (fn : V4Fn) (tgtBid : BlockId)
+    (finalSlots : List (BBase × BitVec 64 × BSlot)) (expArgs : List BVal) :
+    Nat → BlockId → List BVal → List (BBase × BitVec 64 × BSlot) → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, bid, env, slots =>
+    if bid == tgtBid then
+      checkSlotsMatch rateLanes isZero slots finalSlots &&
+      checkBValList rateLanes isZero env.reverse expArgs
+    else
+      match fn.blocks[bid]? with
+      | none => false
+      | some blk =>
+        match simBlockOps rateLanes isZero blk.ops env slots with
+        | none => false
+        | some (env', slots') =>
+          match blk.term with
+          | .br nxt argIdxs =>
+            simBlockBrChain rateLanes isZero fn tgtBid finalSlots expArgs fuel nxt
+              (argIdxs.map (bEnvGet env')).reverse slots'
+          | _ => false
+
+/-- Check a prefix `ops` ending in `.br nextBid argIdxs` followed by a `.br`-chain in `fn` to `tgtBid`. -/
+@[expose] def checkKeccakBrChain (rateLanes : Nat) (fn : V4Fn) (ops : List Op)
+    (nextBid : BlockId) (nextArgIdxs : List Nat) (tgtBid : BlockId)
+    (initEnv expArgs : List BVal)
+    (initSlots finalSlots : List (BBase × BitVec 64 × BSlot))
+    (isZero : Bool := false) (fuel : Nat := 4) : Bool :=
+  match simBlockOps rateLanes isZero ops initEnv initSlots with
+  | none => false
+  | some (env', slots') =>
+    simBlockBrChain rateLanes isZero fn tgtBid finalSlots expArgs fuel nextBid
+      (nextArgIdxs.map (bEnvGet env')).reverse slots'
+
+private theorem simBlockBrChain_sound
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
-    {bid : Nat} {blk : BasicBlock} {argIdxs : List Nat}
-    (hblk : ir.blocks[bid]? = some blk) (hterm : blk.term = .ret argIdxs)
+    {isZero : Bool} (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState)
+    {tgtBid : BlockId} {finalSlots : List (BBase × BitVec 64 × BSlot)} {expArgs : List BVal} :
+    ∀ (fuel : Nat) (bid : BlockId) (sargs : List BVal) (slots : List (BBase × BitVec 64 × BSlot)),
+      simBlockBrChain c.rateLanes isZero fn tgtBid finalSlots expArgs fuel bid sargs.reverse slots = true →
+      (bSlotsProp c slots ∗
+       (bSlotsProp c finalSlots -∗
+         wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit tgtBid (expArgs.map (BVal.denote c)))) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid (sargs.map (BVal.denote c))
+  | 0, _, _, _, hchk => by simp [simBlockBrChain] at hchk
+  | fuel + 1, bid, sargs, slots, hchk => by
+    simp only [simBlockBrChain] at hchk
+    split at hchk
+    · rename_i heq; rw [eq_of_beq heq]
+      simp only [Bool.and_eq_true, List.reverse_reverse] at hchk
+      rw [checkBValList_sound c hz hchk.2]
+      ipm enter as [hsl, hcont]
+      ipm have hspec consuming hsl by bSlotsProp_of_checkSlotsMatch c hz hchk.1
+      ipm goal apply hyp hcont; ipm goal exact hspec
+    · cases hblk : fn.blocks[bid]? with
+      | none => simp [hblk] at hchk
+      | some blk =>
+        simp only [hblk] at hchk
+        cases hsim : simBlockOps c.rateLanes isZero blk.ops sargs.reverse slots with
+        | none => simp [hsim] at hchk
+        | some st =>
+          rcases st with ⟨env', slots'⟩; simp only [hsim] at hchk
+          cases hterm : blk.term with
+          | br nxt argIdxs =>
+            simp only [hterm] at hchk
+            refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk ?_
+            rw [← List.map_reverse]
+            ipm enter as [hsl, hcont]
+            ipm goal apply by wpOps_of_simBlockOps c hab0 hrc0 hr1 hr2 hds hz hsim
+            ipm goal split left [hsl]; · ipm goal exact hsl
+            ipm intro hsl'; ipm exit; rw [hterm]
+            refine ProofLib.Arm64.V4.wpTerm_br_erased ?_
+            rw [← map_bEnvGet_eq]
+            ipm enter as [_, hcont, hsl']
+            ipm goal apply by
+              simBlockBrChain_sound c hab0 hrc0 hr1 hr2 hds hz fuel nxt (argIdxs.map (bEnvGet env')) slots' hchk
+            ipm frame
+          | _ => simp [hterm] at hchk
+
+theorem wpOps_brChain_of_check
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {curBid : BlockId}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
+    (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
+    {ops : List Op} {nextBid tgtBid : BlockId} {nextArgIdxs : List Nat}
+    {initEnv expArgs : List BVal}
+    {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)} {isZero : Bool} {fuel : Nat}
+    (hchk : checkKeccakBrChain c.rateLanes fn ops nextBid nextArgIdxs tgtBid initEnv expArgs
+      initSlots finalSlots isZero fuel = true)
+    (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState := by intro h; cases h) :
+    (bSlotsProp c initSlots ∗
+     (bSlotsProp c finalSlots -∗
+       wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit tgtBid (expArgs.map (BVal.denote c)))) ⊢
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops (initEnv.map (BVal.denote c))
+      (fun env => wpTerm arm64V4Arch .erased envCtx curBid
+        (wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
+        post tailPost (.br nextBid nextArgIdxs) env) := by
+  unfold checkKeccakBrChain at hchk
+  cases hsim : simBlockOps c.rateLanes isZero ops initEnv initSlots with
+  | none => simp [hsim] at hchk
+  | some st =>
+    rcases st with ⟨env', slots'⟩; simp only [hsim] at hchk
+    ipm enter as [hsl, hcont]
+    ipm goal apply by wpOps_of_simBlockOps c hab0 hrc0 hr1 hr2 hds hz hsim
+    ipm goal split left [hsl]; · ipm goal exact hsl
+    ipm intro hsl'; ipm exit
+    refine ProofLib.Arm64.V4.wpTerm_br_erased ?_
+    rw [← map_bEnvGet_eq]
+    ipm enter as [_, hcont, hsl']
+    ipm goal apply by
+      simBlockBrChain_sound c hab0 hrc0 hr1 hr2 hds hz fuel nextBid (nextArgIdxs.map (bEnvGet env')) slots' hchk
+    ipm frame
+
+theorem wpBlockTerm_ret_of_check
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
+    (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
+    {bid : BlockId} {blk : V4Block} {argIdxs : List Nat}
+    (hblk : fn.blocks[bid]? = some blk) (hterm : blk.term = .ret argIdxs)
     {initArgs expRets : List BVal} {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)}
     {isZero : Bool}
     (hchk : checkKeccakBlockOps c.rateLanes blk.ops initArgs.reverse initSlots finalSlots [(argIdxs, expRets)] isZero = true)
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState := by intro h; cases h) :
     (bSlotsProp c initSlots ∗
-     (bSlotsProp c finalSlots -∗ |==> post (expRets.map (BVal.denote c)))) ⊢
-    wpBlock onExit cfg ir ab post bid (initArgs.map (BVal.denote c)) tailPost := by
-  iStart as [hsl hcont]; iApply (wpBlock_step hblk); rw [← List.map_reverse]
-  iApply (wpOps_of_check_gen c hab0 hr1 hr2 hds hchk hz); iSplitL [hsl]; · iExact hsl
-  iIntros env' [%hall hspec]
-  iApplyWand hcont hspec as hpost; iMod hpost as hpost'
-  rw [hterm]; wp_ret_raw; rw [hall (argIdxs, expRets) (by simp)]; iExact hpost'
+     (bSlotsProp c finalSlots -∗ post (expRets.map (BVal.denote c)))) ⊢
+    wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid (initArgs.map (BVal.denote c)) := by
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk ?_
+  rw [← List.map_reverse]
+  ipm enter as [hsl, hcont]
+  ipm goal apply by wpOps_of_check_gen c hab0 hrc0 hr1 hr2 hds hchk hz
+  ipm goal split left [hsl]; · ipm goal exact hsl
+  ipm intro env', [pure hall, hspec]
+  rw [hterm]; ipm exit
+  refine ProofLib.Arm64.V4.wpTerm_ret_erased ?_
+  rw [hall (argIdxs, expRets) (by simp)]
+  ipm enter as [_, hcont, hspec]; ipm goal apply hyp hcont; ipm goal exact hspec
 
-theorem wpBlock_condBrNE_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ir : VDec.IR.IRFn} {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
-    (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+theorem wpBlockTerm_condBr_of_check
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn} {ab : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
-    {bid tBid fBid condIdx : Nat} {blk : BasicBlock} {tIdxs fIdxs : List Nat}
-    (hblk : ir.blocks[bid]? = some blk)
-    (hterm : blk.term = .condBr (.flags .NE condIdx) tBid tIdxs fBid fIdxs)
+    {bid tBid fBid : BlockId} {condIdx : VarId} {blk : V4Block} {tIdxs fIdxs : List Nat}
+    (hblk : fn.blocks[bid]? = some blk)
+    (hterm : blk.term = .condBr condIdx tBid tIdxs fBid fIdxs)
     {initArgs expT expF : List BVal} {expCond : BVal}
     {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)} {isZero : Bool}
     (hchk : checkKeccakBlockOps c.rateLanes blk.ops initArgs.reverse initSlots finalSlots
@@ -1220,23 +1524,29 @@ theorem wpBlock_condBrNE_of_check {onExit : ProcessOutcome → Prop} {cfg : Call
     (hz : isZero = true → c.s0 = keccakZeroState ∧ c.s1 = keccakZeroState := by intro h; cases h) :
     (bSlotsProp c initSlots ∗
      (bSlotsProp c finalSlots -∗
-       if Arm64.ConditionHolds .NE (expCond.denote c).asFlags then
-         wpBlock onExit cfg ir ab post tBid (expT.map (BVal.denote c)) tailPost
+       if (expCond.denote c).asBool then
+         wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit tBid (expT.map (BVal.denote c))
        else
-         wpBlock onExit cfg ir ab post fBid (expF.map (BVal.denote c)) tailPost)) ⊢
-    wpBlock onExit cfg ir ab post bid (initArgs.map (BVal.denote c)) tailPost := by
-  iStart as [hsl hcont]; iApply (wpBlock_step hblk); rw [← List.map_reverse]
-  iApply (wpOps_of_check_gen c hab0 hr1 hr2 hds hchk hz); iSplitL [hsl]; · iExact hsl
-  iIntros env' [%hall hspec]
+         wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit fBid (expF.map (BVal.denote c)))) ⊢
+    wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid (initArgs.map (BVal.denote c)) := by
+  refine ProofLib.Arm64.V4.wpBlockTerm_step_erased hblk ?_
+  rw [← List.map_reverse]
+  ipm enter as [hsl, hcont]
+  ipm goal apply by wpOps_of_check_gen c hab0 hrc0 hr1 hr2 hds hchk hz
+  ipm goal split left [hsl]; · ipm goal exact hsl
+  ipm intro env', [pure hall, hspec]
   have hcond : envGet env' condIdx = expCond.denote c := by
     simpa [envGetList] using hall ([condIdx], [expCond]) (by simp)
-  rw [hterm]; wp_branch hbr <;> rw [hcond] at hbr <;> simp only [hbr, Bool.false_eq_true, ↓reduceIte]
-  · rw [hall (tIdxs, expT) (by simp)]; iApply hcont; iExact hspec
-  · rw [hall (fIdxs, expF) (by simp)]; iApply hcont; iExact hspec
+  rw [hterm]; ipm exit
+  refine ProofLib.Arm64.V4.wpTerm_condBr_erased ?_
+  rw [hcond, hall (tIdxs, expT) (by simp), hall (fIdxs, expF) (by simp)]
+  ipm enter as [_, hcont, hspec]; ipm goal apply hyp hcont; ipm goal exact hspec
 
-theorem wpOps_prefix_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
-    {ab : AllocaId → BitVec 64} {K : List Val → SepProp}
-    (c : BSemCtx) (hab0 : ab 0 = c.ab0)
+theorem wpOps_prefix_of_check
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {K : List Val → SepProp}
+    (c : BSemCtx) (hab0 : ab 0 = c.ab0) (hrc0 : envCtx.symAddr 0 = c.rcBase)
     (hr1 : 1 ≤ c.rateLanes) (hr2 : c.rateLanes ≤ 25) (hds : c.ds &&& 0x80#8 = 0#8)
     {ops : List Op} {argIdxs : List Nat} {initEnv expArgs : List BVal}
     {initSlots finalSlots : List (BBase × BitVec 64 × BSlot)} {isZero : Bool}
@@ -1246,12 +1556,15 @@ theorem wpOps_prefix_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
      (∀ₛ env' : List Val,
        ⌜envGetList env' argIdxs = expArgs.map (BVal.denote c)⌝ ∗
        bSlotsProp c finalSlots -∗ K env')) ⊢
-    wpOps onExit cfg ab ops (initEnv.map (BVal.denote c)) K := by
-  iStart as [hsl hcont]
-  iApply (wpOps_of_check_gen c hab0 hr1 hr2 hds hchk hz); iSplitL [hsl]; · iExact hsl
-  iIntros env' [%hall hspec]; iApply hcont; iSplitL []
-  · iPureIntro; exact hall (argIdxs, expArgs) (by simp)
-  · iExact hspec
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit ops (initEnv.map (BVal.denote c)) K := by
+  ipm enter as [hsl, hcont]
+  ipm goal apply by wpOps_of_check_gen c hab0 hrc0 hr1 hr2 hds hchk hz
+  ipm goal split left [hsl]; · ipm goal exact hsl
+  ipm intro env', [pure hall, hspec]
+  ipm have hcont' from hyp hcont with [val env']
+  ipm goal apply hyp hcont'; ipm goal split left []
+  · ipm goal pure; exact hall (argIdxs, expArgs) (by simp)
+  · ipm goal exact hspec
 
 /-! ## 4. Slot-List Constructors, `scratchChain`, & Semantic Bridges -/
 
@@ -1269,6 +1582,9 @@ theorem wpOps_prefix_of_check {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
 
 @[expose] def uninit16SlotsList (base : BBase) (off n : Nat) : List (BBase × BitVec 64 × BSlot) :=
   (List.range n).map fun i => (base, BitVec.ofNat 64 (off + 16 * i), .u16)
+
+@[expose] def zero16SlotsList (base : BBase) (off n : Nat) : List (BBase × BitVec 64 × BSlot) :=
+  (List.range n).map fun i => (base, BitVec.ofNat 64 (off + 16 * i), .q128 .zero)
 
 @[expose] def loopSlotsList (slots : List (BitVec 64 × Option Nat)) (xored : Bool := false) :
     List (BBase × BitVec 64 × BSlot) :=
@@ -1308,19 +1624,19 @@ theorem uninit16s_elim_scratchChain {Q : SepProp} [AtomSep.IPM.ElimUninit Q] (ba
       (ptsToUninit (base + BitVec.ofNat 64 off) (16 * n) ∗ (scratchChain base off n -∗ Q)) ⊢ Q
   | _, 0, _ => by
     rw [Nat.mul_zero, AtomSep.ptsToUninit_zero]; dsimp only [scratchChain]
-    iStart as [hu hk]; iApply hk; iExact hu
+    ipm enter as [hu, hk]; ipm goal apply hyp hk; ipm goal exact hu
   | off, n + 1, hn => by
     have hsp : ptsToUninit (base + BitVec.ofNat 64 off) (16 * (n + 1)) =
         (ptsToUninit (base + BitVec.ofNat 64 off) 16 ∗
          ptsToUninit (base + BitVec.ofNat 64 (off + 16)) (16 * n)) := by
       rw [show 16 * (n + 1) = 16 + 16 * n by omega, ptsToUninit_add (by omega),
         AtomSep.atomAddr_add_off_add]
-    iStart as [hu hk]; iDestruct (Entails.of_eq hsp) with [hu] as [hu1 huRest]
-    iApply (uninit16_elim_scratch (Q := Q) (base + BitVec.ofNat 64 off))
-    iSplitL [hu1]; · iExact hu1
-    iIntros hs1; iApply (uninit16s_elim_scratchChain (Q := Q) base (off + 16) n (by omega))
-    iSplitL [huRest]; · iExact huRest
-    iIntros hsRest; iApply hk; dsimp only [scratchChain]; iFrame
+    ipm enter as [hu, hk]; ipm have [hu1, huRest] consuming hu by Entails.of_eq hsp
+    ipm goal apply by uninit16_elim_scratch (Q := Q) (base + BitVec.ofNat 64 off)
+    ipm goal split left [hu1]; · ipm goal exact hu1
+    ipm intro hs1; ipm goal apply by uninit16s_elim_scratchChain (Q := Q) base (off + 16) n (by omega)
+    ipm goal split left [huRest]; · ipm goal exact huRest
+    ipm intro hsRest; ipm goal apply hyp hk; dsimp only [scratchChain]; ipm frame
 
 theorem scratchChain_bupd_uninit16 (base : BitVec 64) :
     ∀ (off n : Nat), 16 * n ≤ 2 ^ 64 →
@@ -1328,12 +1644,12 @@ theorem scratchChain_bupd_uninit16 (base : BitVec 64) :
   | _, 0, _ => by
     rw [Nat.mul_zero, AtomSep.ptsToUninit_zero]; exact AtomSep.bupd_intro emp
   | off, n + 1, hn => by
-    dsimp only [scratchChain]; iStart as [h1 hrest]
-    iMod (scratchSlot128_bupd_uninit _) with [h1] as u1
-    iMod (scratchChain_bupd_uninit16 base (off + 16) n (by omega)) with [hrest] as u2
-    iModIntro
+    dsimp only [scratchChain]; ipm enter as [h1, hrest]
+    ipm update u1 consuming h1 by scratchSlot128_bupd_uninit _
+    ipm update u2 consuming hrest by scratchChain_bupd_uninit16 base (off + 16) n (by omega)
+    ipm update intro
     rw [show 16 * (n + 1) = 16 + 16 * n by omega, ptsToUninit_add (by omega),
-      AtomSep.atomAddr_add_off_add]; iFrame
+      AtomSep.atomAddr_add_off_add]; ipm frame
 
 private theorem ptsTo_range_b128 (c : BSemCtx) (base : BBase) :
     ∀ (n off : Nat) (g : Nat → B128), 16 * n ≤ 2 ^ 64 →
@@ -1370,9 +1686,21 @@ private theorem bSlots_range_q128_to_scratch (c : BSemCtx) (base : BBase) :
 
 theorem packDualState_to_scratchChain (base : BitVec 64) (off : Nat) (s0 s1 : KeccakState) :
     ptsTo (base + BitVec.ofNat 64 off) .full (packDualState s0 s1) ⊢ scratchChain base off 25 := by
-  let c : BSemCtx := ⟨17, 0x06#8, base, s0, s1, [], [], []⟩
+  let c : BSemCtx := ⟨17, 0x06#8, base, 0#64, .full, s0, s1, [], [], []⟩
   exact Entails.trans (Entails.of_eq (by simpa [dualSlotsList, BBase.denote, c] using
     (ptsTo_packDualState_eq_bSlots c .ab0 off false))) (bSlots_range_q128_to_scratch c .ab0 25 off .lane)
+
+theorem ptsTo_zero16s_eq_bSlots (c : BSemCtx) (base : BBase) :
+    ∀ (off n : Nat), 16 * n ≤ 2 ^ 64 →
+      ptsTo (base.denote c + BitVec.ofNat 64 off) .full (List.replicate (16 * n) 0#8) =
+      bSlotsProp c (zero16SlotsList base off n)
+  | _, 0, _ => by simp [zero16SlotsList, bSlotsProp, AtomSep.ptsTo_nil]
+  | off, n + 1, hn => by
+    rw [show 16 * (n + 1) = 16 + 16 * n by omega, List.replicate_add,
+      ptsTo_append (by simp; omega), List.length_replicate,
+      AtomSep.atomAddr_add_off_add, ptsTo_zero16s_eq_bSlots c base (off + 16) n (by omega)]
+    conv_rhs => rw [zero16SlotsList, range_slots_succ (f := fun _ => .q128 .zero)]
+    simp [bSlotsProp, BSlot.denote, B128.denote, leBytes128_zero_eq, zero16SlotsList]
 
 theorem loopSlotsProp_eq_bSlots (c : BSemCtx) (slots : List (BitVec 64 × Option Nat))
     (xored : Bool := false) :
@@ -1501,6 +1829,7 @@ theorem bSlots_sqz_eq_extract (c : BSemCtx) (base : BBase) (off nPairs : Nat) (i
     .v128 (if xored then .xored k else .lane k) :: loopParamsBVal xored rcBaseBVal rcOffBVal passBVs rest
   | .rcBase :: rest => rcBaseBVal :: loopParamsBVal xored rcBaseBVal rcOffBVal passBVs rest
   | .rcOff :: rest => rcOffBVal :: loopParamsBVal xored rcBaseBVal rcOffBVal passBVs rest
+  | .abOff off :: rest => .ptr .ab0 off :: loopParamsBVal xored rcBaseBVal rcOffBVal passBVs rest
   | .pass i :: rest => passBVs.getD i (.const64 0#64) :: loopParamsBVal xored rcBaseBVal rcOffBVal passBVs rest
 
 @[expose] def loopExitBVal (rcBaseBVal : BVal) (passBVs : List BVal) :
@@ -1508,19 +1837,21 @@ theorem bSlots_sqz_eq_extract (c : BSemCtx) (base : BBase) (off nPairs : Nat) (i
   | [] => []
   | .lane k :: rest => .v128 (.lane k) :: loopExitBVal rcBaseBVal passBVs rest
   | .rcBase :: rest => rcBaseBVal :: loopExitBVal rcBaseBVal passBVs rest
+  | .abOff off :: rest => .ptr .ab0 off :: loopExitBVal rcBaseBVal passBVs rest
   | .pass i :: rest => passBVs.getD i (.const64 0#64) :: loopExitBVal rcBaseBVal passBVs rest
 
 private theorem getD_map_bVal (c : BSemCtx) (l : List BVal) (i : Nat) :
-    (l.getD i (.const64 0#64)).denote c = (l.map (BVal.denote c)).getD i (.i64 0#64) := by
+    (l.getD i (.const64 0#64)).denote c = (l.map (BVal.denote c)).getD i (.int .w64 0#64) := by
   induction l generalizing i with
   | nil => rfl
   | cons _ _ ih => cases i with | zero => rfl | succ j => exact ih j
 
 theorem map_loopParamsBVal (c : BSemCtx) (xored : Bool) (rcBaseBVal rcOffBVal : BVal)
     (rcBaseAddr rcOffVal : BitVec 64) (passBVs : List BVal) (params : List KParamDesc)
-    (hrc : rcBaseBVal.denote c = .i64 rcBaseAddr) (hoff : rcOffBVal.denote c = .i64 rcOffVal) :
+    (hrc : rcBaseBVal.denote c = .int .w64 rcBaseAddr)
+    (hoff : rcOffBVal.denote c = .int .w64 rcOffVal) :
     (loopParamsBVal xored rcBaseBVal rcOffBVal passBVs params).map (BVal.denote c) =
-      evalLoopParams (if xored then c.s0' else c.s0) (if xored then c.s1' else c.s1)
+      evalLoopParams c.ab0 (if xored then c.s0' else c.s0) (if xored then c.s1' else c.s1)
         rcBaseAddr rcOffVal (passBVs.map (BVal.denote c)) params := by
   induction params with
   | nil => rfl
@@ -1530,19 +1861,21 @@ theorem map_loopParamsBVal (c : BSemCtx) (xored : Bool) (rcBaseBVal rcOffBVal : 
       cases xored <;> simp [loopParamsBVal, evalLoopParams, BVal.denote, B128.denote, ih]
     | rcBase => simp [loopParamsBVal, evalLoopParams, hrc, ih]
     | rcOff => simp [loopParamsBVal, evalLoopParams, hoff, ih]
+    | abOff off => simp [loopParamsBVal, evalLoopParams, BVal.denote, BBase.denote, ih]
     | pass i => rw [loopParamsBVal, List.map_cons, evalLoopParams, getD_map_bVal, ih]
 
 theorem map_loopExitBVal (c : BSemCtx) (rcBaseBVal : BVal) (rcBaseAddr : BitVec 64)
     (passBVs : List BVal) (exitArgs : List KExitDesc)
-    (hrc : rcBaseBVal.denote c = .i64 rcBaseAddr) :
+    (hrc : rcBaseBVal.denote c = .int .w64 rcBaseAddr) :
     (loopExitBVal rcBaseBVal passBVs exitArgs).map (BVal.denote c) =
-      evalLoopExitArgs c.s0 c.s1 rcBaseAddr (passBVs.map (BVal.denote c)) exitArgs := by
+      evalLoopExitArgs c.ab0 c.s0 c.s1 rcBaseAddr (passBVs.map (BVal.denote c)) exitArgs := by
   induction exitArgs with
   | nil => rfl
   | cons hd tl ih =>
     cases hd with
     | lane k => simp [loopExitBVal, evalLoopExitArgs, BVal.denote, B128.denote, ih]
     | rcBase => simp [loopExitBVal, evalLoopExitArgs, hrc, ih]
+    | abOff off => simp [loopExitBVal, evalLoopExitArgs, BVal.denote, BBase.denote, ih]
     | pass i => rw [loopExitBVal, List.map_cons, evalLoopExitArgs, getD_map_bVal, ih]
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonBlockSim

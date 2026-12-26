@@ -60,7 +60,7 @@ variable [DecidableEq AssocData] [DecidableEq Ciphertext] [SampleableType Cipher
 ciphertext (`b = true`). -/
 def otccaEncrypt (ae : AEADScheme Key AssocData Message Ciphertext) :
     QueryImpl ((AssocData × Message) →ₒ Option Ciphertext)
-      (StateT (OTCCAState Key AssocData Ciphertext) ProbComp) := fun ⟨a, m⟩ => do
+      (StateT (OTCCAState Key AssocData Ciphertext) ProbComp) := QueryImpl.mk fun ⟨a, m⟩ => do
   let st ← get
   if st.chal.isSome then return none
   let e ← if st.b then liftM ($ᵗ Ciphertext) else pure (ae.enc st.key a m)
@@ -76,7 +76,7 @@ assumes more of the AEAD than ACD19 does. For an encrypt-then-MAC AEAD whose MAC
 is one MAC forgery per such query. -/
 def otccaDecrypt (ae : AEADScheme Key AssocData Message Ciphertext) :
     QueryImpl ((AssocData × Ciphertext) →ₒ Option Message)
-      (StateT (OTCCAState Key AssocData Ciphertext) ProbComp) := fun ⟨a, e⟩ => do
+      (StateT (OTCCAState Key AssocData Ciphertext) ProbComp) := QueryImpl.mk fun ⟨a, e⟩ => do
   let st ← get
   if st.b || st.chal == some (a, e) then return none
   return ae.dec st.key a e

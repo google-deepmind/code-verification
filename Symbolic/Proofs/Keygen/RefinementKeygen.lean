@@ -83,10 +83,9 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open LibsignalBinary.UntrustedSpecs.Cli (
   CliExtendedBinaryCorrect CliExtendedElfCorrect IsFsTwin OutcomeMatchesModelExceptPathFor
   ReachablePqxdhSessionFor SessMatchesPm addrOfParty bundleFilesFlat_publicBundle
-  cliReachesSampleNttStuckKeygen_iff_of_inputsEquivRaw cliRun_eq_of_inputsEquivRaw encodeDirFor
-  pqInitInputsFor pqInitModelFor pqInputsFor pqKeygenExpectedOutcomeFor pqRecvInputsFor
-  pqRecvMatchingPmModelFor pqRecvPrekeyModelFor pqRecvWhisperModelFor pqSendInputsFor
-  pqSendModelFor pqSessionOf pqxdhExpectedOutcomeFor pqxdhSessionDecryptModelFor
+  encodeDirFor pqInitInputsFor pqInitModelFor pqInputsFor pqKeygenExpectedOutcomeFor
+  pqRecvInputsFor pqRecvMatchingPmModelFor pqRecvPrekeyModelFor pqRecvWhisperModelFor
+  pqSendInputsFor pqSendModelFor pqSessionOf pqxdhExpectedOutcomeFor pqxdhSessionDecryptModelFor
   pqxdhSessionParamsFor publicBundleOf_withinCap_and_parse
 )
 open LibsignalBinary.UntrustedSpecs.SignalSession (FilesVisibleRaw InputsEquivRaw LoadableFile pksmParse)
@@ -157,12 +156,12 @@ private theorem keygen_inputsEquivRaw_of_keygenInputsFor
 private theorem keygenRunMatchesModel_of_extendedCorrect {elf : Arm64.Process.ElfImage}
     (hext : CliExtendedElfCorrect elf) : KeygenRunMatchesModel (elfRelKg elf) := by
   intro P addr n coins i rawDir haddr hn hlen hin hrel
-  obtain ⟨heq, h1, h2, h3, h4⟩ := keygen_inputsEquivRaw_of_keygenInputsFor addr hn coins hlen hin
-  have hrun_inp := (cliRun_eq_of_inputsEquivRaw elf heq h1 h2 h3 h4).symm.trans hrel
-  rcases hext.keygenFor P addr n haddr hn ⟨coins, hlen⟩ with ⟨o, ho_run, ho_eq⟩ | ⟨hnone, _⟩
-  · have hEq := (Option.some.inj (hrun_inp.symm.trans ho_run)).trans ho_eq
+  obtain ⟨heq, h1, _, h3, _⟩ := keygen_inputsEquivRaw_of_keygenInputsFor addr hn coins hlen hin
+  rcases hext.keygenForInputsEquiv P addr n haddr hn ⟨coins, hlen⟩ i heq h1 h3 with
+    ⟨o, ho_run, ho_eq⟩ | ⟨hnone, _⟩
+  · have hEq := (Option.some.inj (hrel.symm.trans ho_run)).trans ho_eq
     unfold pqKeygenExpectedOutcomeFor at hEq; dsimp only at hEq ⊢; injection hEq
-  · cases hrun_inp.symm.trans hnone
+  · cases hrel.symm.trans hnone
 
 private theorem cliElfProgressKeygen_boot {elf : Arm64.Process.ElfImage}
     (hext : CliExtendedElfCorrect elf) :
@@ -170,12 +169,13 @@ private theorem cliElfProgressKeygen_boot {elf : Arm64.Process.ElfImage}
       ValidCliAddress me → n ≤ 100 → coins.length = keygenCoinsLen n → KeygenInputsFor me n coins i →
       (∃ d, cliRun elf i = some (.exited 0 [] d)) ∨ CliReachesSampleNttStuckKeygen elf i := by
   intro me n coins i haddr hn hlen hin
-  obtain ⟨heq, h1, h2, h3, h4⟩ := keygen_inputsEquivRaw_of_keygenInputsFor me hn coins hlen hin
-  rcases hext.keygenFor .A me n haddr hn ⟨coins, hlen⟩ with ⟨o, ho_run, ho_eq⟩ | ⟨_, hstuck⟩
+  obtain ⟨heq, h1, _, h3, _⟩ := keygen_inputsEquivRaw_of_keygenInputsFor me hn coins hlen hin
+  rcases hext.keygenForInputsEquiv .A me n haddr hn ⟨coins, hlen⟩ i heq h1 h3 with
+    ⟨o, ho_run, ho_eq⟩ | ⟨_, hstuck⟩
   · left
-    rw [cliRun_eq_of_inputsEquivRaw elf heq h1 h2 h3 h4, ho_run, ho_eq]
+    rw [ho_run, ho_eq]
     unfold pqKeygenExpectedOutcomeFor; exact ⟨_, rfl⟩
-  · exact Or.inr ((cliReachesSampleNttStuckKeygen_iff_of_inputsEquivRaw elf heq h1 h2 h3 h4).mpr hstuck)
+  · exact Or.inr hstuck
 
 private theorem pqRecvMatchingFieldsModelFor_eq_pqRecvMatchingPmModelFor
     (W : PEParams) (aA aB : Address) (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes)

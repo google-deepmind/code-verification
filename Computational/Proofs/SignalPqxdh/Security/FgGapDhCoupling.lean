@@ -14,7 +14,7 @@ import Computational.Proofs.SignalPqxdh.Security.Reductions
 import Computational.Proofs.SignalPqxdh.Security.FgGapDh
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkCoupling
 import Computational.Proofs.SpecLemmas.Assumptions.KemCorrect
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -138,7 +138,8 @@ private theorem tagStep_pure_self {S : Setup} (P : Primitives) {adv adv' : KeyIn
     (hCore : ValidTagStateCore P adv) {post p0 : LazyPost}
     (h : (post, adv') ∈ support (pure (p0, adv) : ProbComp _)) :
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧ adv'.shCr.sendCount = adv.shCr.sendCount := by
-  supp_norm; rcases h with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+  simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h
+  rcases h with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
 
 private theorem validTagStateCore_of_tagStepView_flags {S : Setup} (P : Primitives)
     (adv : KeyIndAdvCutoffState S) (hCore : ValidTagStateCore P adv)
@@ -160,9 +161,11 @@ private theorem validTagStateCore_of_tagStepView_flags {S : Setup} (P : Primitiv
     · cases h2 : adv.shCr.base.respSessions.find? (fun r => r.sid == sid) <;> rw [h2] at hMem <;> dsimp only at hMem
       · exact tagStep_pure_self P hCore hMem
       · split_ifs at hMem; · exact tagStep_pure_self P hCore hMem
-        supp_norm; rcases hMem with ⟨_, rfl⟩; exact ⟨hR _ (fun _ => by split_ifs <;> simp), rfl, rfl⟩
+        simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+        rcases hMem with ⟨_, rfl⟩; exact ⟨hR _ (fun _ => by split_ifs <;> simp), rfl, rfl⟩
     · split_ifs at hMem; · exact tagStep_pure_self P hCore hMem
-      supp_norm; rcases hMem with ⟨_, rfl⟩; exact ⟨hS _ (fun _ => by split_ifs <;> simp), rfl, rfl⟩
+      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+      rcases hMem with ⟨_, rfl⟩; exact ⟨hS _ (fun _ => by split_ifs <;> simp), rfl, rfl⟩
   · unfold tagStepTestSession at hMem; dsimp only at hMem
     rcases Bool.eq_false_or_eq_true (!isKeyIndSessionTestable adv.shCr.base sid) with hT | hT <;>
       simp only [hT, ↓reduceIte, Bool.false_eq_true] at hMem
@@ -219,16 +222,20 @@ private theorem validTagStateCore_of_tagStepInitiate {S : Setup} (P : Primitives
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧ adv'.shCr.sendCount ≤ adv.shCr.sendCount + 1 := by
   unfold tagStepInitiate at hMem; dsimp only at hMem
   cases hPre : preCheckKeyInd S P sid u bundle adv.shCr.base with
-  | none => rw [hPre] at hMem; supp_norm; rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, Nat.le_succ _⟩
+  | none =>
+    rw [hPre] at hMem; simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+    rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, Nat.le_succ _⟩
   | some uEntry =>
     rw [hPre] at hMem; simp only [MonadAttach.mem_support_bind] at hMem
     rcases hMem with ⟨ekASk, hekASk, kemCoins, _, hMem⟩
     have hekLen := length_of_mem_support_sampleScalar32_coll hekASk
     split_ifs at hMem
-    · supp_norm; rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, Nat.le_succ _⟩
+    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+      rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, Nat.le_succ _⟩
     · cases hEnc : P.kemEncaps bundle.pqspkB kemCoins with
       | none =>
-        rw [hEnc] at hMem; supp_norm; rcases hMem with ⟨_, rfl⟩
+        rw [hEnc] at hMem; simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+        rcases hMem with ⟨_, rfl⟩
         exact ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore hCore.1
           ⟨KeyStoreExtends.refl _, Nat.le_succ _, fun _ h => h, fun _ h => h, fun _ h => h⟩
           rfl rfl (fun _ h => h) (fun _ h => h), rfl, Nat.le_refl _⟩
@@ -385,9 +392,11 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
           (pqxdhKeyIndImpl true S P q0).run adv.shCr.base >>= fun (r, base') =>
             pure (r, { adv with shCr := { adv.shCr with base := base' } }) := by
         rcases hSimp with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ | rfl | ⟨sk, rfl⟩ | ⟨u, j, rfl⟩ <;>
-          (simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-            liftKeyIndShCrBase, liftShCrBase, runKeyIndShCrGenSPK, runShCrGenSPKGeneric,
-            genSpkBaseGeneric, pqxdhKeyIndImpl, StateT.run]; rfl)
+          simp only [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+            liftKeyIndShCrBase, runKeyIndShCrGenSPK, runShCrGenSPKGeneric_false_run,
+            liftShCrBase_run, genSpkBaseGeneric, mkSpkBundlePair, pqxdhKeyIndImpl,
+            QueryImpl.mk_apply, StateT.run_mk, bind_assoc, pure_bind]
+        rfl
       rw [hRun] at hM; simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
         support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hM
       rcases hM with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩; exact ⟨hC r1 st1 hSt1, Nat.le_refl _, Nat.le_refl _⟩
@@ -477,7 +486,8 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
     simp only [tagStepView, isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte] at hMem ⊢
     exact hEqRC (validTagStateCore_of_tagStepView_flags P adv hCore sid (Or.inr ⟨testReal, hMem⟩))
   | roQuery sec =>
-    simp only [tagStepView] at hMem; supp_norm; rcases hMem with ⟨_, rfl⟩
+    simp only [tagStepView, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+    rcases hMem with ⟨_, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, List.length_cons, Nat.add_zero]
     exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
   | revealDhSecrets => exact hBaseLift _ (by simp [IsSimpleKeyIndQuery]) hMem fun _ _ h => hPureSt h
@@ -594,9 +604,9 @@ theorem validTagStateCore_of_runLazyPost {S : Setup} (P : Primitives)
       unfold evalRandIf at hy1; split_ifs at hy1
       · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy1
         rcases hy1 with ⟨⟨_, _⟩, h2, rfl⟩; exact hRand l1 (pid l1) _ hC1 h2
-      · supp_norm; subst hy1; exact ⟨hC1, rfl, rfl⟩
+      · simp only [support_pure, Set.mem_singleton_iff] at hy1; subst hy1; exact ⟨hC1, rfl, rfl⟩
   cases post with
-  | done _ => unfold runLazyPost at hy; supp_norm; subst hy; exact ⟨hCore, rfl, rfl⟩
+  | done _ => unfold runLazyPost at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact ⟨hCore, rfl, rfl⟩
   | evalRo sec _ =>
     unfold runLazyPost at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
     rcases hy with ⟨⟨_, _⟩, h1, rfl⟩; exact hRo lst sec _ hCore h1
@@ -607,12 +617,12 @@ theorem validTagStateCore_of_runLazyPost {S : Setup} (P : Primitives)
     unfold runLazyPost evalRoIf at hy; dsimp only at hy
     cases hR : !isHonest || eagerRoHonest <;> simp only [hR, ↓reduceIte, Bool.false_eq_true] at hy
     · cases pid? with
-      | none => supp_norm; subst hy; exact ⟨hCore, rfl, rfl⟩
+      | none => simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact ⟨hCore, rfl, rfl⟩
       | some pid => exact hRandIf (fun _ => pid) lst _ hCore hy
     · simp only [MonadAttach.mem_support_bind] at hy; rcases hy with ⟨⟨_, lst1⟩, h1, hy1⟩
       rcases hRo lst secrets _ hCore h1 with ⟨hC1, hLog1, hSend1⟩
       cases pid? with
-      | none => supp_norm; subst hy1; exact ⟨hC1, hLog1, hSend1⟩
+      | none => simp only [support_pure, Set.mem_singleton_iff] at hy1; subst hy1; exact ⟨hC1, hLog1, hSend1⟩
       | some pid =>
         rcases hRandIf (fun _ => pid) lst1 _ hC1 hy1 with ⟨hC2, hLog2, hSend2⟩
         exact ⟨hC2, hLog2.trans hLog1, hSend2.trans hSend1⟩

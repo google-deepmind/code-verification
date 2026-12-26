@@ -13,7 +13,7 @@ public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs
 public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGCommon -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthHop2bCommon -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma10
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.EvalDist.Measure
 
 /-!

@@ -477,7 +477,7 @@ private def c1a_runSimCNone {α : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DH
     (oa : SMAdv PQ ℓ PQC α) (x : JointC PQ Pt ℓ) : ProbComp (α × JointC PQ Pt ℓ) :=
   let impl : QueryImpl (unifSpec + SMSpec PQ ℓ PQC) (StateT (JointC PQ Pt ℓ) ProbComp) :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (JointC PQ Pt ℓ) ProbComp) +
-    fun q => StateT.mk fun x => (p9 stepSimCNone) q x
+    QueryImpl.mk fun q => StateT.mk fun x => (p9 stepSimCNone) q x
   (simulateQ impl oa).run x
 
 private theorem c1a_runSimCNone_inl_bind {α : Type} (u : unifSpec.Domain)
@@ -644,9 +644,11 @@ private theorem c1a_stepSimCNone_send_eq (Q : Party) (m₀ : Plain ℓ)
   · simp only [hstop, Bool.false_eq_true, ite_false, StateT.run_bind,
       zoomB_probeHook_run, bind_assoc, pure_bind]
     congr 1; funext r
-    cases r1 : r.1.1 <;>
-      (simp [r1, cxSend, fig, StateT.run_get, StateT.run_set, StateT.run_bind, StateT.run_pure]
-       try rfl)
+    cases r1 : r.1.1 with
+    | none => simp [r1, cxSend, fig, StateT.run_get, StateT.run_set, StateT.run_bind, StateT.run_pure]
+    | some _ =>
+      simp [r1, cxSend, fig, StateT.run_get, StateT.run_set, StateT.run_bind, StateT.run_pure]
+      rfl
 
 private theorem c1a_evalDist_stepSimCEager_none {Inv' : PQ → Prop}
     (q_sm : (SMSpec PQ ℓ PQC).Domain) (x : JointC PQ Pt ℓ)

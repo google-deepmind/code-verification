@@ -76,7 +76,7 @@ ciphertext for header `h`. -/
 def multiWireEncrypt [SampleableType K] [SampleableType C] [SampleableType T]
     (ae : WireAEAD K AD H M M' C T) :
     QueryImpl ((ℕ × AD × H × M) →ₒ Option (List (BitVec 8) × T))
-      (StateT (MultiWireState K AD T) ProbComp) := fun ⟨idx, a, h, m⟩ => do
+      (StateT (MultiWireState K AD T) ProbComp) := QueryImpl.mk fun ⟨idx, a, h, m⟩ => do
   let (k, chal) ← multiWireSlotGet idx
   if chal.isSome then return none
   let st ← get
@@ -89,7 +89,7 @@ def multiWireEncrypt [SampleableType K] [SampleableType C] [SampleableType T]
 def multiWireDecrypt [SampleableType K] [DecidableEq AD] [DecidableEq T]
     (ae : WireAEAD K AD H M M' C T) :
     QueryImpl ((ℕ × AD × (List (BitVec 8) × T)) →ₒ Option (H × M'))
-      (StateT (MultiWireState K AD T) ProbComp) := fun ⟨idx, a, e⟩ => do
+      (StateT (MultiWireState K AD T) ProbComp) := QueryImpl.mk fun ⟨idx, a, e⟩ => do
   let st ← get
   if st.b then return none
   let (k, chal) ← multiWireSlotGet idx
@@ -156,7 +156,7 @@ def prependIdsSlot {Pt : Type} {ℓ : ℕ} (ids : IdentityKey × IdentityKey)
         (unifSpec +
           otccaSpec (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ)
             LibsignalCiphertextWithSalt32)
-        (OracleComp (unifSpec + MultiSlotIdsSpec Pt ℓ)) := fun q =>
+        (OracleComp (unifSpec + MultiSlotIdsSpec Pt ℓ)) := QueryImpl.mk fun q =>
     match q with
     | .inl n => query (spec := unifSpec + MultiSlotIdsSpec Pt ℓ) (.inl n)
     | .inr (.inl qEnc) => query (spec := unifSpec + MultiSlotIdsSpec Pt ℓ) (.inr (.inl (qEnc, ids)))
@@ -176,7 +176,7 @@ def lMultiWireRedOfIds {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : Signal
   let _ := (C, codec)
   let impl :
       QueryImpl (unifSpec + MultiSlotIdsSpec Pt ℓ)
-        (StateT (ℕ → Option Salt32) (OracleComp (LibsignalMultiWireOracleSpec ℓ))) := fun q =>
+        (StateT (ℕ → Option Salt32) (OracleComp (LibsignalMultiWireOracleSpec ℓ))) := QueryImpl.mk fun q =>
     match q with
     | .inl n => StateT.lift (query (spec := LibsignalMultiWireOracleSpec ℓ) (.inl n))
     | .inr (.inl ⟨⟨a, m⟩, ids⟩) => do

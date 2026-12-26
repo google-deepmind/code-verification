@@ -114,7 +114,7 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   fun gx => (I.cod gx.1).denote
 
 @[expose] def wireCoins (I : Iface S T) : QueryImpl unifSpec (OracleComp (unifSpec + wireSpec I)) :=
-  fun u => (query (spec := unifSpec + wireSpec I) (.inl u) :
+  QueryImpl.mk fun u => (query (spec := unifSpec + wireSpec I) (.inl u) :
     OracleComp (unifSpec + wireSpec I) (unifSpec.Range u))
 
 @[expose] def wireEval : {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → Env Γ →
@@ -151,7 +151,8 @@ abbrev AnsPred (I : Iface S T) : Type :=
 
 open Classical in
 @[expose] noncomputable def ansGuard (I : Iface S T) (A : AnsPred I) :
-    QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp (unifSpec + wireSpec I)))
+    QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp (unifSpec + wireSpec I))) where
+  toFun
   | .inl u => OptionT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
       OracleComp (unifSpec + wireSpec I) (unifSpec.Range u))
   | .inr ⟨g, x⟩ => do
@@ -172,7 +173,8 @@ open Classical in
     (oa : OracleComp (unifSpec + wireSpec I) α) : Set α :=
   {x | some x ∈ support (simulateQ (ansGuard I A) oa).run}
 
-@[expose] def wireBridge (I : Iface S T) : QueryImpl (unifSpec + wireSpec I) (OracleComp T)
+@[expose] def wireBridge (I : Iface S T) : QueryImpl (unifSpec + wireSpec I) (OracleComp T) where
+  toFun
   | .inl n => I.fwdU n
   | .inr ⟨g, x⟩ => I.dec g x <$> (liftM (T.query (I.enc g x)) : OracleComp T _)
 

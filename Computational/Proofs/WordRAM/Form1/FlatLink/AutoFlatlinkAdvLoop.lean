@@ -1506,7 +1506,7 @@ theorem flatAdvLoop_exec_gen {ιG ιOut : Type}
         hProgAdv hHaltsA hpcL hAdvRegs hMem0 with
       | detStep c_A' hSW hH' htA' hqA' hExecL =>
           have hNoQ := not_query_of_ramStepWithin_pure_fl hSW
-          have hFitsA' := ramDataFits_of_stepWithin_next_fl hFitsA (by rw [hSW]; exact Set.mem_singleton _)
+          have hFitsA' := ramDataFits_of_stepWithin_next_fl hFitsA (by rw [hSW, support_pure]; exact Set.mem_singleton _)
           have hTA' : c_A'.time ≤ T_A := by cases f with | zero => exact False.elim hH' | succ _ => exact hH'.1
           obtain ⟨c_L', eL, hpcL', hAdv', hFrL', hMem0', hMemOut', htL', hqL', htcL'⟩ :=
             hExecL (by have := hDetBudget hExtra hTA' (by omega) hqA'; omega)
@@ -1514,7 +1514,7 @@ theorem flatAdvLoop_exec_gen {ιG ιOut : Type}
           have hKindA' : RAMKindBudgetAt G w p_A T_A ans_A kindOf f rem c_A' := by
             unfold RAMKindBudgetAt at hKindA; split at hKindA
             · rename_i ptr len o ol hpQ; exact absurd hpQ (hNoQ ptr len o ol)
-            · exact hKindA c_A' (by rw [hSW]; exact Set.mem_singleton _)
+            · exact hKindA c_A' (by rw [hSW]; simp)
           have hGL' := hMkGAdv hGL hFrL'
             (fun a => if ha : a < advLim then hMem0' a ha ▸ hFitsA'.2 a else hMemOut' a (by omega) ▸ hGL.hMemFits a)
             (fun a ha => (Finset.mem_union.1 (htcL' ha)).elim (hGL.hTouched a) (fun hB => by rw [Finset.mem_Ico] at hB; omega))

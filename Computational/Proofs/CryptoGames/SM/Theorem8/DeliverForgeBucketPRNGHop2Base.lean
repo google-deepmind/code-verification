@@ -14,7 +14,7 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperCKA
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFS
 import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGCommon
 import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthHop2aStep
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.EvalDist.Measure
 
 /-!

@@ -9,21 +9,23 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.ABI.V2
-public import ProofLib.VDec.V2
+public import ProofLib.Arm64
+public import ProofLib.Core.V4.Core.IR
+public import ProofLib.Core.V4.WP.Refinement
+public import ProofLib.Arm64.V4.Arm64Abi
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute -- proof-setup: allow-public-import
-import ProofLib.IPM
+import ProofLib.Arm64.IPM
+import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonLoadSqueeze
 
 /-!
-# Shared V2 Stack-Padding, Rate-XOR, Squeeze, & Callee Bridges (`KeccakNeon72Pad`)
+# Shared V5 Stack-Padding, Rate-XOR, Squeeze, & Callee Bridges (`KeccakNeon72Pad`)
 
-Pure and `AtomSep.*` separation-logic helpers shared across the ProofLib V2 NEON sponge
+Pure and `AtomSep.*` separation-logic helpers shared across the ProofLib V5 NEON sponge
 proofs (`KeccakNeonBlockSim`, `KeccakNeon72`, and `KeccakNeon136`) (`LibsignalBinary`).
 -/
 
@@ -36,13 +38,14 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  Dfrac AbiCallOk SepProp Entails Reaches emp ptsTo ptsToUninit
+  Dfrac AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToUninit
   ptsTo_append sepConj_mono_right sepExists_mono
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (AbiVal RegLoc CallSig CallSpec FnSpecAt fnSpecAt_of_abiCallOk_conseq readGpr8)
-open VDec.IR (AllocaId Val)
-open VDec.V2 (CallCfg wpOps wpOps_storePairQ_uninit)
+open AtomSep.ABI.V2 (AbiVal RegLoc CallSig FnSpecAt fnSpecAt_of_abiCallOk readGpr8)
+open ProofLib.V4 (Val V4CallSpec CallConv evalCmpPred)
+open ProofLib.Arm64.V4 (Arm64Loc callConvToCallSig? readCallConvArgs readCallConvRets)
+open VerifiedLibraries.MuslRust (memcpyAtom memcpySpec memcpy_sym_ok)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakZeroState keccakF1600 packLane64 unpackLane64 keccakExtractRate keccakAbsorb
   sha3_256List sha3_512List shake256List
@@ -70,7 +73,6 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase (
   sha3_256List_eq_extract4 sha3_512List_eq_extract8 shake256List_32_eq_extract4 shake256List_128_eq_extract16
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute (scratchSlot128)
-
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonLoadSqueeze (
   lane64_word128 unpackLane64_length keccakExtractPrefix keccakExtractPrefix_eq_spongeOut
   Squeeze2_136Ctx squeeze2_136_32Spec squeeze2_136_128Spec
@@ -304,11 +306,9 @@ theorem dualLane_keccakXorBlock_ge {rateLanes : Nat}
 theorem xor_zip1_dualLane_comm {rateLanes : Nat} (hrate : rateLanes ≤ 25)
     (s0 s1 : KeccakState) (blk0 blk1 : List (BitVec 8)) (off idx : Nat)
     (hoff : 8 * idx = off) (hidx : idx < rateLanes) :
-    VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 (dualLane s0 s1 idx)
-      (VDec.IR.evalSimdPermuteVal true 3#2 3#3 (word128OfBytesLE blk0 off) (word128OfBytesLE blk1 off))
-      0#128 =
+    dualLane s0 s1 idx ^^^
+      AtomSep.evalSimdPermuteVal true 3#2 3#3 (word128OfBytesLE blk0 off) (word128OfBytesLE blk1 off) =
     dualLane (keccakXorBlock rateLanes s0 blk0) (keccakXorBlock rateLanes s1 blk1) idx := by
-  change dualLane s0 s1 idx ^^^ AtomSep.evalSimdPermuteVal true 3#2 3#3 _ _ = _
   apply ext_lane64 <;>
     (rw [lane64_xor, zip1_2d_pack, lane64_pack2x64, lane64_dualLane, lane64_dualLane]
      simp [lane64_word128, getD_keccakXorBlock_lt hrate _ _ hidx, hoff])
@@ -316,11 +316,9 @@ theorem xor_zip1_dualLane_comm {rateLanes : Nat} (hrate : rateLanes ≤ 25)
 theorem xor_zip2_dualLane {rateLanes : Nat} (hrate : rateLanes ≤ 25)
     (s0 s1 : KeccakState) (blk0 blk1 : List (BitVec 8)) (off idx : Nat)
     (hoff : 8 * idx = off + 8) (hidx : idx < rateLanes) :
-    VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 (dualLane s0 s1 idx)
-      (VDec.IR.evalSimdPermuteVal true 3#2 7#3 (word128OfBytesLE blk0 off) (word128OfBytesLE blk1 off))
-      0#128 =
+    dualLane s0 s1 idx ^^^
+      AtomSep.evalSimdPermuteVal true 3#2 7#3 (word128OfBytesLE blk0 off) (word128OfBytesLE blk1 off) =
     dualLane (keccakXorBlock rateLanes s0 blk0) (keccakXorBlock rateLanes s1 blk1) idx := by
-  change dualLane s0 s1 idx ^^^ AtomSep.evalSimdPermuteVal true 3#2 7#3 _ _ = _
   apply ext_lane64 <;>
     (rw [lane64_xor, zip2_2d_pack, lane64_pack2x64, lane64_dualLane, lane64_dualLane]
      simp [lane64_word128, getD_keccakXorBlock_lt hrate _ _ hidx, hoff])
@@ -328,35 +326,32 @@ theorem xor_zip2_dualLane {rateLanes : Nat} (hrate : rateLanes ≤ 25)
 theorem xor_ld1_dualLane_comm {rateLanes : Nat} (hrate : rateLanes ≤ 25)
     (s0 s1 : KeccakState) (blk0 blk1 : List (BitVec 8)) (off idx : Nat)
     (hoff : 8 * idx = off) (hidx : idx < rateLanes) :
-    VDec.IR.evalSimdThreeSameVal true true 0#2 3#5 (dualLane s0 s1 idx)
-      (Arm64.setSimdLane ((word64OfBytesLE blk0 off).zeroExtend 128) 64 1
-        ((word64OfBytesLE blk1 off).zeroExtend 128)) 0#128 =
+    dualLane s0 s1 idx ^^^
+      Arm64.setSimdLane ((word64OfBytesLE blk0 off).zeroExtend 128) 64 1
+        ((word64OfBytesLE blk1 off).zeroExtend 128) =
     dualLane (keccakXorBlock rateLanes s0 blk0) (keccakXorBlock rateLanes s1 blk1) idx := by
-  change dualLane s0 s1 idx ^^^ Arm64.setSimdLane _ 64 1 _ = _
   apply ext_lane64 <;>
     (rw [lane64_xor, ld1_d1_pack, lane64_pack2x64, lane64_dualLane, lane64_dualLane]
      simp [word64OfBytesLE_eq_packLane64, getD_keccakXorBlock_lt hrate _ _ hidx, hoff])
 
 theorem ld2_2d_s0_eq_zip1 (a b : BitVec 128) :
     Arm64.simdDeinterleaveReg true 3#2 2 0 a b 0#128 0#128 =
-      VDec.IR.evalSimdPermuteVal true 3#2 3#3 a b := by
-  change _ = AtomSep.evalSimdPermuteVal true 3#2 3#3 a b; rw [ld2_2d_s0, ← zip1_2d_pack]
+      AtomSep.evalSimdPermuteVal true 3#2 3#3 a b := by
+  rw [ld2_2d_s0, ← zip1_2d_pack]
 
 theorem ld2_2d_s1_eq_zip2 (a b : BitVec 128) :
     Arm64.simdDeinterleaveReg true 3#2 2 1 a b 0#128 0#128 =
-      VDec.IR.evalSimdPermuteVal true 3#2 7#3 a b := by
-  change _ = AtomSep.evalSimdPermuteVal true 3#2 7#3 a b; rw [ld2_2d_s1, ← zip2_2d_pack]
+      AtomSep.evalSimdPermuteVal true 3#2 7#3 a b := by
+  rw [ld2_2d_s1, ← zip2_2d_pack]
 
 theorem zip_dualLanes_eq (is1 : Bool) (s0 s1 : KeccakState) (i j : Nat) :
-    leBytes128 (VDec.IR.evalSimdPermuteVal true 3#2 (if is1 then 7#3 else 3#3)
+    leBytes128 (AtomSep.evalSimdPermuteVal true 3#2 (if is1 then 7#3 else 3#3)
         (dualLane s0 s1 i) (dualLane s0 s1 j)) =
       unpackLane64 ((if is1 then s1 else s0).getD i 0#64) ++
       unpackLane64 ((if is1 then s1 else s0).getD j 0#64) := by
-  cases is1
-  · change leBytes128 (AtomSep.evalSimdPermuteVal true 3#2 3#3 _ _) = _
-    rw [zip1_2d_pack, lane64_dualLane, lane64_dualLane]; exact leBytes128_pack2x64 _ _
-  · change leBytes128 (AtomSep.evalSimdPermuteVal true 3#2 7#3 _ _) = _
-    rw [zip2_2d_pack, lane64_dualLane, lane64_dualLane]; exact leBytes128_pack2x64 _ _
+  cases is1 <;> simp only [↓reduceIte, Bool.false_eq_true]
+  · rw [zip1_2d_pack, lane64_dualLane, lane64_dualLane]; exact leBytes128_pack2x64 _ _
+  · rw [zip2_2d_pack, lane64_dualLane, lane64_dualLane]; exact leBytes128_pack2x64 _ _
 
 /-! ## 3. Single-Buffer Corollaries, Arithmetic, & Callee `FnSpecAt` Bridges -/
 
@@ -372,11 +367,11 @@ local macro "prove_single_of_dual" h2:ident s2:ident s1:ident p:ident dq:ident m
     refine single_of_dual_abi $h2 rfl
       (fun _ => by
         dsimp only [$s2:ident, $s1:ident]
-        rw [ptsTo_dfracHalve $p $dq $msg]; iStart as [%hp h]
+        rw [ptsTo_dfracHalve $p $dq $msg]; ipm enter as [pure hp, h]
         first
-        | (rcases hp with ⟨h1, h2⟩; iSplitL []; · iPureIntro; exact ⟨rfl, h1, h2, h2⟩)
-        | (rcases hp with ⟨h0, h1, h2, h3, h4⟩; iSplitL []; · iPureIntro; exact ⟨h0, h1, h2, rfl, h3, h4, h4⟩)
-        iFrame)
+        | (rcases hp with ⟨h1, h2⟩; ipm goal split left []; · ipm goal pure; exact ⟨rfl, h1, h2, h2⟩)
+        | (rcases hp with ⟨h0, h1, h2, h3, h4⟩; ipm goal split left []; · ipm goal pure; exact ⟨h0, h1, h2, rfl, h3, h4, h4⟩)
+        ipm frame)
       (fun _ _ => by dsimp only [$s2:ident, $s1:ident]; rw [ptsTo_dfracHalve $p $dq $msg]; sep_frame)))
 
 theorem single_of_dual_72_06 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
@@ -414,24 +409,22 @@ theorem umulh_lsr7_magic_eq_div136 {n : Nat} (hlt : n < 2 ^ 32) :
       0xf0f0f0f0f0f0f0f1#64 by decide]
   exact umulh_lsr7_eq_div136 hlt
 
-theorem condHolds_CC_lt136_iff {n : Nat} (hlt : n < 2 ^ 32) :
-    Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) 0x88#64) = decide (n < 136) := by
-  simp only [Arm64.ConditionHolds, AtomSep.subPState_c, BitVec.le_def, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (show n < 2 ^ 64 by omega), show (0x88#64 : BitVec 64).toNat = 136 from rfl]
-  by_cases h : n < 136 <;> simp [h]; omega
+theorem evalCmpPred_uge_ofNat_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
+    evalCmpPred .uge .w64 (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = decide (b ≤ a) := by
+  simp only [evalCmpPred, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
-theorem condHolds_HI_self_false (x : BitVec 64) :
-    Arm64.ConditionHolds .HI (AtomSep.subPState x x) = false := by
-  simp [Arm64.ConditionHolds, AtomSep.subPState_z]
+theorem evalCmpPred_ugt_self_false (x : BitVec 64) :
+    evalCmpPred .ugt .w64 x x = false := by
+  simp [evalCmpPred, BitVec.ult]
 
-theorem condHolds_NE_sub_eq_decide {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 a) (BitVec.ofNat 64 b)) =
-      decide (a ≠ b) := by
-  simp only [Arm64.ConditionHolds, AtomSep.subPState_z]
+theorem evalCmpPred_ne_ofNat_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
+    evalCmpPred .ne .w64 (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = decide (a ≠ b) := by
+  simp only [evalCmpPred, bne]
   by_cases h : a = b
   · subst h; simp
   · have hne : BitVec.ofNat 64 a ≠ BitVec.ofNat 64 b := fun heq => h <| by
-      have htn := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at htn; omega
+      have htn := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at htn; exact htn
     simp [h, hne]
 
 theorem bv64_sub_of_le_nat {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
@@ -454,66 +447,131 @@ theorem rem136_src_bound {p : BitVec 64} {len q : Nat}
     · rw [heq, Nat.mod_self]; omega
   · rw [hq_eq, Nat.mod_self]; omega
 
-/-- Direct V2 `CallSpec` (`3` GPR args, `0` ret regs, `stackNeed = 16`) for `load_block<136>`. -/
-@[expose] def loadBlock136CallSpec (dqDesc dq0 dq1 : Dfrac) (p0 : BitVec 64) (len0 : Nat)
-    (p1 : BitVec 64) (len1 off : Nat) (s0 s1 : KeccakState)
-    (blk0 blk1 : List (BitVec 8)) : CallSpec where
-  sig := CallSig.c 3 0 16
+theorem ptsTo_to_uninit_exact (addr : BitVec 64) (bs : List (BitVec 8)) {n : Nat}
+    (hlen : bs.length = n) :
+    ptsTo addr .full bs ⊢ |==> ptsToUninit addr n := by
+  rw [← hlen]; exact AtomSep.ptsTo_uninit_of_full addr bs
+
+/-- Generic `AbiCallOk` → V5 `FnSpecAt` (`V4CallSpec.toCallSpec`) bridge. -/
+theorem fnSpecAt_of_abiCallOk_v4_cc
+    {onExit : ProcessOutcome → Prop} {addr : BitVec 64} {ctx : SepProp} [SepPersistent ctx]
+    {cc : CallConv Arm64Loc} {stackNeed : Nat} {sig : CallSig}
+    {abiSpec : AtomSep.AbiSpec} {v4Spec : V4CallSpec SepProp}
+    (hSig : callConvToCallSig? cc stackNeed .sysv = some sig)
+    (hFlavor : sig.flavor = .sysv)
+    (hStack : abiSpec.stackNeed ≤ stackNeed)
+    (hPre : ∀ rb, v4Spec.pre (readCallConvArgs cc rb) ⊢ abiSpec.pre rb)
+    (hPost : ∀ rb rb', abiSpec.post rb rb' ⊢ v4Spec.post (readCallConvArgs cc rb) (readCallConvRets cc rb'))
+    (hOk : AbiCallOk onExit addr ctx abiSpec) :
+    ctx ⊢ FnSpecAt onExit addr (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig v4Spec) := by
+  refine fnSpecAt_of_abiCallOk ?_
+  rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq hSig v4Spec]
+  dsimp only [ProofLib.Arm64.V4.V4CallSpec.toCallSpec]; rw [hFlavor]
+  exact AbiCallOk.conseq hStack hPre hPost hOk
+
+/-- V5 `V4CallSpec` for `memcpy(dst, src, n)` overwriting initialized `dstBs` (`stackNeed = 0`). -/
+@[expose] def memcpyFullV4Spec (ccId : ProofLib.V4.CallConvId) (dq : Dfrac)
+    (dstBs srcBs : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := ccId
   pre := fun args =>
-    let st := (args.getD 0 (.gpr 0#64)).as64
-    let desc := (args.getD 1 (.gpr 0#64)).as64
-    let offv := (args.getD 2 (.gpr 0#64)).as64
+    let dst := (args.getD 0 (.int .w64 0#64)).as64
+    let src := (args.getD 1 (.int .w64 0#64)).as64
+    let n := (args.getD 2 (.int .w64 0#64)).as64
+    ⌜dstBs.length = n.toNat ∧ srcBs.length = n.toNat ∧
+      dst.toNat + n.toNat ≤ 2 ^ 64 ∧ src.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+    ptsTo dst .full dstBs ∗ ptsTo src dq srcBs
+  post := fun args rets =>
+    let dst := (args.getD 0 (.int .w64 0#64)).as64
+    let src := (args.getD 1 (.int .w64 0#64)).as64
+    ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ ⌜rets = [.int .w64 dst]⌝
+
+theorem fnSpecAt_memcpy_v4 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ccId : ProofLib.V4.CallConvId} {cc : CallConv Arm64Loc} {stackNeed : Nat} {sig : CallSig}
+    {dq : Dfrac} {dstBs srcBs : List (BitVec 8)}
+    (hsym : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
+    (hccArg : cc.argLocs = [.x0, .x1, .x2]) (hccRet : cc.retLocs = [.x0])
+    (hSig : callConvToCallSig? cc stackNeed .sysv = some sig)
+    (hFlavor : sig.flavor = .sysv) :
+    CodeAtomLoaded memcpyAtom pl ⊢
+      FnSpecAt onExit (pl.symAddr "memcpy")
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig (memcpyFullV4Spec ccId dq dstBs srcBs)) := by
+  refine fnSpecAt_of_abiCallOk_v4_cc hSig hFlavor (Nat.zero_le _) ?_ ?_ (memcpy_sym_ok dq dstBs srcBs hsym)
+  · intros; simp only [memcpyFullV4Spec, memcpySpec, readCallConvArgs, hccArg, List.map,
+      Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]; exact Entails.rfl
+  · intro rb rb'
+    simp only [memcpyFullV4Spec, memcpySpec, readCallConvArgs, readCallConvRets, hccArg, hccRet,
+      List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+    ipm enter as [h1, h2, pure hret]
+    ipm goal split left [h1]; · ipm goal exact h1
+    ipm goal split left [h2]; · ipm goal exact h2
+    ipm goal pure; exact congrArg (fun v => [Val.int .w64 v]) hret
+
+/-- V5 `V4CallSpec` (`3` GPR args, `0` rets, `stackNeed = 16`) for `load_block<136>`. -/
+@[expose] def loadBlock136V4Spec (ccId : ProofLib.V4.CallConvId) (dqDesc dq0 dq1 : Dfrac)
+    (p0 : BitVec 64) (len0 : Nat) (p1 : BitVec 64) (len1 off : Nat) (s0 s1 : KeccakState)
+    (blk0 blk1 : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := ccId
+  pre := fun args =>
+    let st := (args.getD 0 (.int .w64 0#64)).as64
+    let desc := (args.getD 1 (.int .w64 0#64)).as64
+    let offv := (args.getD 2 (.int .w64 0#64)).as64
     ⌜offv = BitVec.ofNat 64 off ∧ blk0.length = 136 ∧ blk1.length = 136 ∧
       off + 136 ≤ len0 ∧ off + 136 ≤ len1 ∧ len0 < 2 ^ 32 ∧ len1 < 2 ^ 32 ∧
       p0.toNat + off + 136 ≤ 2 ^ 64 ∧ p1.toNat + off + 136 ≤ 2 ^ 64⌝ ∗
     ptsTo st .full (packDualState s0 s1) ∗
     ptsTo desc dqDesc (keccakSlicePairBytes p0 len0 p1 len1) ∗
     ptsTo (p0 + BitVec.ofNat 64 off) dq0 blk0 ∗ ptsTo (p1 + BitVec.ofNat 64 off) dq1 blk1
-  post := fun args _ =>
-    let st := (args.getD 0 (.gpr 0#64)).as64
-    let desc := (args.getD 1 (.gpr 0#64)).as64
+  post := fun args rets =>
+    let st := (args.getD 0 (.int .w64 0#64)).as64
+    let desc := (args.getD 1 (.int .w64 0#64)).as64
+    ⌜rets = []⌝ ∗
     ptsTo st .full (packDualState (keccakXorBlock 17 s0 blk0) (keccakXorBlock 17 s1 blk1)) ∗
     ptsTo desc dqDesc (keccakSlicePairBytes p0 len0 p1 len1) ∗
     ptsTo (p0 + BitVec.ofNat 64 off) dq0 blk0 ∗ ptsTo (p1 + BitVec.ofNat 64 off) dq1 blk1
 
-private theorem gprs3_eq_pad : RegLoc.gprs 3 = [.x 0, .x 1, .x 2] := by
-  simp [RegLoc.gprs, List.finRange]
-
-private theorem gprs6_eq_pad : RegLoc.gprs 6 = [.x 0, .x 1, .x 2, .x 3, .x 4, .x 5] := by
-  simp [RegLoc.gprs, List.finRange]
-
-theorem fnSpecAt_loadBlock136 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+theorem fnSpecAt_loadBlock136_v4 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ccId : ProofLib.V4.CallConvId} {cc : CallConv Arm64Loc} {stackNeed : Nat} {sig : CallSig}
     {dqDesc dq0 dq1 : Dfrac} {p0 : BitVec 64} {len0 : Nat} {p1 : BitVec 64} {len1 off : Nat}
-    {s0 s1 : KeccakState} {blk0 blk1 : List (BitVec 8)} :
+    {s0 s1 : KeccakState} {blk0 blk1 : List (BitVec 8)}
+    (hccArg : cc.argLocs = [.x0, .x1, .x2]) (hccRet : cc.retLocs = [])
+    (hSig : callConvToCallSig? cc stackNeed .sysv = some sig)
+    (hFlavor : sig.flavor = .sysv) (hStack : 16 ≤ stackNeed) :
     CodeAtomLoaded loadBlock136Atom pl ⊢
       FnSpecAt onExit (pl.atomAddr loadBlock136Atom.id)
-        (loadBlock136CallSpec dqDesc dq0 dq1 p0 len0 p1 len1 off s0 s1 blk0 blk1) := by
-  have hok := KeccakNeonLoadSqueeze.load_block_136_atom_ok onExit pl dqDesc dq0 dq1
-    p0 len0 p1 len1 off s0 s1 blk0 blk1
-  unfold KeccakNeonLoadSqueeze.LoadBlock136Ctx at hok
-  refine fnSpecAt_of_abiCallOk_conseq (by dsimp [KeccakNeonLoadSqueeze.loadBlock136Spec, loadBlock136CallSpec, CallSig.c]; omega) ?_ ?_ hok <;>
-    (intros; dsimp only [loadBlock136CallSpec, KeccakNeonLoadSqueeze.loadBlock136Spec, CallSig.readArgs, CallSig.c]
-     rw [gprs3_eq_pad]
-     dsimp only [List.map, RegLoc.read, readGpr8, List.getD_eq_getElem?_getD,
-       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AbiVal.as64]
-     exact Entails.rfl)
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig
+          (loadBlock136V4Spec ccId dqDesc dq0 dq1 p0 len0 p1 len1 off s0 s1 blk0 blk1)) := by
+  have hok := load_block_136_atom_ok onExit pl dqDesc dq0 dq1 p0 len0 p1 len1 off s0 s1 blk0 blk1
+  unfold LoadBlock136Ctx at hok
+  refine fnSpecAt_of_abiCallOk_v4_cc hSig hFlavor (by dsimp [loadBlock136Spec]; omega) ?_ ?_ hok
+  · intros; simp only [loadBlock136V4Spec, loadBlock136Spec, readCallConvArgs, hccArg,
+      List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]; exact Entails.rfl
+  · intros; simp only [loadBlock136V4Spec, loadBlock136Spec, readCallConvArgs, readCallConvRets,
+      hccArg, hccRet, List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
+    ipm enter as h; ipm goal split left []; · ipm goal pure; trivial
+    ipm goal exact h
 
-/-- Direct V2 `CallSpec` (`6` GPR args, `1` ret reg, `stackNeed = 96`) for `squeeze2<136>`. -/
-@[expose] def squeeze2_136_CallSpec (outLen : Nat) (dqS : Dfrac) (s0 s1 : KeccakState) : CallSpec where
-  sig := CallSig.c 6 1 96
+/-- V5 `V4CallSpec` (`6` GPR args, `1` ret, `stackNeed = 96`) for `squeeze2<136>`. -/
+@[expose] def squeeze2_136V4Spec (ccId : ProofLib.V4.CallConvId) (outLen : Nat) (dqS : Dfrac)
+    (s0 s1 : KeccakState) : V4CallSpec SepProp where
+  cc := ccId
   pre := fun args =>
-    let st := (args.getD 0 (.gpr 0#64)).as64
-    let out0 := (args.getD 1 (.gpr 0#64)).as64
-    let len0 := (args.getD 2 (.gpr 0#64)).as64
-    let out1 := (args.getD 3 (.gpr 0#64)).as64
-    let len1 := (args.getD 4 (.gpr 0#64)).as64
-    let len2 := (args.getD 5 (.gpr 0#64)).as64
+    let st := (args.getD 0 (.int .w64 0#64)).as64
+    let out0 := (args.getD 1 (.int .w64 0#64)).as64
+    let len0 := (args.getD 2 (.int .w64 0#64)).as64
+    let out1 := (args.getD 3 (.int .w64 0#64)).as64
+    let len1 := (args.getD 4 (.int .w64 0#64)).as64
+    let len2 := (args.getD 5 (.int .w64 0#64)).as64
     ⌜len0 = BitVec.ofNat 64 outLen ∧ len1 = BitVec.ofNat 64 outLen ∧ len2 = BitVec.ofNat 64 outLen⌝ ∗
     ptsTo st dqS (packDualState s0 s1) ∗ ptsToUninit out0 outLen ∗ ptsToUninit out1 outLen
-  post := fun args _ =>
-    let st := (args.getD 0 (.gpr 0#64)).as64
-    let out0 := (args.getD 1 (.gpr 0#64)).as64
-    let out1 := (args.getD 3 (.gpr 0#64)).as64
+  post := fun args rets =>
+    let st := (args.getD 0 (.int .w64 0#64)).as64
+    let out0 := (args.getD 1 (.int .w64 0#64)).as64
+    let out1 := (args.getD 3 (.int .w64 0#64)).as64
+    ⌜∃ r : BitVec 64, rets = [.int .w64 r]⌝ ∗
     ptsTo st dqS (packDualState s0 s1) ∗
     ptsTo out0 .full ((keccakExtractRate 17 s0).take outLen) ∗
     ptsTo out1 .full ((keccakExtractRate 17 s1).take outLen)
@@ -530,34 +588,64 @@ private theorem keccakExtractPrefix_eq_take_rate {nLanes rateLanes : Nat} (hle :
     List.getElem?_eq_getElem (show i < (keccakExtractRate rateLanes s).length by simp at hi1; omega),
     Option.getD_some]
 
-theorem fnSpecAt_squeeze2_136 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+theorem fnSpecAt_squeeze2_136_v4 {pl : LinkPlacement} {onExit : ProcessOutcome → Prop}
+    {ccId : ProofLib.V4.CallConvId} {cc : CallConv Arm64Loc} {stackNeed : Nat} {sig : CallSig}
     {outLen : Nat} {dqS : Dfrac} {s0 s1 : KeccakState}
+    (hccArg : cc.argLocs = [.x0, .x1, .x2, .x3, .x4, .x5]) (hccRet : cc.retLocs = [.x0])
+    (hSig : callConvToCallSig? cc stackNeed .sysv = some sig)
+    (hFlavor : sig.flavor = .sysv) (hStack : 96 ≤ stackNeed)
     (hout : outLen = 32 ∨ outLen = 128) :
     CodeAtomLoaded squeeze2_136Atom pl ⊢
       FnSpecAt onExit (pl.atomAddr squeeze2_136Atom.id)
-        (squeeze2_136_CallSpec outLen dqS s0 s1) := by
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig (squeeze2_136V4Spec ccId outLen dqS s0 s1)) := by
   have h1 : ∀ {nLanes : Nat} {spec : AtomSep.AbiSpec}
       (_hs : spec = if nLanes = 4 then squeeze2_136_32Spec dqS s0 s1 else squeeze2_136_128Spec dqS s0 s1)
       (_hn : nLanes = 4 ∨ nLanes = 16),
       AbiCallOk onExit (pl.atomAddr squeeze2_136Atom.id) (CodeAtomLoaded squeeze2_136Atom pl) spec →
       CodeAtomLoaded squeeze2_136Atom pl ⊢
-        FnSpecAt onExit (pl.atomAddr squeeze2_136Atom.id) (squeeze2_136_CallSpec (8 * nLanes) dqS s0 s1) := by
+        FnSpecAt onExit (pl.atomAddr squeeze2_136Atom.id)
+          (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig (squeeze2_136V4Spec ccId (8 * nLanes) dqS s0 s1)) := by
     intro nLanes spec hs hn hok; subst hs
-    rcases hn with rfl | rfl <;> (
-      refine fnSpecAt_of_abiCallOk_conseq (by dsimp [squeeze2_136_32Spec, squeeze2_136_128Spec, squeeze2_136_CallSpec, CallSig.c]; omega) ?_ ?_ hok <;> (
-        intros
-        dsimp only [squeeze2_136_CallSpec, squeeze2_136_32Spec, squeeze2_136_128Spec, CallSig.readArgs, CallSig.c]
-        rw [gprs6_eq_pad]
-        simp only [List.map, RegLoc.read, readGpr8, List.getD_eq_getElem?_getD,
-          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, AbiVal.as64]
-        try rw [keccakExtractPrefix_eq_take_rate (nLanes := 4) (rateLanes := 17) (by decide) s0,
-          keccakExtractPrefix_eq_take_rate (nLanes := 4) (rateLanes := 17) (by decide) s1]
-        try rw [keccakExtractPrefix_eq_take_rate (nLanes := 16) (rateLanes := 17) (by decide) s0,
-          keccakExtractPrefix_eq_take_rate (nLanes := 16) (rateLanes := 17) (by decide) s1]
-        exact Entails.rfl))
+    rcases hn with rfl | rfl
+    · refine fnSpecAt_of_abiCallOk_v4_cc hSig hFlavor
+        (by dsimp [squeeze2_136_32Spec]; omega) ?_ ?_ hok
+      · intros; simp only [squeeze2_136V4Spec, squeeze2_136_32Spec, readCallConvArgs, hccArg, List.map,
+          Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, Val.as64]; exact Entails.rfl
+      · intro rb rb'
+        simp only [squeeze2_136V4Spec, squeeze2_136_32Spec, readCallConvArgs, readCallConvRets,
+          hccArg, hccRet, List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64,
+          keccakExtractPrefix_eq_take_rate (nLanes := 4) (rateLanes := 17) (by decide)]
+        ipm enter as h; ipm goal split left []; · ipm goal pure; exact ⟨rb'.x0, rfl⟩
+        ipm goal exact h
+    · refine fnSpecAt_of_abiCallOk_v4_cc hSig hFlavor
+        (by dsimp [squeeze2_136_128Spec]; omega) ?_ ?_ hok
+      · intros; simp only [squeeze2_136V4Spec, squeeze2_136_128Spec, readCallConvArgs, hccArg, List.map,
+          Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, Val.as64]; exact Entails.rfl
+      · intro rb rb'
+        simp only [squeeze2_136V4Spec, squeeze2_136_128Spec, readCallConvArgs, readCallConvRets,
+          hccArg, hccRet, List.map, Arm64Loc.readMachineRegs, List.getD_eq_getElem?_getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64,
+          keccakExtractPrefix_eq_take_rate (nLanes := 16) (rateLanes := 17) (by decide)]
+        ipm enter as h; ipm goal split left []; · ipm goal pure; exact ⟨rb'.x0, rfl⟩
+        ipm goal exact h
   rcases hout with rfl | rfl
   · exact h1 (nLanes := 4) rfl (Or.inl rfl) (squeeze2_136_32_atom_ok onExit pl dqS s0 s1)
   · exact h1 (nLanes := 16) rfl (Or.inr rfl) (squeeze2_136_128_atom_ok onExit pl dqS s0 s1)
+
+theorem abiCallOk_absorb_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx P : SepProp} [AtomSep.SepPersistent ctx] {spec : AtomSep.AbiSpec} (hP : ctx ⊢ P)
+    (hok : AbiCallOk onExit entry ctx { spec with pre := fun rb => P ∗ spec.pre rb }) :
+    AbiCallOk onExit entry ctx spec := by
+  intro rb cap hcap hsp
+  refine AtomSep.Reaches.conseq ?_ (fun _ => Entails.rfl) (hok rb cap hcap hsp)
+  ipm enter as [pers hc, hregs, hstack, hpre]
+  ipm have hc' from hyp hc
+  ipm have hP' consuming hc' by hP
+  dsimp only
+  ipm frame
 
 theorem extract_sha3_256_eq (msg : List (BitVec 8)) :
     (keccakExtractRate 17 (keccakAbsorb 17 0x06#8 msg)).take 32 = sha3_256List msg := by
@@ -584,32 +672,7 @@ theorem uninit16_elim_scratch {Q : SepProp} [AtomSep.IPM.ElimUninit Q] (addr : B
   have heq : bs = leBytes128 (word128OfBytesLE bs 0) := by
     rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
       List.take_of_length_le (by omega)]
-  rw [heq]; iStart as [hp hk]; iApply hk; unfold scratchSlot128
-  iExists (word128OfBytesLE bs 0); iExact hp
-
-private theorem matchesVal_x {i : Fin 8} {v : VDec.IR.Val}
-    (h : (RegLoc.x i).matchesVal v) : ∃ x : BitVec 64, v = .i64 x := by
-  cases v <;> first | exact ⟨_, rfl⟩ | exact h.elim
-
-theorem argsMatch_c3 {sn : Nat} {args : List VDec.IR.Val}
-    (h : VDec.V2.ArgsMatchSig (CallSig.c 3 1 sn) args) :
-    ∃ a0 a1 a2 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2] := by
-  have hg : RegLoc.gprs 3 = [.x 0, .x 1, .x 2] := by simp [RegLoc.gprs, List.finRange]
-  simp only [VDec.V2.ArgsMatchSig, CallSig.c, hg] at h
-  rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-    simp only [VDec.V2.ArgsMatchLocs] at h <;> try tauto
-  obtain ⟨x0, rfl⟩ := matchesVal_x h.1; obtain ⟨x1, rfl⟩ := matchesVal_x h.2.1
-  obtain ⟨x2, rfl⟩ := matchesVal_x h.2.2.1; exact ⟨x0, x1, x2, rfl⟩
-
-theorem argsMatch_c5 {sn : Nat} {args : List VDec.IR.Val}
-    (h : VDec.V2.ArgsMatchSig (CallSig.c 5 1 sn) args) :
-    ∃ a0 a1 a2 a3 a4 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4] := by
-  have hg : RegLoc.gprs 5 = [.x 0, .x 1, .x 2, .x 3, .x 4] := by simp [RegLoc.gprs, List.finRange]
-  simp only [VDec.V2.ArgsMatchSig, CallSig.c, hg] at h
-  rcases args with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;>
-    simp only [VDec.V2.ArgsMatchLocs] at h <;> try tauto
-  obtain ⟨x0, rfl⟩ := matchesVal_x h.1; obtain ⟨x1, rfl⟩ := matchesVal_x h.2.1
-  obtain ⟨x2, rfl⟩ := matchesVal_x h.2.2.1; obtain ⟨x3, rfl⟩ := matchesVal_x h.2.2.2.1
-  obtain ⟨x4, rfl⟩ := matchesVal_x h.2.2.2.2.1; exact ⟨x0, x1, x2, x3, x4, rfl⟩
+  rw [heq]; ipm enter as [hp, hk]; ipm goal apply hyp hk; unfold scratchSlot128
+  ipm goal exists (word128OfBytesLE bs 0); ipm goal exact hp
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
+public import Computational.Specifications.LibsignalCli.HndlKeygenBudgets
 public import Computational.Specifications.LibsignalCli.ConcreteProfiles
 public import Computational.Specifications.Assumptions.KemCorrect
 
@@ -22,12 +23,18 @@ Shared definitions for the `libsignal-cli` computational security statements in
 `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` and `ConcreteBenchmark.lean`:
 1. **Deployment geometry (`KeygenDeployment`):** `keygen`-realizable setup parameters, message
    length, epoch depth, and query bounds, with no cryptographic or statistical assumptions.
-2. **Word-RAM budgets and adversaries (`KeygenWordRAMBudget`, `KeygenWordRAMAdversary`):**
-   resource and query admissibility, keeping substantive threat-model restrictions
-   (`CliHonestSendCoins` and Clause 2's wire-length cap `ramWireMax`) explicit on the statements.
+2. **Word-RAM budgets and adversaries (`KeygenWordRAMBudget`, `KeygenWordRAMAdversary`,
+   `KeygenHndlWordRAMBudget`, `KeygenHndlWordRAMAdversary`):** resource and query admissibility,
+   keeping substantive threat-model restrictions (`CliHonestSendCoins` and Clause 2's wire-length
+   cap `ramWireMax`) explicit on the statements. Note that `KeygenHndlWordRAMAdversary` uses the
+   uniform per-query answer allowance `sessionGameAnsBound d.msgLen d.maxEpochs budget.n`
+   (`≥ budget.n + 2 ^ 28` bits on every oracle query, charging `≥ 2 ^ 22` Word-RAM steps/query at
+   `w = 64`), whereas `KeygenWordRAMAdversary` uses the tighter per-query `cliKeygenGameAnsBudget`.
 3. **Advantage, divergence, and primitive aliases:** `CliAdvantage`, `SampleNttDivergenceProb`,
    `HkdfSharedRoSoundness_MPrim`, `AllSessionsBound`, and the `MPrim`-augmented PQXDH insecurity
-   terms.
+   terms (plus their standard-model post-quantum HNDL counterparts `CliHndlAdvantage`,
+   `SampleNttDivergenceProbHndl`, `InSec_Kyber1024_KemIndCca_MPrim`, `InSec_HKDF_Prf_MPrim`, and
+   `AllSessionsHndlBound`).
 4. **Process well-behavedness (`CliProcessWellBehaved`):** `keygen` totality, process-boundary
    silence and totality on game-reachable traces, and honest 5-call plaintext roundtrip liveness.
 -/
@@ -60,20 +67,23 @@ open CryptoVerification.SignalSession (CliReachesSampleNttStuckKeygen CliRun Cmd
   cliRun identityFile publicIdentityKeyFile realPEParamsWithKeygen)
 open CryptoVerification.E2E (
   CliGameAdversary CliGameAdversaryPerInstanceBounded CliHonestSendCoins
-  CliKeygenExcusedAbort CliPqxdhWithKeygenAdvantage CliPqxdhWithKeygenFlagProb
+  CliKeygenExcusedAbort CliPqxdhHndlWithKeygenAdvantage CliPqxdhHndlWithKeygenFlagProb
+  CliPqxdhWithKeygenAdvantage CliPqxdhWithKeygenFlagProb
   SetupMatchesKeygen cliGameAdversaryReassoc cliKeygenDirInputs cliKeygenInitInp
   cliKeygenInputs cliKeygenPartyPaths cliKeygenReadBack cliKeygenTapeLen
   cliPqxdhExpFlaggedWithKeygen copyPublicBundle initiateKemCoins initiateTapeLen
   keygenDirLookup keygenPartyAddress partyAddressName vecU8
 )
+open SignalPqxdh.Hndl (hndlHkdfPrfQueryBudget hndlKemDecQueryBudget)
 open CryptoVerification.E2E.Abstract (
   BhKeygenCliGA KeygenCliScenario MultiSessionQueryProfile SessInSecValues
-  InSecGapDhMPrim InSecGapSigMPrim InSecKemShCrMPrim InSecKeyInd1KeyRealMPrim
-  KeyIndRoSoundMPrimAt cliKeygenAddrBudget cliKeygenAdvKMPrimCap
+  InSecGapDhMPrim InSecGapSigMPrim InSecHkdfPrfMPrim InSecKemIndCcaMPrim InSecKemShCrMPrim
+  InSecKeyInd1KeyRealMPrim KeyIndRoSoundMPrimAt cliKeygenAddrBudget cliKeygenAdvKMPrimCap
   cliKeygenBitCodecDrSigma cliKeygenBitCodecX25519Pt cliKeygenGameAnsBudget
   cliKeygenInhabitedX25519Pt cliKeygenSessMPrimCap cliKeygenTimeKi cliKeygenTimeSess
-  cliKeygenWireMin evalSessMPrimInSecs keygenModelPrimsBundle keygenPrimitives
-  realMathOracles sessionAbstractBound sessionIOBound
+  cliKeygenWireMin evalSessHndlMPrimInSecs evalSessMPrimInSecs hndlCliWireBound
+  keygenModelPrimsBundle keygenPrimitives realMathOracles sessionAbstractBound
+  sessionGameAnsBound sessionHndlScalarBoundMW sessionIOBound
 )
 
 attribute [local instance] cliKeygenBitCodecX25519Pt cliKeygenInhabitedX25519Pt
@@ -136,6 +146,22 @@ theorem machineReq_eq_scenario (d : KeygenDeployment) hKemColl ε_kyber hKyberNo
     (d.toScenario hKemColl ε_kyber hKyberNoise δ_spqr hSpqrKem).machineReq
       CliAdvice.default d.queries = d.machineReq := rfl
 
+/-- Minimum HNDL wire-bit floor `hndlCliWireBound d.setup d.queries.b d.queries.qStart cliKeygenWireMin`,
+covering `.revealDhSecrets` answers across all active DH keys. -/
+def hndlMinWire (d : KeygenDeployment) : ℕ :=
+  hndlCliWireBound d.setup d.queries.b d.queries.qStart cliKeygenWireMin
+
+/-- Word-RAM machine requirements for post-quantum HNDL execution of `d` (identical to
+`d.machineReq` except the wire floor is raised to `d.hndlMinWire` to cover `.revealDhSecrets`
+answers). -/
+def hndlMachineReq (d : KeygenDeployment) : MainSecurity.Complexity.MachineReq where
+  minWire := d.hndlMinWire
+  bankCap := .single
+  addrBudget := fun T_A n =>
+    cliKeygenAddrBudget d.setup d.msgLen d.maxEpochs d.queries.b d.queries.qStart d.queries.qs T_A n
+  ioBound := fun n => sessionIOBound d.msgLen d.maxEpochs n
+  reductionAdvice := CliAdvice.default.cli
+
 end KeygenDeployment
 
 /-- Concrete Word-RAM resource budget `(w, n, steps, advice)` admissible for `d : KeygenDeployment`
@@ -156,6 +182,30 @@ structure KeygenWordRAMAdversary (d : KeygenDeployment) (budget : KeygenWordRAMB
   hWordRAM :
     budget.RealizesBudget (BhKeygenCliGA d.setup d.msgLen)
       (cliKeygenGameAnsBudget d.setup d.msgLen d.maxEpochs)
+      d.queries.qTot (cliGameAdversaryReassoc adv)
+
+end
+
+/-- Concrete Word-RAM resource budget `(w, n, steps, advice)` admissible for post-quantum HNDL
+execution of `d : KeygenDeployment` (`AdmissibleBudget d.hndlMachineReq`). -/
+abbrev KeygenHndlWordRAMBudget (d : KeygenDeployment) :=
+  AdmissibleBudget d.hndlMachineReq
+
+section
+attribute [local irreducible] KeygenDeployment.hndlMachineReq
+
+/-- Admissible multi-session `keygen`-backed CLI Word-RAM adversary for the post-quantum HNDL
+game obeying `d.queries` within `budget`. Uses the uniform per-query answer allowance
+`sessionGameAnsBound d.msgLen d.maxEpochs budget.n` (`≥ budget.n + 2 ^ 28` bits on every oracle
+query, charging `≥ 2 ^ 22` Word-RAM steps/query at `w = 64`), which covers `.revealDhSecrets`
+answers at `d.hndlMinWire ≤ budget.n` but is looser than the per-query `cliKeygenGameAnsBudget`
+used by `KeygenWordRAMAdversary`. -/
+structure KeygenHndlWordRAMAdversary (d : KeygenDeployment) (budget : KeygenHndlWordRAMBudget d) where
+  adv : CliGameAdversary d.setup d.msgLen (BitVec 512)
+  hQueryBounded : d.queries.BoundsKeygenCli adv
+  hWordRAM :
+    budget.Realizes (BhKeygenCliGA d.setup d.msgLen)
+      (sessionGameAnsBound d.msgLen d.maxEpochs budget.n)
       d.queries.qTot (cliGameAdversaryReassoc adv)
 
 end
@@ -225,6 +275,47 @@ noncomputable def AllSessionsBound (d : KeygenDeployment) (w T_sess D_sess cSess
       d.maxEpochs (d.queries.qs k) x25519Delta
       (evalSessMPrimInSecs d.msgLen X25519Pt (keygenModelPrimsBundle d.msgLen)
         d.maxEpochs (d.queries.qs k) w T_sess D_sess cSess)
+
+/-- Multi-session `keygen`-backed post-quantum HNDL distinguishing advantage of `A` against
+`cliRun elf` (`.revealDhSecrets` enabled, real Double Ratchet `corr-P` Forward Secrecy preserved,
+post-quantum freshness `allTestedSessionsFreshHndl`). -/
+noncomputable def CliHndlAdvantage (elf : ElfImage) (d : KeygenDeployment)
+    (A : CliGameAdversary d.setup d.msgLen (BitVec 512)) : ℝ≥0∞ :=
+  CliPqxdhHndlWithKeygenAdvantage d.setup (cliRun elf) realMathOracles realPEParamsWithKeygen
+    d.msgLen d.maxEpochs x25519DecT x25519EncT A
+
+/-- Probability that a post-quantum HNDL execution of `A` against `cliRun elf` invokes one of the 6
+`libcrux_ml_kem` `SampleNTT` loops on a non-terminating SHAKE-128 seed (`DEV-CLI22`). -/
+noncomputable def SampleNttDivergenceProbHndl (elf : ElfImage) (d : KeygenDeployment)
+    (A : CliGameAdversary d.setup d.msgLen (BitVec 512)) : ℝ≥0∞ :=
+  CliPqxdhHndlWithKeygenFlagProb d.setup (cliRun elf) realMathOracles realPEParamsWithKeygen
+    d.msgLen d.maxEpochs x25519DecT x25519EncT A
+    (CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf))
+
+/-- Standard-model Round-3 Kyber-1024 IND-CCA2 insecurity (`MPrimGA`-augmented Word-RAM) for
+post-quantum HNDL handshake security. -/
+noncomputable def InSec_Kyber1024_KemIndCca_MPrim (d : KeygenDeployment)
+    (w T_prim D_prim cAdvK : ℕ) : ℝ≥0∞ :=
+  InSecKemIndCcaMPrim d.msgLen X25519Pt (keygenModelPrimsBundle d.msgLen) w T_prim D_prim
+    (hndlKemDecQueryBudget d.setup d.b_ki) (primQueryBudget d.setup d.b_ki + cAdvK) cAdvK
+
+/-- Standard-model handshake HKDF-SHA256 PRF insecurity (`MPrimGA`-augmented Word-RAM, zero
+random oracle) for post-quantum HNDL handshake security. -/
+noncomputable def InSec_HKDF_Prf_MPrim (d : KeygenDeployment)
+    (w T_prim D_prim cAdvK : ℕ) : ℝ≥0∞ :=
+  InSecHkdfPrfMPrim d.msgLen X25519Pt (keygenModelPrimsBundle d.msgLen) w T_prim D_prim
+    (hndlHkdfPrfQueryBudget d.setup d.b_ki) (primQueryBudget d.setup d.b_ki + cAdvK) cAdvK
+
+/-- Sum of the closed-form 7-primitive zero-DDH Forward-Secrecy Double Ratchet + SPQR session
+bounds across all `d.queries.qStart` promoted sessions at `(w, T_sess, D_sess, cSess)` (zero
+CKA / DDH / hidden-salt terms). -/
+noncomputable def AllSessionsHndlBound (d : KeygenDeployment) (w T_sess D_sess cSess : ℕ) :
+    ℝ≥0∞ :=
+  ∑ k ∈ Finset.range d.queries.qStart,
+    sessionHndlScalarBoundMW realPEParamsWithKeygen.base.C x25519Dh x25519EncPt
+      (min d.maxEpochs (d.queries.qs k + 4)) (d.queries.qs k) x25519Delta
+      (evalSessHndlMPrimInSecs d.msgLen X25519Pt (keygenModelPrimsBundle d.msgLen)
+        (d.queries.qs k) w T_sess D_sess cSess)
 
 /-- Per-query worst-case spurious DH-step acceptance unit in hop 2 (unfolding
 `spkSwapSpuriousStepTerm F q = (q : ℝ≥0∞) * spkSwapSpuriousStepUnit F` by `rfl`). -/

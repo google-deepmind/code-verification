@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Compile.PqQueryCodes  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.MacroE2E  -- proof-setup: allow-public-import
 public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # PQXDH query-tag codes and interface shape facts (`PqQueryInst`) -/
 

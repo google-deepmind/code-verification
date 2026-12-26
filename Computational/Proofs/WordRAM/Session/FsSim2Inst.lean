@@ -15,7 +15,7 @@ import Computational.Proofs.ReductionDsl.FsAtomicBounds
 import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
 import Computational.Proofs.WordRAM.Session.FsSimPubInst
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete 2-Stage Simulation Instances (`SESS-FS-6..9`) & Unconditional `congr_fs` (`SESS-FS-10`) (`Session/FsSim2Inst`, SC2)

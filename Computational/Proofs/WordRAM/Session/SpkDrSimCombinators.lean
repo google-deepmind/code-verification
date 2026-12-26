@@ -49,14 +49,14 @@ set_option autoImplicit false
 
 open OracleComp OracleSpec
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto GhostState IdentityKey PublicKey)
+open CryptoGames.LibsignalSession (Crypto GhostState PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec Fits)
-open ReductionDsl (AtomicPureOp B BV128 BV256 BV512 Comp Env Expr GhostStT Ops PK PU32 PlainT
-  PtT Sig Ty U32 U64 U8 Var atomicPureOps atomicSessionOps atomicSig bits ghostPartsT
-  ghostSplitEval signalHdrT signalParsedT spqrChainT spqrDirT spqrEpochLinkT spqrJoinEval
-  spqrParamsT spqrPrevEntryT spqrSplitEval spqrStatePartsT spqrVnT)
+open ReductionDsl (AtomicPureOp B BV128 BV256 BV512 Comp Env Expr GhostStT Ops PK PU32
+  Sig Ty U32 U64 U8 Var atomicPureOps atomicSessionOps atomicSig bits ghostPartsT
+  ghostSplitEval signalParsedT spqrChainT spqrDirT spqrEpochLinkT
+  spqrParamsT spqrPrevEntryT spqrStatePartsT spqrVnT)
 open SessionPrim (SessOp)
 open Computational.Proofs.E2E.Dsl.SpqrSimChain (clearLinkSendNextExpr linksClearSendPrefixExpr
   listDropExpr listGetExpr listSetExpr spqrEpochIdxExpr)
@@ -64,9 +64,9 @@ open Computational.Proofs.E2E.Dsl.SpqrSimHist (spqrListRevExpr spqrPrevGcExpr sp
   spqrPrevGetExpr spqrPrevGetFuelExpr)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftExpr liftTy
   sessPureOp zeroPqxdhPrims)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bool_length encode_unit_length)
+open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bool_length)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork foldrX_le_length_mul)
-open Computational.Proofs.ReductionDsl.OpQuery (guardQ liftE qFree withOpQ)
+open Computational.Proofs.ReductionDsl.OpQuery (qFree)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_plain_len)
 open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
 open Computational.Proofs.WordRAM.Compile.InlineGhostState (encodeList_eq_flatMap
@@ -75,9 +75,7 @@ open Computational.Proofs.WordRAM.Compile.Interface (EnvFitsW ValFitsW exprFitsW
   wireEval)
 open Computational.Proofs.WordRAM.Compile.MacroWordAtomic (pk_len)
 open Computational.Proofs.WordRAM.Compile.NatRange (Caps Sat Shp valFitsW_of_sat)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (encode_bv_length)
-open Computational.Proofs.WordRAM.DslBitCodecProofs (encode_nat_length_le)
 open Computational.Proofs.WordRAM.Form1.BlobLenLe (bits_mono)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl)
@@ -86,17 +84,17 @@ open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt_layEnc_eq_sLay)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (sessOpTagBits)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessPureOpSz_le_ioW)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
-open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (dropSamplePtC isSamplePt noSamp
-  withAtomicSmp)
-open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (outerPureHooks_sound
-  spqrStatePartsConstShp)
+open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (withAtomicSmp)
+open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (spqrStatePartsConstShp)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length aEnc_pbytes_length)
-open Computational.Proofs.WordRAM.Session.SpkHop2LiftKit (caps_spqrStatePartsConstShp)
+open Computational.Proofs.WordRAM.Session.SpkHop2LiftKit (fitsW_opFitsK list_io_le_c
+  noPtUnit_io_le_two_mul_encode ok_signalMsgParse_core ok_spqrParsePreamble_core
+  ok_spqrStateJoin_of_io ok_spqrStateSplit_core opt_io_le_c prod_io_le_c)
 open Computational.Proofs.WordRAM.Session.SpkHop2LiftKit.SpkLiftCtxExt (ok_caseOptE ok_caseOpt_any
   ok_caseSum_any ok_consE ok_fstE ok_iteE ok_ite_any ok_sndE)
 open Computational.Proofs.WordRAM.Session.SpkSessOKLib (GhostSnapWFW SpkLiftCtx
   ghostJoinPartsShpW ghostSnapWFW_ioW_split ghostSnapWFW_sat_parts ghostSnapWFW_valFitsW_parts
-  noPtEqE noSamp_liftE_local spkCod_adm spkOpCapTight spkOpDomSlope spkOpQConst spkPureOnlyE
+  noPtEqE spkCod_adm spkOpCapTight spkOpDomSlope spkOpQConst spkPureOnlyE
   spkSessOpOf)
 
 namespace Computational.Proofs.WordRAM.Session.SpkDrSimCombinators
@@ -104,14 +102,6 @@ namespace Computational.Proofs.WordRAM.Session.SpkDrSimCombinators
 /-! ## §1. `shpEncCap`, `capShp`, `SpkLiftCtx` Combinators, & Specialized Pure Operators -/
 
 section CombinatorsAndPureOps
-
-private theorem length_flatMap_le_mul {α β : Type} (c : ℕ) (f : α → List β) :
-    ∀ xs : List α, (∀ x ∈ xs, (f x).length ≤ c) → (xs.flatMap f).length ≤ xs.length * c
-  | [], _ => by simp
-  | x :: xs, h => by
-      have hx := h x List.mem_cons_self
-      have hxs := length_flatMap_le_mul c f xs fun y hy => h y (List.mem_cons_of_mem x hy)
-      simp only [List.flatMap_cons, List.length_append, List.length_cons, Nat.succ_mul]; omega
 
 private theorem mem_flatMap_length_le {α β : Type} (f : α → List β) :
     ∀ {xs : List α} {x : α}, x ∈ xs → (f x).length ≤ (xs.flatMap f).length
@@ -128,22 +118,6 @@ private theorem length_le_flatMap_mul {α β : Type} (k : ℕ) (f : α → List 
       have hx := hk x; have hxs := length_le_flatMap_mul k f hk xs
       simp only [List.flatMap_cons, List.length_append, List.length_cons, Nat.mul_add, Nat.mul_one]; omega
 
-private theorem sum_map_le_mul {α : Type} (c : ℕ) (f : α → ℕ) :
-    ∀ xs : List α, (∀ x ∈ xs, f x ≤ c) → (xs.map f).sum ≤ c * xs.length
-  | [], _ => by simp
-  | x :: xs, h => by
-      have hx := h x List.mem_cons_self
-      have hxs := sum_map_le_mul c f xs fun y hy => h y (List.mem_cons_of_mem x hy)
-      simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.mul_add, Nat.mul_one]; omega
-
-private theorem sum_le_flatMap_len {α β : Type} (g : α → ℕ) (f : α → List β) :
-    ∀ xs : List α, (∀ x ∈ xs, g x ≤ (f x).length) → (xs.map g).sum ≤ (xs.flatMap f).length
-  | [], _ => by simp
-  | x :: xs, h => by
-      have hx := h x List.mem_cons_self
-      have hxs := sum_le_flatMap_len g f xs fun y hy => h y (List.mem_cons_of_mem x hy)
-      simp only [List.map_cons, List.sum_cons, List.flatMap_cons, List.length_append]; omega
-
 /-- Structural upper bound on `((t.bitCodec h).encode x).length` from `Sat (aEnc ℓ Pt) t s x`. -/
 @[expose] def shpEncCap {ℓ : ℕ} {Pt : Type} : (t : Ty (atomicSig ℓ Pt)) → Shp t → ℕ
   | .base _, s => s.2
@@ -156,44 +130,18 @@ private theorem sum_le_flatMap_len {α β : Type} (g : α → ℕ) (f : α → L
   | .list t, s => 1 + s.1 * (1 + shpEncCap t s.2)
   | .tbl _, _ => 0
 
+private theorem shpEncCap_eq {ℓ : ℕ} {Pt : Type} :
+    ∀ (t : Ty (atomicSig ℓ Pt)) (s : Shp t), shpEncCap t s = SpkHop2LiftKit.shpEncCapTight t s
+  | .base _, _ | .unit, _ | .bool, _ | .nat, _ | .tbl _, _ => rfl
+  | .opt t, s => congrArg (1 + ·) (shpEncCap_eq t s)
+  | .prod t u, s => congrArg₂ (· + ·) (shpEncCap_eq t s.1) (shpEncCap_eq u s.2)
+  | .sum t u, s => congrArg (1 + ·) (congrArg₂ max (shpEncCap_eq t s.1) (shpEncCap_eq u s.2))
+  | .list t, s => congrArg (fun x => 1 + s.1 * (1 + x)) (shpEncCap_eq t s.2)
+
 theorem bitCodec_encode_len_le_shpEncCap {ℓ : ℕ} {Pt : Type} [BitCodec Pt] :
     ∀ (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl) (s : Shp t) (x : t.denote),
-      Sat (aEnc ℓ Pt) t s x → ((t.bitCodec h).encode x).length ≤ shpEncCap t s
-  | .base _, _, _, _, hx => hx.2
-  | .unit, _, _, x, _ => by change (BitCodec.encode x).length ≤ 0; rw [encode_unit_length]
-  | .bool, _, _, x, _ => by change (BitCodec.encode x).length ≤ 1; rw [encode_bool_length]
-  | .nat, _, s, x, hx => by
-      have h1 := encode_nat_length_le x; have h2 := bits_mono (show x ≤ s from hx)
-      dsimp only [shpEncCap]; change (BitCodec.encode x).length ≤ _; omega
-  | .opt _, _, _, none, _ => by show ([false] : List Bool).length ≤ _; simp [shpEncCap]
-  | .opt t, h, s, some a, hx => by
-      have ha := bitCodec_encode_len_le_shpEncCap t h s a hx
-      change (true :: (t.bitCodec h).encode a).length ≤ 1 + shpEncCap t s
-      simp only [List.length_cons]; omega
-  | .prod t u, h, s, x, hx => by
-      have h1 := bitCodec_encode_len_le_shpEncCap t h.1 s.1 x.1 hx.1
-      have h2 := bitCodec_encode_len_le_shpEncCap u h.2 s.2 x.2 hx.2
-      change ((t.bitCodec h.1).encode x.1 ++ (u.bitCodec h.2).encode x.2).length ≤ _
-      rw [List.length_append]; exact Nat.add_le_add h1 h2
-  | .sum t u, h, s, .inl a, hx => by
-      have h1 := bitCodec_encode_len_le_shpEncCap t h.1 s.1 a hx
-      change (false :: (t.bitCodec h.1).encode a).length ≤ 1 + max (shpEncCap t s.1) (shpEncCap u s.2)
-      simp only [List.length_cons]; omega
-  | .sum t u, h, s, .inr b, hx => by
-      have h2 := bitCodec_encode_len_le_shpEncCap u h.2 s.2 b hx
-      change (true :: (u.bitCodec h.2).encode b).length ≤ 1 + max (shpEncCap t s.1) (shpEncCap u s.2)
-      simp only [List.length_cons]; omega
-  | .list t, h, s, xs, hx => by
-      let _ : BitCodec t.denote := t.bitCodec h
-      dsimp only [shpEncCap]; change (BitCodec.encode xs).length ≤ _
-      rw [encodeList_eq_flatMap, List.length_append, List.length_singleton]
-      have hfl := length_flatMap_le_mul (1 + shpEncCap t s.2) (fun x => true :: BitCodec.encode x) xs
-        fun x hmem => by
-          have := bitCodec_encode_len_le_shpEncCap t h s.2 x (hx.2 x hmem)
-          simp only [List.length_cons]; omega
-      have := Nat.mul_le_mul_right (1 + shpEncCap t s.2) (show xs.length ≤ s.1 from hx.1)
-      omega
-  | .tbl _, h, _, _, _ => h.elim
+      Sat (aEnc ℓ Pt) t s x → ((t.bitCodec h).encode x).length ≤ shpEncCap t s :=
+  fun t h s x hx => (shpEncCap_eq t s).symm ▸ SpkHop2LiftKit.bitCodec_encode_len_le_shpEncCapTight t h s x hx
 
 /-- Minimum bit length of any encoded value of `t : Ty (atomicSig ℓ Pt)`. -/
 @[expose] def minEncBits {ℓ : ℕ} {Pt : Type} : Ty (atomicSig ℓ Pt) → ℕ
@@ -414,22 +362,8 @@ theorem ok_bind (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
     (hk : CtxOK ctx (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) k
       (fun ρ' y => Qb (envTl ρ') y) Bk)
     (hB : Bc + Bk ≤ B := by omega) :
-    CtxOK ctx P (.bind c k) Qb B := by
-  change SessOK w (aEnc ℓ Pt) ctx.A ctx.W P (ctx.liftReC (.bind c k)) Qb B
-  rw [ctx.liftReC_bind]
-  exact (SessOK.bind hc hk).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) hB
-
-private theorem liftReE_congr_local (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t)
-    {c₂ : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (withOpQ (withAtomicSmp ctx.I₀) ctx.Emb ctx.tbl ctx.stbl) Γ t}
-    (heq : liftE (withAtomicSmp ctx.I₀) ctx.Emb ctx.tbl ctx.stbl e = c₂) :
-    ctx.liftReE e =
-      reSampC ctx.f
-        (dropSamplePtC (J := withOpQ (withAtomicSmp ctx.I₀) ctx.Emb ctx.tbl ctx.stbl) c₂
-          (heq ▸ noSamp_liftE_local (withAtomicSmp ctx.I₀) ctx.Emb ctx.tbl ctx.stbl isSamplePt e)) := by
-  change reSampC ctx.f (dropSamplePtC _ _) = _; subst heq; rfl
+    CtxOK ctx P (.bind c k) Qb B :=
+  ok_monoB ctx (SpkHop2LiftKit.SpkLiftCtxExt.ok_bind ctx hc hk) hB
 
 private theorem unwrap_ok_ret_qFree (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
     {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
@@ -510,42 +444,13 @@ theorem ok_iter_pure (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
 omit [BitCodec Pt] [SampleableType Pt] in
 theorem spkDom_noTbl (o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op) (so : SessOp)
     (hso : spkSessOpOf o = some so) :
-    ((atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).dom o).NoTbl := by
-  rcases o with (((p | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o
-  · exact nomatch hso
-  · trivial
-  · cases o <;> trivial
-  · cases o <;> trivial
-  · trivial
-  · trivial
-  · trivial
-  · cases o <;> trivial
-
-private theorem encode_nat_le_15 {k : ℕ} (hk : k ≤ 15) : (BitCodec.encode k).length ≤ 10 := by
-  have h1 := encode_nat_length_le k
-  have h2 := bits_mono hk
-  have h3 : bits 15 = 4 := rfl
-  omega
+    ((atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).dom o).NoTbl :=
+  SpkHop2LiftKit.spkDom_noTbl o so hso
 
 theorem sessOpTagBits_length_le_20 (so : SessOp)
     (hhmac : ∀ w, so ≠ .sym (.hmacSha256Op w)) :
-    (sessOpTagBits so).length ≤ 20 := by
-  have hpair : ∀ a b : ℕ, a ≤ 15 → b ≤ 15 → (BitCodec.encode a ++ BitCodec.encode b).length ≤ 20 :=
-    fun a b ha hb => by rw [List.length_append]; have := encode_nat_le_15 ha; have := encode_nat_le_15 hb; omega
-  rcases so with o | o | o | _ | _ | o | _
-  · have hh : ∀ w, o ≠ .hmacSha256Op w := fun w hw => hhmac w (congrArg SessOp.sym hw)
-    have hidx : SessionPrim.symOpList.idxOf o + 1 ≤ 15 := by
-      cases o with | hmacSha256Op w => exact (hh w rfl).elim | _ => decide
-    have heq : BitCodec.encode o = BitCodec.encode (SessionPrim.symOpList.idxOf o + 1) := by
-      cases o with | hmacSha256Op w => exact (hh w rfl).elim | _ => rfl
-    change (BitCodec.encode (0 : Nat) ++ BitCodec.encode o).length ≤ 20
-    rw [heq]; exact hpair 0 _ (by decide) hidx
-  · exact hpair 1 _ (by decide) (by cases o <;> decide)
-  · exact hpair 2 _ (by decide) (by cases o <;> decide)
-  · exact (encode_nat_le_15 (k := 3) (by decide)).trans (by decide)
-  · exact (encode_nat_le_15 (k := 4) (by decide)).trans (by decide)
-  · exact hpair 5 _ (by decide) (by cases o <;> decide)
-  · exact (encode_nat_le_15 (k := 6) (by decide)).trans (by decide)
+    (sessOpTagBits so).length ≤ 20 :=
+  SpkHop2LiftKit.sessOpTagBits_length_le_20 so hhmac
 
 /-- Universal `Sat`-to-`capShp` `ctx.OK` lemma for any of the tabled non-`.ptEq`, non-`hmac` `SessOp`s. -/
 theorem ok_op_sat (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
@@ -601,35 +506,8 @@ theorem ok_untabled_op (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
       1600 * (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).cost o +
         1600 * (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).ioW o x ≤ Bp ∧
       Q ρ ((atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).eval o x)) :
-    ctx.OK P (.ret (.op o ea)) Q (Ba + Bp) := by
-  have hwf : ∀ x, ctx.W.f o x ≤
-      1600 * (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).cost o +
-        1600 * (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).ioW o x := fun x =>
-    (ctx.wf_le_nonPtEq o hne x).trans (Nat.add_le_add_left (Nat.mul_le_mul_left 1600
-      (sessPureOpSz_le_ioW (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) ctx.hw64 o x)) _)
-  change SessOK w (aEnc ℓ Pt) ctx.A ctx.W P (ctx.liftReE (.op o ea)) Q (Ba + Bp)
-  by_cases hq : qFree ctx.tbl ea = true
-  · have hqo : qFree ctx.tbl (.op o ea) = true := by dsimp only [qFree]; rw [htbl, hq]; rfl
-    rw [ctx.liftReE_of_qFree (.op o ea) hqo]
-    have ha' := unwrap_ok_ret_qFree ctx ea hq ha
-    have hstep := fun ρ hp hρ =>
-      hob ρ (ea.eval ρ) hp (ha'.post ρ hp hρ (ea.eval ρ) (by simp [wireEval, gsupp]))
-        (exprFitsW_val w (aEnc ℓ Pt) ea ρ hρ (ha'.fits ρ hp hρ))
-    exact SessOK.ret ctx.A ctx.W
-      (fun ρ hp hρ => ⟨ha'.fits ρ hp hρ, (hstep ρ hp hρ).2.1, (hstep ρ hp hρ).1⟩)
-      (fun ρ hp hρ => (hstep ρ hp hρ).2.2.2)
-      (fun ρ hp hρ => Nat.add_le_add (ha'.dyn ρ hp hρ) ((hwf _).trans (hstep ρ hp hρ).2.2.1))
-  · simp only [Bool.not_eq_true] at hq
-    have hqo : qFree ctx.tbl (.op o ea) = false := by dsimp only [qFree]; rw [htbl, hq]; rfl
-    rw [liftReE_congr_local ctx (.op o ea) (c₂ := .bind (liftE (withAtomicSmp ctx.I₀) ctx.Emb ctx.tbl ctx.stbl ea) (.ret (.op o (.var .zero)))) (by
-      dsimp only [liftE, guardQ]; simp only [htbl, hqo, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte])]
-    exact SessOK.bind ha (SessOK.ret ctx.A ctx.W (e := .op o (.var .zero)) (B := Bp)
-      (fun ρ' ⟨hp, hqa⟩ hρ' => by rcases ρ' with _ | ⟨x, ρ⟩; obtain ⟨hfio, hvc, _⟩ := hob ρ x hp hqa hρ'.1; exact ⟨trivial, hvc, hfio⟩)
-      (fun ρ' ⟨hp, hqa⟩ hρ' => by rcases ρ' with _ | ⟨x, ρ⟩; exact (hob ρ x hp hqa hρ'.1).2.2.2)
-      (fun ρ' ⟨hp, hqa⟩ hρ' => by
-        rcases ρ' with _ | ⟨x, ρ⟩; dsimp only [exprWork, Expr.eval, Env.get]
-        exact (Nat.zero_add _).le.trans ((hwf x).trans (hob ρ x hp hqa hρ'.1).2.2.1)))
+    ctx.OK P (.ret (.op o ea)) Q (Ba + Bp) :=
+  SpkHop2LiftKit.SpkLiftCtxExt.ok_untabled_op ctx o hne htbl ea ha hob
 
 /-- Generic `qFree`-agnostic `ctx.OK` for any `p : AtomicPureOp` (`sessPureOp p ea`). -/
 theorem ok_pureOp (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam) (p : AtomicPureOp)
@@ -659,60 +537,6 @@ theorem ok_ghostStateJoin (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
     (Qp := fun _ _ => True) ep (hp.conseq (fun _ h => h) (fun _ _ _ hs => ⟨hs, trivial⟩) le_rfl)).conseq
     (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
 
-private theorem opt_io_le_c {S : Sig} {t : Ty S} {c : ℕ} (o : Option t.denote)
-    (h : ∀ a, o = some a → t.io a ≤ c) : (Ty.opt t).io o ≤ 1 + c := by
-  cases o with | none => exact Nat.le_add_right 1 c | some a => exact Nat.add_le_add_left (h a rfl) 1
-
-private theorem prod_io_le_c {S : Sig} {a b : Ty S} {x : (a.prod b).denote} {ca cb : ℕ}
-    (ha : a.io x.1 ≤ ca) (hb : b.io x.2 ≤ cb) : (a.prod b).io x ≤ 1 + ca + cb :=
-  Nat.add_le_add (Nat.add_le_add_left ha 1) hb
-
-private theorem list_io_le_c {S : Sig} {a : Ty S} (c m : ℕ) (xs : List a.denote)
-    (hm : xs.length ≤ m) (h : ∀ x ∈ xs, a.io x ≤ c) : a.list.io xs ≤ 1 + c * m :=
-  Nat.add_le_add_left ((sum_map_le_mul c a.io xs h).trans (Nat.mul_le_mul_left c hm)) 1
-
-private theorem spqrStateParts_io_of_constShp {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (y : (Ty.opt (spqrStatePartsT (ℓ := ℓ) (Pt := Pt))).denote)
-    (hy : Sat (aEnc ℓ Pt) (.opt spqrStatePartsT) spqrStatePartsConstShp y) :
-    (Ty.opt (spqrStatePartsT (ℓ := ℓ) (Pt := Pt))).io y ≤ 2 ^ 17 := by
-  refine (opt_io_le_c (c := 60000) y fun ⟨v1?, vn?, ch?⟩ hp => ?_).trans (by decide)
-  subst hp
-  have hv1 : (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io v1? ≤ 2002 :=
-    opt_io_le_c (c := 2001) v1? fun bs hbs => by
-      subst hbs; have : (bs.length + 31) / 32 ≤ 2000 := hy.1.1; show (bs.length + 31) / 32 + 1 ≤ 2001; omega
-  have hvn : (Ty.opt (spqrVnT (ℓ := ℓ) (Pt := Pt))).io vn? ≤ 20 :=
-    opt_io_le_c (c := 19) vn? fun vn hvn0 => by
-      subst hvn0; have : (vn.1.length + 31) / 32 ≤ 2 := hy.2.1.1.1
-      have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) vn.2.2.2 fun _ _ => le_rfl
-      exact (prod_io_le_c (ca := 3) (by show (vn.1.length + 31) / 32 + 1 ≤ 3; omega)
-        (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl hcp))).trans (by decide)
-  have hdir : ∀ (d : (spqrDirT (ℓ := ℓ) (Pt := Pt)).denote),
-      Sat (aEnc ℓ Pt) spqrDirT ((1, 32), ((2, 577), ((2201, ((1, 32), (1, 256))), (1, 316)))) d →
-      (spqrDirT (ℓ := ℓ) (Pt := Pt)).io d ≤ 6620 := fun d hd => by
-    have : (d.2.1.length + 31) / 32 ≤ 2 := hd.2.1.1
-    have htl := hd.2.2.2.2; change (aEnc ℓ Pt (.bytes 35) d.2.2.2).length ≤ 316 at htl; rw [aEnc_bytes_length] at htl
-    have hes := list_io_le_c (a := spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)) 3 2201 d.2.2.1 hd.2.2.1.1 fun _ _ => le_rfl
-    exact (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 3) (by show (d.2.1.length + 31) / 32 + 1 ≤ 3; omega)
-      (prod_io_le_c hes (cb := 3) (by show (d.2.2.2.length + 31) / 32 + 1 ≤ 3; omega)))).trans (by decide)
-  have hch : (Ty.opt (spqrChainT (ℓ := ℓ) (Pt := Pt))).io ch? ≤ 54000 :=
-    opt_io_le_c (c := 53999) ch? fun ch hch0 => by
-      subst hch0; have : (ch.2.2.2.1.length + 31) / 32 ≤ 2 := hy.2.2.2.2.2.1.1
-      have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) ch.2.2.2.2.2 fun _ _ => le_rfl
-      have hlks := list_io_le_c (a := spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)) 13245 4 ch.2.2.1 hy.2.2.2.2.1.1 fun lk hlk => by
-        have hs := hy.2.2.2.2.1.2 lk hlk
-        exact (prod_io_le_c (opt_io_le_c (c := 6620) lk.1 fun d hd => hdir d (by have h := hs.1; rw [hd] at h; exact h))
-          (opt_io_le_c (c := 6620) lk.2 fun d hd => hdir d (by have h := hs.2; rw [hd] at h; exact h))).trans (by decide)
-      exact (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl
-        (prod_io_le_c hlks (prod_io_le_c (ca := 3) (by show (ch.2.2.2.1.length + 31) / 32 + 1 ≤ 3; omega)
-          (prod_io_le_c (ca := 1) le_rfl hcp))))).trans (by decide)
-  exact (prod_io_le_c hv1 (prod_io_le_c hvn hch)).trans (by decide)
-
-private theorem fitsW_opFitsK {w io B : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    (hio : io ≤ B) (hB : 16 * 192 * (B + 1) < 2 ^ 64) :
-    Fits w (opFitsK * w * (io + 1)) := by
-  have hm := Nat.mul_le_mul (Nat.mul_le_mul_left 16 hw192) (Nat.add_le_add_right hio 1)
-  exact lt_of_lt_of_le (by dsimp only [opFitsK]; omega) (Nat.pow_le_pow_right (by decide) hw64)
-
 /-- Dedicated `ctx.OK` for `.spqrStateSplit` on any `pqSt` with encoded length `≤ 2 ^ 25` bits
 (`≤ Ba + 2 ^ 30`). -/
 theorem ok_spqrStateSplit (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
@@ -721,17 +545,9 @@ theorem ok_spqrStateSplit (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
     (hbs : CtxOK ctx P (.ret ebs) (fun _ bs => (aEnc ℓ Pt (.bytes 32) bs).length ≤ 2 ^ 25) Ba) :
     CtxOK ctx P (.ret (sessPureOp .spqrStateSplit ebs))
       (fun _ y => Sat (aEnc ℓ Pt) (.opt spqrStatePartsT) spqrStatePartsConstShp y) (Ba + 2 ^ 30) :=
-  ok_pureOp ctx .spqrStateSplit ebs hbs fun _ bs _ hblen _ => by
-    have h9 := aEnc_bytes_length ℓ Pt 32 bs
-    have houtSat : Sat (aEnc ℓ Pt) (.opt spqrStatePartsT) spqrStatePartsConstShp (spqrSplitEval bs) :=
-      (outerPureHooks_sound ℓ Pt ctx.hPt768 .spqrStateSplit (2 ^ 21, 2 ^ 25) bs
-        ⟨by show (bs.length + 32 - 1) / 32 ≤ 2 ^ 21; omega, hblen⟩).1
-    have hyio := spqrStateParts_io_of_constShp (spqrSplitEval bs) houtSat
-    have hio : (atomicPureOps ℓ Pt).ioW .spqrStateSplit bs ≤ 2 ^ 18 := by
-      change ((bs.length + 31) / 32 + 1) + (Ty.opt (spqrStatePartsT (ℓ := ℓ) (Pt := Pt))).io (spqrSplitEval bs) ≤ _; omega
-    exact ⟨fitsW_opFitsK ctx.hw64 ctx.hw192 hio (by decide),
-      valFitsW_of_sat (enc := aEnc ℓ Pt) w _ _ _ (caps_spqrStatePartsConstShp ctx.hw64) houtSat,
-      by change 1600 * 11200 + 1600 * (atomicPureOps ℓ Pt).ioW .spqrStateSplit bs ≤ 2 ^ 30; omega, houtSat⟩
+  (ok_spqrStateSplit_core ctx ebs (Qr := fun _ _ => True)
+    (hbs.conseq (fun _ h => h) (fun _ _ _ h => ⟨h, trivial⟩) le_rfl)).conseq
+    (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
 
 /-- Explicit `NoTbl` witness for `spqrPrevEntryT`. -/
 theorem spqrPrevEntry_noTbl {ℓ : ℕ} {Pt : Type} : (spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)).NoTbl :=
@@ -747,7 +563,7 @@ theorem spqrEpochLink_noTbl {ℓ : ℕ} {Pt : Type} : (spqrEpochLinkT (ℓ := �
 
 /-- Explicit `NoTbl` witness for `spqrChainT`. -/
 theorem spqrChain_noTbl {ℓ : ℕ} {Pt : Type} : (spqrChainT (ℓ := ℓ) (Pt := Pt)).NoTbl :=
-  ⟨trivial, ⟨trivial, ⟨spqrEpochLink_noTbl, ⟨trivial, ⟨trivial, ⟨trivial, trivial⟩⟩⟩⟩⟩⟩
+  SpkHop2LiftKit.spqrChain_noTbl
 
 /-- Common working `Shp` for `spqrVnT` across `spqrStateSplit` and `SpqrSim`. -/
 @[expose] def spqrVnWorkShp {ℓ : ℕ} {Pt : Type} : Shp (spqrVnT (ℓ := ℓ) (Pt := Pt)) :=
@@ -784,29 +600,6 @@ theorem SpqrChainRaw.toJoinable {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     SpqrChainJoinable ℓ Pt ch :=
   ⟨h.1, Or.inr h.2⟩
 
-private theorem spqrDir_io_plus_one_le_encode {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (d : (spqrDirT (ℓ := ℓ) (Pt := Pt)).denote) :
-    1 + (spqrDirT (ℓ := ℓ) (Pt := Pt)).io d ≤
-      (((spqrDirT (ℓ := ℓ) (Pt := Pt)).bitCodec spqrDir_noTbl).encode d).length := by
-  rcases d with ⟨ctr, ⟨next, ⟨entries, tail⟩⟩⟩
-  have hctr : (BitCodec.encode ctr).length = 32 := encode_bv_length _
-  have hnext := aEnc_bytes_length ℓ Pt 32 next; have htail := aEnc_bytes_length ℓ Pt 35 tail
-  have hes_io := list_io_le_c (a := spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)) 3 entries.length entries le_rfl fun _ _ => le_rfl
-  let _ : BitCodec (spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)).denote := (spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)).bitCodec spqrPrevEntry_noTbl
-  have hes_enc : 1 + 289 * entries.length ≤ (BitCodec.encode entries).length := by
-    rw [encodeList_eq_flatMap, List.length_append, List.length_singleton]
-    have := length_le_flatMap_mul 289 (fun x : (spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)).denote => true :: BitCodec.encode x)
-      (fun x => by
-        have h1 : (BitCodec.encode x.1).length = 32 := encode_bv_length _
-        have h2 : (BitCodec.encode x.2).length = 256 := encode_bv_length _
-        change 289 ≤ (true :: (BitCodec.encode x.1 ++ BitCodec.encode x.2)).length
-        simp only [List.length_cons, List.length_append, h1, h2]; omega) entries
-    omega
-  change 1 + (1 + 1 + (1 + ((next.length + 31) / 32 + 1) +
-    (1 + ((spqrPrevEntryT (ℓ := ℓ) (Pt := Pt)).list).io entries + ((tail.length + 31) / 32 + 1)))) ≤
-    (BitCodec.encode ctr ++ (aEnc ℓ Pt (.bytes 32) next ++ (BitCodec.encode entries ++ aEnc ℓ Pt (.bytes 35) tail))).length
-  simp only [List.length_append, hctr, hnext, htail]; omega
-
 private theorem spqrDir_io_of_workShp {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     (d : (spqrDirT (ℓ := ℓ) (Pt := Pt)).denote)
     (hd : Sat (aEnc ℓ Pt) spqrDirT (spqrDirWorkShp ℓ Pt) d) :
@@ -825,42 +618,18 @@ private theorem spqrDir_io_of_workShp {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
 private theorem spqrChain_io_of_joinable {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     (ch : (spqrChainT (ℓ := ℓ) (Pt := Pt)).denote) (hch : SpqrChainJoinable ℓ Pt ch) :
     (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤ 2 ^ 24 := by
-  have hnr : (ch.2.2.2.1.length + 31) / 32 ≤ 2 ^ 23 / 9 + 1 := hch.1.2.2.2.1.1
-  have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) ch.2.2.2.2.2 fun _ _ => le_rfl
-  have hwrap : ∀ B, B ≤ 12500000 → ((spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)).list).io ch.2.2.1 ≤ B →
-      (spqrChainT (ℓ := ℓ) (Pt := Pt)).io ch ≤ 2 ^ 24 := fun B hB hlks =>
-    (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl
-      (prod_io_le_c (hlks.trans hB) (prod_io_le_c (ca := 2 ^ 23 / 9 + 2)
-        (by show (ch.2.2.2.1.length + 31) / 32 + 1 ≤ _; omega) (prod_io_le_c (ca := 1) le_rfl hcp))))).trans (by decide)
   rcases hch.2 with hlen4 | henc
-  · exact hwrap _ (by decide) (list_io_le_c (a := spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)) 3100010 4 ch.2.2.1 hlen4
+  · have hnr : (ch.2.2.2.1.length + 31) / 32 ≤ 2 ^ 23 / 9 + 1 := hch.1.2.2.2.1.1
+    have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) ch.2.2.2.2.2 fun _ _ => le_rfl
+    have hlks := list_io_le_c (a := spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)) 3100010 4 ch.2.2.1 hlen4
       fun lk hlk => by
         have hs := hch.1.2.2.1.2 lk hlk
         exact (prod_io_le_c (opt_io_le_c (c := 1550000) lk.1 fun d hd => spqrDir_io_of_workShp d (by have h := hs.1; rw [hd] at h; exact h))
-          (opt_io_le_c (c := 1550000) lk.2 fun d hd => spqrDir_io_of_workShp d (by have h := hs.2; rw [hd] at h; exact h))).trans (by decide))
-  · let _ : BitCodec (spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)).denote := (spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)).bitCodec spqrEpochLink_noTbl
-    have hopt_dir : ∀ s? : Option (spqrDirT (ℓ := ℓ) (Pt := Pt)).denote,
-        (Ty.opt spqrDirT).io s? ≤ (((Ty.opt spqrDirT).bitCodec spqrDir_noTbl).encode s?).length := fun s? => by
-      cases s? with
-      | none => show 1 ≤ ([false] : List Bool).length; simp
-      | some d =>
-          have := spqrDir_io_plus_one_le_encode d
-          change 1 + spqrDirT.io d ≤ (true :: ((spqrDirT.bitCodec spqrDir_noTbl).encode d)).length
-          simp only [List.length_cons]; omega
-    have hlks_io : ((spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)).list).io ch.2.2.1 ≤ (BitCodec.encode ch.2.2.1).length := by
-      rw [encodeList_eq_flatMap, List.length_append, List.length_singleton]
-      have := sum_le_flatMap_len (spqrEpochLinkT (ℓ := ℓ) (Pt := Pt)).io (fun lk => true :: BitCodec.encode lk) ch.2.2.1
-        fun lk _ => by
-          have h1 := hopt_dir lk.1; have h2 := hopt_dir lk.2
-          change 1 + (Ty.opt spqrDirT).io lk.1 + (Ty.opt spqrDirT).io lk.2 ≤
-            (true :: (((Ty.opt spqrDirT).bitCodec spqrDir_noTbl).encode lk.1 ++
-              ((Ty.opt spqrDirT).bitCodec spqrDir_noTbl).encode lk.2)).length
-          simp only [List.length_cons, List.length_append]; omega
-      change 1 + (ch.2.2.1.map spqrEpochLinkT.io).sum ≤ _; omega
-    have hlks_le : (BitCodec.encode ch.2.2.1).length ≤ 2 ^ 23 := by
-      change (BitCodec.encode ch.1 ++ (BitCodec.encode ch.2.1 ++ (BitCodec.encode ch.2.2.1 ++ _))).length ≤ 2 ^ 23 at henc
-      simp only [List.length_append] at henc; omega
-    exact hwrap (2 ^ 23) (by decide) (hlks_io.trans hlks_le)
+          (opt_io_le_c (c := 1550000) lk.2 fun d hd => spqrDir_io_of_workShp d (by have h := hs.2; rw [hd] at h; exact h))).trans (by decide)
+    exact (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl
+      (prod_io_le_c (hlks.trans (by decide : 1 + 3100010 * 4 ≤ 12500000)) (prod_io_le_c (ca := 2 ^ 23 / 9 + 2)
+        (by show (ch.2.2.2.1.length + 31) / 32 + 1 ≤ _; omega) (prod_io_le_c (ca := 1) le_rfl hcp))))).trans (by decide)
+  · exact (noPtUnit_io_le_two_mul_encode (spqrChainT (ℓ := ℓ) (Pt := Pt)) rfl spqrChain_noTbl ch).2.trans (by omega)
 
 /-- Dedicated `ctx.OK` for `.spqrStateJoin` (`≤ Ba + 2 ^ 35`), delivering
 `Sat (aEnc ℓ Pt) (B 32) (11000, 9 * 352000 + 1)` (matching `ghostJoinPartsShpW`!). -/
@@ -874,26 +643,18 @@ theorem ok_spqrStateJoin (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
         (∀ ch, parts.2.2 = some ch → SpqrChainJoinable ℓ Pt ch)) Ba) :
     CtxOK ctx P (.ret (sessPureOp .spqrStateJoin ep))
       (fun _ bs => Sat (aEnc ℓ Pt) (B 32) (11000, 9 * 352000 + 1) bs) (Ba + 2 ^ 35) :=
-  ok_pureOp ctx .spqrStateJoin ep hp fun _ parts _ ⟨hv1, hvn, hch⟩ _ => by
-    have houtLen : (spqrJoinEval parts).length ≤ 352000 := List.length_take_le (32 * 11000) _
-    have houtEnc : (aEnc ℓ Pt (.bytes 32) (spqrJoinEval parts)).length ≤ 9 * 352000 + 1 := by rw [aEnc_bytes_length]; omega
-    have houtSat : Sat (aEnc ℓ Pt) (B 32) (11000, 9 * 352000 + 1) (spqrJoinEval parts) :=
-      ⟨by show ((spqrJoinEval parts).length + 32 - 1) / 32 ≤ 11000; omega, houtEnc⟩
-    have hv1_io := opt_io_le_c (t := B (ℓ := ℓ) (Pt := Pt) 32) (c := 200001) parts.1 fun bs hbs => by
-      rw [hbs] at hv1; have : (bs.length + 31) / 32 ≤ 200000 := hv1.1; show (bs.length + 31) / 32 + 1 ≤ 200001; omega
-    have hvn_io := opt_io_le_c (t := spqrVnT (ℓ := ℓ) (Pt := Pt)) (c := 19) parts.2.1 fun vn hvn0 => by
-      rw [hvn0] at hvn; have : (vn.1.length + 31) / 32 ≤ 2 := hvn.1.1
-      have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) vn.2.2.2 fun _ _ => le_rfl
-      exact (prod_io_le_c (ca := 3) (by show (vn.1.length + 31) / 32 + 1 ≤ 3; omega)
-        (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl hcp))).trans (by decide)
-    have hch_io := opt_io_le_c (t := spqrChainT (ℓ := ℓ) (Pt := Pt)) (c := 2 ^ 24) parts.2.2 fun ch h => spqrChain_io_of_joinable ch (hch ch h)
-    have hpio : (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).io parts ≤ 2 ^ 24 + 2 ^ 18 :=
-      (prod_io_le_c hv1_io (prod_io_le_c hvn_io hch_io)).trans (by decide)
-    have hio : (atomicPureOps ℓ Pt).ioW .spqrStateJoin parts ≤ 2 ^ 24 + 2 ^ 19 := by
-      change (spqrStatePartsT (ℓ := ℓ) (Pt := Pt)).io parts + (((spqrJoinEval parts).length + 31) / 32 + 1) ≤ _; omega
-    exact ⟨fitsW_opFitsK ctx.hw64 ctx.hw192 hio (by decide),
-      lt_of_le_of_lt houtEnc (lt_of_lt_of_le (by decide : 9 * 352000 + 1 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) ctx.hw64)),
-      by change 1600 * 11200 + 1600 * (atomicPureOps ℓ Pt).ioW .spqrStateJoin parts ≤ 2 ^ 35; omega, houtSat⟩
+  (ok_spqrStateJoin_of_io ctx (ioMax := 2 ^ 24 + 2 ^ 18) (Bjoin := 2 ^ 35) (by decide) (by decide) ep
+    (Qp := fun _ _ => True) (hp.conseq (fun _ h => h) (fun _ parts _ ⟨hv1, hvn, hch⟩ => by
+      have hv1_io := opt_io_le_c (t := B (ℓ := ℓ) (Pt := Pt) 32) (c := 200001) parts.1 fun bs hbs => by
+        rw [hbs] at hv1; have : (bs.length + 31) / 32 ≤ 200000 := hv1.1; show (bs.length + 31) / 32 + 1 ≤ 200001; omega
+      have hvn_io := opt_io_le_c (t := spqrVnT (ℓ := ℓ) (Pt := Pt)) (c := 19) parts.2.1 fun vn hvn0 => by
+        rw [hvn0] at hvn; have : (vn.1.length + 31) / 32 ≤ 2 := hvn.1.1
+        have hcp := opt_io_le_c (t := spqrParamsT (ℓ := ℓ) (Pt := Pt)) (c := 3) vn.2.2.2 fun _ _ => le_rfl
+        exact (prod_io_le_c (ca := 3) (by show (vn.1.length + 31) / 32 + 1 ≤ 3; omega)
+          (prod_io_le_c (ca := 1) le_rfl (prod_io_le_c (ca := 1) le_rfl hcp))).trans (by decide)
+      have hch_io := opt_io_le_c (t := spqrChainT (ℓ := ℓ) (Pt := Pt)) (c := 2 ^ 24) parts.2.2 fun ch h => spqrChain_io_of_joinable ch (hch ch h)
+      exact ⟨(prod_io_le_c hv1_io (prod_io_le_c hvn_io hch_io)).trans (by decide), trivial⟩) le_rfl)).conseq
+    (fun _ h => h) (fun _ _ _ h => h.1) le_rfl
 
 /-- Dedicated `ctx.OK` for `.spqrParsePreamble` on `msg` with `(aEnc ℓ Pt (.bytes 32) msg).length ≤ W_in`
 (`≤ Ba + 13 * W_in + 2 ^ 17`), without quadratic blowup on `W_in`. -/
@@ -906,29 +667,18 @@ theorem ok_spqrParsePreamble (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT l
       (fun _ y => Sat (aEnc ℓ Pt) (.opt (.prod U8 (.prod U64 (.prod U32 (B 32)))))
         ((1, 8), ((1, 64), ((1, 32), (W_in / 9 + 1, W_in)))) y)
       (Ba + 13 * W_in + 2 ^ 17) :=
-  (ok_pureOp ctx .spqrParsePreamble emsg hmsg fun _ msg _ hlen _ => by
-    have h9 := aEnc_bytes_length ℓ Pt 32 msg
-    have houtSat := (outerPureHooks_sound ℓ Pt ctx.hPt768 .spqrParsePreamble (W_in / 9 + 1, W_in) msg
-      (sat_capShp_of_encode_le ctx.hPt768 (B 32) trivial rfl msg hlen)).1
-    have hW : Fits w W_in := Computational.Proofs.WordRAM.Compile.Phase.fits_mono
-      (Nat.le_trans (by omega : W_in ≤ 1 * (W_in + 64)) (Nat.mul_le_mul_right _ (by have := ctx.hw64; omega))) hWFit
-    have hf : ∀ k, k < 2 ^ 64 → Fits w k := fun k hk => lt_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) ctx.hw64)
-    have hCaps : Caps w (.opt (.prod (U8 (ℓ := ℓ) (Pt := Pt)) (.prod U64 (.prod U32 (B 32)))))
-        ((1, 8), ((1, 64), ((1, 32), (W_in / 9 + 1, W_in)))) :=
-      ⟨hf 8 (by decide), hf 64 (by decide), hf 32 (by decide), hW⟩
-    have houtIo : (Ty.opt (.prod (U8 (ℓ := ℓ) (Pt := Pt)) (.prod U64 (.prod U32 (B 32))))).io
-        (AtomicPureOp.eval ℓ Pt .spqrParsePreamble msg) ≤ (msg.length + 31) / 32 + 12 := by
-      dsimp only [AtomicPureOp.eval]; split
-      · rename_i pr _; have := List.length_take_le msg.length pr.remaining
-        show 1 + (1 + 1 + (1 + 1 + (1 + 1 + (((pr.remaining.take msg.length).length + 31) / 32 + 1)))) ≤ _; omega
-      · show 1 ≤ _; omega
-    have hio : (atomicPureOps ℓ Pt).ioW .spqrParsePreamble msg ≤ W_in / 128 + 16 := by
-      change ((msg.length + 31) / 32 + 1) + (Ty.opt (.prod (U8 (ℓ := ℓ) (Pt := Pt)) (.prod U64 (.prod U32 (B 32))))).io (AtomicPureOp.eval ℓ Pt .spqrParsePreamble msg) ≤ _
-      omega
-    exact ⟨lt_of_le_of_lt (by dsimp only [opFitsK]; exact Nat.mul_le_mul_left (16 * w) (by omega)) hWFit,
-      valFitsW_of_sat (aEnc ℓ Pt) w _ _ _ hCaps houtSat,
-      by change 1600 * 4 + 1600 * (atomicPureOps ℓ Pt).ioW .spqrParsePreamble msg ≤ 13 * W_in + 2 ^ 17; omega,
-      houtSat⟩).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  (ok_spqrParsePreamble_core ctx W_in
+    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+      (Nat.le_trans (by omega : W_in ≤ 1 * (W_in + 64)) (Nat.mul_le_mul_right _ (by have := ctx.hw64; omega))) hWFit)
+    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+      (by dsimp only [opFitsK]; exact Nat.mul_le_mul_left (16 * w) (by omega)) hWFit)
+    emsg (Qc := fun _ _ => True)
+    (hmsg.conseq (fun _ h => h) (fun _ _ _ h => ⟨h, trivial⟩) le_rfl)).conseq
+    (fun _ h => h) (fun _ y _ ⟨hy, _⟩ => by
+      have hdiv : W_in / 288 + 1 ≤ W_in / 9 + 1 := by omega
+      cases y with
+      | none => exact trivial
+      | some v => exact ⟨hy.1, hy.2.1, hy.2.2.1, hy.2.2.2.1.trans hdiv, hy.2.2.2.2⟩) le_rfl
 
 /-- Dedicated `ctx.OK` for `.signalMsgParse` on `body` with `(aEnc ℓ Pt (.bytes 32) body).length ≤ W_in`
 (`≤ Ba + 25 * W_in + 64 * ℓ + 2 ^ 17`), preserving wire bit-cap `W_in` on `ciphertext`, `pqRatchet`,
@@ -943,41 +693,25 @@ theorem ok_signalMsgParse (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
         (((1, 8), ((2, 256), ((1, 32), (1, 32)))),
           ((W_in / 9 + 1, W_in), ((W_in / 9 + 1, W_in), (W_in / 9 + 1, W_in)))) y)
       (Ba + 25 * W_in + 64 * ℓ + 2 ^ 17) :=
-  (ok_pureOp ctx .signalMsgParse ebody hbody fun _ body _ hlen _ => by
-    have h9 := aEnc_bytes_length ℓ Pt 32 body
-    have houtSat := (outerPureHooks_sound ℓ Pt ctx.hPt768 .signalMsgParse (W_in / 9 + 1, W_in) body
-      (sat_capShp_of_encode_le ctx.hPt768 (B 32) trivial rfl body hlen)).1
-    have hW : Fits w W_in := Computational.Proofs.WordRAM.Compile.Phase.fits_mono
-      (Nat.le_trans (by omega : W_in ≤ 1 * (W_in + 64)) (Nat.mul_le_mul_right _ (by have := ctx.hw64; omega))) hWFit
-    have hf : ∀ k, k < 2 ^ 64 → Fits w k := fun k hk => lt_of_lt_of_le hk (Nat.pow_le_pow_right (by decide) ctx.hw64)
-    have hCaps : Caps w (.opt (signalParsedT (ℓ := ℓ) (Pt := Pt)))
-        (((1, 8), ((2, 256), ((1, 32), (1, 32)))),
-          ((W_in / 9 + 1, W_in), ((W_in / 9 + 1, W_in), (W_in / 9 + 1, W_in)))) :=
-      ⟨⟨hf 8 (by decide), hf 256 (by decide), hf 32 (by decide), hf 32 (by decide)⟩, hW, hW, hW⟩
-    have houtIo : (Ty.opt (signalParsedT (ℓ := ℓ) (Pt := Pt))).io
-        (AtomicPureOp.eval ℓ Pt .signalMsgParse body) ≤ 3 * ((body.length + 31) / 32) + 20 := by
-      dsimp only [AtomicPureOp.eval]; split
-      · rename_i m _
-        have hct := List.length_take_le body.length m.ciphertext; have hpq := List.length_take_le body.length m.pqRatchet
-        have hctd := Nat.div_le_div_right (c := 32) (Nat.add_le_add_right hct 31)
-        have hpqd := Nat.div_le_div_right (c := 32) (Nat.add_le_add_right hpq 31)
-        have had : (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io (m.addresses.map (·.take body.length)) ≤ (body.length + 31) / 32 + 2 := by
-          cases m.addresses with
-          | none => show 1 ≤ _; omega
-          | some ad => have := List.length_take_le body.length ad; show 1 + (((ad.take body.length).length + 31) / 32 + 1) ≤ _; omega
-        have hdr_io : (signalHdrT (ℓ := ℓ) (Pt := Pt)).io (m.messageVersion, (m.senderRatchetKey, (m.counter, m.previousCounter))) = 8 := rfl
-        change 1 + (1 + (signalHdrT (ℓ := ℓ) (Pt := Pt)).io (m.messageVersion, (m.senderRatchetKey, (m.counter, m.previousCounter))) +
-          (1 + (((m.ciphertext.take body.length).length + 31) / 32 + 1) +
-            (1 + (((m.pqRatchet.take body.length).length + 31) / 32 + 1) +
-              (Ty.opt (B (ℓ := ℓ) (Pt := Pt) 32)).io (m.addresses.map (·.take body.length))))) ≤ _
-        rw [hdr_io]; omega
-      · show 1 ≤ _; omega
-    have hio : (atomicPureOps ℓ Pt).ioW .signalMsgParse body ≤ W_in / 64 + 28 := by
-      change ((body.length + 31) / 32 + 1) + (Ty.opt (signalParsedT (ℓ := ℓ) (Pt := Pt))).io (AtomicPureOp.eval ℓ Pt .signalMsgParse body) ≤ _; omega
-    exact ⟨lt_of_le_of_lt (by dsimp only [opFitsK]; exact Nat.mul_le_mul_left (16 * w) (by omega)) hWFit,
-      valFitsW_of_sat (aEnc ℓ Pt) w _ _ _ hCaps houtSat,
-      by change 1600 * (ℓ / 32 + 18) + 1600 * (atomicPureOps ℓ Pt).ioW .signalMsgParse body ≤ 25 * W_in + 64 * ℓ + 2 ^ 17; omega,
-      houtSat⟩).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  (ok_signalMsgParse_core ctx W_in
+    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+      (Nat.le_trans (by omega : W_in ≤ 1 * (W_in + 64)) (Nat.mul_le_mul_right _ (by have := ctx.hw64; omega))) hWFit)
+    (Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+      (by dsimp only [opFitsK]; exact Nat.mul_le_mul_left (16 * w) (by omega)) hWFit)
+    ebody (Qc := fun _ _ => True)
+    (hbody.conseq (fun _ h => h) (fun _ _ _ h => ⟨h, trivial⟩) le_rfl)).conseq
+    (fun _ h => h) (fun _ y _ ⟨hy, _⟩ => by
+      have hdiv : W_in / 288 + 1 ≤ W_in / 9 + 1 := by omega
+      cases y with
+      | none => exact trivial
+      | some v =>
+          rcases v with ⟨hdr, b1, b2, b3⟩
+          cases b3 with
+          | none =>
+              exact ⟨hy.1, ⟨hy.2.1.1.trans hdiv, hy.2.1.2⟩, ⟨hy.2.2.1.1.trans hdiv, hy.2.2.1.2⟩, trivial⟩
+          | some ad =>
+              exact ⟨hy.1, ⟨hy.2.1.1.trans hdiv, hy.2.1.2⟩, ⟨hy.2.2.1.1.trans hdiv, hy.2.2.1.2⟩,
+                ⟨hy.2.2.2.1.trans hdiv, hy.2.2.2.2⟩⟩) (by omega)
 
 /-! ### Pure-expression & `foldrB` toolkit (symbolic `w`, zero loop unrolling) -/
 

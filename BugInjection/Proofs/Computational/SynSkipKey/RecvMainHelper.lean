@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import BugInjection.Framework.ComputationalDisproof
@@ -167,15 +167,15 @@ theorem vacuous_cliHrm_init_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     {ctx abortEnv : SepProp} {m : MallocngIface onExit pl} {hops : CliHrmModelOps}
     (hF : ∀ e rn rd ln ld c1 c2 c3 b tp, ¬ hops.initDom e rn rd ln ld c1 c2 c3 b tp)
     (sr rp lp sp ip bp np : BitVec 64) (dr dl db df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (rn : List (BitVec 8)) (rd : BitVec 8)
+    (tree : FsTree) (rn : List (BitVec 8)) (rd : BitVec 8)
     (ln : List (BitVec 8)) (ld : BitVec 8) (c1 c2 c3 : DirChanges)
     (b : LibsignalBinary.Proofs.Cli.ExtDepsTypes.PreKeyBundleData)
     (tp : List (BitVec 8)) (pa sa : Nat) :
     AbiCallOk onExit (pl.symAddr handshakeInitiateSym) ctx
       (handshakeInitiateSpec m hops abortEnv sr rp lp sp ip bp np
-        dr dl db df dt dsp ent rn rd ln ld c1 c2 c3 b tp pa sa) :=
+        dr dl db df dt dsp tree rn rd ln ld c1 c2 c3 b tp pa sa) :=
   Synthetic.RunnerKit.vacuous_cliHrm_init_ok hF sr rp lp sp ip bp np dr dl db df dt dsp
-    ent rn rd ln ld c1 c2 c3 b tp pa sa
+    tree rn rd ln ld c1 c2 c3 b tp pa sa
 
 /-- Vacuous `handshake::decrypt_prekey` discharge when `hops.decPrekeyDom` is `False`. -/
 theorem vacuous_cliHrm_decPrekey_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -183,29 +183,29 @@ theorem vacuous_cliHrm_decPrekey_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (hF : ∀ e pm rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp,
       ¬ hops.decPrekeyDom e pm rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp)
     (sr cp rp lp sp ip op spp kp np : BitVec 64) (dc dr dl dspk df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pm : CryptoGames.LibsignalSessionApi.PreKeySignalMessage)
+    (tree : FsTree) (pm : CryptoGames.LibsignalSessionApi.PreKeySignalMessage)
     (ia : Option (List (BitVec 8))) (rn : List (BitVec 8)) (rd : BitVec 8)
     (ln : List (BitVec 8)) (ld : BitVec 8) (c1 c2 c3 c4 c5 c6 c7 : DirChanges)
     (tp : List (BitVec 8)) (pa sa : Nat) :
     AbiCallOk onExit (pl.symAddr handshakeDecryptPrekeySym) ctx
       (handshakeDecryptPrekeySpec m hops abortEnv sr cp rp lp sp ip op spp kp np
-        dc dr dl dspk df dt dsp ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa) :=
+        dc dr dl dspk df dt dsp tree pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa) :=
   Synthetic.RunnerKit.vacuous_cliHrm_decPrekey_ok hF sr cp rp lp sp ip op spp kp np
-    dc dr dl dspk df dt dsp ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa
+    dc dr dl dspk df dt dsp tree pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa
 
 /-- Vacuous `ratchet::encrypt` discharge when `hops.encDom` is identically `False`. -/
 theorem vacuous_cliHrm_enc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx abortEnv : SepProp} {m : MallocngIface onExit pl} {hops : CliHrmModelOps}
     (hF : ∀ e pt rn rd ln ld c1 c2 c3 tp, ¬ hops.encDom e pt rn rd ln ld c1 c2 c3 tp)
     (sr pp rp lp sp ip np : BitVec 64) (dp dr dl df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pt rn : List (BitVec 8)) (rd : BitVec 8)
+    (tree : FsTree) (pt rn : List (BitVec 8)) (rd : BitVec 8)
     (ln : List (BitVec 8)) (ld : BitVec 8) (c1 c2 c3 : DirChanges)
     (tp : List (BitVec 8)) (pa sa : Nat) :
     AbiCallOk onExit (pl.symAddr ratchetEncryptSym) ctx
       (ratchetEncryptSpec m hops abortEnv sr pp rp lp sp ip np
-        dp dr dl df dt dsp ent pt rn rd ln ld c1 c2 c3 tp pa sa) :=
+        dp dr dl df dt dsp tree pt rn rd ln ld c1 c2 c3 tp pa sa) :=
   Synthetic.RunnerKit.vacuous_cliHrm_enc_ok hF sr pp rp lp sp ip np dp dr dl df dt dsp
-    ent pt rn rd ln ld c1 c2 c3 tp pa sa
+    tree pt rn rd ln ld c1 c2 c3 tp pa sa
 
 /-- Unconditionally proves `BinaryRefinementRefuted bytes` from a single whisper `recv`
 witness (`pqRecvInputs realPEParams st (wireWhisper :: body) rc`) plus per-startup
@@ -240,7 +240,7 @@ theorem cli_recv_whisper_refute_of_main {bytes : List (BitVec 8)}
       let inp := pqRecvInputs realPEParams st (wireWhisper :: body) rc
       let fs0 := initFsState (cliProcessInputs inp)
       let cmd := Cmd.recv (partyAddress .B)
-      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
         (keyToBytes32 rc) (wireWhisper :: body) ∧
       cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) (wireWhisper :: body) ≠
         pqxdhExpectedOutcome realPEParams inp (pqRecvWhisperModel realPEParams st body rc))
